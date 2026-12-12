@@ -89,3 +89,48 @@ def test_missing_skill_file_raises(tmp_path):
     bad.write_text(_BASE_YAML.replace("active: trend-pullback", "active: ghost-method"))
     with pytest.raises(ConfigError, match="ghost-method"):
         load_config(bad)
+
+
+def test_real_method_loads_fine_from_a_non_standard_location(tmp_path):
+    # Regression (final review, Important #14): test_missing_skill_file_raises
+    # passed for the wrong reason — the skill-path resolution was anchored to
+    # the *config file's own location* (two parents up), so a tmp_path config
+    # could never find .claude/skills/ even for a method that genuinely
+    # exists. This left the ghost-method test unable to distinguish a working
+    # check from a broken one. The skill root must be anchored to the repo
+    # itself (this module's location), not to wherever config.yaml was loaded
+    # from, so this unmodified, real-method config must load without error.
+    good = tmp_path / "config.yaml"
+    good.write_text(_BASE_YAML)
+    load_config(good)  # must not raise
+
+
+def test_require_htf_trend_false_rejected(tmp_path):
+    # Final review, Important #12: Phase 0's screener has no implemented
+    # behavior for require_htf_trend=False (toolkit/screener.py always
+    # requires a clear HTF trend) — load_config() must say so loudly
+    # instead of silently accepting a flag that does nothing.
+    bad = tmp_path / "config.yaml"
+    bad.write_text(_BASE_YAML.replace("require_htf_trend: true", "require_htf_trend: false"))
+    with pytest.raises(ConfigError, match="require_htf_trend"):
+        load_config(bad)
+
+
+def test_unsupported_universe_mode_rejected(tmp_path):
+    # Final review, Important #12: only universe.mode: top_volume is
+    # implemented (toolkit/binance_client.fetch_top_symbols); static/hybrid
+    # are accepted by the schema and silently ignored.
+    bad = tmp_path / "config.yaml"
+    bad.write_text(_BASE_YAML.replace("mode: top_volume", "mode: static"))
+    with pytest.raises(ConfigError, match="universe.mode"):
+        load_config(bad)
+
+
+def test_require_sl_side_check_false_rejected(tmp_path):
+    # Final review, Important #12: service/validate.py always checks the
+    # SL side regardless of this flag (correctly, for a guardrail) — the
+    # config must not suggest the check is optional.
+    bad = tmp_path / "config.yaml"
+    bad.write_text(_BASE_YAML.replace("require_sl_side_check: true", "require_sl_side_check: false"))
+    with pytest.raises(ConfigError, match="require_sl_side_check"):
+        load_config(bad)

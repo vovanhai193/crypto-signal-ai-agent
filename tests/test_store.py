@@ -57,3 +57,25 @@ def test_list_open_info_returns_timezone_aware_opened_at(store):
     info = store.list_open_info()
     assert len(info) == 1
     assert info[0].opened_at.tzinfo is not None
+
+
+def test_list_open_returns_timezone_aware_created_at(store):
+    # Regression (final review, Important #11): the naive-datetime fix from
+    # Task 12 was applied only in list_open_info(); GET /signals serializes
+    # list_open()'s records directly, so its created_at stayed naive. Fixed
+    # at the boundary where the bug actually enters (the DB round-trip
+    # inside list_open()), so every consumer gets an aware datetime.
+    store.save(_payload())
+    records = store.list_open()
+    assert records[0].created_at.tzinfo is not None
+
+
+def test_concurrent_identical_signal_raises_integrity_error(store):
+    # Regression (final review, Important #8): two POSTs for the same
+    # (symbol, direction, candle_ts) that both miss the find_by_candle
+    # check (a real network-retry race) must not silently create two rows.
+    from sqlalchemy.exc import IntegrityError
+
+    store.save(_payload(candle_ts=42))
+    with pytest.raises(IntegrityError):
+        store.save(_payload(candle_ts=42))

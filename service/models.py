@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from sqlalchemy import JSON, DateTime, Float, Integer, String
+from sqlalchemy import JSON, DateTime, Float, Integer, String, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -18,6 +18,14 @@ def _utcnow() -> datetime:
 
 class SignalRecord(Base):
     __tablename__ = "signals"
+    __table_args__ = (
+        # A candle only closes once — two genuinely distinct signals can
+        # never legitimately share (symbol, direction, candle_ts). This is
+        # the DB-level backstop for concurrent identical POSTs that both
+        # miss the application-level find_by_candle check (a client retry
+        # that fires before the first request has committed).
+        UniqueConstraint("symbol", "direction", "candle_ts", name="uq_signal_candle"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     symbol: Mapped[str] = mapped_column(String, nullable=False)

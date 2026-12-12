@@ -21,13 +21,16 @@ _SWING_LOOKBACK = 5
 
 
 def _nearest_swing(df, mask_series, last_close: float, side: str) -> float | None:
-    """Nearest swing high above (side='above') or low below (side='below') the last close."""
+    """Nearest-in-PRICE swing high above (side='above') or low below (side='below')
+    the last close — not the most recent in time. An agent placing a take-profit
+    at the "nearest resistance" needs the closest price level, regardless of
+    whether a farther, more recent swing exists."""
     points = df["close"][mask_series]
     if side == "above":
         candidates = points[points > last_close]
-        return float(candidates.iloc[-1]) if not candidates.empty else None
+        return float(candidates.min()) if not candidates.empty else None
     candidates = points[points < last_close]
-    return float(candidates.iloc[-1]) if not candidates.empty else None
+    return float(candidates.max()) if not candidates.empty else None
 
 
 def _summarize_timeframe(df, cfg: AppConfig) -> dict:
@@ -43,6 +46,12 @@ def _summarize_timeframe(df, cfg: AppConfig) -> dict:
     nearest_resistance = _nearest_swing(df, highs_mask, last_close, side="above")
     nearest_support = _nearest_swing(df, lows_mask, last_close, side="below")
 
+    # The deterministic source for SignalPayload.candle_ts — without this,
+    # nothing in the snapshot tells the agent which closed candle it's
+    # looking at, and a jittered scheduled run (CLAUDE.md rule 4) has
+    # nothing but the wall clock to derive an idempotency key from.
+    last_closed_ts = int(df["timestamp"].iloc[-1].timestamp())
+
     return {
         "last_close": last_close,
         "ema_fast": ema_fast,
@@ -51,6 +60,7 @@ def _summarize_timeframe(df, cfg: AppConfig) -> dict:
         "rsi": rsi_value,
         "nearest_resistance": nearest_resistance,
         "nearest_support": nearest_support,
+        "last_closed_ts": last_closed_ts,
     }
 
 

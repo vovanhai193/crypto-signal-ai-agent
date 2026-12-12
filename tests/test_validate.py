@@ -80,3 +80,61 @@ def test_max_active_total_exceeded_rejected():
     result = validate_signal(_long(), RISK, SIGNALS, live_price=50000.0, open_signals=open_signals, now=NOW)
     assert result.accepted is False
     assert "max_active_total_exceeded" in result.errors
+
+
+def _short(**overrides):
+    base = dict(
+        symbol="BTC/USDT:USDT", direction=Direction.SHORT, entry=50000.0, stop_loss=51000.0,
+        take_profits=[48500.0], rr=1.5, confidence=0.7, reasons=["test"],
+        method="trend-pullback", htf="4h", ltf="1h", candle_ts=1_700_000_000,
+    )
+    base.update(overrides)
+    return SignalPayload(**base)
+
+
+def test_valid_short_accepted():
+    # Final review, Important #13: test_validate.py — the plan's own "most
+    # important test file" — had zero SHORT-direction coverage; every one of
+    # the module's eight original tests used LONG, leaving the `else`
+    # branches at validate.py's SL-side and TP-side checks untested.
+    result = validate_signal(_short(), RISK, SIGNALS, live_price=50000.0, open_signals=[], now=NOW)
+    assert result.accepted is True
+    assert result.errors == []
+
+
+def test_short_stop_loss_wrong_side_rejected():
+    payload = _short(stop_loss=49000.0)  # SL below entry on a SHORT
+    result = validate_signal(payload, RISK, SIGNALS, live_price=50000.0, open_signals=[], now=NOW)
+    assert result.accepted is False
+    assert "invalid_sl_side" in result.errors
+
+
+def test_short_take_profit_wrong_side_rejected():
+    payload = _short(take_profits=[50500.0])  # TP above entry on a SHORT
+    result = validate_signal(payload, RISK, SIGNALS, live_price=50000.0, open_signals=[], now=NOW)
+    assert result.accepted is False
+    assert "invalid_take_profit_side" in result.errors
+
+
+def test_rr_above_max_rejected():
+    # Final review, Important #13: rr_above_max was a defined error string
+    # with no test anywhere.
+    payload = _long(stop_loss=49990.0, take_profits=[60000.0], rr=100.0)
+    result = validate_signal(payload, RISK, SIGNALS, live_price=50000.0, open_signals=[], now=NOW)
+    assert result.accepted is False
+    assert "rr_above_max" in result.errors
+
+
+def test_max_active_per_symbol_exceeded_rejected():
+    # Final review, Important #13: max_active_per_symbol_exceeded was a
+    # defined error string with no test anywhere. A different direction on
+    # the same symbol, far outside the dedupe window, isolates this check
+    # from duplicate_recent_signal.
+    open_signals = [
+        OpenSignalInfo(symbol="BTC/USDT:USDT", direction=Direction.SHORT,
+                        opened_at=NOW - timedelta(days=30))
+    ]
+    result = validate_signal(_long(), RISK, SIGNALS, live_price=50000.0, open_signals=open_signals, now=NOW)
+    assert result.accepted is False
+    assert "max_active_per_symbol_exceeded" in result.errors
+    assert "duplicate_recent_signal" not in result.errors

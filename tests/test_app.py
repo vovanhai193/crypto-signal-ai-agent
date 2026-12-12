@@ -3,7 +3,7 @@ import respx
 import pytest
 from fastapi.testclient import TestClient
 
-from service.app import app, get_store, get_live_price
+from service.app import app, get_store, get_price_fetcher
 from service.store import SignalStore
 
 GOOD = dict(
@@ -20,7 +20,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setenv("TELEGRAM_CHAT_ID", "chat1")
     store = SignalStore(f"sqlite:///{tmp_path}/test.db")
     app.dependency_overrides[get_store] = lambda: store
-    app.dependency_overrides[get_live_price] = lambda symbol: 50000.0
+    app.dependency_overrides[get_price_fetcher] = lambda: (lambda symbol: 50000.0)
     with TestClient(app) as c:
         yield c
     app.dependency_overrides.clear()
@@ -78,3 +78,61 @@ def test_retried_identical_signal_does_not_double_fire(client):
     assert second.status_code == 200
     assert second.json().get("duplicate") is True
     assert tg_route.call_count == 1
+
+
+def test_empty_signal_api_token_is_rejected_at_startup(tmp_path, monkeypatch):
+    # Critical finding from final review: an empty SIGNAL_API_TOKEN made
+    # `Authorization: Bearer ` (empty) authenticate successfully. The service
+    # must refuse to even construct its dependency check with an empty/unset
+    # token rather than silently accept it as a valid secret.
+    monkeypatch.setenv("SIGNAL_API_TOKEN", "")
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "tg-token")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "chat1")
+    from service.app import require_api_token
+
+    with pytest.raises(RuntimeError, match="SIGNAL_API_TOKEN"):
+        require_api_token(authorization="Bearer ")
+
+
+def test_get_signals_requires_auth(client):
+    # Regression (final review, Important #7): GET /signals had no auth at
+    # all, leaking entry/SL/TP and whether a symbol already has an open
+    # signal — exactly the disclosure POST's auth check is meant to prevent.
+    response = client.get("/signals")
+    assert response.status_code == 401
+
+
+def test_get_signals_with_valid_auth_succeeds(client):
+    response = client.get("/signals", headers=AUTH)
+    assert response.status_code == 200
+
+
+def test_missing_auth_short_circuits_before_body_is_parsed(client):
+    # Regression (final review, Important #3): auth must be resolved before
+    # the body is validated, so an unauthenticated caller never sees the
+    # pydantic schema (field names/types) for a malformed body.
+    response = client.post("/signals", json={"not": "a valid signal payload"})
+    assert response.status_code == 401
+
+
+@respx.mock
+def test_price_fetcher_failure_returns_503_not_500(client):
+    # Regression (final review, Important #6): an unguarded live-price fetch
+    # (exchange timeout, delisted symbol, zero/NaN price) must not turn an
+    # otherwise-ordinary rejection into an unhandled 500.
+    app.dependency_overrides[get_price_fetcher] = lambda: (lambda symbol: (_ for _ in ()).throw(RuntimeError("boom")))
+    response = client.post("/signals", json=GOOD, headers=AUTH)
+    assert response.status_code == 503
+    assert "live_price_unavailable" in response.json()["errors"]
+
+
+@respx.mock
+def test_accepted_response_reports_telegram_notification_status(client):
+    # Minor-adjacent but directly observable from the Critical/Important fix:
+    # a failed Telegram push must not be silently swallowed from the caller.
+    respx.post("https://api.telegram.org/bottg-token/sendMessage").mock(
+        return_value=httpx.Response(404, json={"ok": False})
+    )
+    response = client.post("/signals", json=GOOD, headers=AUTH)
+    assert response.status_code == 201
+    assert response.json()["notified"] is False

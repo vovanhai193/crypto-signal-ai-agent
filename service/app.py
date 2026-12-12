@@ -3,15 +3,19 @@ pushed to Telegram.
 
 Agent proposes, this decides. Telegram fires only after validate_signal
 accepts; there is no path from an incoming payload to Telegram that skips
-validation.
+validation. Auth is a route-level FastAPI dependency so it is resolved
+before the request body is even parsed — an unauthenticated caller never
+sees a validation error for the body shape, let alone the store.
 """
 
 from __future__ import annotations
 
 import os
+from typing import Callable
 
 import httpx
-from fastapi import FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi.responses import JSONResponse
 
 from service.store import SignalStore
 from service.telegram import format_signal_message, send_telegram_message
@@ -28,10 +32,23 @@ def get_store() -> SignalStore:
 
 
 def get_live_price(symbol: str) -> float:
+    """Real implementation: current ticker price for `symbol`, Binance public API."""
     from toolkit.binance_client import make_exchange
 
     ticker = make_exchange().fetch_ticker(symbol)
     return float(ticker["last"])
+
+
+def get_price_fetcher() -> Callable[[str], float]:
+    """FastAPI dependency producing the live-price function.
+
+    A level of indirection around get_live_price (rather than Depends(get_live_price)
+    directly) because the callable needs a dynamic argument (the symbol, known only
+    once the body is parsed) that Depends() cannot supply on its own. Tests override
+    this factory, not get_live_price itself, so app.dependency_overrides is the only
+    place behavior is ever swapped — production code never reads it.
+    """
+    return get_live_price
 
 
 def get_telegram_client() -> httpx.Client:
@@ -39,7 +56,15 @@ def get_telegram_client() -> httpx.Client:
 
 
 def require_api_token(authorization: str = Header(None)) -> None:
-    expected = f"Bearer {os.environ['SIGNAL_API_TOKEN']}"
+    expected_token = os.environ.get("SIGNAL_API_TOKEN", "")
+    if not expected_token:
+        # An empty/unset token must never be treated as "no auth required" —
+        # `Authorization: Bearer ` (empty) would otherwise satisfy a naive
+        # `f"Bearer {expected_token}"` comparison. Fail loudly instead.
+        raise RuntimeError(
+            "SIGNAL_API_TOKEN is unset or empty — refusing to authenticate any request."
+        )
+    expected = f"Bearer {expected_token}"
     if authorization != expected:
         raise HTTPException(status_code=401, detail="invalid or missing token")
 
@@ -49,52 +74,57 @@ def health() -> dict:
     return {"status": "ok"}
 
 
-@app.post("/signals", status_code=201)
+@app.post("/signals", status_code=201, dependencies=[Depends(require_api_token)])
 def create_signal(
     payload: SignalPayload,
-    _auth: None = Header(default=None, include_in_schema=False),
-    authorization: str = Header(None),
+    store: SignalStore = Depends(get_store),
+    price_fetcher: Callable[[str], float] = Depends(get_price_fetcher),
 ):
-    require_api_token(authorization)
-
-    # Resolved through app.dependency_overrides rather than FastAPI's Depends()
-    # machinery, because get_live_price takes a dynamic argument (the symbol
-    # from the parsed body) that isn't available as a path/query param.
-    store_factory = app.dependency_overrides.get(get_store, get_store)
-    live_price_fn = app.dependency_overrides.get(get_live_price, get_live_price)
-    store = store_factory()
-
     existing = store.find_by_candle(payload.symbol, payload.direction, payload.candle_ts)
     if existing is not None:
-        from fastapi.responses import JSONResponse
-
         return JSONResponse(status_code=200, content={"duplicate": True, "id": existing.id})
 
-    live_price = live_price_fn(payload.symbol)
+    try:
+        live_price = price_fetcher(payload.symbol)
+    except Exception:
+        return JSONResponse(
+            status_code=503, content={"accepted": False, "errors": ["live_price_unavailable"]}
+        )
+    if not (live_price > 0) or live_price != live_price:  # non-positive, NaN, or inf guard
+        return JSONResponse(
+            status_code=503, content={"accepted": False, "errors": ["live_price_unavailable"]}
+        )
+
     result = validate_signal(payload, cfg.risk, cfg.signals, live_price, store.list_open_info())
 
     if not result.accepted:
-        from fastapi.responses import JSONResponse
-
         return JSONResponse(
             status_code=422, content={"accepted": False, "errors": result.errors}
         )
 
-    record = store.save(payload)
+    try:
+        record = store.save(payload)
+    except Exception:
+        # Concurrent identical POSTs can both miss find_by_candle above; the
+        # unique constraint on (symbol, direction, candle_ts) is what actually
+        # prevents a double-fire under a race, not this check-then-insert.
+        existing = store.find_by_candle(payload.symbol, payload.direction, payload.candle_ts)
+        if existing is not None:
+            return JSONResponse(status_code=200, content={"duplicate": True, "id": existing.id})
+        raise
+
     telegram_client = get_telegram_client()
-    send_telegram_message(
+    notified = send_telegram_message(
         format_signal_message(payload),
         os.environ["TELEGRAM_BOT_TOKEN"],
         os.environ["TELEGRAM_CHAT_ID"],
         client=telegram_client,
     )
-    return {"accepted": True, "id": record.id}
+    return {"accepted": True, "id": record.id, "notified": notified}
 
 
-@app.get("/signals")
-def list_signals():
-    store_factory = app.dependency_overrides.get(get_store, get_store)
-    store = store_factory()
+@app.get("/signals", dependencies=[Depends(require_api_token)])
+def list_signals(store: SignalStore = Depends(get_store)):
     return [
         {
             "id": r.id,

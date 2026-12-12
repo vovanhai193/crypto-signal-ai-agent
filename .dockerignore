@@ -1,0 +1,16 @@
+# Critical finding from final review: service/Dockerfile does `COPY . /app`
+# with no .dockerignore, baking secrets and local cruft into the image layer
+# permanently (surviving even if .env is later deleted on disk).
+.env
+.env.*
+!.env.example
+.git/
+.venv/
+__pycache__/
+*.py[cod]
+*.db
+*.sqlite3
+.pytest_cache/
+.ruff_cache/
+.superpowers/
+docs/

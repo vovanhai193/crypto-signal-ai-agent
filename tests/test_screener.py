@@ -51,3 +51,17 @@ def test_extreme_volatility_rejected():
     tight_cfg = SCREENER_CFG.model_copy(update={"max_atr_pct": 1.0})
     result = screen_symbol("BTC/USDT:USDT", htf, ltf, tight_cfg, atr_period=14)
     assert result is None
+
+
+def test_too_far_from_ema_rejected():
+    # Final review, Important #13: test_extreme_volatility_rejected trips
+    # the atr_pct gate first, so screener.py's max_distance_to_ema_atr
+    # rejection branch was never exercised by any test. Use the fixture's
+    # own numbers (see ledger "Task 5: Ruling" — distance ~6.33 at the
+    # default ema_fast=20) against the real production threshold (1.5,
+    # config.yaml's actual default) to prove the branch rejects.
+    htf = _trending_df()
+    ltf = _trending_df()
+    tight_cfg = SCREENER_CFG.model_copy(update={"max_distance_to_ema_atr": 1.5})
+    result = screen_symbol("BTC/USDT:USDT", htf, ltf, tight_cfg, atr_period=14)
+    assert result is None

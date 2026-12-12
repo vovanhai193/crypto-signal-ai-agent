@@ -107,6 +107,21 @@ Vì commit được vào repo là sửa được hành vi agent (agent có `bash
    numpy≥2). Mỗi hàm có test với chuỗi giá biết trước.
 8. **Không thêm code đặt order**, không thêm API key có quyền trade.
 
+## Giới hạn đã biết của Phase 0 (đọc trước khi debug "sao không ra signal nữa")
+
+Phase 0 chỉ xây phần deterministic; vài hành vi **có vẻ là bug nhưng là giới hạn đã biết**, sẽ
+được giải quyết ở phase sau — đừng tự nới `service/validate.py` để "sửa" chúng:
+
+- **Signal không bao giờ tự đóng.** Chưa có `tracker.py` (Phase 4) để chuyển `status` từ `ACTIVE`
+  sang `CLOSED_WIN/CLOSED_LOSS/EXPIRED`. Nghĩa là sau `signals.max_active_per_symbol` (mặc định 1)
+  signal trên một symbol, hoặc sau `signals.max_active_total` (mặc định 10) signal toàn hệ thống,
+  service sẽ từ chối mọi signal mới cho tới khi có người xóa thủ công trong DB. Đây là hành vi
+  đúng của guardrail, không phải lỗi — cứ để vậy cho tới Phase 4.
+- **3 config field sau bị `load_config()` chặn nếu đặt khác giá trị mặc định**, vì chưa có code
+  triển khai hành vi thay thế: `screener.require_htf_trend` phải là `true`, `universe.mode` phải
+  là `top_volume`, `risk.require_sl_side_check` phải là `true`. Đặt khác đi sẽ raise `ConfigError`
+  rõ ràng ngay lúc load, không im lặng bỏ qua.
+
 ## Về backtest
 
 `scripts/replay.py` chạy agent trên snapshot lịch sử, nhưng **kết quả của nó không chứng minh được

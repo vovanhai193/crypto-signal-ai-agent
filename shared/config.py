@@ -120,12 +120,39 @@ def load_config(path: str | Path = "config/config.yaml") -> AppConfig:
             f"risk.max_rr ({cfg.risk.max_rr})"
         )
 
-    repo_root = path.resolve().parent.parent
+    # Anchored to this module's own location, not to wherever `path` was
+    # loaded from — resolving via the config file's own parent directories
+    # (as an earlier version of this function did) breaks for any config
+    # not literally at <repo_root>/config/config.yaml, including every
+    # tmp_path-based test config.
+    repo_root = Path(__file__).resolve().parent.parent
     skill_path = repo_root / ".claude" / "skills" / cfg.method.active / "SKILL.md"
     if not skill_path.exists():
         raise ConfigError(
             f"method.active '{cfg.method.active}' has no SKILL.md at "
             f"expected path {skill_path}"
+        )
+
+    # The following three checks reject config values the schema accepts
+    # but the code does not yet implement any behavior for (Phase 0). A
+    # config knob that is silently ignored is worse than one that doesn't
+    # exist — see CLAUDE.md's "mọi thứ đều config" rule.
+    if not cfg.screener.require_htf_trend:
+        raise ConfigError(
+            "screener.require_htf_trend=false is not implemented in Phase 0 — "
+            "toolkit/screener.py always requires a clear HTF trend. Set it to true."
+        )
+
+    if cfg.universe.mode != "top_volume":
+        raise ConfigError(
+            f"universe.mode '{cfg.universe.mode}' is not implemented in Phase 0 — "
+            "only 'top_volume' is supported (toolkit/binance_client.fetch_top_symbols)."
+        )
+
+    if not cfg.risk.require_sl_side_check:
+        raise ConfigError(
+            "risk.require_sl_side_check=false is not supported — service/validate.py "
+            "always checks the stop-loss side as a non-negotiable guardrail. Set it to true."
         )
 
     return cfg
