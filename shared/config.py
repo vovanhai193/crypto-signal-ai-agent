@@ -1,0 +1,131 @@
+"""Shared config schema — the single source of truth for every tunable parameter.
+
+Loaded from config/config.yaml by both toolkit/ (runs in the agent's future cloud
+sandbox) and service/ (runs on the VPS), so neither directory needs to depend on
+the other's code.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import yaml
+from pydantic import BaseModel
+
+
+class ConfigError(Exception):
+    """Raised when config/config.yaml fails validation."""
+
+
+class UniverseConfig(BaseModel):
+    mode: str
+    limit: int
+    quote: str
+    min_quote_volume_24h: float
+    include: list[str] = []
+    exclude: list[str] = []
+    static: list[str] = []
+
+
+class TimeframePreset(BaseModel):
+    htf: str
+    ltf: str
+    htf_bars: int
+    ltf_bars: int
+
+
+class TimeframesConfig(BaseModel):
+    active: str
+    presets: dict[str, TimeframePreset]
+
+
+class MethodConfig(BaseModel):
+    active: str
+    max_candidates_per_run: int
+
+
+class ScreenerConfig(BaseModel):
+    require_htf_trend: bool
+    min_atr_pct: float
+    max_atr_pct: float
+    max_distance_to_ema_atr: float
+    ema_fast: int
+    ema_slow: int
+
+
+class RiskConfig(BaseModel):
+    min_rr: float
+    max_rr: float
+    max_price_drift_pct: float
+    require_sl_side_check: bool
+    atr_period: int
+    account_balance: float
+    risk_per_trade_pct: float
+
+
+class SignalsConfig(BaseModel):
+    dedupe_hours: float
+    max_active_per_symbol: int
+    max_active_total: int
+    expire_after_bars: int
+
+
+class NewsConfig(BaseModel):
+    enabled: bool
+    only_for_candidates: bool
+    allowed_domains: list[str] = []
+
+
+class AgentConfig(BaseModel):
+    model: str
+    effort: str
+    per_session_budget_usd: float
+    schedule_timezone: str
+    schedule_offset_minutes: int
+
+
+class ServiceConfig(BaseModel):
+    base_url: str
+    binance_host: str
+
+
+class AppConfig(BaseModel):
+    universe: UniverseConfig
+    timeframes: TimeframesConfig
+    method: MethodConfig
+    screener: ScreenerConfig
+    risk: RiskConfig
+    signals: SignalsConfig
+    news: NewsConfig
+    agent: AgentConfig
+    service: ServiceConfig
+
+
+def load_config(path: str | Path = "config/config.yaml") -> AppConfig:
+    """Parse and validate config.yaml, raising ConfigError with a clear message."""
+    path = Path(path)
+    raw = yaml.safe_load(path.read_text())
+    cfg = AppConfig.model_validate(raw)
+
+    if cfg.timeframes.active not in cfg.timeframes.presets:
+        available = ", ".join(sorted(cfg.timeframes.presets))
+        raise ConfigError(
+            f"timeframes.active '{cfg.timeframes.active}' is not a known preset. "
+            f"Available presets: {available}"
+        )
+
+    if cfg.risk.min_rr >= cfg.risk.max_rr:
+        raise ConfigError(
+            f"risk.min_rr ({cfg.risk.min_rr}) must be strictly less than "
+            f"risk.max_rr ({cfg.risk.max_rr})"
+        )
+
+    repo_root = path.resolve().parent.parent
+    skill_path = repo_root / ".claude" / "skills" / cfg.method.active / "SKILL.md"
+    if not skill_path.exists():
+        raise ConfigError(
+            f"method.active '{cfg.method.active}' has no SKILL.md at "
+            f"expected path {skill_path}"
+        )
+
+    return cfg

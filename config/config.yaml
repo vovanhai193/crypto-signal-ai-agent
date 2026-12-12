@@ -29,6 +29,8 @@ screener:                      # bộ lọc thô — quyết định một run c
   min_atr_pct: 0.8             # loại coin chết
   max_atr_pct: 8.0             # loại coin điên
   max_distance_to_ema_atr: 1.5 # giá phải đang ở gần vùng hồi, tính theo bội số ATR
+  ema_fast: 20                 # generic HTF/LTF trend gate — NOT the active method's own EMA periods
+  ema_slow: 50
 
 risk:                          # ===== RR và guardrail (service enforce, không phải prompt) =====
   min_rr: 1.5
