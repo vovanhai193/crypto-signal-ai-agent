@@ -1,45 +1,45 @@
-# Phase 0 — Deterministic Foundation Implementation Plan
+# Plan triển khai Phase 0 — Nền tảng Deterministic
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **Dành cho agent thực thi:** SUB-SKILL BẮT BUỘC: dùng superpowers:subagent-driven-development (khuyến nghị) hoặc superpowers:executing-plans để triển khai plan này theo từng Task. Các bước dùng cú pháp checkbox (`- [ ]`) để theo dõi.
 
-**Goal:** Build the non-AI half of the system end-to-end — the toolkit that turns Binance OHLCV into facts, and the FastAPI service that is the only place a signal can be validated, stored, and pushed to Telegram — so a signal payload can go in one side and a Telegram alert (or a clean rejection) comes out the other, with zero AI involved and zero cost.
+**Mục tiêu:** Xây xong nửa không-AI của hệ thống, chạy được end-to-end — toolkit biến OHLCV của Binance thành fact, và service FastAPI là nơi duy nhất một signal được validate, lưu, và bắn lên Telegram — sao cho một signal payload đi vào một đầu, một tin Telegram (hoặc một lần từ chối sạch) đi ra đầu kia, không có AI tham gia và không tốn tiền.
 
-**Architecture:** A shared `shared/` package holds the config schema and the wire-format signal schema that both halves import. `toolkit/` (code that will later run inside the agent's cloud sandbox) turns raw Binance data into facts only — indicators, a deterministic screener, a market snapshot, and an `emit` call that POSTs a signal payload over HTTP. `service/` (code that runs on the VPS) is the only place that re-derives RR, checks stop-loss side, checks price drift, dedupes, stores to SQLite, and fires Telegram — `service/validate.py` is the guardrail this whole phase exists to build, and no later AI-agent phase is allowed to bypass it.
+**Kiến trúc:** Một package `shared/` chứa config schema và schema wire-format của signal, cả hai nửa đều import. `toolkit/` (code sẽ chạy trong sandbox cloud của agent sau này) chỉ biến dữ liệu thô của Binance thành fact — indicator, một screener deterministic, một market snapshot, và một lệnh `emit` POST signal payload qua HTTP. `service/` (code chạy trên VPS) là nơi duy nhất tính lại RR, kiểm phía stop-loss, kiểm độ trôi giá, dedupe, lưu vào SQLite, và bắn Telegram — `service/validate.py` là guardrail mà cả phase này tồn tại để xây, và không phase AI-agent nào sau này được phép bỏ qua nó.
 
-**Tech Stack:** Python 3.12 (`uv`), pandas + numpy, pydantic v2, ccxt (`binanceusdm`, public endpoints only — no API key), FastAPI + uvicorn, SQLAlchemy + SQLite, httpx (+ respx for test mocking), Docker + Docker Compose.
+**Công nghệ:** Python 3.12 (`uv`), pandas + numpy, pydantic v2, ccxt (`binanceusdm`, chỉ dùng endpoint public — không cần API key), FastAPI + uvicorn, SQLAlchemy + SQLite, httpx (+ respx để mock trong test), Docker + Docker Compose.
 
-**Spec:** `/Users/mac/.claude/plans/init-d-n-crypto-imperative-micali.md` (approved plan — this document implements that plan's Phase 0; later phases 1-5 get their own plan docs once Phase 0 ships).
+**Spec:** `/Users/mac/.claude/plans/init-d-n-crypto-imperative-micali.md` (plan đã được duyệt — tài liệu này triển khai Phase 0 của plan đó; các phase 1-5 sau này sẽ có plan riêng khi Phase 0 xong).
 
-## Global Constraints
+## Ràng buộc chung
 
-- Python **3.12** via `uv` (repo has 3.14.6 system-wide; pandas/numpy wheels there are unreliable — pin the venv to 3.12).
-- **No `pandas-ta`** — version 0.3.14b breaks under numpy≥2 (`from numpy import NaN`). Every indicator is hand-implemented in `toolkit/indicators.py` with a test against a known price sequence.
-- `toolkit/` returns **facts only, never decisions** — the one exception is `screener.py`, which may only *exclude* a symbol, never *conclude* a trade.
-- Always read the **most recently closed candle by timestamp** — never assume "now equals candle close" (a later phase's scheduled agent runs on a jittered cron, so this must hold from day one).
-- The guardrail lives in **`service/validate.py`**, enforced server-side — not in a prompt, because no prompt exists yet in this phase and none will be trusted later either.
-- **Telegram fires only after `validate_signal` returns accepted.** No code path skips validation.
-- No exchange API key with trade permission anywhere in this phase. No order-placement code.
-- `risk.account_balance` / `risk.risk_per_trade_pct` are **suggestion-only** values for the Telegram message text — never used to size or place anything.
-- Symbol format throughout: ccxt Binance USDT-M perpetual, e.g. `BTC/USDT:USDT`.
-- Config values below are copied verbatim from `config/config.yaml` as it exists on disk today: `risk.min_rr: 1.5`, `risk.max_rr: 10.0`, `risk.max_price_drift_pct: 0.5`, `risk.atr_period: 14`, `signals.dedupe_hours: 12`, `signals.max_active_per_symbol: 1`, `signals.max_active_total: 10`, `screener.min_atr_pct: 0.8`, `screener.max_atr_pct: 8.0`, `screener.max_distance_to_ema_atr: 1.5`, `timeframes.active: swing` → `{htf: 4h, ltf: 1h}`, `method.active: trend-pullback`.
+- Python **3.12** qua `uv` (máy đang có 3.14.6 ở hệ thống; wheel pandas/numpy ở đó chưa ổn định — chốt venv ở 3.12).
+- **Không `pandas-ta`** — bản 0.3.14b vỡ với numpy≥2 (`from numpy import NaN`). Mọi indicator tự viết tay trong `toolkit/indicators.py`, có test với chuỗi giá biết trước.
+- `toolkit/` chỉ trả **fact, không bao giờ ra quyết định** — ngoại lệ duy nhất là `screener.py`, chỉ được *loại bỏ* một symbol, không bao giờ *kết luận* một lệnh trade.
+- Luôn đọc **nến đã đóng gần nhất theo timestamp** — không bao giờ giả định "bây giờ = lúc nến đóng" (agent chạy theo lịch ở phase sau bị jitter, nên quy tắc này phải đúng từ ngày đầu).
+- Guardrail nằm ở **`service/validate.py`**, enforce ở phía server — không nằm trong prompt, vì phase này chưa có prompt nào cả, và sau này cũng không prompt nào được tin tưởng.
+- **Telegram chỉ bắn sau khi `validate_signal` trả về accepted.** Không đường code nào được bỏ qua validate.
+- Không có API key sàn nào có quyền trade trong phase này. Không có code đặt order.
+- `risk.account_balance` / `risk.risk_per_trade_pct` chỉ là giá trị **gợi ý** cho nội dung tin Telegram — không bao giờ dùng để tính size hay đặt gì cả.
+- Format symbol xuyên suốt: ccxt Binance USDT-M perpetual, ví dụ `BTC/USDT:USDT`.
+- Các giá trị config dưới đây chép đúng từ `config/config.yaml` hiện có trên đĩa: `risk.min_rr: 1.5`, `risk.max_rr: 10.0`, `risk.max_price_drift_pct: 0.5`, `risk.atr_period: 14`, `signals.dedupe_hours: 12`, `signals.max_active_per_symbol: 1`, `signals.max_active_total: 10`, `screener.min_atr_pct: 0.8`, `screener.max_atr_pct: 8.0`, `screener.max_distance_to_ema_atr: 1.5`, `timeframes.active: swing` → `{htf: 4h, ltf: 1h}`, `method.active: trend-pullback`.
 
-## Review Focus
+## Trọng tâm review
 
-- **Claimed RR vs. recomputed RR mismatch.** The payload's `rr` field is the agent's own arithmetic — if it disagrees with the RR recomputed from `entry`/`stop_loss`/`take_profits` by more than a fixed tolerance, the signal must be rejected even though the claimed number alone looks fine. Covered in Task 9's `rr_mismatch` test.
-- **Structurally valid but geometrically insane payload must not crash the server.** A LONG with `take_profits` below `entry`, or a `stop_loss` on the wrong side, must return a clean 422 with a named reason — not a 500 from a `ZeroDivisionError` or negative-RR silently passing. Covered in Task 9's `invalid_sl_side` / `invalid_take_profit_side` tests.
-- **Still-forming candle mistaken for a closed one.** `fetch_ohlcv` must drop any row whose candle close-time is still in the future relative to "now" — a clock-skew or off-by-one here is the single most common source of lookahead bias. Covered in Task 4's closed-candle-filter test.
-- **Retried identical signal must not double-fire.** If the same `(symbol, direction, candle_ts)` is POSTed twice (agent retry, network retry), the second call must be recognized as the same signal and must not create a second DB row or a second Telegram message. Covered in Task 8's `find_by_candle` test and Task 11's duplicate-POST test.
-- **Missing or wrong auth token must short-circuit before any business logic runs.** `POST /signals` without a valid `Authorization: Bearer <SIGNAL_API_TOKEN>` must return 401 and must not touch the store, validate, or Telegram — including not leaking whether a symbol already has an open signal. Covered in Task 11's auth test.
+- **Claimed RR và RR tính lại không khớp.** Field `rr` trong payload là số agent tự tính — nếu nó lệch khỏi RR tính lại từ `entry`/`stop_loss`/`take_profits` quá một mức sai số cố định, signal phải bị từ chối dù con số agent claim có vẻ ổn. Đã có test ở Task 9 (`rr_mismatch`).
+- **Payload đúng cấu trúc nhưng hình học vô lý không được làm sập server.** Một LONG với `take_profits` thấp hơn `entry`, hoặc `stop_loss` sai phía, phải trả về 422 sạch kèm lý do rõ — không phải 500 do `ZeroDivisionError` hoặc RR âm trôi qua lọt lưới. Đã có test ở Task 9 (`invalid_sl_side` / `invalid_take_profit_side`).
+- **Nến chưa đóng bị nhầm là đã đóng.** `fetch_ohlcv` phải loại bỏ mọi nến có close-time vẫn còn ở tương lai so với "bây giờ" — lệch đồng hồ hay sai lệch 1 đơn vị ở đây là nguồn phổ biến nhất của lookahead bias. Đã có test ở Task 4 (closed-candle-filter).
+- **Signal trùng bị gửi lại không được bắn hai lần.** Nếu cùng `(symbol, direction, candle_ts)` được POST hai lần (agent retry, network retry), lần gọi thứ hai phải được nhận ra là cùng một signal và không được tạo thêm dòng DB hay thêm tin Telegram. Đã có test ở Task 8 (`find_by_candle`) và Task 11 (duplicate-POST).
+- **Token auth thiếu hoặc sai phải chặn ngay trước mọi logic.** `POST /signals` không có `Authorization: Bearer <SIGNAL_API_TOKEN>` hợp lệ phải trả về 401 và không được đụng tới store, validate, hay Telegram — kể cả không để lộ việc một symbol đã có signal đang mở hay chưa. Đã có test ở Task 11 (auth test).
 
 ---
 
-## File Structure
+## Cấu trúc file
 
 ```
-pyproject.toml                       # NEW — uv-managed deps, Python >=3.12 floor
-shared/__init__.py                   # NEW package, shared by toolkit/ and service/
-shared/config.py                     # NEW — AppConfig pydantic models + load_config()
-shared/schemas.py                    # NEW — Direction, SignalPayload (the wire format)
+pyproject.toml                       # MỚI — deps quản lý bằng uv, Python >=3.12
+shared/__init__.py                   # Package MỚI, dùng chung bởi toolkit/ và service/
+shared/config.py                     # MỚI — model pydantic AppConfig + load_config()
+shared/schemas.py                    # MỚI — Direction, SignalPayload (wire format)
 toolkit/indicators.py
 toolkit/binance_client.py
 toolkit/screener.py
@@ -65,30 +65,30 @@ tests/test_telegram.py
 tests/test_app.py
 tests/fixtures/good_signal.json
 tests/fixtures/bad_rr.json
-.claude/skills/trend-pullback/SKILL.md   # NEW stub (full content is Phase 1's job)
-config/config.yaml                   # MODIFY — add screener.ema_fast / screener.ema_slow
+.claude/skills/trend-pullback/SKILL.md   # Stub MỚI (nội dung đầy đủ là việc của Phase 1)
+config/config.yaml                   # SỬA — thêm screener.ema_fast / screener.ema_slow
 ```
 
-**Deviation from the spec's illustrative tree, and why:** the spec's repo layout didn't name a home for the config schema or the signal wire-format, because both `toolkit/` (runs in the agent's future cloud sandbox) and `service/` (runs on the VPS) need the exact same `AppConfig` and `SignalPayload` types, and neither directory should appear to depend on the other's code. A small `shared/` package holds just those two files; nothing else goes in it.
+**Khác với cây thư mục minh hoạ trong spec, và vì sao:** cây thư mục trong spec không chỉ rõ chỗ ở cho config schema hay wire-format của signal, vì cả `toolkit/` (chạy trong sandbox cloud của agent sau này) và `service/` (chạy trên VPS) đều cần đúng cùng một kiểu `AppConfig` và `SignalPayload`, và không directory nào nên có vẻ như phụ thuộc vào code của bên kia. Một package `shared/` nhỏ chỉ chứa 2 file đó; không có gì khác nằm trong nó.
 
 ---
 
-### Task 1: Project scaffolding + shared config loader
+### Task 1: Scaffold project + config loader dùng chung
 
-**Files:**
-- Create: `pyproject.toml`
-- Create: `shared/__init__.py`
-- Create: `shared/config.py`
-- Create: `.claude/skills/trend-pullback/SKILL.md` (stub — Phase 1 writes the real content)
-- Modify: `config/config.yaml` — add `ema_fast: 20` and `ema_slow: 50` under the existing `screener:` block
+**File:**
+- Tạo: `pyproject.toml`
+- Tạo: `shared/__init__.py`
+- Tạo: `shared/config.py`
+- Tạo: `.claude/skills/trend-pullback/SKILL.md` (stub — Phase 1 viết nội dung thật)
+- Sửa: `config/config.yaml` — thêm `ema_fast: 20` và `ema_slow: 50` vào block `screener:` đã có
 - Test: `tests/test_config.py`
 
-**Interfaces:**
-- Produces: `shared.config.AppConfig`, `UniverseConfig`, `TimeframePreset`, `TimeframesConfig`, `MethodConfig`, `ScreenerConfig`, `RiskConfig`, `SignalsConfig`, `NewsConfig`, `AgentConfig`, `ServiceConfig`, `ConfigError`, and `load_config(path: str | Path = "config/config.yaml") -> AppConfig`. Every later task imports `AppConfig` (or one of its sub-models) and `load_config` from `shared.config`.
+**Interface:**
+- Tạo ra: `shared.config.AppConfig`, `UniverseConfig`, `TimeframePreset`, `TimeframesConfig`, `MethodConfig`, `ScreenerConfig`, `RiskConfig`, `SignalsConfig`, `NewsConfig`, `AgentConfig`, `ServiceConfig`, `ConfigError`, và `load_config(path: str | Path = "config/config.yaml") -> AppConfig`. Mọi Task sau import `AppConfig` (hoặc một model con của nó) và `load_config` từ `shared.config`.
 
-- [ ] **Step 1: Scaffold the project**
+- [ ] **Bước 1: Scaffold project**
 
-Create `pyproject.toml`:
+Tạo `pyproject.toml`:
 
 ```toml
 [project]
@@ -116,18 +116,18 @@ dev = [
 ]
 ```
 
-Run `uv sync` to create the `.venv` and install everything.
+Chạy `uv sync` để tạo `.venv` và cài hết.
 
-- [ ] **Step 2: Add the two missing config fields and the skill stub**
+- [ ] **Bước 2: Thêm 2 field config còn thiếu và stub skill**
 
-In `config/config.yaml`, inside the existing `screener:` block, add:
+Trong `config/config.yaml`, bên trong block `screener:` đã có, thêm:
 
 ```yaml
   ema_fast: 20                 # generic HTF/LTF trend gate — NOT the active method's own EMA periods
   ema_slow: 50
 ```
 
-Create `.claude/skills/trend-pullback/SKILL.md`:
+Tạo `.claude/skills/trend-pullback/SKILL.md`:
 
 ```markdown
 ---
@@ -139,7 +139,7 @@ Stub. Phase 1 viết playbook đầy đủ tại đây. File này tồn tại ng
 `load_config()` có thể xác nhận `method.active` trỏ tới một skill thật.
 ```
 
-- [ ] **Step 3: Write the failing test**
+- [ ] **Bước 3: Viết test thất bại**
 
 ```python
 # tests/test_config.py
@@ -172,27 +172,27 @@ def test_missing_skill_file_raises(tmp_path):
         load_config(bad)
 ```
 
-`_BASE_YAML` is a minimal valid YAML string (one of every top-level key the real `config.yaml` has) defined at the top of the test file — build it once, reuse via `.replace()` as above. The missing-skill-file test needs the temp YAML's `method.active` resolved against a real `.claude/skills/` directory, so point its implicit repo-root resolution at the real repo (the test runs from the repo root, so a relative `.claude/skills/<name>/SKILL.md` lookup already works for both the real and the fake config).
+`_BASE_YAML` là một chuỗi YAML hợp lệ tối thiểu (đủ mỗi top-level key mà `config.yaml` thật có), định nghĩa ở đầu file test — viết một lần, dùng lại qua `.replace()` như trên. Test missing-skill-file cần `method.active` trong YAML tạm được resolve đúng một thư mục `.claude/skills/` thật, nên để nó resolve repo-root theo cách ngầm định trùng với repo thật (test chạy từ repo root, nên một lookup tương đối `.claude/skills/<name>/SKILL.md` đã đúng cho cả config thật và config giả).
 
-- [ ] **Step 4: Run test, verify it fails**
+- [ ] **Bước 4: Chạy test, xác nhận nó fail**
 
-Run: `uv run pytest tests/test_config.py -v`
-Expected: FAIL with `ModuleNotFoundError: No module named 'shared'`
+Chạy: `uv run pytest tests/test_config.py -v`
+Kỳ vọng: FAIL với `ModuleNotFoundError: No module named 'shared'`
 
-- [ ] **Step 5: Implement `shared/config.py`**
+- [ ] **Bước 5: Implement `shared/config.py`**
 
-Pydantic models mirroring `config.yaml`'s top-level keys 1:1 (`UniverseConfig`, `TimeframePreset`, `TimeframesConfig{active: str, presets: dict[str, TimeframePreset]}`, `MethodConfig{active: str, max_candidates_per_run: int}`, `ScreenerConfig`, `RiskConfig`, `SignalsConfig`, `NewsConfig`, `AgentConfig`, `ServiceConfig`), composed into `AppConfig`. `ConfigError(Exception)`. `load_config(path)`:
-1. `yaml.safe_load` the file, parse into `AppConfig`.
-2. If `cfg.timeframes.active not in cfg.timeframes.presets` → raise `ConfigError` naming the bad value and listing available presets.
-3. If `cfg.risk.min_rr >= cfg.risk.max_rr` → raise `ConfigError`.
-4. Resolve `Path(path).resolve().parent.parent / ".claude/skills" / cfg.method.active / "SKILL.md"`; if it doesn't exist → raise `ConfigError` naming `cfg.method.active`.
+Model pydantic khớp 1:1 với top-level key của `config.yaml` (`UniverseConfig`, `TimeframePreset`, `TimeframesConfig{active: str, presets: dict[str, TimeframePreset]}`, `MethodConfig{active: str, max_candidates_per_run: int}`, `ScreenerConfig`, `RiskConfig`, `SignalsConfig`, `NewsConfig`, `AgentConfig`, `ServiceConfig`), ghép lại thành `AppConfig`. `ConfigError(Exception)`. `load_config(path)`:
+1. `yaml.safe_load` file, parse vào `AppConfig`.
+2. Nếu `cfg.timeframes.active not in cfg.timeframes.presets` → raise `ConfigError` nêu rõ giá trị sai và liệt kê preset có sẵn.
+3. Nếu `cfg.risk.min_rr >= cfg.risk.max_rr` → raise `ConfigError`.
+4. Resolve `Path(path).resolve().parent.parent / ".claude/skills" / cfg.method.active / "SKILL.md"`; nếu không tồn tại → raise `ConfigError` nêu rõ `cfg.method.active`.
 
-- [ ] **Step 6: Run test, verify it passes**
+- [ ] **Bước 6: Chạy test, xác nhận nó pass**
 
-Run: `uv run pytest tests/test_config.py -v`
-Expected: PASS (4 tests)
+Chạy: `uv run pytest tests/test_config.py -v`
+Kỳ vọng: PASS (4 test)
 
-- [ ] **Step 7: Commit**
+- [ ] **Bước 7: Commit**
 
 ```bash
 git add pyproject.toml shared/ config/config.yaml .claude/skills/trend-pullback/SKILL.md tests/test_config.py
@@ -201,17 +201,17 @@ git commit -m "feat: project scaffolding + config loader with validation"
 
 ---
 
-### Task 2: Shared signal wire schema
+### Task 2: Schema wire-format của signal
 
-**Files:**
-- Create: `shared/schemas.py`
+**File:**
+- Tạo: `shared/schemas.py`
 - Test: `tests/test_schemas.py`
 
-**Interfaces:**
-- Consumes: nothing new (stdlib `enum`, `pydantic`).
-- Produces: `Direction(str, Enum)` with members `LONG`, `SHORT`; `SignalPayload(BaseModel)` with fields `symbol: str`, `direction: Direction`, `entry: float`, `stop_loss: float`, `take_profits: list[float]`, `rr: float`, `confidence: float`, `reasons: list[str]`, `method: str`, `htf: str`, `ltf: str`, `candle_ts: int`. Every later task (toolkit/emit, service/models, service/validate, service/telegram, service/app) imports `Direction` and `SignalPayload` from `shared.schemas`.
+**Interface:**
+- Tiêu thụ: không có gì mới (stdlib `enum`, `pydantic`).
+- Tạo ra: `Direction(str, Enum)` với 2 member `LONG`, `SHORT`; `SignalPayload(BaseModel)` với các field `symbol: str`, `direction: Direction`, `entry: float`, `stop_loss: float`, `take_profits: list[float]`, `rr: float`, `confidence: float`, `reasons: list[str]`, `method: str`, `htf: str`, `ltf: str`, `candle_ts: int`. Mọi Task sau (toolkit/emit, service/models, service/validate, service/telegram, service/app) import `Direction` và `SignalPayload` từ `shared.schemas`.
 
-- [ ] **Step 1: Write the failing test**
+- [ ] **Bước 1: Viết test thất bại**
 
 ```python
 # tests/test_schemas.py
@@ -245,21 +245,21 @@ def test_confidence_out_of_range_rejected():
         SignalPayload(**_valid_kwargs(confidence=1.5))
 ```
 
-- [ ] **Step 2: Run test, verify it fails**
+- [ ] **Bước 2: Chạy test, xác nhận nó fail**
 
-Run: `uv run pytest tests/test_schemas.py -v`
-Expected: FAIL with `ModuleNotFoundError: No module named 'shared.schemas'`
+Chạy: `uv run pytest tests/test_schemas.py -v`
+Kỳ vọng: FAIL với `ModuleNotFoundError: No module named 'shared.schemas'`
 
-- [ ] **Step 3: Implement `shared/schemas.py`**
+- [ ] **Bước 3: Implement `shared/schemas.py`**
 
-`Direction` as described. `SignalPayload` with a `@field_validator("take_profits")` requiring non-empty, and `@field_validator("reasons")` requiring non-empty, and `confidence: float = Field(ge=0.0, le=1.0)`.
+`Direction` như mô tả trên. `SignalPayload` có `@field_validator("take_profits")` yêu cầu không rỗng, và `@field_validator("reasons")` yêu cầu không rỗng, và `confidence: float = Field(ge=0.0, le=1.0)`.
 
-- [ ] **Step 4: Run test, verify it passes**
+- [ ] **Bước 4: Chạy test, xác nhận nó pass**
 
-Run: `uv run pytest tests/test_schemas.py -v`
-Expected: PASS (4 tests)
+Chạy: `uv run pytest tests/test_schemas.py -v`
+Kỳ vọng: PASS (4 test)
 
-- [ ] **Step 5: Commit**
+- [ ] **Bước 5: Commit**
 
 ```bash
 git add shared/schemas.py tests/test_schemas.py
@@ -268,18 +268,18 @@ git commit -m "feat: SignalPayload wire schema"
 
 ---
 
-### Task 3: Indicators
+### Task 3: Indicator
 
-**Files:**
-- Create: `toolkit/__init__.py`
-- Create: `toolkit/indicators.py`
+**File:**
+- Tạo: `toolkit/__init__.py`
+- Tạo: `toolkit/indicators.py`
 - Test: `tests/test_indicators.py`
 
-**Interfaces:**
-- Consumes: nothing new (`pandas`, `numpy`).
-- Produces: `ema(series: pd.Series, period: int) -> pd.Series`, `rsi(series: pd.Series, period: int) -> pd.Series`, `atr(df: pd.DataFrame, period: int) -> pd.Series` (expects columns `high`, `low`, `close`), `swing_highs(series: pd.Series, lookback: int) -> pd.Series[bool]`, `swing_lows(series: pd.Series, lookback: int) -> pd.Series[bool]`. Tasks 5 (screener) and 6 (market snapshot) import all five.
+**Interface:**
+- Tiêu thụ: không có gì mới (`pandas`, `numpy`).
+- Tạo ra: `ema(series: pd.Series, period: int) -> pd.Series`, `rsi(series: pd.Series, period: int) -> pd.Series`, `atr(df: pd.DataFrame, period: int) -> pd.Series` (cần cột `high`, `low`, `close`), `swing_highs(series: pd.Series, lookback: int) -> pd.Series[bool]`, `swing_lows(series: pd.Series, lookback: int) -> pd.Series[bool]`. Task 5 (screener) và Task 6 (market snapshot) import cả 5 hàm này.
 
-- [ ] **Step 1: Write the failing tests**
+- [ ] **Bước 1: Viết test thất bại**
 
 ```python
 # tests/test_indicators.py
@@ -328,21 +328,21 @@ def test_swing_low_detected_at_single_trough():
     assert bool(result.iloc[3]) is True
 ```
 
-- [ ] **Step 2: Run tests, verify they fail**
+- [ ] **Bước 2: Chạy test, xác nhận nó fail**
 
-Run: `uv run pytest tests/test_indicators.py -v`
-Expected: FAIL with `ModuleNotFoundError: No module named 'toolkit'`
+Chạy: `uv run pytest tests/test_indicators.py -v`
+Kỳ vọng: FAIL với `ModuleNotFoundError: No module named 'toolkit'`
 
-- [ ] **Step 3: Implement `toolkit/indicators.py`**
+- [ ] **Bước 3: Implement `toolkit/indicators.py`**
 
-Standard formulas: `ema` via `series.ewm(span=period, adjust=False).mean()`; `rsi` via Wilder smoothing of gains/losses over `period` (guard the zero-average-loss case to yield exactly 100, not a division error); `atr` via Wilder/rolling mean of true range (`max(high-low, abs(high-prev_close), abs(low-prev_close))`); `swing_highs`/`swing_lows` via a rolling-window local-max/local-min check with window `2*lookback+1` centered on each point.
+Công thức chuẩn: `ema` qua `series.ewm(span=period, adjust=False).mean()`; `rsi` qua Wilder smoothing của gain/loss theo `period` (xử lý riêng trường hợp avg-loss bằng 0 để ra đúng 100, không chia-cho-0); `atr` qua Wilder/rolling mean của true range (`max(high-low, abs(high-prev_close), abs(low-prev_close))`); `swing_highs`/`swing_lows` qua kiểm local-max/local-min trên cửa sổ trượt rộng `2*lookback+1` canh giữa mỗi điểm.
 
-- [ ] **Step 4: Run tests, verify they pass**
+- [ ] **Bước 4: Chạy test, xác nhận nó pass**
 
-Run: `uv run pytest tests/test_indicators.py -v`
-Expected: PASS (7 tests)
+Chạy: `uv run pytest tests/test_indicators.py -v`
+Kỳ vọng: PASS (7 test)
 
-- [ ] **Step 5: Commit**
+- [ ] **Bước 5: Commit**
 
 ```bash
 git add toolkit/__init__.py toolkit/indicators.py tests/test_indicators.py
@@ -351,17 +351,17 @@ git commit -m "feat: self-implemented EMA/RSI/ATR/swing indicators"
 
 ---
 
-### Task 4: Binance public data client
+### Task 4: Client dữ liệu public của Binance
 
-**Files:**
-- Create: `toolkit/binance_client.py`
+**File:**
+- Tạo: `toolkit/binance_client.py`
 - Test: `tests/test_binance_client.py`
 
-**Interfaces:**
-- Consumes: nothing new (`ccxt`, `pandas`, `datetime`).
-- Produces: `fetch_ohlcv(exchange, symbol: str, timeframe: str, limit: int, now: datetime | None = None) -> pd.DataFrame` with columns `timestamp, open, high, low, close, volume` (UTC, only closed candles); `fetch_top_symbols(exchange, universe_cfg: UniverseConfig) -> list[str]`; `make_exchange() -> ccxt.binanceusdm` (thin factory, no keys, used only by CLI entrypoints — not unit tested). Tasks 5, 6, and 12 import `fetch_ohlcv` and `fetch_top_symbols`; both take an `exchange` object so tests never hit the network.
+**Interface:**
+- Tiêu thụ: không có gì mới (`ccxt`, `pandas`, `datetime`).
+- Tạo ra: `fetch_ohlcv(exchange, symbol: str, timeframe: str, limit: int, now: datetime | None = None) -> pd.DataFrame` với cột `timestamp, open, high, low, close, volume` (UTC, chỉ nến đã đóng); `fetch_top_symbols(exchange, universe_cfg: UniverseConfig) -> list[str]`; `make_exchange() -> ccxt.binanceusdm` (factory mỏng, không key, chỉ dùng trong CLI entrypoint — không có unit test). Task 5, 6, và 12 import `fetch_ohlcv` và `fetch_top_symbols`; cả hai nhận một object `exchange` để test không bao giờ đụng network.
 
-- [ ] **Step 1: Write the failing tests**
+- [ ] **Bước 1: Viết test thất bại**
 
 ```python
 # tests/test_binance_client.py
@@ -416,21 +416,21 @@ def test_fetch_top_symbols_always_includes_include_list():
     assert "XRP/USDT:USDT" in result
 ```
 
-- [ ] **Step 2: Run tests, verify they fail**
+- [ ] **Bước 2: Chạy test, xác nhận nó fail**
 
-Run: `uv run pytest tests/test_binance_client.py -v`
-Expected: FAIL with `ModuleNotFoundError: No module named 'toolkit.binance_client'`
+Chạy: `uv run pytest tests/test_binance_client.py -v`
+Kỳ vọng: FAIL với `ModuleNotFoundError: No module named 'toolkit.binance_client'`
 
-- [ ] **Step 3: Implement `toolkit/binance_client.py`**
+- [ ] **Bước 3: Implement `toolkit/binance_client.py`**
 
-`fetch_ohlcv`: call `exchange.fetch_ohlcv(symbol, timeframe, limit=limit)`, build the DataFrame, compute each row's close-time as `open_time + _timeframe_to_ms(timeframe)`, drop any row whose close-time exceeds `(now or datetime.now(timezone.utc))`. `_timeframe_to_ms` supports `"5m","15m","1h","4h","1d"` (the four units this project's presets use). `fetch_top_symbols`: call `exchange.fetch_tickers()`, keep symbols ending in `/{quote}:{quote}`, drop anything in `exclude`, drop anything with `quoteVolume < min_quote_volume_24h`, sort remaining by `quoteVolume` descending, take `limit`, then union with `include` (minus `exclude`), preserving the volume-sorted order with `include` entries appended if not already present.
+`fetch_ohlcv`: gọi `exchange.fetch_ohlcv(symbol, timeframe, limit=limit)`, dựng DataFrame, tính close-time mỗi dòng bằng `open_time + _timeframe_to_ms(timeframe)`, loại mọi dòng có close-time vượt `(now hoặc datetime.now(timezone.utc))`. `_timeframe_to_ms` hỗ trợ `"5m","15m","1h","4h","1d"` (4 đơn vị mà preset của dự án này dùng). `fetch_top_symbols`: gọi `exchange.fetch_tickers()`, giữ symbol kết thúc bằng `/{quote}:{quote}`, loại mọi symbol trong `exclude`, loại mọi symbol có `quoteVolume < min_quote_volume_24h`, sort phần còn lại theo `quoteVolume` giảm dần, lấy `limit`, rồi hợp với `include` (trừ `exclude`), giữ thứ tự theo volume và thêm các entry trong `include` nếu chưa có.
 
-- [ ] **Step 4: Run tests, verify they pass**
+- [ ] **Bước 4: Chạy test, xác nhận nó pass**
 
-Run: `uv run pytest tests/test_binance_client.py -v`
-Expected: PASS (3 tests)
+Chạy: `uv run pytest tests/test_binance_client.py -v`
+Kỳ vọng: PASS (3 test)
 
-- [ ] **Step 5: Commit**
+- [ ] **Bước 5: Commit**
 
 ```bash
 git add toolkit/binance_client.py tests/test_binance_client.py
@@ -439,17 +439,17 @@ git commit -m "feat: Binance public OHLCV + top-volume universe, closed-candle f
 
 ---
 
-### Task 5: Deterministic screener
+### Task 5: Screener deterministic
 
-**Files:**
-- Create: `toolkit/screener.py`
+**File:**
+- Tạo: `toolkit/screener.py`
 - Test: `tests/test_screener.py`
 
-**Interfaces:**
-- Consumes: `toolkit.indicators.{ema, atr}` (Task 3); `shared.config.ScreenerConfig` (Task 1).
-- Produces: `Candidate` (frozen dataclass: `symbol: str, direction_bias: Direction, atr_pct: float, distance_to_ema_atr: float`); `screen_symbol(symbol: str, htf_df: pd.DataFrame, ltf_df: pd.DataFrame, screener_cfg: ScreenerConfig, atr_period: int) -> Candidate | None`. Task 12's end-to-end CLI check (`python -m toolkit.screener`) and later phases' agent playbook call this per-symbol over the universe from Task 4.
+**Interface:**
+- Tiêu thụ: `toolkit.indicators.{ema, atr}` (Task 3); `shared.config.ScreenerConfig` (Task 1).
+- Tạo ra: `Candidate` (dataclass frozen: `symbol: str, direction_bias: Direction, atr_pct: float, distance_to_ema_atr: float`); `screen_symbol(symbol: str, htf_df: pd.DataFrame, ltf_df: pd.DataFrame, screener_cfg: ScreenerConfig, atr_period: int) -> Candidate | None`. CLI end-to-end của Task 12 (`python -m toolkit.screener`) và playbook agent ở phase sau gọi hàm này cho từng symbol trong universe lấy từ Task 4.
 
-- [ ] **Step 1: Write the failing tests**
+- [ ] **Bước 1: Viết test thất bại**
 
 ```python
 # tests/test_screener.py
@@ -497,23 +497,23 @@ def test_extreme_volatility_rejected():
     assert result is None
 ```
 
-- [ ] **Step 2: Run tests, verify they fail**
+- [ ] **Bước 2: Chạy test, xác nhận nó fail**
 
-Run: `uv run pytest tests/test_screener.py -v`
-Expected: FAIL with `ModuleNotFoundError: No module named 'toolkit.screener'`
+Chạy: `uv run pytest tests/test_screener.py -v`
+Kỳ vọng: FAIL với `ModuleNotFoundError: No module named 'toolkit.screener'`
 
-- [ ] **Step 3: Implement `toolkit/screener.py`**
+- [ ] **Bước 3: Implement `toolkit/screener.py`**
 
-On `htf_df["close"]` compute `ema_fast = ema(close, screener_cfg.ema_fast)`, `ema_slow = ema(close, screener_cfg.ema_slow)`; bias is `LONG` if `close.iloc[-1] > ema_fast.iloc[-1] > ema_slow.iloc[-1]`, `SHORT` if the reverse ordering holds, else (if `require_htf_trend`) return `None`. On `ltf_df` compute `atr_pct = atr(ltf_df, atr_period).iloc[-1] / ltf_df["close"].iloc[-1] * 100`; reject (`None`) if outside `[min_atr_pct, max_atr_pct]`. Compute `distance_to_ema_atr = abs(ltf_df["close"].iloc[-1] - ema(ltf_df["close"], screener_cfg.ema_fast).iloc[-1]) / atr(ltf_df, atr_period).iloc[-1]`; reject if it exceeds `max_distance_to_ema_atr`. Otherwise return a `Candidate`.
+Trên `htf_df["close"]` tính `ema_fast = ema(close, screener_cfg.ema_fast)`, `ema_slow = ema(close, screener_cfg.ema_slow)`; bias là `LONG` nếu `close.iloc[-1] > ema_fast.iloc[-1] > ema_slow.iloc[-1]`, `SHORT` nếu thứ tự ngược lại, ngược lại (nếu `require_htf_trend`) trả về `None`. Trên `ltf_df` tính `atr_pct = atr(ltf_df, atr_period).iloc[-1] / ltf_df["close"].iloc[-1] * 100`; loại (`None`) nếu nằm ngoài `[min_atr_pct, max_atr_pct]`. Tính `distance_to_ema_atr = abs(ltf_df["close"].iloc[-1] - ema(ltf_df["close"], screener_cfg.ema_fast).iloc[-1]) / atr(ltf_df, atr_period).iloc[-1]`; loại nếu vượt `max_distance_to_ema_atr`. Nếu không thì trả về một `Candidate`.
 
-- [ ] **Step 4: Run tests, verify they pass**
+- [ ] **Bước 4: Chạy test, xác nhận nó pass**
 
-Run: `uv run pytest tests/test_screener.py -v`
-Expected: PASS (3 tests)
+Chạy: `uv run pytest tests/test_screener.py -v`
+Kỳ vọng: PASS (3 test)
 
-- [ ] **Step 5: Add the CLI entrypoint and commit**
+- [ ] **Bước 5: Thêm CLI entrypoint và commit**
 
-Add a `if __name__ == "__main__":` block (or `toolkit/__main__.py`-style dispatch — the implementer's choice) so `python -m toolkit.screener` loads `AppConfig`, resolves the universe via `fetch_top_symbols` + `fetch_ohlcv` (Task 4), runs `screen_symbol` per symbol, and prints the resulting candidates as a JSON array to stdout. Not unit tested (it's network-calling glue); Task 12 exercises it manually.
+Thêm một block `if __name__ == "__main__":` (hoặc dispatch kiểu `toolkit/__main__.py` — tùy người triển khai chọn) để `python -m toolkit.screener` load `AppConfig`, resolve universe qua `fetch_top_symbols` + `fetch_ohlcv` (Task 4), chạy `screen_symbol` cho từng symbol, và in các candidate ra stdout dạng JSON array. Không có unit test (đây là glue gọi network); Task 12 chạy thử bằng tay.
 
 ```bash
 git add toolkit/screener.py tests/test_screener.py
@@ -524,15 +524,15 @@ git commit -m "feat: deterministic method-agnostic screener"
 
 ### Task 6: Market snapshot
 
-**Files:**
-- Create: `toolkit/market.py`
+**File:**
+- Tạo: `toolkit/market.py`
 - Test: `tests/test_market.py`
 
-**Interfaces:**
-- Consumes: `toolkit.indicators.{ema, atr, rsi, swing_highs, swing_lows}` (Task 3); `toolkit.binance_client.fetch_ohlcv` (Task 4); `shared.config.AppConfig` (Task 1).
-- Produces: `build_snapshot(exchange, symbol: str, cfg: AppConfig, now: datetime | None = None) -> dict`. Later phases' agent playbook calls this (via the `python -m toolkit.market snapshot <symbol>` CLI) to get the JSON fact bundle it reasons over.
+**Interface:**
+- Tiêu thụ: `toolkit.indicators.{ema, atr, rsi, swing_highs, swing_lows}` (Task 3); `toolkit.binance_client.fetch_ohlcv` (Task 4); `shared.config.AppConfig` (Task 1).
+- Tạo ra: `build_snapshot(exchange, symbol: str, cfg: AppConfig, now: datetime | None = None) -> dict`. Playbook agent ở phase sau gọi hàm này (qua CLI `python -m toolkit.market snapshot <symbol>`) để lấy bó fact JSON mà nó dựa vào để suy luận.
 
-- [ ] **Step 1: Write the failing test**
+- [ ] **Bước 1: Viết test thất bại**
 
 ```python
 # tests/test_market.py
@@ -572,23 +572,23 @@ def test_snapshot_has_expected_shape():
     assert snap["orderbook"]["best_ask"] == 50010.0
 ```
 
-- [ ] **Step 2: Run test, verify it fails**
+- [ ] **Bước 2: Chạy test, xác nhận nó fail**
 
-Run: `uv run pytest tests/test_market.py -v`
-Expected: FAIL with `ModuleNotFoundError: No module named 'toolkit.market'`
+Chạy: `uv run pytest tests/test_market.py -v`
+Kỳ vọng: FAIL với `ModuleNotFoundError: No module named 'toolkit.market'`
 
-- [ ] **Step 3: Implement `toolkit/market.py`**
+- [ ] **Bước 3: Implement `toolkit/market.py`**
 
-For each of `htf`/`ltf` (periods and bar counts from `cfg.timeframes.presets[cfg.timeframes.active]`), call `fetch_ohlcv(exchange, symbol, timeframe, bars, now=now)`, then compute latest `ema_fast`/`ema_slow` (reuse `cfg.screener.ema_fast`/`ema_slow`), `atr` (period `cfg.risk.atr_period`), `rsi` (period 14), and the nearest swing high/low below/above the last close (via `swing_highs`/`swing_lows`). Call `exchange.fetch_funding_rate(symbol)["fundingRate"]` and `exchange.fetch_order_book(symbol, limit=5)` for `best_bid`/`best_ask` (first bid/ask level). Assemble into the dict shape the test asserts.
+Với mỗi khung `htf`/`ltf` (chu kỳ và số nến lấy từ `cfg.timeframes.presets[cfg.timeframes.active]`), gọi `fetch_ohlcv(exchange, symbol, timeframe, bars, now=now)`, rồi tính `ema_fast`/`ema_slow` mới nhất (dùng lại `cfg.screener.ema_fast`/`ema_slow`), `atr` (chu kỳ `cfg.risk.atr_period`), `rsi` (chu kỳ 14), và swing high/low gần nhất dưới/trên giá đóng cuối (qua `swing_highs`/`swing_lows`). Gọi `exchange.fetch_funding_rate(symbol)["fundingRate"]` và `exchange.fetch_order_book(symbol, limit=5)` để lấy `best_bid`/`best_ask` (mức đầu tiên của bid/ask). Ghép lại thành dict đúng hình dạng mà test assert.
 
-- [ ] **Step 4: Run test, verify it passes**
+- [ ] **Bước 4: Chạy test, xác nhận nó pass**
 
-Run: `uv run pytest tests/test_market.py -v`
-Expected: PASS
+Chạy: `uv run pytest tests/test_market.py -v`
+Kỳ vọng: PASS
 
-- [ ] **Step 5: Add CLI entrypoint and commit**
+- [ ] **Bước 5: Thêm CLI entrypoint và commit**
 
-`python -m toolkit.market snapshot <symbol>` → `make_exchange()` + `load_config()` + `build_snapshot(...)`, `json.dumps(..., indent=2)` to stdout.
+`python -m toolkit.market snapshot <symbol>` → `make_exchange()` + `load_config()` + `build_snapshot(...)`, `json.dumps(..., indent=2)` ra stdout.
 
 ```bash
 git add toolkit/market.py tests/test_market.py
@@ -599,15 +599,15 @@ git commit -m "feat: market snapshot (candles, indicators, S/R, funding, orderbo
 
 ### Task 7: Emit
 
-**Files:**
-- Create: `toolkit/emit.py`
+**File:**
+- Tạo: `toolkit/emit.py`
 - Test: `tests/test_emit.py`
 
-**Interfaces:**
-- Consumes: `shared.schemas.SignalPayload` (Task 2).
-- Produces: `EmitResult` (dataclass: `accepted: bool, status_code: int, body: dict`); `emit_signal(base_url: str, token: str, payload: SignalPayload, client: httpx.Client | None = None) -> EmitResult`. Later phases' agent playbook step 6 calls this via the `python -m toolkit.emit <file>` CLI.
+**Interface:**
+- Tiêu thụ: `shared.schemas.SignalPayload` (Task 2).
+- Tạo ra: `EmitResult` (dataclass: `accepted: bool, status_code: int, body: dict`); `emit_signal(base_url: str, token: str, payload: SignalPayload, client: httpx.Client | None = None) -> EmitResult`. Bước 6 của playbook agent ở phase sau gọi hàm này qua CLI `python -m toolkit.emit <file>`.
 
-- [ ] **Step 1: Write the failing tests**
+- [ ] **Bước 1: Viết test thất bại**
 
 ```python
 # tests/test_emit.py
@@ -646,23 +646,23 @@ def test_emit_rejected_signal():
     assert "rr_below_min" in result.body["errors"]
 ```
 
-- [ ] **Step 2: Run tests, verify they fail**
+- [ ] **Bước 2: Chạy test, xác nhận nó fail**
 
-Run: `uv run pytest tests/test_emit.py -v`
-Expected: FAIL with `ModuleNotFoundError: No module named 'toolkit.emit'`
+Chạy: `uv run pytest tests/test_emit.py -v`
+Kỳ vọng: FAIL với `ModuleNotFoundError: No module named 'toolkit.emit'`
 
-- [ ] **Step 3: Implement `toolkit/emit.py`**
+- [ ] **Bước 3: Implement `toolkit/emit.py`**
 
-`emit_signal` posts `payload.model_dump(mode="json")` to `f"{base_url}/signals"` with header `Authorization: Bearer {token}`, using `client or httpx.Client()`; returns `EmitResult(accepted=response.status_code < 400, status_code=response.status_code, body=response.json())`.
+`emit_signal` POST `payload.model_dump(mode="json")` tới `f"{base_url}/signals"` với header `Authorization: Bearer {token}`, dùng `client or httpx.Client()`; trả về `EmitResult(accepted=response.status_code < 400, status_code=response.status_code, body=response.json())`.
 
-- [ ] **Step 4: Run tests, verify they pass**
+- [ ] **Bước 4: Chạy test, xác nhận nó pass**
 
-Run: `uv run pytest tests/test_emit.py -v`
-Expected: PASS (2 tests)
+Chạy: `uv run pytest tests/test_emit.py -v`
+Kỳ vọng: PASS (2 test)
 
-- [ ] **Step 5: Add CLI entrypoint and commit**
+- [ ] **Bước 5: Thêm CLI entrypoint và commit**
 
-`python -m toolkit.emit <path-to-json-file>` reads the file, validates into `SignalPayload`, loads `base_url`/token from `AppConfig`/env, calls `emit_signal`, prints `result.body` as JSON, exits `0` if accepted else `1`.
+`python -m toolkit.emit <đường-dẫn-file-json>` đọc file, validate vào `SignalPayload`, load `base_url`/token từ `AppConfig`/env, gọi `emit_signal`, in `result.body` ra JSON, exit `0` nếu accepted, `1` nếu không.
 
 ```bash
 git add toolkit/emit.py tests/test_emit.py
@@ -671,19 +671,19 @@ git commit -m "feat: emit signal payload to the service over HTTP"
 
 ---
 
-### Task 8: DB models + store
+### Task 8: Model DB + store
 
-**Files:**
-- Create: `service/__init__.py`
-- Create: `service/models.py`
-- Create: `service/store.py`
+**File:**
+- Tạo: `service/__init__.py`
+- Tạo: `service/models.py`
+- Tạo: `service/store.py`
 - Test: `tests/test_store.py`
 
-**Interfaces:**
-- Consumes: `shared.schemas.{Direction, SignalPayload}` (Task 2).
-- Produces: `service.models.SignalRecord` (SQLAlchemy ORM model: `id, symbol, direction, entry, stop_loss, take_profits (JSON), rr, confidence, reasons (JSON), method, htf, ltf, candle_ts, status, created_at`); `OpenSignalInfo` (frozen dataclass: `symbol: str, direction: Direction, opened_at: datetime`); `service.store.SignalStore(database_url: str)` with methods `save(payload: SignalPayload) -> SignalRecord`, `list_open(symbol: str | None = None) -> list[SignalRecord]`, `list_open_info() -> list[OpenSignalInfo]`, `find_by_candle(symbol: str, direction: Direction, candle_ts: int) -> SignalRecord | None`, `count_active() -> int`. Task 9 (`validate.py`) consumes `OpenSignalInfo` and `count_active`/`list_open_info`; Task 11 (`app.py`) consumes the whole `SignalStore`.
+**Interface:**
+- Tiêu thụ: `shared.schemas.{Direction, SignalPayload}` (Task 2).
+- Tạo ra: `service.models.SignalRecord` (model ORM SQLAlchemy: `id, symbol, direction, entry, stop_loss, take_profits (JSON), rr, confidence, reasons (JSON), method, htf, ltf, candle_ts, status, created_at`); `OpenSignalInfo` (dataclass frozen: `symbol: str, direction: Direction, opened_at: datetime`); `service.store.SignalStore(database_url: str)` với các method `save(payload: SignalPayload) -> SignalRecord`, `list_open(symbol: str | None = None) -> list[SignalRecord]`, `list_open_info() -> list[OpenSignalInfo]`, `find_by_candle(symbol: str, direction: Direction, candle_ts: int) -> SignalRecord | None`, `count_active() -> int`. Task 9 (`validate.py`) tiêu thụ `OpenSignalInfo` và `count_active`/`list_open_info`; Task 11 (`app.py`) tiêu thụ toàn bộ `SignalStore`.
 
-- [ ] **Step 1: Write the failing tests**
+- [ ] **Bước 1: Viết test thất bại**
 
 ```python
 # tests/test_store.py
@@ -728,21 +728,21 @@ def test_count_active_counts_saved_signals(store):
     assert store.count_active() == 2
 ```
 
-- [ ] **Step 2: Run tests, verify they fail**
+- [ ] **Bước 2: Chạy test, xác nhận nó fail**
 
-Run: `uv run pytest tests/test_store.py -v`
-Expected: FAIL with `ModuleNotFoundError: No module named 'service'`
+Chạy: `uv run pytest tests/test_store.py -v`
+Kỳ vọng: FAIL với `ModuleNotFoundError: No module named 'service'`
 
-- [ ] **Step 3: Implement `service/models.py` and `service/store.py`**
+- [ ] **Bước 3: Implement `service/models.py` và `service/store.py`**
 
-`models.py`: SQLAlchemy `declarative_base()`, `SignalRecord` table with `take_profits` and `reasons` as `JSON` columns, `status` defaulting to `"ACTIVE"`, `created_at` defaulting to `datetime.now(timezone.utc)`. `store.py`: `SignalStore.__init__` creates the engine (`create_engine(database_url)`) and calls `Base.metadata.create_all`; each method opens a short-lived session.
+`models.py`: SQLAlchemy `declarative_base()`, table `SignalRecord` với `take_profits` và `reasons` là cột `JSON`, `status` mặc định `"ACTIVE"`, `created_at` mặc định `datetime.now(timezone.utc)`. `store.py`: `SignalStore.__init__` tạo engine (`create_engine(database_url)`) và gọi `Base.metadata.create_all`; mỗi method mở một session ngắn.
 
-- [ ] **Step 4: Run tests, verify they pass**
+- [ ] **Bước 4: Chạy test, xác nhận nó pass**
 
-Run: `uv run pytest tests/test_store.py -v`
-Expected: PASS (4 tests)
+Chạy: `uv run pytest tests/test_store.py -v`
+Kỳ vọng: PASS (4 test)
 
-- [ ] **Step 5: Commit**
+- [ ] **Bước 5: Commit**
 
 ```bash
 git add service/__init__.py service/models.py service/store.py tests/test_store.py
@@ -751,21 +751,21 @@ git commit -m "feat: SignalRecord model + SignalStore (save, list, idempotency l
 
 ---
 
-### Task 9: Validation guardrail
+### Task 9: Guardrail validate
 
-**Files:**
-- Create: `service/validate.py`
+**File:**
+- Tạo: `service/validate.py`
 - Test: `tests/test_validate.py`
 
-**Interfaces:**
-- Consumes: `shared.schemas.{Direction, SignalPayload}` (Task 2); `shared.config.{RiskConfig, SignalsConfig}` (Task 1); `service.store.OpenSignalInfo` (Task 8).
-- Produces: `ValidationResult` (dataclass: `accepted: bool, errors: list[str], recomputed_rr: float | None = None`); `validate_signal(payload: SignalPayload, risk_cfg: RiskConfig, signals_cfg: SignalsConfig, live_price: float, open_signals: list[OpenSignalInfo], now: datetime | None = None) -> ValidationResult`. Task 11 (`app.py`) calls this before every store/Telegram action.
+**Interface:**
+- Tiêu thụ: `shared.schemas.{Direction, SignalPayload}` (Task 2); `shared.config.{RiskConfig, SignalsConfig}` (Task 1); `service.store.OpenSignalInfo` (Task 8).
+- Tạo ra: `ValidationResult` (dataclass: `accepted: bool, errors: list[str], recomputed_rr: float | None = None`); `validate_signal(payload: SignalPayload, risk_cfg: RiskConfig, signals_cfg: SignalsConfig, live_price: float, open_signals: list[OpenSignalInfo], now: datetime | None = None) -> ValidationResult`. Task 11 (`app.py`) gọi hàm này trước mọi hành động lưu/Telegram.
 
-Error strings this task defines and that Task 11's tests assert on verbatim: `"invalid_sl_side"`, `"invalid_take_profit_side"`, `"rr_below_min"`, `"rr_above_max"`, `"rr_mismatch"`, `"price_drift_exceeded"`, `"duplicate_recent_signal"`, `"max_active_per_symbol_exceeded"`, `"max_active_total_exceeded"`.
+Các chuỗi lỗi Task này định nghĩa và test của Task 11 assert đúng nguyên văn: `"invalid_sl_side"`, `"invalid_take_profit_side"`, `"rr_below_min"`, `"rr_above_max"`, `"rr_mismatch"`, `"price_drift_exceeded"`, `"duplicate_recent_signal"`, `"max_active_per_symbol_exceeded"`, `"max_active_total_exceeded"`.
 
-This task pins one tolerance value the spec leaves open: `RR_CLAIM_TOLERANCE = 0.10` (10% relative tolerance between the payload's claimed `rr` and the RR recomputed from `entry`/`stop_loss`/`take_profits`).
+Task này chốt một giá trị sai số mà spec để mở: `RR_CLAIM_TOLERANCE = 0.10` (sai số tương đối 10% giữa `rr` agent claim và RR tính lại từ `entry`/`stop_loss`/`take_profits`).
 
-- [ ] **Step 1: Write the failing tests**
+- [ ] **Bước 1: Viết test thất bại**
 
 ```python
 # tests/test_validate.py
@@ -845,33 +845,33 @@ def test_max_active_total_exceeded_rejected():
     assert "max_active_total_exceeded" in result.errors
 ```
 
-- [ ] **Step 2: Run tests, verify they fail**
+- [ ] **Bước 2: Chạy test, xác nhận nó fail**
 
-Run: `uv run pytest tests/test_validate.py -v`
-Expected: FAIL with `ModuleNotFoundError: No module named 'service.validate'`
+Chạy: `uv run pytest tests/test_validate.py -v`
+Kỳ vọng: FAIL với `ModuleNotFoundError: No module named 'service.validate'`
 
-- [ ] **Step 3: Implement `service/validate.py`**
+- [ ] **Bước 3: Implement `service/validate.py`**
 
-Order of checks (short-circuit on the first structural failure so later checks never divide by zero):
-1. SL side: for `LONG`, require `stop_loss < entry`; for `SHORT`, require `stop_loss > entry`. Fail → `"invalid_sl_side"`, stop here.
-2. TP side: for `LONG`, require every `take_profits[i] > entry`; for `SHORT`, require every `take_profits[i] < entry`. Fail → `"invalid_take_profit_side"`, stop here.
-3. Recompute RR: `risk = abs(entry - stop_loss)`; `reward = abs(take_profits[-1] - entry)`; `recomputed_rr = reward / risk`.
-4. If `abs(recomputed_rr - payload.rr) / recomputed_rr > RR_CLAIM_TOLERANCE` → add `"rr_mismatch"`.
-5. If `recomputed_rr < risk_cfg.min_rr` → add `"rr_below_min"`.
-6. If `recomputed_rr > risk_cfg.max_rr` → add `"rr_above_max"`.
-7. Price drift: `abs(entry - live_price) / live_price * 100 > risk_cfg.max_price_drift_pct` → add `"price_drift_exceeded"`.
-8. Dedupe: any `open_signals` entry with same `symbol` + `direction` and `(now - opened_at) < timedelta(hours=signals_cfg.dedupe_hours)` → add `"duplicate_recent_signal"`.
-9. `len([s for s in open_signals if s.symbol == payload.symbol]) >= signals_cfg.max_active_per_symbol` → add `"max_active_per_symbol_exceeded"`.
-10. `len(open_signals) >= signals_cfg.max_active_total` → add `"max_active_total_exceeded"`.
+Thứ tự check (short-circuit ngay khi gặp lỗi cấu trúc đầu tiên, để các check sau không bao giờ chia cho 0):
+1. Phía SL: với `LONG`, cần `stop_loss < entry`; với `SHORT`, cần `stop_loss > entry`. Fail → `"invalid_sl_side"`, dừng tại đây.
+2. Phía TP: với `LONG`, cần mọi `take_profits[i] > entry`; với `SHORT`, cần mọi `take_profits[i] < entry`. Fail → `"invalid_take_profit_side"`, dừng tại đây.
+3. Tính lại RR: `risk = abs(entry - stop_loss)`; `reward = abs(take_profits[-1] - entry)`; `recomputed_rr = reward / risk`.
+4. Nếu `abs(recomputed_rr - payload.rr) / recomputed_rr > RR_CLAIM_TOLERANCE` → thêm `"rr_mismatch"`.
+5. Nếu `recomputed_rr < risk_cfg.min_rr` → thêm `"rr_below_min"`.
+6. Nếu `recomputed_rr > risk_cfg.max_rr` → thêm `"rr_above_max"`.
+7. Độ trôi giá: `abs(entry - live_price) / live_price * 100 > risk_cfg.max_price_drift_pct` → thêm `"price_drift_exceeded"`.
+8. Dedupe: nếu có entry nào trong `open_signals` cùng `symbol` + `direction` và `(now - opened_at) < timedelta(hours=signals_cfg.dedupe_hours)` → thêm `"duplicate_recent_signal"`.
+9. `len([s for s in open_signals if s.symbol == payload.symbol]) >= signals_cfg.max_active_per_symbol` → thêm `"max_active_per_symbol_exceeded"`.
+10. `len(open_signals) >= signals_cfg.max_active_total` → thêm `"max_active_total_exceeded"`.
 
-Return `ValidationResult(accepted=not errors, errors=errors, recomputed_rr=recomputed_rr if risk > 0 else None)`.
+Trả về `ValidationResult(accepted=not errors, errors=errors, recomputed_rr=recomputed_rr if risk > 0 else None)`.
 
-- [ ] **Step 4: Run tests, verify they pass**
+- [ ] **Bước 4: Chạy test, xác nhận nó pass**
 
-Run: `uv run pytest tests/test_validate.py -v`
-Expected: PASS (8 tests)
+Chạy: `uv run pytest tests/test_validate.py -v`
+Kỳ vọng: PASS (8 test)
 
-- [ ] **Step 5: Commit**
+- [ ] **Bước 5: Commit**
 
 ```bash
 git add service/validate.py tests/test_validate.py
@@ -880,17 +880,17 @@ git commit -m "feat: server-side signal guardrail (RR, SL side, drift, dedupe, c
 
 ---
 
-### Task 10: Telegram notifier
+### Task 10: Notifier Telegram
 
-**Files:**
-- Create: `service/telegram.py`
+**File:**
+- Tạo: `service/telegram.py`
 - Test: `tests/test_telegram.py`
 
-**Interfaces:**
-- Consumes: `shared.schemas.SignalPayload` (Task 2).
-- Produces: `format_signal_message(payload: SignalPayload) -> str`; `send_telegram_message(text: str, bot_token: str, chat_id: str, client: httpx.Client | None = None) -> bool`. Task 11 (`app.py`) calls both, only after `validate_signal` accepts.
+**Interface:**
+- Tiêu thụ: `shared.schemas.SignalPayload` (Task 2).
+- Tạo ra: `format_signal_message(payload: SignalPayload) -> str`; `send_telegram_message(text: str, bot_token: str, chat_id: str, client: httpx.Client | None = None) -> bool`. Task 11 (`app.py`) gọi cả hai, chỉ sau khi `validate_signal` đã accept.
 
-- [ ] **Step 1: Write the failing tests**
+- [ ] **Bước 1: Viết test thất bại**
 
 ```python
 # tests/test_telegram.py
@@ -927,21 +927,21 @@ def test_send_returns_false_on_failure_without_raising():
     assert send_telegram_message("hello", "token123", "chat1") is False
 ```
 
-- [ ] **Step 2: Run tests, verify they fail**
+- [ ] **Bước 2: Chạy test, xác nhận nó fail**
 
-Run: `uv run pytest tests/test_telegram.py -v`
-Expected: FAIL with `ModuleNotFoundError: No module named 'service.telegram'`
+Chạy: `uv run pytest tests/test_telegram.py -v`
+Kỳ vọng: FAIL với `ModuleNotFoundError: No module named 'service.telegram'`
 
-- [ ] **Step 3: Implement `service/telegram.py`**
+- [ ] **Bước 3: Implement `service/telegram.py`**
 
-`format_signal_message`: a multi-line string with symbol, direction, entry, stop_loss, each take-profit, rr, method, and a bulleted `reasons` list. `send_telegram_message`: POST to `f"https://api.telegram.org/bot{bot_token}/sendMessage"` with `{"chat_id": chat_id, "text": text}`; return `True` if `response.status_code == 200`, else log the error (via `loguru`) and return `False` — never raise.
+`format_signal_message`: một chuỗi nhiều dòng gồm symbol, direction, entry, stop_loss, từng take-profit, rr, method, và một list `reasons` dạng bullet. `send_telegram_message`: POST tới `f"https://api.telegram.org/bot{bot_token}/sendMessage"` với `{"chat_id": chat_id, "text": text}`; trả `True` nếu `response.status_code == 200`, nếu không thì log lỗi (qua `loguru`) và trả `False` — không bao giờ raise.
 
-- [ ] **Step 4: Run tests, verify they pass**
+- [ ] **Bước 4: Chạy test, xác nhận nó pass**
 
-Run: `uv run pytest tests/test_telegram.py -v`
-Expected: PASS (3 tests)
+Chạy: `uv run pytest tests/test_telegram.py -v`
+Kỳ vọng: PASS (3 test)
 
-- [ ] **Step 5: Commit**
+- [ ] **Bước 5: Commit**
 
 ```bash
 git add service/telegram.py tests/test_telegram.py
@@ -950,17 +950,17 @@ git commit -m "feat: Telegram signal formatting + sender"
 
 ---
 
-### Task 11: FastAPI service
+### Task 11: Service FastAPI
 
-**Files:**
-- Create: `service/app.py`
+**File:**
+- Tạo: `service/app.py`
 - Test: `tests/test_app.py`
 
-**Interfaces:**
-- Consumes: `shared.schemas.SignalPayload` (Task 2); `shared.config.load_config` (Task 1); `service.store.SignalStore` (Task 8); `service.validate.validate_signal` (Task 9); `service.telegram.{format_signal_message, send_telegram_message}` (Task 10).
-- Produces: FastAPI `app` with `GET /health`, `POST /signals`, `GET /signals`. Dependency-overridable factories `get_store()`, `get_live_price(symbol: str) -> float`, `get_telegram_client()` so tests never hit the network. Task 12's Docker smoke test exercises this over real HTTP.
+**Interface:**
+- Tiêu thụ: `shared.schemas.SignalPayload` (Task 2); `shared.config.load_config` (Task 1); `service.store.SignalStore` (Task 8); `service.validate.validate_signal` (Task 9); `service.telegram.{format_signal_message, send_telegram_message}` (Task 10).
+- Tạo ra: `app` FastAPI với `GET /health`, `POST /signals`, `GET /signals`. Các factory có thể override qua dependency: `get_store()`, `get_live_price(symbol: str) -> float`, `get_telegram_client()`, để test không bao giờ đụng network. Smoke test Docker ở Task 12 chạy thử phần này qua HTTP thật.
 
-- [ ] **Step 1: Write the failing tests**
+- [ ] **Bước 1: Viết test thất bại**
 
 ```python
 # tests/test_app.py
@@ -1037,25 +1037,25 @@ def test_retried_identical_signal_does_not_double_fire(client):
     assert tg_route.call_count == 1
 ```
 
-- [ ] **Step 2: Run tests, verify they fail**
+- [ ] **Bước 2: Chạy test, xác nhận nó fail**
 
-Run: `uv run pytest tests/test_app.py -v`
-Expected: FAIL with `ModuleNotFoundError: No module named 'service.app'`
+Chạy: `uv run pytest tests/test_app.py -v`
+Kỳ vọng: FAIL với `ModuleNotFoundError: No module named 'service.app'`
 
-- [ ] **Step 3: Implement `service/app.py`**
+- [ ] **Bước 3: Implement `service/app.py`**
 
-Module level: `cfg = load_config()` (loaded once at import time, from `shared.config`). `get_store()`: `SignalStore(os.environ["DATABASE_URL"])` (dependency, overridable). `get_live_price(symbol: str) -> float`: production implementation calls `toolkit.binance_client` for a live ticker price; overridden in every test. `require_api_token(authorization: str = Header(None))`: 401 if missing or `authorization != f"Bearer {os.environ['SIGNAL_API_TOKEN']}"`.
+Ở cấp module: `cfg = load_config()` (load một lần lúc import, từ `shared.config`). `get_store()`: `SignalStore(os.environ["DATABASE_URL"])` (dependency, override được). `get_live_price(symbol: str) -> float`: bản production gọi `toolkit.binance_client` để lấy giá live; bị override trong mọi test. `require_api_token(authorization: str = Header(None))`: trả 401 nếu thiếu hoặc `authorization != f"Bearer {os.environ['SIGNAL_API_TOKEN']}"`.
 
-`POST /signals` handler, in order: (1) run `require_api_token` as a dependency — FastAPI resolves this before the body is even used; (2) parse body into `SignalPayload`; (3) `store.find_by_candle(payload.symbol, payload.direction, payload.candle_ts)` — if found, return `200 {"duplicate": True, "id": existing.id}` and stop; (4) `live_price = get_live_price(payload.symbol)`; (5) `result = validate_signal(payload, cfg.risk, cfg.signals, live_price, store.list_open_info())`; (6) if not `result.accepted`, return `422 {"accepted": False, "errors": result.errors}`; (7) `record = store.save(payload)`; (8) `send_telegram_message(format_signal_message(payload), os.environ["TELEGRAM_BOT_TOKEN"], os.environ["TELEGRAM_CHAT_ID"])`; (9) return `201 {"accepted": True, "id": record.id}`.
+Handler `POST /signals`, theo thứ tự: (1) chạy `require_api_token` như một dependency — FastAPI resolve cái này trước khi đụng tới body; (2) parse body vào `SignalPayload`; (3) `store.find_by_candle(payload.symbol, payload.direction, payload.candle_ts)` — nếu có rồi, trả `200 {"duplicate": True, "id": existing.id}` và dừng; (4) `live_price = get_live_price(payload.symbol)`; (5) `result = validate_signal(payload, cfg.risk, cfg.signals, live_price, store.list_open_info())`; (6) nếu `result.accepted` là False, trả `422 {"accepted": False, "errors": result.errors}`; (7) `record = store.save(payload)`; (8) `send_telegram_message(format_signal_message(payload), os.environ["TELEGRAM_BOT_TOKEN"], os.environ["TELEGRAM_CHAT_ID"])`; (9) trả `201 {"accepted": True, "id": record.id}`.
 
-`GET /signals` → `[r.__dict__ for r in store.list_open()]` (or a small Pydantic response model — implementer's choice). `GET /health` → `{"status": "ok"}`.
+`GET /signals` → `[r.__dict__ for r in store.list_open()]` (hoặc một response model Pydantic nhỏ — tùy người triển khai chọn). `GET /health` → `{"status": "ok"}`.
 
-- [ ] **Step 4: Run tests, verify they pass**
+- [ ] **Bước 4: Chạy test, xác nhận nó pass**
 
-Run: `uv run pytest tests/test_app.py -v`
-Expected: PASS (6 tests)
+Chạy: `uv run pytest tests/test_app.py -v`
+Kỳ vọng: PASS (6 test)
 
-- [ ] **Step 5: Commit**
+- [ ] **Bước 5: Commit**
 
 ```bash
 git add service/app.py tests/test_app.py
@@ -1064,54 +1064,54 @@ git commit -m "feat: FastAPI service — auth, idempotency, validate, store, Tel
 
 ---
 
-### Task 12: Docker packaging + end-to-end smoke verification
+### Task 12: Đóng gói Docker + smoke test end-to-end
 
-**Files:**
-- Create: `service/Dockerfile`
-- Create: `service/docker-compose.yml`
-- Create: `tests/fixtures/good_signal.json`
-- Create: `tests/fixtures/bad_rr.json`
+**File:**
+- Tạo: `service/Dockerfile`
+- Tạo: `service/docker-compose.yml`
+- Tạo: `tests/fixtures/good_signal.json`
+- Tạo: `tests/fixtures/bad_rr.json`
 
-**Interfaces:**
-- Consumes: the finished `service/app.py` (Task 11) and `pyproject.toml` (Task 1). Produces nothing new for other tasks — this is the phase's final milestone.
+**Interface:**
+- Tiêu thụ: `service/app.py` đã hoàn thiện (Task 11) và `pyproject.toml` (Task 1). Không tạo ra gì cho Task khác — đây là mốc cuối cùng của phase.
 
-- [ ] **Step 1: Write the fixtures**
+- [ ] **Bước 1: Viết fixture**
 
-`tests/fixtures/good_signal.json` — a payload identical in shape to `GOOD` in Task 11's tests (valid RR ≥ 1.5, correct SL/TP sides, `entry` close to whatever live price the smoke test will see — use a wide-enough SL/TP spread that small live-price movement during manual testing doesn't trip `price_drift_exceeded`, e.g. `entry: 1.0, stop_loss: 0.9, take_profits: [1.3]` on a low-priced test symbol is fragile against real market data — instead keep `good_signal.json` for use against the real `/signals` endpoint only after confirming the current live price via `python -m toolkit.market snapshot`, or accept that this manual curl step may need the entry price adjusted by hand at verification time).
+`tests/fixtures/good_signal.json` — một payload cùng hình dạng với `GOOD` trong test của Task 11 (RR hợp lệ ≥ 1.5, phía SL/TP đúng, `entry` gần với giá live mà smoke test sẽ thấy — dùng khoảng cách SL/TP đủ rộng để giá live dịch nhẹ lúc test tay không trúng `price_drift_exceeded`, ví dụ `entry: 1.0, stop_loss: 0.9, take_profits: [1.3]` trên một symbol giá thấp sẽ dễ vỡ với dữ liệu thị trường thật — thay vào đó, chỉ dùng `good_signal.json` với `/signals` thật sau khi đã xác nhận giá live hiện tại qua `python -m toolkit.market snapshot`, hoặc chấp nhận là bước curl tay này có thể cần sửa lại entry lúc verify).
 
-`tests/fixtures/bad_rr.json` — same shape with `take_profits` moved close enough to `entry` that the recomputed RR falls below `1.5` (e.g. `take_profits: [entry + 0.2 * (entry - stop_loss)]`).
+`tests/fixtures/bad_rr.json` — cùng hình dạng nhưng `take_profits` kéo sát lại `entry` đủ để RR tính lại tụt dưới `1.5` (ví dụ `take_profits: [entry + 0.2 * (entry - stop_loss)]`).
 
-- [ ] **Step 2: Write `service/Dockerfile`**
+- [ ] **Bước 2: Viết `service/Dockerfile`**
 
-Python 3.12-slim base; install `uv`; `COPY . /app`; `WORKDIR /app`; `RUN uv sync --frozen`; `CMD ["uv", "run", "uvicorn", "service.app:app", "--host", "0.0.0.0", "--port", "8000"]`.
+Base Python 3.12-slim; cài `uv`; `COPY . /app`; `WORKDIR /app`; `RUN uv sync --frozen`; `CMD ["uv", "run", "uvicorn", "service.app:app", "--host", "0.0.0.0", "--port", "8000"]`.
 
-- [ ] **Step 3: Write `service/docker-compose.yml`**
+- [ ] **Bước 3: Viết `service/docker-compose.yml`**
 
-One service `app`, `build: ..` (context = repo root, since the Dockerfile needs the whole repo), `ports: ["8000:8000"]`, `env_file: ../.env`, a named volume mounted wherever `DATABASE_URL`'s sqlite file lives so data survives a restart.
+Một service `app`, `build: ..` (context = repo root, vì Dockerfile cần cả repo), `ports: ["8000:8000"]`, `env_file: ../.env`, một named volume mount vào đúng chỗ file sqlite của `DATABASE_URL` nằm, để data sống sót qua restart.
 
-- [ ] **Step 4: Build and run**
+- [ ] **Bước 4: Build và chạy**
 
-Run: `cp .env.example .env` (fill in `SIGNAL_API_TOKEN`, a real `TELEGRAM_BOT_TOKEN`/`TELEGRAM_CHAT_ID` if you want to see a real message, else any placeholder), then `docker compose -f service/docker-compose.yml up -d --build`
-Expected: container starts, `docker compose -f service/docker-compose.yml ps` shows it `running`/`healthy`.
+Chạy: `cp .env.example .env` (điền `SIGNAL_API_TOKEN`, `TELEGRAM_BOT_TOKEN`/`TELEGRAM_CHAT_ID` thật nếu muốn thấy tin nhắn thật, không thì dùng placeholder), rồi `docker compose -f service/docker-compose.yml up -d --build`
+Kỳ vọng: container chạy, `docker compose -f service/docker-compose.yml ps` hiện `running`/`healthy`.
 
-- [ ] **Step 5: Verify health**
+- [ ] **Bước 5: Verify health**
 
-Run: `curl -s localhost:8000/health`
-Expected: `{"status":"ok"}`
+Chạy: `curl -s localhost:8000/health`
+Kỳ vọng: `{"status":"ok"}`
 
-- [ ] **Step 6: Verify the good signal is accepted**
+- [ ] **Bước 6: Verify signal tốt được accept**
 
-Run: `curl -s -XPOST localhost:8000/signals -H "Authorization: Bearer $SIGNAL_API_TOKEN" -H "Content-Type: application/json" -d @tests/fixtures/good_signal.json`
-Expected: HTTP 201, `{"accepted": true, "id": ...}`, and (if real Telegram credentials were supplied) a message arrives in the chat.
+Chạy: `curl -s -XPOST localhost:8000/signals -H "Authorization: Bearer $SIGNAL_API_TOKEN" -H "Content-Type: application/json" -d @tests/fixtures/good_signal.json`
+Kỳ vọng: HTTP 201, `{"accepted": true, "id": ...}`, và (nếu có credential Telegram thật) một tin nhắn tới chat.
 
-- [ ] **Step 7: Verify the bad-RR signal is rejected**
+- [ ] **Bước 7: Verify signal RR xấu bị từ chối**
 
-Run: `curl -s -XPOST localhost:8000/signals -H "Authorization: Bearer $SIGNAL_API_TOKEN" -H "Content-Type: application/json" -d @tests/fixtures/bad_rr.json`
-Expected: HTTP 422, `{"accepted": false, "errors": ["rr_below_min", ...]}`, and no new Telegram message.
+Chạy: `curl -s -XPOST localhost:8000/signals -H "Authorization: Bearer $SIGNAL_API_TOKEN" -H "Content-Type: application/json" -d @tests/fixtures/bad_rr.json`
+Kỳ vọng: HTTP 422, `{"accepted": false, "errors": ["rr_below_min", ...]}`, và không có tin Telegram mới.
 
-- [ ] **Step 8: Tear down and commit**
+- [ ] **Bước 8: Dọn dẹp và commit**
 
-Run: `docker compose -f service/docker-compose.yml down`
+Chạy: `docker compose -f service/docker-compose.yml down`
 
 ```bash
 git add service/Dockerfile service/docker-compose.yml tests/fixtures/
@@ -1120,6 +1120,6 @@ git commit -m "feat: Docker packaging + end-to-end smoke fixtures"
 
 ---
 
-## Phase 0 Exit Criteria
+## Tiêu chí hoàn thành Phase 0
 
-`uv run pytest` passes in full (Tasks 1-11's ~45 tests). `docker compose -f service/docker-compose.yml up` serves a real HTTP API on `localhost:8000` where a valid signal is accepted, stored, and reaches Telegram, and an invalid one is rejected with a named reason and never reaches Telegram — all without a single call to an AI model. Phases 1-5 (writing the trading-method skill, standing up the Managed Agents cloud agent, scheduled deployments, memory/self-review, dashboard + paper-trade evaluation) each get their own plan document under `docs/superpowers/plans/`, written once this phase is merged.
+`uv run pytest` pass toàn bộ (~45 test của Task 1-11). `docker compose -f service/docker-compose.yml up` phục vụ một HTTP API thật tại `localhost:8000`, nơi một signal hợp lệ được accept, lưu, và tới Telegram, còn một signal không hợp lệ bị từ chối kèm lý do rõ và không bao giờ tới Telegram — tất cả không cần gọi một model AI nào. Phase 1-5 (viết skill phương pháp trading, dựng agent cloud trên Managed Agents, scheduled deployment, memory/self-review, dashboard + đánh giá paper-trade) mỗi phase sẽ có plan riêng dưới `docs/superpowers/plans/`, viết khi Phase 0 đã merge.
