@@ -8,15 +8,24 @@ lệnh đúng lúc giá hồi lại một vùng hợp lý trên khung nhỏ. Đ�
 khi giá phá ra khỏi vùng), và cũng không phải bắt đáy/đỉnh đảo chiều — nếu không có một xu
 hướng rõ để theo, phương pháp này không có gì để làm.
 
+**Dữ liệu có sẵn.** Mỗi lần gọi `python -m toolkit.market snapshot <symbol>`, agent nhận
+được cho cả HTF và LTF: `last_close`, `ema_fast`, `ema_slow`, `atr`, `rsi`, `nearest_resistance`,
+`nearest_support`, `last_closed_ts` — cộng `funding_rate` và `orderbook.{best_bid,best_ask}`
+ở cấp cao nhất. Toàn bộ phương pháp dưới đây chỉ dùng đúng những field này; bất cứ chỗ nào
+cần nhiều hơn (ví dụ xem lại nhiều nến, xem thân nến chi tiết) đều được nói rõ là **tùy chọn**,
+agent tự lấy thêm qua `bash` nếu muốn, không phải điều kiện bắt buộc.
+
 ## Khi nào phương pháp này KHÔNG dùng được
 
 1. HTF không có xu hướng rõ — EMA20 và EMA50 đi ngang hoặc đan xen nhau — không có gì để theo.
-2. HTF và LTF mâu thuẫn hướng.
-3. Giá đã chạy quá xa khỏi vùng entry hợp lý, khiến SL cần đặt cho ra RR dưới ngưỡng tối
-   thiểu của hệ thống.
+2. HTF và LTF mâu thuẫn hướng (thứ tự `ema_fast`/`ema_slow` trên LTF ngược với hướng HTF).
+3. Giá đã chạy quá xa khỏi vùng entry hợp lý, khiến SL cần đặt cho ra RR dưới
+   `risk.min_rr` của `config/config.yaml` (hệ thống sẽ từ chối, đừng gửi biết trước sẽ bị
+   từ chối).
 4. Sắp hoặc đang có sự kiện tin tức lớn ảnh hưởng tới symbol (funding rate cực đoan là một
    tín hiệu, `web_search` cho biết thêm) — chờ qua sự kiện rồi đánh giá lại.
-5. Nến xác nhận không rõ lực (doji, biên hẹp) — không tính là tín hiệu vào lệnh.
+5. Nến xác nhận không rõ lực (xem phần "Nến xác nhận" — đây chỉ là chẩn đoán bổ sung, không
+   chặn điều kiện bắt buộc, nhưng nếu rõ ràng yếu thì không nên vào).
 
 ## Đọc xu hướng (HTF)
 
@@ -32,40 +41,48 @@ thô qua `bash`, để xác nhận khoảng cách giữa `ema_fast` và `ema_slo
 phải** điều kiện bắt buộc để có setup — phương pháp vẫn chạy được chỉ với một lần gọi
 snapshot.
 
-## Vùng vào lệnh (LTF)
+## Vùng vào lệnh và nến xác nhận (LTF)
 
-Vùng hồi là khoảng giá nằm giữa `ema_fast` và `ema_slow` trên LTF.
+Vùng hồi là khoảng giá nằm giữa `ema_fast` và `ema_slow` trên LTF — đây là vùng *hợp lệ*
+để một setup xảy ra (symbol tới được đây đã qua screener, vốn đã lọc những symbol giá nằm
+quá xa vùng này).
 
-- **LONG**: giá đã hoặc đang hồi vào vùng này từ phía trên, và chưa cắt xuống dưới
-  `ema_slow` — hồi sâu hơn mức đó là dấu hiệu cấu trúc trend đang nghi vấn, không vào lệnh.
-- **SHORT**: đối xứng — giá hồi vào vùng từ phía dưới, chưa cắt lên trên `ema_slow`.
+**Điều kiện bắt buộc (tính được từ đúng một lần gọi snapshot LTF)** — nến xác nhận đã đóng
+và giá đã thoát khỏi vùng hồi theo đúng hướng trend, bằng chính công thức đã dùng cho HTF
+nhưng áp trên LTF:
 
-Nếu `nearest_support` (cho LONG) hoặc `nearest_resistance` (cho SHORT) trên LTF nằm trong
-hoặc sát ngay vùng EMA này, đó là một hợp lưu tốt — ghi nhận điều này trong `reasons`.
+- **LONG**: `last_close > ema_fast > ema_slow` trên LTF.
+- **SHORT**: `last_close < ema_fast < ema_slow` trên LTF.
 
-## Nến xác nhận
+Nếu không đúng thứ tự này → chưa có nến xác nhận, chưa vào lệnh.
 
-Bắt buộc phải có ít nhất một nến LTF **đã đóng** cho thấy giá bị từ chối ra khỏi vùng hồi
-theo đúng hướng xu hướng:
+**`entry` = `last_close` của chính nến LTF xác nhận này.** Đây là giá duy nhất được dùng
+làm `entry` trong tín hiệu — không phải một điểm nào khác trong vùng EMA.
 
-- **LONG**: nến đóng trên `ema_fast` (hoặc trên vùng hồi), thân nến thể hiện lực mua rõ
-  (đóng gần mức cao của nến, hoặc rõ ràng đảo chiều so với nến trước).
-- **SHORT**: đối xứng — đóng dưới `ema_fast` hoặc dưới vùng, thân nến thể hiện lực bán rõ.
+Nếu `nearest_support` (LONG) / `nearest_resistance` (SHORT) trên LTF nằm trong hoặc sát
+ngay vùng EMA này, đó là một hợp lưu tốt — ghi nhận điều này trong `reasons`.
 
-Một nến doji hoặc biên hẹp, không thể hiện lực rõ, không được tính là nến xác nhận.
+**Chẩn đoán bổ sung, không bắt buộc:** nếu muốn chắc chắn hơn đây thực sự là một nhịp hồi
+(không phải giá chưa từng rời xa vùng từ trước), hoặc muốn xem thân nến xác nhận có thể
+hiện lực rõ hay không (đóng gần mức cao/thấp, không phải doji), agent có thể đọc thêm vài
+nến thô qua `bash` (`toolkit/binance_client.py::fetch_ohlcv`). Việc này làm tín hiệu chắc
+chắn hơn nhưng không phải điều kiện cổng — phương pháp vẫn vào lệnh được chỉ với điều kiện
+bắt buộc ở trên.
 
 ## Yếu tố phụ (nuôi `confidence`)
 
 Bốn yếu tố dưới đây không phải điều kiện bắt buộc — chúng chỉ nâng hoặc hạ `confidence`
 tùy mức độ có mặt:
 
-- **RSI (LTF)** không ở vùng cực đoan cùng hướng với lệnh dự kiến. Ví dụ với LONG, nếu
-  RSI đã rất cao, nhịp hồi có thể chưa kết thúc thật — hạ confidence.
-- **Funding rate** không cực đoan ngược hướng dự kiến. Funding rất dương khi đang định
+- **`rsi` (LTF)** không ở vùng cực đoan cùng hướng với lệnh dự kiến. Ví dụ với LONG, nếu
+  `rsi` đã rất cao, nhịp hồi có thể chưa kết thúc thật — hạ confidence.
+- **`funding_rate`** không cực đoan ngược hướng dự kiến. Funding rất dương khi đang định
   LONG, hoặc rất âm khi đang định SHORT, là dấu hiệu một phía đã quá đông — rủi ro bị
   squeeze ngược, hạ confidence.
-- **Orderbook** (`best_bid`/`best_ask`) không cho thấy dấu hiệu thanh khoản mỏng bất
-  thường quanh vùng entry dự kiến.
+- **`orderbook`**: chỉ có `best_bid`/`best_ask` (không có độ sâu), nên chỉ đọc được độ
+  rộng spread (`best_ask - best_bid`). Spread rộng bất thường so với `atr` là dấu hiệu
+  thanh khoản kém quanh entry — hạ confidence; nếu không đọc được gì bất thường, bỏ qua
+  yếu tố này, không cần ép đánh giá.
 - **Tin tức** từ `web_search` thuận chiều hoặc trung lập với hướng lệnh dự kiến — không
   có rủi ro tin tức lớn ngược chiều đang treo lơ lửng.
 
@@ -84,29 +101,46 @@ Nhắc lại nguyên tắc cốt lõi: SL phải nằm ở nơi mà nếu giá c
 
 ## Đặt TP
 
-- **TP1** = `nearest_resistance` (LONG) hoặc `nearest_support` (SHORT), nhưng trên **HTF**
-  — đây là mục tiêu gần, nhiều khả năng đạt được.
-- **TP2** (nếu đủ xa để RR hợp lý): dùng mức mở rộng xa hơn nếu HTF còn swing rõ ràng ở xa
-  hơn; nếu không còn swing rõ, dùng một bội số RR hợp lý (2R–3R) làm TP2.
+- **TP1** = `nearest_resistance` (LONG) hoặc `nearest_support` (SHORT), trên **HTF** — mục
+  tiêu gần, nhiều khả năng đạt được. **Nếu giá trị đó là `null`** (không có swing phù hợp
+  trên HTF — khá thường gặp khi giá đang ở gần đỉnh/đáy một nhịp mạnh): dùng một bội số RR
+  hợp lý (1.5–2R) làm TP1 thay thế, nêu rõ trong `reasons` rằng TP1 dùng bội số RR vì không
+  có swing HTF phù hợp.
+- **TP2** (tùy chọn, chỉ thêm nếu đủ xa để RR vẫn hợp lý): mặc định dùng một bội số RR hợp
+  lý khác, xa hơn TP1 (ví dụ 2.5–3R). Agent **có thể** (không bắt buộc) đọc thêm nến HTF
+  qua `bash` để tìm một mức swing cụ thể xa hơn thay cho bội số RR này, nếu muốn — snapshot
+  chỉ cho mức swing gần nhất, không cho danh sách nhiều swing.
 
-Sau khi đã có entry/SL/TP, tự tính lại RR. Nếu RR nằm ngoài khoảng hệ thống cho phép, thử
-một mức TP khác hợp lý hơn trước khi bỏ hẳn setup — không gửi một signal mà tự biết trước
-sẽ bị từ chối.
+`take_profits` liệt kê theo thứ tự gần → xa (TP1 trước, TP2 sau nếu có). Hệ thống tính RR
+dựa trên phần tử **cuối cùng** của `take_profits` — nếu chỉ có TP1, RR tính theo TP1; nếu
+có TP2, RR tính theo TP2.
+
+Sau khi đã có `entry`/SL/TP, tự tính lại RR theo quy tắc trên. Nếu RR nằm ngoài khoảng
+`[risk.min_rr, risk.max_rr]` trong `config/config.yaml`, thử một mức TP khác hợp lý hơn
+trước khi bỏ hẳn setup — không gửi một signal mà tự biết trước sẽ bị từ chối.
 
 ## Bắt buộc trong mỗi tín hiệu
 
+Signal phải đúng hình dạng `shared/schemas.py::SignalPayload`: `symbol`, `direction`
+(`"LONG"` hoặc `"SHORT"`), `entry`, `stop_loss`, `take_profits`, `rr`, `confidence`,
+`reasons`, `method`, `htf`, `ltf`, `candle_ts`.
+
 `reasons` phải nêu đủ các điểm sau:
 - Hướng xu hướng HTF dựa vào đâu.
-- Vì sao vùng entry là một vùng hồi hợp lệ.
-- Nến xác nhận là gì.
+- Vì sao vùng entry là một vùng hồi hợp lệ, và `entry` lấy từ đâu (`last_close` của nến
+  xác nhận).
 - Yếu tố phụ nào có mặt hoặc vắng mặt, và ảnh hưởng ra sao tới `confidence`.
-- Điều gì sẽ làm ý tưởng này SAI — gắn trực tiếp với vị trí SL (nêu rõ nếu SL đang dùng
-  mức dự phòng).
+- Điều gì sẽ làm ý tưởng này SAI — gắn trực tiếp với vị trí SL (nêu rõ nếu SL hoặc TP1
+  đang dùng mức dự phòng).
 
 `confidence` (0.0–1.0):
-- Nhiều yếu tố phụ thuận và hợp lưu rõ ràng → trên 0.7.
-- Điều kiện bắt buộc đủ nhưng thiếu yếu tố phụ → 0.5–0.7.
-- **Nếu đánh giá dưới 0.5, không gửi signal** — chờ một setup khác tốt hơn.
+- Nhiều yếu tố phụ thuận và hợp lưu rõ ràng → từ 0.7 trở lên.
+- Điều kiện bắt buộc đủ, có một vài yếu tố phụ thuận hoặc trung tính → từ 0.5 đến dưới 0.7.
+- **Dưới 0.5, không gửi signal** — áp dụng khi điều kiện bắt buộc tuy đủ nhưng xảy ra ít
+  nhất một trong các trường hợp: (a) từ hai yếu tố phụ trở lên nghịch chiều rõ ràng (ví dụ
+  `rsi` cực đoan cùng lúc `funding_rate` cực đoan ngược hướng); (b) cả SL và TP1 đều phải
+  dùng mức dự phòng (không có `nearest_support`/`nearest_resistance` phù hợp ở cả hai nơi)
+  mà không có hợp lưu nào khác bù lại. Gặp một trong hai, chờ setup khác.
 
 `method` = `"trend-pullback"`. `htf`/`ltf` lấy theo preset đang chạy — dùng đúng vai trò,
 không hardcode tên khung giờ cụ thể. `candle_ts` = `last_closed_ts` của nến LTF xác nhận,
