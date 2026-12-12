@@ -1,0 +1,92 @@
+"""Deterministic, method-agnostic screener.
+
+Decides whether a symbol is even worth the AI agent's attention this run.
+Only excludes — never concludes a trade. Each check is a cheap, generic
+filter (trend direction, volatility band, extension from EMA) independent
+of whichever trading method (.claude/skills/<method>/SKILL.md) is active.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+
+import pandas as pd
+
+from shared.config import AppConfig, ScreenerConfig, load_config
+from shared.schemas import Direction
+from toolkit.indicators import atr, ema
+
+
+@dataclass(frozen=True)
+class Candidate:
+    symbol: str
+    direction_bias: Direction
+    atr_pct: float
+    distance_to_ema_atr: float
+
+
+def screen_symbol(
+    symbol: str,
+    htf_df: pd.DataFrame,
+    ltf_df: pd.DataFrame,
+    screener_cfg: ScreenerConfig,
+    atr_period: int,
+) -> Candidate | None:
+    htf_close = htf_df["close"]
+    htf_ema_fast = ema(htf_close, screener_cfg.ema_fast).iloc[-1]
+    htf_ema_slow = ema(htf_close, screener_cfg.ema_slow).iloc[-1]
+    htf_last_close = htf_close.iloc[-1]
+
+    if htf_last_close > htf_ema_fast > htf_ema_slow:
+        direction_bias = Direction.LONG
+    elif htf_last_close < htf_ema_fast < htf_ema_slow:
+        direction_bias = Direction.SHORT
+    elif screener_cfg.require_htf_trend:
+        return None
+    else:
+        return None
+
+    ltf_close = ltf_df["close"]
+    ltf_last_close = ltf_close.iloc[-1]
+    ltf_atr = atr(ltf_df, atr_period).iloc[-1]
+
+    atr_pct = ltf_atr / ltf_last_close * 100
+    if atr_pct < screener_cfg.min_atr_pct or atr_pct > screener_cfg.max_atr_pct:
+        return None
+
+    ltf_ema_fast = ema(ltf_close, screener_cfg.ema_fast).iloc[-1]
+    distance_to_ema_atr = abs(ltf_last_close - ltf_ema_fast) / ltf_atr
+    if distance_to_ema_atr > screener_cfg.max_distance_to_ema_atr:
+        return None
+
+    return Candidate(
+        symbol=symbol,
+        direction_bias=direction_bias,
+        atr_pct=atr_pct,
+        distance_to_ema_atr=distance_to_ema_atr,
+    )
+
+
+def run_screener(cfg: AppConfig) -> list[Candidate]:
+    """CLI glue: resolve the universe and screen every symbol. Not unit tested."""
+    from toolkit.binance_client import fetch_ohlcv, fetch_top_symbols, make_exchange
+
+    exchange = make_exchange()
+    preset = cfg.timeframes.presets[cfg.timeframes.active]
+    symbols = fetch_top_symbols(exchange, cfg.universe)
+
+    candidates: list[Candidate] = []
+    for symbol in symbols:
+        htf_df = fetch_ohlcv(exchange, symbol, preset.htf, preset.htf_bars)
+        ltf_df = fetch_ohlcv(exchange, symbol, preset.ltf, preset.ltf_bars)
+        candidate = screen_symbol(symbol, htf_df, ltf_df, cfg.screener, cfg.risk.atr_period)
+        if candidate is not None:
+            candidates.append(candidate)
+    return candidates
+
+
+if __name__ == "__main__":
+    app_cfg = load_config()
+    results = run_screener(app_cfg)
+    print(json.dumps([c.__dict__ for c in results], default=str, indent=2))
