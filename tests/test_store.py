@@ -44,3 +44,16 @@ def test_count_active_counts_saved_signals(store):
     store.save(_payload(candle_ts=1))
     store.save(_payload(candle_ts=2, symbol="ETH/USDT:USDT"))
     assert store.count_active() == 2
+
+
+def test_list_open_info_returns_timezone_aware_opened_at(store):
+    # Regression: SQLite drops tzinfo through DateTime(timezone=True), so a
+    # created_at round-tripped through the DB came back naive — crashing
+    # validate_signal's aware-datetime subtraction the moment a prior signal
+    # actually existed (caught only by the Docker end-to-end smoke test, not
+    # by any test using a synthetic OpenSignalInfo or an empty open_signals
+    # list). See ledger "Task 12: debugged via systematic-debugging".
+    store.save(_payload())
+    info = store.list_open_info()
+    assert len(info) == 1
+    assert info[0].opened_at.tzinfo is not None

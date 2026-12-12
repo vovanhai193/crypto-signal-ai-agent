@@ -1,0 +1,14 @@
+{
+  "symbol": "BTC/USDT:USDT",
+  "direction": "LONG",
+  "entry": 47490.0,
+  "stop_loss": 47000.0,
+  "take_profits": [48470.0],
+  "rr": 2.0,
+  "confidence": 0.7,
+  "reasons": ["smoke test: Phase 0 end-to-end verification"],
+  "method": "trend-pullback",
+  "htf": "4h",
+  "ltf": "1h",
+  "candle_ts": 1702000000
+}

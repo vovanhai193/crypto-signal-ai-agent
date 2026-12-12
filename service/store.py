@@ -7,7 +7,7 @@ construct per request (one engine per instance, SQLite-friendly).
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
@@ -64,7 +64,11 @@ class SignalStore:
             OpenSignalInfo(
                 symbol=record.symbol,
                 direction=Direction(record.direction),
-                opened_at=record.created_at,
+                # SQLite drops tzinfo through DateTime(timezone=True) — every
+                # created_at round-tripped through it comes back naive, even
+                # though it was stored as an aware UTC datetime. Re-attach
+                # UTC rather than trust tzinfo to have survived.
+                opened_at=record.created_at.replace(tzinfo=timezone.utc),
             )
             for record in self.list_open()
         ]

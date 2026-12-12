@@ -1,0 +1,19 @@
+services:
+  app:
+    build:
+      context: ..
+      dockerfile: service/Dockerfile
+    ports:
+      - "8000:8000"
+    env_file:
+      - ../.env
+    environment:
+      # Overrides .env's relative DATABASE_URL so the sqlite file lands inside
+      # the mounted volume (and survives a container restart) instead of the
+      # image's writable layer.
+      - DATABASE_URL=sqlite:////app/data/signals.db
+    volumes:
+      - signals-data:/app/data
+
+volumes:
+  signals-data:
