@@ -1,0 +1,82 @@
+from datetime import datetime, timedelta, timezone
+
+from shared.config import RiskConfig, SignalsConfig
+from shared.schemas import Direction, SignalPayload
+from service.store import OpenSignalInfo
+from service.validate import validate_signal
+
+RISK = RiskConfig(min_rr=1.5, max_rr=10.0, max_price_drift_pct=0.5,
+                   require_sl_side_check=True, atr_period=14,
+                   account_balance=1000, risk_per_trade_pct=1.0)
+SIGNALS = SignalsConfig(dedupe_hours=12, max_active_per_symbol=1,
+                         max_active_total=10, expire_after_bars=5)
+NOW = datetime(2026, 1, 1, tzinfo=timezone.utc)
+
+
+def _long(**overrides):
+    base = dict(
+        symbol="BTC/USDT:USDT", direction=Direction.LONG, entry=50000.0, stop_loss=49000.0,
+        take_profits=[51500.0], rr=1.5, confidence=0.7, reasons=["test"],
+        method="trend-pullback", htf="4h", ltf="1h", candle_ts=1_700_000_000,
+    )
+    base.update(overrides)
+    return SignalPayload(**base)
+
+
+def test_valid_long_accepted():
+    result = validate_signal(_long(), RISK, SIGNALS, live_price=50000.0, open_signals=[], now=NOW)
+    assert result.accepted is True
+    assert result.errors == []
+
+
+def test_rr_below_min_rejected():
+    payload = _long(stop_loss=49900.0, take_profits=[50150.0], rr=1.5)
+    tight_risk = RISK.model_copy(update={"min_rr": 5.0})
+    result = validate_signal(payload, tight_risk, SIGNALS, live_price=50000.0, open_signals=[], now=NOW)
+    assert result.accepted is False
+    assert "rr_below_min" in result.errors
+
+
+def test_rr_mismatch_rejected_even_if_claimed_rr_looks_fine():
+    payload = _long(rr=3.0)
+    result = validate_signal(payload, RISK, SIGNALS, live_price=50000.0, open_signals=[], now=NOW)
+    assert result.accepted is False
+    assert "rr_mismatch" in result.errors
+
+
+def test_stop_loss_wrong_side_rejected_without_crashing():
+    payload = _long(stop_loss=51000.0)
+    result = validate_signal(payload, RISK, SIGNALS, live_price=50000.0, open_signals=[], now=NOW)
+    assert result.accepted is False
+    assert "invalid_sl_side" in result.errors
+
+
+def test_take_profit_wrong_side_rejected_without_crashing():
+    payload = _long(take_profits=[49500.0])
+    result = validate_signal(payload, RISK, SIGNALS, live_price=50000.0, open_signals=[], now=NOW)
+    assert result.accepted is False
+    assert "invalid_take_profit_side" in result.errors
+
+
+def test_price_drift_exceeded_rejected():
+    result = validate_signal(_long(entry=50000.0), RISK, SIGNALS, live_price=51000.0, open_signals=[], now=NOW)
+    assert result.accepted is False
+    assert "price_drift_exceeded" in result.errors
+
+
+def test_duplicate_recent_signal_rejected():
+    recent_open = [OpenSignalInfo(symbol="BTC/USDT:USDT", direction=Direction.LONG,
+                                   opened_at=NOW - timedelta(hours=1))]
+    result = validate_signal(_long(), RISK, SIGNALS, live_price=50000.0, open_signals=recent_open, now=NOW)
+    assert result.accepted is False
+    assert "duplicate_recent_signal" in result.errors
+
+
+def test_max_active_total_exceeded_rejected():
+    open_signals = [
+        OpenSignalInfo(symbol=f"SYM{i}/USDT:USDT", direction=Direction.LONG, opened_at=NOW - timedelta(days=1))
+        for i in range(SIGNALS.max_active_total)
+    ]
+    result = validate_signal(_long(), RISK, SIGNALS, live_price=50000.0, open_signals=open_signals, now=NOW)
+    assert result.accepted is False
+    assert "max_active_total_exceeded" in result.errors
