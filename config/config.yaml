@@ -1,0 +1,67 @@
+# Nguồn sự thật DUY NHẤT cho mọi tham số của hệ thống.
+# Dùng bởi: toolkit/ (trong sandbox agent), service/ (validate trên VPS),
+#           scripts/setup_agent.py (render manifest agent + cron + allowlist).
+# Secret KHÔNG nằm ở đây — xem .env (VPS) và vault (cloud).
+
+universe:                      # ===== cặp trade =====
+  mode: top_volume             # top_volume | static | hybrid
+  limit: 30
+  quote: USDT
+  min_quote_volume_24h: 50_000_000
+  include: [BTC/USDT:USDT, ETH/USDT:USDT]   # luôn quét, kể cả ngoài top
+  exclude: []                               # blacklist, thắng mọi rule khác
+  static: []                                # dùng khi mode = static
+
+timeframes:                    # ===== cặp khung giờ theo dõi =====
+  active: swing                # đổi 1 dòng là đổi cả playbook lẫn cron của deployment
+  presets:
+    swing:    { htf: 4h,  ltf: 1h,  htf_bars: 400, ltf_bars: 500 }
+    intraday: { htf: 1h,  ltf: 15m, htf_bars: 500, ltf_bars: 600 }
+    scalp:    { htf: 15m, ltf: 5m,  htf_bars: 500, ltf_bars: 600 }
+    position: { htf: 1d,  ltf: 4h,  htf_bars: 400, ltf_bars: 500 }
+
+method:                        # ===== phương pháp trade =====
+  active: trend-pullback       # trỏ tới .claude/skills/<tên>/SKILL.md
+  max_candidates_per_run: 5    # trần chi phí: phân tích sâu tối đa N coin mỗi run
+
+screener:                      # bộ lọc thô — quyết định một run có tốn tiền hay không
+  require_htf_trend: true
+  min_atr_pct: 0.8             # loại coin chết
+  max_atr_pct: 8.0             # loại coin điên
+  max_distance_to_ema_atr: 1.5 # giá phải đang ở gần vùng hồi, tính theo bội số ATR
+
+risk:                          # ===== RR và guardrail (service enforce, không phải prompt) =====
+  min_rr: 1.5
+  max_rr: 10.0                 # RR đẹp bất thường = agent tính sai → chặn
+  max_price_drift_pct: 0.5     # entry lệch quá mức so với giá live → từ chối
+  require_sl_side_check: true  # SL phải nằm đúng phía so với entry theo hướng lệnh
+  atr_period: 14
+  account_balance: 1000        # CHỈ để gợi ý size trong message — hệ thống không vào lệnh
+  risk_per_trade_pct: 1.0
+
+signals:
+  dedupe_hours: 12             # không nhận lại cùng (symbol, direction) trong N giờ
+  max_active_per_symbol: 1
+  max_active_total: 10
+  expire_after_bars: 5         # entry chưa khớp sau N nến → EXPIRED
+
+news:                          # ===== web_search allowlist (chạy trên server Anthropic) =====
+  enabled: true
+  only_for_candidates: true    # chỉ search khi đã có setup tiềm năng → tiết kiệm
+  allowed_domains:
+    - coindesk.com
+    - cointelegraph.com
+    - theblock.co
+    - reuters.com
+    - binance.com
+
+agent:
+  model: claude-opus-5
+  effort: high                 # low cho run chỉ chạy screener, high khi phân tích sâu
+  per_session_budget_usd: 0.40 # hard cap MỖI SESSION (deployment budget), không phải cap tháng
+  schedule_timezone: Asia/Ho_Chi_Minh
+  schedule_offset_minutes: 2   # chạy sau nhịp đóng nến (lịch vẫn có thể jitter tới 9 phút)
+
+service:
+  base_url: https://signals.example.com   # domain VPS — agent POST signal về đây
+  binance_host: fapi.binance.com

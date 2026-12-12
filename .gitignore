@@ -1,0 +1,15 @@
+.venv/
+__pycache__/
+*.py[cod]
+.env
+.env.*
+!.env.example
+*.db
+*.sqlite3
+.agent_ids.json
+data/
+.DS_Store
+.pytest_cache/
+.ruff_cache/
+
+.superpowers/
