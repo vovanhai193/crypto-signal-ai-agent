@@ -97,8 +97,9 @@ shared/                 # config schema + wire-format signal, dùng chung toolki
 toolkit/                # chạy trong sandbox của agent — chỉ trả fact, không ra quyết định
 service/                # chạy trên VPS — validate, lưu DB, Telegram, tracker, Google Sheet
 .claude/skills/         # phương pháp trading, viết dạng playbook (không phải code)
-agent/                  # prompt + cấu hình cho agent trên cloud (chưa triển khai)
-scripts/                # script setup/chạy agent (chưa triển khai)
+agent/                  # trống — kiến trúc ban đầu (Claude Managed Agents) đã đổi hướng, xem scripts/
+scripts/                # agent loop THẬT (local_run.py qua OpenRouter) + tool wrappers — đang chạy cron trên EC2
+deploy/                 # provision.sh + runbook để dựng lại service/agent trên 1 EC2 instance mới
 tests/                  # pytest, 1 file test cho mỗi module tương ứng
 docs/superpowers/plans/ # plan triển khai từng phase, có ledger quyết định đi kèm
 ```
@@ -110,9 +111,15 @@ docs/superpowers/plans/ # plan triển khai từng phase, có ledger quyết đ�
 - ✅ Theo dõi outcome signal (`service/tracker.py`) + thống kê (`GET /stats`) + Google Sheet
 - ✅ Agent loop local qua OpenRouter (`scripts/local_run.py`) — đa provider (kể cả Claude), verify thật với model free
 - ✅ Error handler toàn cục + alert Telegram khi service lỗi hoặc tự nó gửi Telegram thất bại
-- ✅ Script deploy EC2 (`deploy/provision.sh` + `deploy/README.md`) — chưa chạy thật trên máy production
-- ⬜ Agent chạy theo lịch trên cloud/VPS, đọc tin tức (`web_search`), ghi memory store
+- ✅ Deploy thật lên EC2 (`t3.small`, Ubuntu) — service + cron chạy production, verify end-to-end
+- ✅ Agent chạy theo lịch (cron, mỗi giờ) + tracker (cron, mỗi 5') — không qua Claude Managed Agents
+  (hướng đó bị bỏ, xem `agent/` trống) mà qua OpenRouter + cron thường trên VPS tự host
+- ⬜ Agent đọc tin tức (`web_search` — hosted tool riêng của Claude API, OpenRouter không có)
+- ⬜ Memory store (agent tự học từ outcome các lần chạy trước — `GET /agent-runs` cũng chưa có,
+  mới chỉ ghi vào bảng `agent_runs`, chưa đọc lại)
+- ⬜ Backup định kỳ cho `signals.db` (hiện chỉ nằm trong 1 Docker volume, 1 EBS duy nhất)
 - ⬜ Thêm phương pháp trading thứ hai (ví dụ breakout-retest)
+- ⬜ Dashboard public (cần domain + Caddy + TLS, chưa xây)
 
 Xem [`CLAUDE.md`](./CLAUDE.md) để biết đầy đủ quy tắc không được vi phạm, cách thêm phương
 pháp mới, và các giới hạn đã biết hiện tại.
