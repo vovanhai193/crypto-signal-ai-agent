@@ -4,7 +4,7 @@ import httpx
 import respx
 
 from shared.schemas import Direction, SignalPayload
-from service.telegram import format_signal_message, send_telegram_message
+from service.telegram import format_signal_message, send_error_alert, send_telegram_message
 
 PAYLOAD = SignalPayload(
     symbol="BTC/USDT:USDT", direction=Direction.LONG, entry=50000.0, stop_loss=49000.0,
@@ -125,3 +125,29 @@ def test_send_returns_false_on_connection_error_without_raising():
         side_effect=httpx.ConnectError("Cannot assign requested address")
     )
     assert send_telegram_message("hello", "token123", "chat1") is False
+
+
+@respx.mock
+def test_send_error_alert_posts_a_short_message():
+    route = respx.post("https://api.telegram.org/bottoken123/sendMessage").mock(
+        return_value=httpx.Response(200, json={"ok": True})
+    )
+    send_error_alert("something broke", "token123", "chat1")
+    sent_body = json.loads(route.calls.last.request.content)
+    assert sent_body["chat_id"] == "chat1"
+    assert "something broke" in sent_body["text"]
+
+
+def test_send_error_alert_does_not_raise_when_credentials_missing():
+    # Called from inside an exception handler — must never itself raise,
+    # or an alert about a crash becomes a second crash.
+    send_error_alert("something broke", None, None)
+    send_error_alert("something broke", "", "")
+
+
+@respx.mock
+def test_send_error_alert_does_not_raise_when_telegram_send_fails():
+    respx.post("https://api.telegram.org/bottoken123/sendMessage").mock(
+        side_effect=httpx.ConnectError("down")
+    )
+    send_error_alert("something broke", "token123", "chat1")

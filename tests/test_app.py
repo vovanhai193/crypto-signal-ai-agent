@@ -1,3 +1,5 @@
+import json
+
 import httpx
 import respx
 import pytest
@@ -244,6 +246,80 @@ def test_rejected_signal_still_returns_422_when_journal_write_fails(client):
 
     assert response.status_code == 422
     assert "rr_below_min" in response.json()["errors"]
+
+
+@respx.mock
+def test_telegram_notification_failure_sends_a_separate_error_alert(client):
+    # User request: alert when something about the Telegram bot goes wrong.
+    # The main signal push fails (e.g. the bot is misconfigured) — the
+    # caller already sees notified=False, but nothing proactively surfaced
+    # that fact before. A short fallback alert, via the same bot/chat but
+    # with no HTML parse_mode, must now be attempted as a second call.
+    route = respx.post("https://api.telegram.org/bottg-token/sendMessage")
+    route.side_effect = [
+        httpx.Response(404, json={"ok": False}),  # main signal push fails
+        httpx.Response(200, json={"ok": True}),  # fallback alert succeeds
+    ]
+    response = client.post("/signals", json=GOOD, headers=AUTH)
+    assert response.status_code == 201
+    assert response.json()["notified"] is False
+    assert route.call_count == 2
+    alert_body = json.loads(route.calls[1].request.content)
+    assert "parse_mode" not in alert_body  # plain-text fallback, not HTML
+
+
+def test_unhandled_exception_returns_500_json_instead_of_crashing():
+    # A global error handler: any exception the route code itself doesn't
+    # catch (a bug, a DB hiccup inside store.list_open_info) must come back
+    # as a clean 500 JSON body, not an unhandled traceback / connection drop.
+    store = SignalStore("sqlite:///:memory:")
+    store.list_open_info = lambda: (_ for _ in ()).throw(RuntimeError("db hiccup"))
+    app.dependency_overrides[get_store] = lambda: store
+    app.dependency_overrides[get_price_fetcher] = lambda: (lambda symbol: 50000.0)
+    with TestClient(app, raise_server_exceptions=False) as c:
+        response = c.post("/signals", json=GOOD, headers=AUTH)
+    app.dependency_overrides.clear()
+    assert response.status_code == 500
+    assert response.json() == {"error": "internal_error"}
+
+
+@respx.mock
+def test_unhandled_exception_sends_a_telegram_alert(monkeypatch):
+    # The whole point of "bắn noti khi có lỗi" — an unexpected crash should
+    # not just sit in a log file nobody is watching.
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "tg-token")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "chat1")
+    alert_route = respx.post("https://api.telegram.org/bottg-token/sendMessage").mock(
+        return_value=httpx.Response(200, json={"ok": True})
+    )
+    store = SignalStore("sqlite:///:memory:")
+    store.list_open_info = lambda: (_ for _ in ()).throw(RuntimeError("db hiccup"))
+    app.dependency_overrides[get_store] = lambda: store
+    app.dependency_overrides[get_price_fetcher] = lambda: (lambda symbol: 50000.0)
+    with TestClient(app, raise_server_exceptions=False) as c:
+        c.post("/signals", json=GOOD, headers=AUTH)
+    app.dependency_overrides.clear()
+    assert alert_route.called
+
+
+@respx.mock
+def test_unhandled_exception_handler_does_not_crash_when_alert_itself_fails(monkeypatch):
+    # The alert-on-crash path must not become a second unhandled exception —
+    # that would defeat the whole point of a global handler.
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "tg-token")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "chat1")
+    respx.post("https://api.telegram.org/bottg-token/sendMessage").mock(
+        side_effect=httpx.ConnectError("down")
+    )
+    store = SignalStore("sqlite:///:memory:")
+    store.list_open_info = lambda: (_ for _ in ()).throw(RuntimeError("db hiccup"))
+    app.dependency_overrides[get_store] = lambda: store
+    app.dependency_overrides[get_price_fetcher] = lambda: (lambda symbol: 50000.0)
+    with TestClient(app, raise_server_exceptions=False) as c:
+        response = c.post("/signals", json=GOOD, headers=AUTH)
+    app.dependency_overrides.clear()
+    assert response.status_code == 500
+    assert response.json() == {"error": "internal_error"}
 
 
 def test_get_stats_requires_auth(client):

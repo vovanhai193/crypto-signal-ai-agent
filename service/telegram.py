@@ -66,3 +66,31 @@ def send_telegram_message(
         return True
     logger.error("Telegram send failed: status={} body={}", response.status_code, response.text)
     return False
+
+
+def send_error_alert(
+    text: str,
+    bot_token: str | None,
+    chat_id: str | None,
+    client: httpx.Client | None = None,
+) -> None:
+    """Best-effort operational alert, used from the global exception handler
+    and from the main signal send's own failure path. Must never raise: an
+    alert about a crash (or about Telegram itself being broken) becoming a
+    second unhandled exception would defeat its own purpose. Plain text, no
+    parse_mode — the message is a short string we control, and skipping HTML
+    parsing avoids this alert failing the same way format_signal_message's
+    HTML output sometimes can."""
+    if not bot_token or not chat_id:
+        logger.error("Không gửi được alert Telegram (thiếu bot_token/chat_id): {}", text)
+        return
+    http_client = client or httpx.Client()
+    try:
+        response = http_client.post(
+            f"https://api.telegram.org/bot{bot_token}/sendMessage",
+            json={"chat_id": chat_id, "text": f"⚠️ {text}"},
+        )
+        if response.status_code != 200:
+            logger.error("Gửi alert Telegram thất bại: status={} body={}", response.status_code, response.text)
+    except Exception:
+        logger.exception("Gửi alert Telegram thất bại: {}", text)

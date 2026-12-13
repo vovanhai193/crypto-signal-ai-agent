@@ -14,20 +14,37 @@ import os
 from typing import Callable
 
 import httpx
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
 from loguru import logger
 
 from service.sizing import suggested_notional_usdt, suggested_volume
 from service.stats import compute_stats
 from service.store import SignalStore
-from service.telegram import format_signal_message, send_telegram_message
+from service.telegram import format_signal_message, send_error_alert, send_telegram_message
 from service.validate import validate_signal
 from shared.config import load_config
 from shared.schemas import AgentRunPayload, SignalPayload
 
 cfg = load_config()
 app = FastAPI()
+
+
+@app.exception_handler(Exception)
+def handle_unexpected_error(request: Request, exc: Exception) -> JSONResponse:
+    """Global catch-all: any exception a route doesn't handle itself (a bug,
+    a DB hiccup) must not leak a raw traceback or drop the connection — and
+    since this service's only operator-facing channel is Telegram, a crash
+    that nobody is watching the logs for is a crash nobody hears about.
+    send_error_alert never raises, so a Telegram outage can't turn this
+    handler into a second unhandled exception."""
+    logger.exception("Lỗi không xử lý được ở {} {}: {}", request.method, request.url.path, exc)
+    send_error_alert(
+        f"Service lỗi ở {request.method} {request.url.path}: {type(exc).__name__}: {exc}",
+        os.environ.get("TELEGRAM_BOT_TOKEN"),
+        os.environ.get("TELEGRAM_CHAT_ID"),
+    )
+    return JSONResponse(status_code=500, content={"error": "internal_error"})
 
 
 def get_store() -> SignalStore:
@@ -126,12 +143,28 @@ def create_signal(
         logger.exception("record_agent_run (ACCEPTED) thất bại cho signal id={}", record.id)
 
     telegram_client = get_telegram_client()
+    bot_token = os.environ["TELEGRAM_BOT_TOKEN"]
+    chat_id = os.environ["TELEGRAM_CHAT_ID"]
     notified = send_telegram_message(
         format_signal_message(payload, cfg.risk.risk_per_trade_usd),
-        os.environ["TELEGRAM_BOT_TOKEN"],
-        os.environ["TELEGRAM_CHAT_ID"],
+        bot_token,
+        chat_id,
         client=telegram_client,
     )
+    if not notified:
+        # The main push (HTML, full signal body) failed — try a short
+        # plain-text fallback on the same bot/chat so a silently-dropped
+        # notification doesn't rely solely on someone polling
+        # telegram_notified later. Most real failures here are a malformed
+        # HTML body or a transient blip, not the bot itself being dead, so
+        # this plain-text retry has real odds of getting through.
+        send_error_alert(
+            f"Không gửi được thông báo tín hiệu {payload.symbol} {payload.direction.value} "
+            f"(id={record.id}) — xem log service để biết chi tiết.",
+            bot_token,
+            chat_id,
+            client=telegram_client,
+        )
     try:
         store.mark_notified(record.id, notified)
     except Exception:

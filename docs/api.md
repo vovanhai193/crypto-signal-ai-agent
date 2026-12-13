@@ -22,6 +22,16 @@ schema của body, dù body đó có đúng hay sai.
 curl localhost:8000/signals -H "Authorization: Bearer $SIGNAL_API_TOKEN"
 ```
 
+## Lỗi không lường trước
+
+Mọi exception mà route tự xử lý không bắt (bug, lỗi DB...) đều đi qua 1 handler chung
+(`@app.exception_handler(Exception)` trong `service/app.py`): luôn log full traceback, luôn trả về
+`500 {"error": "internal_error"}` — không bao giờ lộ traceback thật ra response — và luôn thử gửi
+1 tin Telegram alert ngắn (`service/telegram.py::send_error_alert`, dùng chung bot/chat với tin
+hiệu signal, không `parse_mode`) để có người thấy ngay thay vì chỉ nằm trong log. `send_error_alert`
+tự nó không bao giờ raise (kể cả khi thiếu `TELEGRAM_BOT_TOKEN`/`TELEGRAM_CHAT_ID`, hoặc chính
+Telegram cũng đang lỗi) — một lỗi khi đang báo lỗi không được phép biến thành crash thứ hai.
+
 ## `GET /health`
 
 Không cần auth. Dùng để healthcheck (Docker, uptime monitor).
@@ -69,7 +79,11 @@ loại 422 khác nhau, phân biệt bằng field `detail` so với `accepted`/`e
 {"accepted": true, "id": 42, "notified": true}
 ```
 `notified` là `false` nếu Telegram gửi thất bại (mất kết nối, token sai...) — signal **vẫn đã được
-lưu DB** trong trường hợp này, chỉ là không có tin nhắn. Không retry tự động.
+lưu DB** trong trường hợp này, chỉ là không có tin nhắn. Không retry tự động tin nhắn gốc, nhưng
+service tự gửi thêm 1 tin nhắn plain-text ngắn (cùng bot/chat, không `parse_mode`) báo rằng tin
+nhắn tín hiệu cho signal đó đã gửi thất bại — để không phải chỉ dựa vào việc có ai đó chủ động đọc
+lại `telegram_notified` trong DB mới biết. Tin alert này cũng có thể thất bại (nếu bot thật sự chết
+hẳn) — khi đó chỉ còn log của service là nơi thấy được.
 
 **`200` — trùng signal đã mở** (cùng `symbol` + `direction` + `candle_ts` với một signal đang có):
 ```json
