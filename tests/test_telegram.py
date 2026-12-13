@@ -29,24 +29,21 @@ def test_format_includes_suggested_volume():
     assert "$20/lệnh" in text  # số tiền rủi ro phải xuất hiện gắn với volume, không chỉ "20" đâu đó
 
 
-def test_format_includes_lot_size_disclaimer():
-    # Final review (position-sizing plan), Important #1: plan's bolded global
-    # constraint is "phải nói rõ [không theo lot-size/step-size] ở bất kỳ đâu
-    # volume xuất hiện" — the shipped Telegram text covered "not a real order"
-    # but never mentioned lot-size/step-size at all.
-    text = format_signal_message(PAYLOAD, risk_per_trade_usd=20.0)
-    assert "lot-size" in text
-
-
 def test_format_drops_the_advisory_only_phrase():
     # User-requested simplification: drop "chỉ tham khảo, không phải lệnh
-    # thật" from the message body — the lot-size caveat stays (still
-    # required by the plan's global constraint), this is just removing the
-    # separate "this isn't a real order" filler sentence.
+    # thật" from the message body.
     text = format_signal_message(PAYLOAD, risk_per_trade_usd=20.0)
     assert "chỉ tham khảo" not in text
     assert "không phải lệnh thật" not in text
-    assert "lot-size" in text  # caveat that stays
+
+
+def test_format_drops_the_lot_size_disclaimer():
+    # User-requested simplification: they already understand suggested_volume
+    # ignores exchange lot-size/step-size rules (explained once in CLAUDE.md),
+    # so the message itself no longer needs to repeat it every time.
+    text = format_signal_message(PAYLOAD, risk_per_trade_usd=20.0)
+    assert "lot-size" not in text
+    assert "step-size" not in text
 
 
 def test_format_wraps_entry_sl_tp_and_volume_in_code_tags():

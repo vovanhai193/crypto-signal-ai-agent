@@ -16,8 +16,7 @@ from service.sizing import suggested_volume
 
 _SIGNALS_HEADER = [
     "id", "symbol", "direction", "entry", "stop_loss", "take_profits",
-    "rr", "confidence", "method", "status", "outcome_rr",
-    "suggested_volume (tham khảo, không theo lot-size)",
+    "rr", "confidence", "method", "status", "outcome_rr", "suggested_volume",
 ]
 
 
