@@ -8,6 +8,7 @@ from scripts.agent_tools import (
     get_market_snapshot_tool,
     get_recent_candles_tool,
     get_setup_history_tool,
+    log_no_setup_tool,
 )
 
 
@@ -172,3 +173,24 @@ def test_tool_schemas_reject_additional_properties():
     # sending args the dispatcher wasn't built to receive.
     for schema in TOOL_SCHEMAS:
         assert schema["function"]["parameters"]["additionalProperties"] is False
+
+
+@respx.mock
+def test_log_no_setup_tool_posts_to_agent_runs():
+    route = respx.post("https://signals.example.com/agent-runs").mock(
+        return_value=httpx.Response(201, json={"id": 1})
+    )
+    result = log_no_setup_tool(
+        "BTC/USDT:USDT", "trend-pullback", "không có setup", "https://signals.example.com", "tok"
+    )
+    assert route.called
+    assert "error" not in result
+
+
+@respx.mock
+def test_log_no_setup_tool_returns_error_on_failure_without_raising():
+    respx.post("https://signals.example.com/agent-runs").mock(side_effect=httpx.ConnectError("down"))
+    result = log_no_setup_tool(
+        "BTC/USDT:USDT", "trend-pullback", "không có setup", "https://signals.example.com", "tok"
+    )
+    assert "error" in result

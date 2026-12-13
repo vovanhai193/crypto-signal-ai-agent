@@ -22,6 +22,7 @@ from scripts.agent_tools import (
     get_market_snapshot_tool,
     get_recent_candles_tool,
     get_setup_history_tool,
+    log_no_setup_tool,
 )
 from shared.config import load_config
 
@@ -103,11 +104,12 @@ def _call_tool(name: str, raw_arguments: str, tool_fns: dict) -> dict:
         return {"error": f"sai tham số cho tool '{name}': {exc}"}
 
 
-def _analyze_symbol(symbol: str, dry_run: bool, cfg, client, tool_fns: dict) -> None:
+def _analyze_symbol(symbol: str, dry_run: bool, cfg, client, tool_fns: dict, base_url: str, token: str) -> None:
     messages = [
         {"role": "system", "content": _build_system_prompt(cfg)},
         {"role": "user", "content": f"Phân tích symbol {symbol} ngay bây giờ."},
     ]
+    emitted = False
 
     for turn in range(MAX_TURNS):
         response = client.chat.completions.create(
@@ -123,6 +125,10 @@ def _analyze_symbol(symbol: str, dry_run: bool, cfg, client, tool_fns: dict) -> 
 
         if not message.tool_calls:
             print("(agent kết luận xong, không gọi thêm tool)")
+            if not emitted:
+                log_no_setup_tool(
+                    symbol, cfg.method.active, message.content or "(không có nội dung)", base_url, token
+                )
             return
 
         # Dựng lại message của assistant từ đúng 2 field cần cho vòng sau
@@ -137,6 +143,8 @@ def _analyze_symbol(symbol: str, dry_run: bool, cfg, client, tool_fns: dict) -> 
             "tool_calls": [tc.model_dump() for tc in message.tool_calls],
         })
         for call in message.tool_calls:
+            if call.function.name == "emit_signal":
+                emitted = True
             print(f"tool_call: {call.function.name}({call.function.arguments})")
             result = _call_tool(call.function.name, call.function.arguments, tool_fns)
             print(f"tool_result: {json.dumps(result, ensure_ascii=False, default=str)[:800]}")
@@ -146,6 +154,10 @@ def _analyze_symbol(symbol: str, dry_run: bool, cfg, client, tool_fns: dict) -> 
                 "content": json.dumps(result, ensure_ascii=False, default=str),
             })
 
+    if not emitted:
+        log_no_setup_tool(
+            symbol, cfg.method.active, "Dừng ở giới hạn vòng lặp, chưa có kết luận rõ ràng.", base_url, token
+        )
     print(f"(dừng: đã tới giới hạn {MAX_TURNS} vòng lặp)")
 
 
@@ -203,7 +215,7 @@ def run(symbol: str | None, dry_run: bool) -> None:
         # biến) không được làm mất hết các candidate còn lại của cả lượt
         # quét, vốn đã tốn công quét thị trường (final review, Important #1).
         try:
-            _analyze_symbol(sym, dry_run, cfg, client, tool_fns)
+            _analyze_symbol(sym, dry_run, cfg, client, tool_fns, base_url, token)
         except Exception as exc:
             print(f"LỖI khi phân tích {sym}: {type(exc).__name__}: {exc} — bỏ qua, sang candidate tiếp theo.")
 

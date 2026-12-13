@@ -191,6 +191,26 @@ def test_accepted_response_reports_telegram_notification_status(client):
     assert response.json()["notified"] is False
 
 
+def test_create_agent_run_requires_auth(client):
+    response = client.post(
+        "/agent-runs", json={"symbol": "BTC/USDT:USDT", "method": "trend-pullback", "summary": "x"}
+    )
+    assert response.status_code == 401
+
+
+def test_create_agent_run_persists_no_setup_outcome(client):
+    response = client.post(
+        "/agent-runs",
+        json={"symbol": "BTC/USDT:USDT", "method": "trend-pullback", "summary": "HTF không có xu hướng rõ"},
+        headers=AUTH,
+    )
+    assert response.status_code == 201
+    store = app.dependency_overrides[get_store]()
+    [run] = store.list_agent_runs()
+    assert run.outcome == "NO_SETUP"
+    assert run.summary == "HTF không có xu hướng rõ"
+
+
 def test_get_stats_requires_auth(client):
     response = client.get("/stats")
     assert response.status_code == 401

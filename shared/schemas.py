@@ -43,3 +43,13 @@ class SignalPayload(BaseModel):
         if not value:
             raise ValueError("reasons must not be empty")
         return value
+
+
+class AgentRunPayload(BaseModel):
+    """What the agent reports when it concludes there's no setup — the one
+    outcome the service never otherwise sees, since nothing gets POSTed to
+    /signals in that case."""
+
+    symbol: str
+    method: str
+    summary: str

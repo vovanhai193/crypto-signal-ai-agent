@@ -151,3 +151,25 @@ def emit_signal_tool(
         return {"accepted": result.accepted, "status_code": result.status_code, "body": result.body}
     except Exception as exc:
         return {"error": str(exc)}
+
+
+def log_no_setup_tool(
+    symbol: str, method: str, summary: str, base_url: str, token: str, client: httpx.Client | None = None
+) -> dict:
+    """Reports to the service that the agent concluded there's no setup —
+    the one outcome only the agent ever sees, since nothing gets POSTed to
+    /signals in that case. Not a model-facing tool (not in TOOL_SCHEMAS):
+    scripts/local_run.py calls this itself after a conversation ends
+    without emit_signal, same broad-except convention as every other tool
+    here."""
+    try:
+        http_client = client or httpx.Client(timeout=10)
+        response = http_client.post(
+            f"{base_url}/agent-runs",
+            json={"symbol": symbol, "method": method, "summary": summary},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        response.raise_for_status()
+        return response.json()
+    except Exception as exc:
+        return {"error": str(exc)}

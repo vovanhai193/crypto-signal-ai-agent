@@ -24,7 +24,7 @@ from service.store import SignalStore
 from service.telegram import format_signal_message, send_telegram_message
 from service.validate import validate_signal
 from shared.config import load_config
-from shared.schemas import SignalPayload
+from shared.schemas import AgentRunPayload, SignalPayload
 
 cfg = load_config()
 app = FastAPI()
@@ -131,6 +131,12 @@ def create_signal(
     except Exception:
         logger.exception("mark_notified thất bại cho signal id={}", record.id)
     return {"accepted": True, "id": record.id, "notified": notified}
+
+
+@app.post("/agent-runs", status_code=201, dependencies=[Depends(require_api_token)])
+def create_agent_run(payload: AgentRunPayload, store: SignalStore = Depends(get_store)):
+    record = store.record_agent_run(payload.symbol, payload.method, "NO_SETUP", summary=payload.summary)
+    return {"id": record.id}
 
 
 @app.get("/signals", dependencies=[Depends(require_api_token)])

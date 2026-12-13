@@ -163,7 +163,7 @@ def test_run_continues_to_next_symbol_after_one_analysis_fails(monkeypatch):
 
     analyzed = []
 
-    def _fake_analyze_symbol(symbol, dry_run, cfg, client, tool_fns):
+    def _fake_analyze_symbol(symbol, dry_run, cfg, client, tool_fns, base_url, token):
         analyzed.append(symbol)
         if symbol == "S1/USDT:USDT":
             raise RuntimeError("simulated OpenRouter failure")
@@ -222,3 +222,93 @@ def test_missing_openrouter_key_fails_fast_before_running_screener(monkeypatch):
 
     with pytest.raises(SystemExit):
         local_run_module.run(None, True)
+
+
+def test_analyze_symbol_logs_no_setup_when_model_never_emits(monkeypatch):
+    import scripts.local_run as local_run_module
+
+    class _FakeMessage:
+        content = "Không có setup."
+        tool_calls = None
+
+    class _FakeChoice:
+        message = _FakeMessage()
+
+    class _FakeResponse:
+        choices = [_FakeChoice()]
+        usage = None
+
+    class _FakeClient:
+        class chat:
+            class completions:
+                @staticmethod
+                def create(**kwargs):
+                    return _FakeResponse()
+
+    logged = []
+    monkeypatch.setattr(
+        local_run_module, "log_no_setup_tool",
+        lambda symbol, method, summary, base_url, token: logged.append((symbol, summary)) or {},
+    )
+
+    cfg = load_config("config/config.yaml")
+    local_run_module._analyze_symbol(
+        "BTC/USDT:USDT", False, cfg, _FakeClient(), {}, "x", "y",
+    )
+    assert logged == [("BTC/USDT:USDT", "Không có setup.")]
+
+
+def test_analyze_symbol_does_not_log_no_setup_when_emit_signal_was_called(monkeypatch):
+    import scripts.local_run as local_run_module
+
+    class _FakeFunctionCall:
+        name = "emit_signal"
+        arguments = "{}"
+
+    class _FakeToolCall:
+        id = "call_1"
+        function = _FakeFunctionCall()
+
+        def model_dump(self, **kwargs):
+            return {"id": self.id, "function": {"name": self.function.name, "arguments": self.function.arguments}}
+
+    class _FakeMessageWithTool:
+        content = None
+        tool_calls = [_FakeToolCall()]
+
+        def model_dump(self, **kwargs):
+            return {"content": None, "tool_calls": []}
+
+    class _FakeMessageNoTool:
+        content = "Đã gửi tín hiệu."
+        tool_calls = None
+
+    responses = iter([_FakeMessageWithTool(), _FakeMessageNoTool()])
+
+    class _FakeResponse:
+        usage = None
+
+        def __init__(self, message):
+            self.choices = [type("C", (), {"message": message})()]
+
+    class _FakeClient:
+        class chat:
+            class completions:
+                @staticmethod
+                def create(**kwargs):
+                    return _FakeResponse(next(responses))
+
+    logged = []
+    monkeypatch.setattr(
+        local_run_module, "log_no_setup_tool",
+        lambda *a, **k: logged.append(a) or {},
+    )
+
+    cfg = load_config("config/config.yaml")
+    local_run_module._analyze_symbol(
+        "BTC/USDT:USDT", True, cfg,
+        _FakeClient(),
+        {"emit_signal": lambda **k: {"dry_run": True}},
+        "x", "y",
+    )
+    assert logged == []
