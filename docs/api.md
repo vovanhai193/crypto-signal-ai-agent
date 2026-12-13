@@ -38,6 +38,10 @@ mọi số học** (RR, phía SL/TP, độ lệch giá) — không tin số agen
 dedupe theo `(symbol, direction, candle_ts)` → lấy giá live Binance → `validate_signal` → lưu DB →
 gửi Telegram. Telegram chỉ bắn nếu lưu DB thành công, và lưu DB chỉ xảy ra nếu validate pass.
 
+Server tự ghi 1 dòng vào bảng `agent_runs` (`outcome = "ACCEPTED"` hoặc `"REJECTED"`) mỗi lần gọi
+endpoint này — trừ trường hợp trùng (`200 duplicate`). Agent không cần biết hay làm gì thêm cho
+việc này; xem mục `POST /agent-runs` bên dưới để biết nhánh kết luận còn lại (`NO_SETUP`).
+
 ### Request body (`SignalPayload`)
 
 | Field | Kiểu | Bắt buộc | Ghi chú |
@@ -120,6 +124,32 @@ curl -XPOST localhost:8000/signals \
     "method": "trend-pullback", "htf": "4h", "ltf": "1h", "candle_ts": 1700000000
   }'
 ```
+
+## `POST /agent-runs`
+
+Agent gọi endpoint này khi tự kết luận **không có setup** — nhánh duy nhất `POST /signals` không
+bao giờ thấy, vì không có gì được gửi tới đó cả. Ghi 1 dòng vào `agent_runs` với
+`outcome = "NO_SETUP"`. Đây là cách duy nhất "nhật ký" này thấy được phần lớn các lần agent chạy
+(đa số kết luận là không có setup).
+
+**Request body (`AgentRunPayload`):**
+
+| Field | Kiểu | Bắt buộc | Ghi chú |
+|---|---|---|---|
+| `symbol` | string | ✓ | |
+| `method` | string | ✓ | |
+| `summary` | string | ✓ | Lý do/kết luận cuối cùng, thường là câu trả lời text của model |
+
+**Response `201`:** `{"id": <agent_run id>}`
+
+```bash
+curl -XPOST localhost:8000/agent-runs \
+  -H "Authorization: Bearer $SIGNAL_API_TOKEN" -H "Content-Type: application/json" \
+  -d '{"symbol": "BTC/USDT:USDT", "method": "trend-pullback", "summary": "HTF không có xu hướng rõ"}'
+```
+
+Bảng `agent_runs` hiện **chỉ để xem lại thủ công** (`sqlite3`/`docker exec`) — chưa có `GET`
+endpoint, chưa dùng để feedback vào `confidence` hay bất kỳ quyết định nào của agent.
 
 ## `GET /signals`
 

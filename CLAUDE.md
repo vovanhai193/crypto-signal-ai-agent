@@ -74,9 +74,16 @@ Endpoint của service (đều yêu cầu `Authorization: Bearer <SIGNAL_API_TOK
 `POST /signals` (nhận signal, agent gọi), `GET /signals` (danh sách signal đang mở),
 `GET /stats` (winrate/RR trung bình/breakdown theo method — **đây là chỗ agent đọc lại hiệu
 quả quá khứ**, không phải qua Google Sheet; lọc được theo `method`/`symbol`/`direction` để hỏi
-đúng setup đang xét, kèm `recent_outcomes` để thấy pattern gần đây). Chi tiết đầy đủ request/response, mã lỗi guardrail
+đúng setup đang xét, kèm `recent_outcomes` để thấy pattern gần đây), `POST /agent-runs` (agent
+tự báo khi kết luận không có setup — nhánh duy nhất service không tự thấy được qua
+`POST /signals`). Chi tiết đầy đủ request/response, mã lỗi guardrail
 (`rr_below_min`, `invalid_sl_side`, `duplicate_recent_signal`...), và status code: xem
 [`docs/api.md`](./docs/api.md).
+
+Mỗi lần agent chạy, bảng `agent_runs` (SQLite, trong `signals.db`) luôn có đúng 1 dòng mới:
+`ACCEPTED`/`REJECTED` service tự ghi bên trong `POST /signals`, `NO_SETUP` agent tự báo qua
+`POST /agent-runs`. Hiện **chỉ xem được thủ công** (`sqlite3`/`docker exec`) — chưa có `GET`
+endpoint, chưa dùng để feedback vào `confidence` hay bất kỳ quyết định nào của agent.
 
 ## Mọi thứ đều config — không hardcode
 
