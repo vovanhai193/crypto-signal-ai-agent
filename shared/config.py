@@ -89,6 +89,11 @@ class ServiceConfig(BaseModel):
     binance_host: str
 
 
+class SheetsConfig(BaseModel):
+    enabled: bool
+    spreadsheet_id: str = ""
+
+
 class AppConfig(BaseModel):
     universe: UniverseConfig
     timeframes: TimeframesConfig
@@ -99,6 +104,7 @@ class AppConfig(BaseModel):
     news: NewsConfig
     agent: AgentConfig
     service: ServiceConfig
+    sheets: SheetsConfig
 
 
 def load_config(path: str | Path = "config/config.yaml") -> AppConfig:
@@ -153,6 +159,12 @@ def load_config(path: str | Path = "config/config.yaml") -> AppConfig:
         raise ConfigError(
             "risk.require_sl_side_check=false is not supported — service/validate.py "
             "always checks the stop-loss side as a non-negotiable guardrail. Set it to true."
+        )
+
+    if cfg.sheets.enabled and not cfg.sheets.spreadsheet_id:
+        raise ConfigError(
+            "sheets.enabled=true nhưng sheets.spreadsheet_id rỗng — điền spreadsheet_id "
+            "lấy từ URL của Google Sheet, hoặc đặt sheets.enabled=false."
         )
 
     return cfg

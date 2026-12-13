@@ -59,6 +59,10 @@ agent:
 service:
   base_url: https://signals.example.com
   binance_host: fapi.binance.com
+
+sheets:
+  enabled: false
+  spreadsheet_id: ""
 """
 
 
@@ -133,4 +137,11 @@ def test_require_sl_side_check_false_rejected(tmp_path):
     bad = tmp_path / "config.yaml"
     bad.write_text(_BASE_YAML.replace("require_sl_side_check: true", "require_sl_side_check: false"))
     with pytest.raises(ConfigError, match="require_sl_side_check"):
+        load_config(bad)
+
+
+def test_sheets_enabled_without_spreadsheet_id_raises(tmp_path):
+    bad = tmp_path / "config.yaml"
+    bad.write_text(_BASE_YAML.replace("sheets:\n  enabled: false", "sheets:\n  enabled: true"))
+    with pytest.raises(ConfigError, match="spreadsheet_id"):
         load_config(bad)
