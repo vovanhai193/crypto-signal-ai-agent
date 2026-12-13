@@ -1,0 +1,120 @@
+# Deploy lên EC2
+
+Kiến trúc: **service + agent loop chạy chung 1 instance**. Agent
+(`scripts/local_run.py`) gọi service qua `http://localhost:8000`
+(`config/config.yaml`'s `service.base_url`) — không cần domain/TLS riêng ở
+giai đoạn này. Dashboard public (nếu làm sau) mới cần Caddy + TLS + domain.
+
+## 1. Launch EC2
+
+- **Instance type:** `t3.small` (2 vCPU, 2GB RAM) — `t3.micro` (1GB) dễ bị
+  OOM khi Docker + pandas/numpy cùng chạy. Xem lại lý do trong lịch sử chat
+  nếu cần.
+- **AMI:** Ubuntu 22.04/24.04 LTS hoặc Amazon Linux 2023 — `provision.sh`
+  tự nhận diện cả hai.
+- **Storage:** 20GB gp3 là đủ dư (SQLite + Docker image + log).
+- **Security Group:**
+  - SSH (22) — chỉ mở cho IP của bạn, không mở `0.0.0.0/0`.
+  - **Không mở port 8000** — service chỉ bind `127.0.0.1` (xem
+    `service/docker-compose.yml`), agent/tracker gọi nội bộ qua localhost,
+    không cần truy cập từ ngoài.
+- **Key pair:** để SSH vào quản trị máy — khác với SSH deploy key ở bước 3
+  bên dưới (đó là key để máy chủ tự `git clone` repo, không phải key để
+  bạn SSH vào máy).
+
+## 2. SSH vào máy, lấy script
+
+Repo là **private**, nên chưa clone được gì trước khi có deploy key (bước
+3) — copy script qua trước bằng `scp`, hoặc dán nội dung
+`deploy/provision.sh` vào máy bằng tay:
+
+```bash
+scp deploy/provision.sh ubuntu@<EC2-IP>:/tmp/provision.sh   # user: ubuntu (Ubuntu) hoặc ec2-user (Amazon Linux)
+ssh ubuntu@<EC2-IP>
+chmod +x /tmp/provision.sh
+```
+
+## 3. Chạy provision.sh
+
+```bash
+sudo /tmp/provision.sh
+```
+
+Script sẽ (idempotent — chạy lại an toàn):
+1. Cài Docker + Compose plugin (nhánh theo Ubuntu/Amazon Linux).
+2. Tạo 1 SSH deploy key mới (nếu máy chưa có) và **in public key ra màn
+   hình**.
+3. Thử clone repo vào `/opt/crypto-futures-signal`.
+
+Ở bước 3, lần đầu chạy **sẽ thất bại** vì GitHub chưa biết deploy key này —
+đó là kỳ vọng, không phải lỗi. Làm tiếp bước 4 rồi chạy lại script.
+
+## 4. Thêm deploy key vào GitHub
+
+Copy public key script vừa in ra, vào:
+`https://github.com/vovanhai193/crypto-signal-ai-agent/settings/keys`
+→ **Add deploy key** → dán key → **KHÔNG tick "Allow write access"** (máy
+chủ chỉ cần đọc code, không bao giờ cần push).
+
+Sau đó chạy lại:
+```bash
+sudo /tmp/provision.sh
+```
+Lần này sẽ clone được, chạy tiếp các bước còn lại: cài `uv`, `uv sync`,
+tạo khung `.env`, `docker compose up -d --build`, cài cron (`tracker.py`
+mỗi 5 phút, `scripts.local_run` mỗi giờ phút `:02`), cài logrotate.
+
+## 5. Điền secret thật
+
+Script **không tự điền secret** (không đáng tin để đặt secret vào 1 script
+chạy qua `sudo`/user-data, và user-data của EC2 nằm trong instance metadata
+— không phải chỗ nên lưu bí mật). Sửa tay:
+
+```bash
+sudo nano /opt/crypto-futures-signal/.env
+```
+
+Điền tối thiểu:
+```
+TELEGRAM_BOT_TOKEN=...
+TELEGRAM_CHAT_ID=...
+SIGNAL_API_TOKEN=...          # tự đặt 1 chuỗi ngẫu nhiên đủ dài
+DATABASE_URL=sqlite:///signals.db   # giữ nguyên — compose tự override thành path trong volume
+OPENROUTER_API_KEY=...        # scripts/local_run.py cần cái này (chạy trên host, không qua container)
+GOOGLE_SERVICE_ACCOUNT_JSON=  # để trống nếu chưa bật Google Sheet (xem CLAUDE.md)
+```
+
+Rồi restart để container đọc `.env` mới:
+```bash
+cd /opt/crypto-futures-signal
+sudo docker compose -f service/docker-compose.yml restart
+```
+
+## 6. Kiểm tra
+
+```bash
+curl localhost:8000/health                          # {"status": "ok"}
+curl -XPOST localhost:8000/signals \
+  -H "Authorization: Bearer $SIGNAL_API_TOKEN" -H "Content-Type: application/json" \
+  -d '{...}'                                        # xem docs/api.md để lấy payload mẫu
+
+tail -f /opt/crypto-futures-signal/tracker.log       # chờ tới mốc :00/:05/:10...
+tail -f /opt/crypto-futures-signal/agent_run.log     # chờ tới mốc :02 hàng giờ
+```
+
+## Vận hành sau khi đã chạy
+
+- **Đổi code:** `cd /opt/crypto-futures-signal && sudo -u ubuntu git pull && sudo docker compose -f service/docker-compose.yml up -d --build`
+  (hoặc chạy lại `provision.sh` — idempotent).
+- **Đổi `timeframes.active`** trong `config.yaml`: dòng cron thứ 2 trong
+  `/etc/cron.d/crypto-futures-signal` cố định theo `ltf=1h` (preset
+  `swing` hiện tại) — đổi preset thì phải **sửa tay** dòng cron đó (chưa
+  có tự động render lại cron từ config, không như `scripts/setup_agent.py`
+  dự tính ban đầu cho Claude Managed Agents — hướng đó chưa từng được xây).
+- **Tắt tạm agent/tracker:** `sudo rm /etc/cron.d/crypto-futures-signal`
+  (service vẫn chạy bình thường, chỉ dừng 2 cron job).
+- **Xem log đã xoay vòng:** `/etc/logrotate.d/crypto-futures-signal`, giữ
+  8 tuần, nén `.gz`.
+- **Dashboard public (chưa làm):** cần domain + Caddy + TLS, đổi
+  `service.base_url` khỏi `http://localhost:8000`, và mở port 80/443 trên
+  Security Group — ngoài phạm vi script này.

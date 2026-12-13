@@ -63,7 +63,7 @@ agent:
   schedule_offset_minutes: 2   # chạy sau nhịp đóng nến (lịch vẫn có thể jitter tới 9 phút)
 
 service:
-  base_url: https://signals.example.com   # domain VPS — agent POST signal về đây
+  base_url: http://localhost:8000   # service chạy chung máy với agent (xem deploy/README.md) — đổi khi có domain + TLS riêng
   binance_host: fapi.binance.com
 
 sheets:                         # ===== đồng bộ Google Sheet một chiều — CHỈ service ghi, agent không đụng tới =====

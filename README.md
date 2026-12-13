@@ -81,6 +81,10 @@ docker compose -f service/docker-compose.yml exec -T app uv run python -m servic
 Trên VPS thật, đặt lệnh này chạy bằng cron (chi tiết + lý do không chạy trần ngoài container:
 xem mục "Commands" trong `CLAUDE.md`).
 
+**Deploy lên EC2** (service + agent loop chạy chung 1 máy, cron thay cho chạy tay): xem
+[`deploy/README.md`](./deploy/README.md) — có sẵn `deploy/provision.sh` tự cài Docker/`uv`,
+clone repo qua deploy key, dựng service, cài cron cho tracker + agent loop.
+
 **Bật đồng bộ Google Sheet** (tuỳ chọn): xem mục "Setup Google Sheet" trong `CLAUDE.md` —
 cần tạo service account, share Sheet, điền `GOOGLE_SERVICE_ACCOUNT_JSON` và
 `config/config.yaml`'s `sheets.spreadsheet_id` + `sheets.enabled: true`.
@@ -105,7 +109,9 @@ docs/superpowers/plans/ # plan triển khai từng phase, có ledger quyết đ�
 - ✅ Phương pháp `trend-pullback` (`.claude/skills/trend-pullback/SKILL.md`)
 - ✅ Theo dõi outcome signal (`service/tracker.py`) + thống kê (`GET /stats`) + Google Sheet
 - ✅ Agent loop local qua OpenRouter (`scripts/local_run.py`) — đa provider (kể cả Claude), verify thật với model free
-- ⬜ Agent chạy theo lịch trên cloud/VPS (cron hoặc Managed Agents), đọc tin tức (`web_search`), ghi memory store
+- ✅ Error handler toàn cục + alert Telegram khi service lỗi hoặc tự nó gửi Telegram thất bại
+- ✅ Script deploy EC2 (`deploy/provision.sh` + `deploy/README.md`) — chưa chạy thật trên máy production
+- ⬜ Agent chạy theo lịch trên cloud/VPS, đọc tin tức (`web_search`), ghi memory store
 - ⬜ Thêm phương pháp trading thứ hai (ví dụ breakout-retest)
 
 Xem [`CLAUDE.md`](./CLAUDE.md) để biết đầy đủ quy tắc không được vi phạm, cách thêm phương

@@ -39,6 +39,10 @@ ant auth status                          # hoặc: ant auth login
 docker compose -f service/docker-compose.yml up -d
 ```
 
+Deploy lên EC2 (service + agent loop chạy chung 1 máy, qua `localhost`): `deploy/provision.sh` +
+`deploy/README.md`. `service.base_url` trong `config/config.yaml` đang trỏ `http://localhost:8000`
+theo đúng kiến trúc này — chỉ đổi sang domain thật khi làm dashboard public (Caddy + TLS, chưa xây).
+
 ## Commands
 
 ```bash

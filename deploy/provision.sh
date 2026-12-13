@@ -1,0 +1,171 @@
+#!/usr/bin/env bash
+# Provision 1 EC2 instance (Ubuntu hoặc Amazon Linux 2023) để chạy
+# crypto-futures-signal: service (Docker Compose) + agent loop
+# (scripts/local_run.py) + tracker, tất cả trên cùng 1 máy — xem
+# deploy/README.md để biết vì sao và cách dùng script này.
+#
+# Idempotent: chạy lại nhiều lần an toàn (clone -> pull, cron ghi đè,
+# docker compose up -d không tạo lại container nếu không đổi gì).
+#
+# KHÔNG tự điền secret vào .env — script chỉ tạo file rỗng từ
+# .env.example nếu chưa có. Secret phải điền tay (xem README).
+
+set -euo pipefail
+
+REPO_SSH_URL="git@github.com:vovanhai193/crypto-signal-ai-agent.git"
+APP_DIR="/opt/crypto-futures-signal"
+DEPLOY_USER="${DEPLOY_USER:-${SUDO_USER:-$(whoami)}}"
+
+if [ "$(id -u)" -ne 0 ]; then
+  echo "Chạy script này bằng sudo (cần quyền cài package + ghi /etc/cron.d)." >&2
+  exit 1
+fi
+
+log() { echo ">>> $*"; }
+
+# ---------------------------------------------------------------------------
+# 1. Cài Docker + Compose plugin — nhánh theo package manager, vì
+#    get.docker.com không hỗ trợ tốt Amazon Linux 2023 (dòng dnf).
+# ---------------------------------------------------------------------------
+if command -v docker >/dev/null 2>&1; then
+  log "Docker đã có sẵn — bỏ qua bước cài."
+elif command -v apt-get >/dev/null 2>&1; then
+  log "Cài Docker qua get.docker.com (Ubuntu/Debian)..."
+  curl -fsSL https://get.docker.com | sh
+elif command -v dnf >/dev/null 2>&1; then
+  log "Cài Docker qua dnf (Amazon Linux 2023)..."
+  dnf install -y docker
+  # AL2023's docker package không kèm sẵn Compose plugin — cài tay theo
+  # hướng dẫn chính thức của Docker cho các distro không có repo riêng.
+  COMPOSE_PLUGIN_DIR="/usr/local/lib/docker/cli-plugins"
+  mkdir -p "$COMPOSE_PLUGIN_DIR"
+  curl -fsSL \
+    "https://github.com/docker/compose/releases/download/v2.30.3/docker-compose-linux-$(uname -m)" \
+    -o "$COMPOSE_PLUGIN_DIR/docker-compose"
+  chmod +x "$COMPOSE_PLUGIN_DIR/docker-compose"
+else
+  echo "Không nhận ra package manager (không phải apt hay dnf) — dừng, cài Docker tay." >&2
+  exit 1
+fi
+systemctl enable --now docker
+usermod -aG docker "$DEPLOY_USER"
+
+# ---------------------------------------------------------------------------
+# 2. Cài git nếu thiếu (hầu hết AMI đã có sẵn).
+# ---------------------------------------------------------------------------
+if ! command -v git >/dev/null 2>&1; then
+  if command -v apt-get >/dev/null 2>&1; then apt-get update -y && apt-get install -y git; fi
+  if command -v dnf >/dev/null 2>&1; then dnf install -y git; fi
+fi
+
+# ---------------------------------------------------------------------------
+# 3. Deploy key cho GitHub — repo là private, agent/tracker chỉ cần ĐỌC.
+# ---------------------------------------------------------------------------
+DEPLOY_HOME=$(eval echo "~$DEPLOY_USER")
+DEPLOY_KEY="$DEPLOY_HOME/.ssh/id_ed25519"
+if [ ! -f "$DEPLOY_KEY" ]; then
+  log "Chưa có SSH key cho user $DEPLOY_USER — tạo deploy key mới."
+  sudo -u "$DEPLOY_USER" mkdir -p "$DEPLOY_HOME/.ssh"
+  sudo -u "$DEPLOY_USER" ssh-keygen -t ed25519 -N "" -f "$DEPLOY_KEY" -C "crypto-futures-signal-ec2"
+fi
+sudo -u "$DEPLOY_USER" mkdir -p "$DEPLOY_HOME/.ssh"
+sudo -u "$DEPLOY_USER" bash -c "ssh-keyscan -t ed25519 github.com >> '$DEPLOY_HOME/.ssh/known_hosts' 2>/dev/null || true"
+
+echo
+echo "=============================================================="
+echo "DEPLOY KEY (public) — thêm key này vào GitHub repo nếu chưa có:"
+echo "  https://github.com/vovanhai193/crypto-signal-ai-agent/settings/keys"
+echo "  -> New deploy key -> KHÔNG tick 'Allow write access' (chỉ đọc)"
+echo "--------------------------------------------------------------"
+cat "$DEPLOY_KEY.pub"
+echo "=============================================================="
+echo
+
+# ---------------------------------------------------------------------------
+# 4. Clone / cập nhật repo.
+# ---------------------------------------------------------------------------
+if [ -d "$APP_DIR/.git" ]; then
+  log "Repo đã tồn tại ở $APP_DIR — git pull."
+  sudo -u "$DEPLOY_USER" git -C "$APP_DIR" pull --ff-only
+else
+  log "Clone repo vào $APP_DIR..."
+  # Tạo + chown trước khi clone: /opt mặc định thuộc root, DEPLOY_USER
+  # không có quyền tự tạo thư mục con trong đó.
+  mkdir -p "$APP_DIR"
+  chown "$DEPLOY_USER:$DEPLOY_USER" "$APP_DIR"
+  if ! sudo -u "$DEPLOY_USER" git clone "$REPO_SSH_URL" "$APP_DIR"; then
+    echo "Clone thất bại — thường là do deploy key ở trên CHƯA được thêm vào GitHub." >&2
+    echo "Thêm key rồi chạy lại script này (các bước trước clone đều idempotent)." >&2
+    exit 1
+  fi
+fi
+chown -R "$DEPLOY_USER:$DEPLOY_USER" "$APP_DIR"
+
+# ---------------------------------------------------------------------------
+# 5. Cài uv cho DEPLOY_USER, rồi `uv sync`.
+# ---------------------------------------------------------------------------
+UV_BIN="$DEPLOY_HOME/.local/bin/uv"
+if [ ! -x "$UV_BIN" ]; then
+  log "Cài uv cho user $DEPLOY_USER..."
+  sudo -u "$DEPLOY_USER" bash -c "curl -LsSf https://astral.sh/uv/install.sh | sh"
+fi
+log "uv sync..."
+cd "$APP_DIR"
+sudo -u "$DEPLOY_USER" "$UV_BIN" sync
+
+# ---------------------------------------------------------------------------
+# 6. .env — chỉ tạo khung, KHÔNG tự điền secret.
+# ---------------------------------------------------------------------------
+if [ ! -f "$APP_DIR/.env" ]; then
+  cp "$APP_DIR/.env.example" "$APP_DIR/.env"
+  chown "$DEPLOY_USER:$DEPLOY_USER" "$APP_DIR/.env"
+  echo "!!! Đã tạo $APP_DIR/.env rỗng — PHẢI điền secret thủ công trước khi service/agent chạy thật (xem deploy/README.md) !!!"
+fi
+
+# ---------------------------------------------------------------------------
+# 7. Dựng service (idempotent: không làm gì nếu image/config không đổi).
+# ---------------------------------------------------------------------------
+log "docker compose up -d --build..."
+docker compose -f "$APP_DIR/service/docker-compose.yml" up -d --build
+
+# ---------------------------------------------------------------------------
+# 8. Cron: tracker (mỗi 5') + agent loop (mỗi giờ, phút :02 — khớp
+#    timeframes.active=swing/ltf=1h + agent.schedule_offset_minutes=2
+#    trong config/config.yaml; đổi timeframes.active thì SỬA TAY dòng
+#    cron thứ 2 bên dưới theo khung giờ mới).
+# ---------------------------------------------------------------------------
+log "Ghi /etc/cron.d/crypto-futures-signal..."
+cat > /etc/cron.d/crypto-futures-signal <<EOF
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$DEPLOY_HOME/.local/bin
+*/5 * * * * $DEPLOY_USER cd $APP_DIR && docker compose -f $APP_DIR/service/docker-compose.yml exec -T app uv run python -m service.tracker >> $APP_DIR/tracker.log 2>&1
+2 * * * * $DEPLOY_USER cd $APP_DIR && $UV_BIN run python -m scripts.local_run >> $APP_DIR/agent_run.log 2>&1
+EOF
+chmod 644 /etc/cron.d/crypto-futures-signal
+
+# ---------------------------------------------------------------------------
+# 9. Logrotate — 2 file log cron ghi append mãi mãi, không tự dọn.
+# ---------------------------------------------------------------------------
+cat > /etc/logrotate.d/crypto-futures-signal <<EOF
+$APP_DIR/tracker.log $APP_DIR/agent_run.log {
+  weekly
+  rotate 8
+  compress
+  missingok
+  notifempty
+  copytruncate
+}
+EOF
+
+echo
+echo "=============================================================="
+echo "XONG PHẦN TỰ ĐỘNG. Checklist còn lại (thủ công):"
+echo "  1. Nếu clone vừa thất bại ở bước 4: thêm deploy key ở trên vào"
+echo "     GitHub rồi chạy lại: sudo deploy/provision.sh"
+echo "  2. Điền secret thật vào $APP_DIR/.env (TELEGRAM_*, SIGNAL_API_TOKEN,"
+echo "     OPENROUTER_API_KEY, DATABASE_URL=sqlite:///signals.db)."
+echo "  3. docker compose -f $APP_DIR/service/docker-compose.yml restart"
+echo "     (để container đọc .env mới điền)."
+echo "  4. Kiểm tra: curl localhost:8000/health"
+echo "  5. Test thật: curl -XPOST localhost:8000/signals ... (xem docs/api.md)"
+echo "  6. Theo dõi: tail -f $APP_DIR/tracker.log $APP_DIR/agent_run.log"
+echo "=============================================================="
