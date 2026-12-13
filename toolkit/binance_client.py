@@ -35,10 +35,16 @@ def fetch_ohlcv(
     symbol: str,
     timeframe: str,
     limit: int,
+    since: int | None = None,
     now: datetime | None = None,
 ) -> pd.DataFrame:
-    """Fetch OHLCV and drop any candle that has not closed yet by `now`."""
-    rows = exchange.fetch_ohlcv(symbol, timeframe, limit=limit)
+    """Fetch OHLCV and drop any candle that has not closed yet by `now`.
+
+    `since` (epoch milliseconds) is passed straight through to the exchange —
+    used by the tracker to fetch every candle since a signal's candle_ts,
+    regardless of how long it's been since the tracker last ran.
+    """
+    rows = exchange.fetch_ohlcv(symbol, timeframe, since=since, limit=limit)
     df = pd.DataFrame(rows, columns=["timestamp", "open", "high", "low", "close", "volume"])
 
     reference_now = now or datetime.now(timezone.utc)

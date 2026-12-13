@@ -7,7 +7,7 @@ class FakeExchange:
     def __init__(self, rows):
         self._rows = rows
 
-    def fetch_ohlcv(self, symbol, timeframe, limit=None):
+    def fetch_ohlcv(self, symbol, timeframe, since=None, limit=None):
         return self._rows
 
     def fetch_funding_rate(self, symbol):

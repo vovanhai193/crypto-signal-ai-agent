@@ -11,7 +11,7 @@ class FakeExchange:
         self._rows = rows
         self._tickers = tickers or {}
 
-    def fetch_ohlcv(self, symbol, timeframe, limit=None):
+    def fetch_ohlcv(self, symbol, timeframe, since=None, limit=None):
         return self._rows
 
     def fetch_tickers(self):
@@ -54,3 +54,17 @@ def test_fetch_top_symbols_always_includes_include_list():
     )
     result = fetch_top_symbols(FakeExchange([], tickers), cfg)
     assert "XRP/USDT:USDT" in result
+
+
+def test_fetch_ohlcv_passes_since_through_to_exchange():
+    class RecordingExchange:
+        def __init__(self):
+            self.last_call = None
+
+        def fetch_ohlcv(self, symbol, timeframe, since=None, limit=None):
+            self.last_call = {"symbol": symbol, "timeframe": timeframe, "since": since, "limit": limit}
+            return []
+
+    exchange = RecordingExchange()
+    fetch_ohlcv(exchange, "BTC/USDT:USDT", "1h", limit=10, since=1_700_000_000_000)
+    assert exchange.last_call["since"] == 1_700_000_000_000
