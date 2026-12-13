@@ -55,9 +55,13 @@ class AgentRunRecord(Base):
     became a stored signal — ACCEPTED/REJECTED are logged by the service
     itself inside POST /signals (it already has everything it needs);
     NO_SETUP is the one outcome only the agent ever sees, reported via
-    POST /agent-runs. Read-back (a GET endpoint, or feeding this into
-    confidence scoring) is deliberately out of scope for now — this is
-    write-only until a later plan decides to use it."""
+    POST /agent-runs. Read back via GET /agent-runs (store.list_agent_runs,
+    filterable by symbol/method) — scripts/local_run.py's agent reads its
+    own recent conclusions through the `get_agent_run_history` tool before
+    deciding, so a setup just REJECTED for an unaddressed reason isn't
+    proposed again next run. Feeding this into confidence scoring
+    numerically (vs. just giving the agent the raw history) remains out of
+    scope."""
 
     __tablename__ = "agent_runs"
 

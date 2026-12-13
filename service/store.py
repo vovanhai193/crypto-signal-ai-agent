@@ -158,9 +158,19 @@ class SignalStore:
             session.expunge(record)
         return record
 
-    def list_agent_runs(self) -> list[AgentRunRecord]:
+    def list_agent_runs(
+        self, symbol: str | None = None, method: str | None = None, limit: int = 20
+    ) -> list[AgentRunRecord]:
         with Session(self._engine) as session:
-            records = session.query(AgentRunRecord).all()
+            query = session.query(AgentRunRecord)
+            if symbol is not None:
+                query = query.filter(AgentRunRecord.symbol == symbol)
+            if method is not None:
+                query = query.filter(AgentRunRecord.method == method)
+            # Most recent first — id as a tiebreak for rows inserted within
+            # the same wall-clock second (SQLite's DateTime resolution).
+            query = query.order_by(AgentRunRecord.ran_at.desc(), AgentRunRecord.id.desc())
+            records = query.limit(limit).all()
             session.expunge_all()
         return records
 

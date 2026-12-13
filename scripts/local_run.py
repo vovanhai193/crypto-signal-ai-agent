@@ -19,6 +19,7 @@ from dotenv import load_dotenv
 from scripts.agent_tools import (
     TOOL_SCHEMAS,
     emit_signal_tool,
+    get_agent_run_history_tool,
     get_market_snapshot_tool,
     get_recent_candles_tool,
     get_setup_history_tool,
@@ -52,10 +53,15 @@ def _build_system_prompt(cfg) -> str:
         "động bằng tên hàm/toolkit chung — map sang đúng tool thật bạn có:\n"
         "  - `snapshot <symbol>` / `python -m toolkit.market snapshot` → tool `get_market_snapshot`\n"
         "  - `fetch_ohlcv` → tool `get_recent_candles`\n"
-        "  - `GET /stats?...` → tool `get_setup_history`\n"
+        "  - `GET /stats?...` → tool `get_setup_history` (winrate/RR tổng hợp của setup này)\n"
         "  - `POST /signals` → tool `emit_signal`\n"
         "  - `web_search` (đọc tin tức): KHÔNG có trong bản này — bỏ qua hoàn toàn yếu tố tin "
         "tức, đừng cố gọi hay giả định có tool này.\n\n"
+        "Ngoài ra có tool `get_agent_run_history` — đọc các lần agent từng kết luận về đúng "
+        "symbol+method này gần đây (ACCEPTED/REJECTED kèm lý do, hoặc NO_SETUP), mới nhất "
+        "trước. Gọi tool này trước khi kết luận: nếu setup đang xét vừa bị REJECTED gần đây "
+        "vì cùng một lý do (vd rr_below_min) mà chưa được khắc phục, đừng đề xuất lại — rút "
+        "ra là phương pháp hoặc dữ liệu hiện tại chưa cho ra setup tốt hơn.\n\n"
         "Nếu có setup hợp lệ theo đúng phương pháp trên, gọi tool emit_signal đúng 1 lần với đầy "
         "đủ field. Nếu không có setup, đừng gọi tool nào nữa — chỉ trả lời bằng text giải thích "
         "rõ vì sao không có setup."
@@ -254,6 +260,9 @@ def run(symbol: str | None, dry_run: bool) -> None:
         ),
         "get_setup_history": lambda method, symbol, direction: get_setup_history_tool(
             method, symbol, direction, base_url=base_url, token=token
+        ),
+        "get_agent_run_history": lambda method, symbol: get_agent_run_history_tool(
+            method, symbol, base_url=base_url, token=token
         ),
         "emit_signal": lambda **kwargs: emit_signal_tool(
             payload=kwargs, base_url=base_url, token=token, dry_run=dry_run

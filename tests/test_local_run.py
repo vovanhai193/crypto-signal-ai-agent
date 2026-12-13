@@ -33,6 +33,7 @@ def test_system_prompt_maps_skill_md_tool_names_to_real_tools():
     assert "get_market_snapshot" in prompt
     assert "get_recent_candles" in prompt
     assert "get_setup_history" in prompt
+    assert "get_agent_run_history" in prompt
     assert "web_search" in prompt  # phải nói rõ KHÔNG có, không phải im lặng thiếu
 
 

@@ -50,6 +50,27 @@ def test_record_agent_run_accepted_and_rejected(store):
     assert rejected.errors == ["rr_below_min"]
 
 
+def test_list_agent_runs_filters_by_symbol_and_method(store):
+    store.record_agent_run("BTC/USDT:USDT", "trend-pullback", "ACCEPTED", signal_id=1)
+    store.record_agent_run("BTC/USDT:USDT", "smc-liquidity", "REJECTED", errors=["rr_below_min"])
+    store.record_agent_run("ETH/USDT:USDT", "trend-pullback", "NO_SETUP", summary="sideway")
+
+    [run] = store.list_agent_runs(symbol="BTC/USDT:USDT", method="trend-pullback")
+    assert run.outcome == "ACCEPTED"
+
+
+def test_list_agent_runs_orders_most_recent_first_and_respects_limit(store):
+    # Agent reads this as "recent history" — latest conclusion must come
+    # first, and the caller must be able to cap how far back it looks.
+    for i in range(3):
+        store.record_agent_run("BTC/USDT:USDT", "trend-pullback", "NO_SETUP", summary=f"run {i}")
+
+    runs = store.list_agent_runs(symbol="BTC/USDT:USDT", method="trend-pullback", limit=2)
+    assert len(runs) == 2
+    assert runs[0].summary == "run 2"
+    assert runs[1].summary == "run 1"
+
+
 def test_find_by_candle_matches_exact_signal(store):
     saved = store.save(_payload(candle_ts=1_700_000_000))
     found = store.find_by_candle("BTC/USDT:USDT", Direction.LONG, 1_700_000_000)

@@ -366,3 +366,34 @@ def test_get_stats_filter_matching_nothing_returns_valid_empty_stats(client):
     assert response.status_code == 200
     assert response.json()["closed"] == 0
     assert response.json()["recent_outcomes"] == []
+
+
+def test_get_agent_runs_requires_auth(client):
+    response = client.get("/agent-runs")
+    assert response.status_code == 401
+
+
+def test_get_agent_runs_filters_by_symbol_and_method(client):
+    store = app.dependency_overrides[get_store]()
+    store.record_agent_run("BTC/USDT:USDT", "trend-pullback", "REJECTED", errors=["rr_below_min"])
+    store.record_agent_run("ETH/USDT:USDT", "trend-pullback", "NO_SETUP", summary="sideway")
+
+    response = client.get(
+        "/agent-runs", params={"symbol": "BTC/USDT:USDT", "method": "trend-pullback"}, headers=AUTH
+    )
+    assert response.status_code == 200
+    [run] = response.json()
+    assert run["outcome"] == "REJECTED"
+    assert run["errors"] == ["rr_below_min"]
+
+
+def test_get_agent_runs_without_filters_returns_all_within_limit(client):
+    store = app.dependency_overrides[get_store]()
+    for i in range(3):
+        store.record_agent_run("BTC/USDT:USDT", "trend-pullback", "NO_SETUP", summary=f"run {i}")
+
+    response = client.get("/agent-runs", params={"limit": 2}, headers=AUTH)
+    assert response.status_code == 200
+    runs = response.json()
+    assert len(runs) == 2
+    assert runs[0]["summary"] == "run 2"  # gần nhất trước

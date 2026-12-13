@@ -80,7 +80,9 @@ Endpoint của service (đều yêu cầu `Authorization: Bearer <SIGNAL_API_TOK
 quả quá khứ**, không phải qua Google Sheet; lọc được theo `method`/`symbol`/`direction` để hỏi
 đúng setup đang xét, kèm `recent_outcomes` để thấy pattern gần đây), `POST /agent-runs` (agent
 tự báo khi kết luận không có setup — nhánh duy nhất service không tự thấy được qua
-`POST /signals`). Chi tiết đầy đủ request/response, mã lỗi guardrail
+`POST /signals`), `GET /agent-runs` (lịch sử kết luận gần đây — agent đọc qua tool
+`get_agent_run_history` trước khi quyết định, để không lặp lại một setup vừa bị từ chối). Chi
+tiết đầy đủ request/response, mã lỗi guardrail
 (`rr_below_min`, `invalid_sl_side`, `duplicate_recent_signal`...), và status code: xem
 [`docs/api.md`](./docs/api.md).
 
@@ -94,7 +96,10 @@ luận: `ACCEPTED`/`REJECTED` service tự ghi bên trong `POST /signals`, `NO_S
 docker compose -f service/docker-compose.yml exec -T app python3 -c \
   "import sqlite3; print(sqlite3.connect('/app/data/signals.db').execute('SELECT outcome, symbol, errors, signal_id FROM agent_runs').fetchall())"
 ```
-Chưa có `GET` endpoint, chưa dùng để feedback vào `confidence` hay bất kỳ quyết định nào của agent.
+Đọc lại được qua `GET /agent-runs` (lọc `method`/`symbol`, `limit`, mới nhất trước) —
+`scripts/local_run.py` cho agent gọi qua tool `get_agent_run_history` trước khi kết luận, để
+không đề xuất lại một setup vừa bị `REJECTED` vì lý do chưa khắc phục. Chưa dùng để tính lại
+`confidence` bằng số — agent chỉ đọc nguyên văn lịch sử, tự diễn giải.
 
 ## Mọi thứ đều config — không hardcode
 
@@ -118,9 +123,13 @@ cần `export` tay).
 
 **Phạm vi v1 của `scripts/local_run.py`** (chủ ý, không phải thiếu sót): chạy được Bước 1-3, 5, 6
 của playbook gốc ở trên, nhưng **chưa** đọc tin tức (Bước 4 — `web_search` là hosted tool riêng
-của Claude API, OpenRouter không có) và **chưa** ghi nhật ký vào memory store (Bước 7 — memory
-store thật chưa tồn tại). Agent chỉ có 4 tool: `get_market_snapshot`, `get_recent_candles`,
-`get_setup_history` (đọc `GET /stats`), `emit_signal` (`POST /signals`).
+của Claude API, OpenRouter không có). Bước 5 (đọc lại kết quả quá khứ) nay có 2 nguồn: winrate/RR
+tổng hợp qua `get_setup_history` (`GET /stats`), và lịch sử kết luận gần đây (kể cả lý do bị từ
+chối) qua `get_agent_run_history` (`GET /agent-runs`) — xem đoạn `agent_runs` ở trên. Bước 7 (ghi
+nhật ký định tính, kiểu "bài học rút ra") vẫn **chưa** làm — memory store dạng journal tự do thật
+chưa tồn tại, mới chỉ có lịch sử có cấu trúc (outcome/errors/summary) qua `agent_runs`. Agent có 5
+tool: `get_market_snapshot`, `get_recent_candles`, `get_setup_history` (đọc `GET /stats`),
+`get_agent_run_history` (đọc `GET /agent-runs`), `emit_signal` (`POST /signals`).
 
 **Free-tier OpenRouter dễ dính `429 free-models-per-day`** (gặp thật trong production — giới hạn
 request/ngày cho model `:free`, không phải lỗi thoáng qua). `run()` tự kiểm tra quota qua

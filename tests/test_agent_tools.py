@@ -5,6 +5,7 @@ from shared.schemas import SignalPayload
 from scripts.agent_tools import (
     TOOL_SCHEMAS,
     emit_signal_tool,
+    get_agent_run_history_tool,
     get_market_snapshot_tool,
     get_recent_candles_tool,
     get_setup_history_tool,
@@ -173,6 +174,31 @@ def test_tool_schemas_reject_additional_properties():
     # sending args the dispatcher wasn't built to receive.
     for schema in TOOL_SCHEMAS:
         assert schema["function"]["parameters"]["additionalProperties"] is False
+
+
+@respx.mock
+def test_get_agent_run_history_tool_calls_agent_runs_with_filters():
+    route = respx.get("https://signals.example.com/agent-runs").mock(
+        return_value=httpx.Response(
+            200, json=[{"outcome": "REJECTED", "errors": ["rr_below_min"], "summary": None}]
+        )
+    )
+    result = get_agent_run_history_tool(
+        "trend-pullback", "BTC/USDT:USDT", "https://signals.example.com", "tok"
+    )
+    assert route.called
+    assert route.calls.last.request.url.params["symbol"] == "BTC/USDT:USDT"
+    assert route.calls.last.request.url.params["method"] == "trend-pullback"
+    assert result["runs"][0]["outcome"] == "REJECTED"
+
+
+@respx.mock
+def test_get_agent_run_history_tool_returns_error_on_failure_without_raising():
+    respx.get("https://signals.example.com/agent-runs").mock(side_effect=httpx.ConnectError("down"))
+    result = get_agent_run_history_tool(
+        "trend-pullback", "BTC/USDT:USDT", "https://signals.example.com", "tok"
+    )
+    assert "error" in result
 
 
 @respx.mock

@@ -115,8 +115,10 @@ docs/superpowers/plans/ # plan triển khai từng phase, có ledger quyết đ�
 - ✅ Agent chạy theo lịch (cron, mỗi giờ) + tracker (cron, mỗi 5') — không qua Claude Managed Agents
   (hướng đó bị bỏ, xem `agent/` trống) mà qua OpenRouter + cron thường trên VPS tự host
 - ⬜ Agent đọc tin tức (`web_search` — hosted tool riêng của Claude API, OpenRouter không có)
-- ⬜ Memory store (agent tự học từ outcome các lần chạy trước — `GET /agent-runs` cũng chưa có,
-  mới chỉ ghi vào bảng `agent_runs`, chưa đọc lại)
+- ✅ Memory feedback loop (giai đoạn 1): `GET /agent-runs` + tool `get_agent_run_history` — agent
+  đọc lại lịch sử kết luận gần đây (kể cả lý do bị từ chối) cho đúng symbol+method trước khi
+  quyết định, không chỉ ghi một chiều như trước. Còn thiếu: nhật ký định tính ("bài học rút ra"
+  dạng text) — mới có lịch sử có cấu trúc (outcome/errors/summary)
 - ⬜ Backup định kỳ cho `signals.db` (hiện chỉ nằm trong 1 Docker volume, 1 EBS duy nhất)
 - ⬜ Thêm phương pháp trading thứ hai (ví dụ breakout-retest)
 - ⬜ Dashboard public (cần domain + Caddy + TLS, chưa xây)

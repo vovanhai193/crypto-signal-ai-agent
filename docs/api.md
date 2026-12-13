@@ -162,12 +162,42 @@ curl -XPOST localhost:8000/agent-runs \
   -d '{"symbol": "BTC/USDT:USDT", "method": "trend-pullback", "summary": "HTF không có xu hướng rõ"}'
 ```
 
-Bảng `agent_runs` hiện **chỉ để xem lại thủ công** — chưa có `GET` endpoint, chưa dùng để feedback
-vào `confidence` hay bất kỳ quyết định nào của agent. Image `python:3.12-slim` không có sẵn
-`sqlite3` CLI, nên dùng module `sqlite3` của Python qua `docker exec` thay vì gọi thẳng `sqlite3`:
+Đọc lại qua `GET /agent-runs` bên dưới, hoặc thủ công qua `docker exec` (image `python:3.12-slim`
+không có sẵn `sqlite3` CLI, nên dùng module `sqlite3` của Python):
 ```bash
 docker compose -f service/docker-compose.yml exec -T app python3 -c \
   "import sqlite3; print(sqlite3.connect('/app/data/signals.db').execute('SELECT outcome, symbol, errors, signal_id FROM agent_runs').fetchall())"
+```
+
+## `GET /agent-runs`
+
+Lịch sử kết luận của agent — `ACCEPTED`/`REJECTED` (service tự ghi trong `POST /signals`) và
+`NO_SETUP` (agent tự báo qua `POST /agent-runs` ở trên). Đây là chỗ `scripts/local_run.py` cho
+agent đọc lại qua tool `get_agent_run_history`, trước khi kết luận — để không đề xuất lại một
+setup vừa bị từ chối vì lý do chưa khắc phục. Khác `GET /stats` (số liệu tổng hợp winrate/RR):
+endpoint này trả nguyên văn từng lần chạy, mới nhất trước, agent tự đọc và diễn giải.
+
+**Query params:** `method`, `symbol` (optional, lọc AND), `limit` (optional, mặc định 20).
+
+**Response `200`:**
+```json
+[
+  {
+    "id": 7,
+    "symbol": "BTC/USDT:USDT",
+    "method": "trend-pullback",
+    "outcome": "REJECTED",
+    "signal_id": null,
+    "errors": ["rr_below_min"],
+    "summary": null,
+    "ran_at": "2026-12-13T06:50:45.519071+00:00"
+  }
+]
+```
+
+```bash
+curl -s "localhost:8000/agent-runs?method=trend-pullback&symbol=BTC/USDT:USDT&limit=10" \
+  -H "Authorization: Bearer $SIGNAL_API_TOKEN"
 ```
 
 ## `GET /signals`

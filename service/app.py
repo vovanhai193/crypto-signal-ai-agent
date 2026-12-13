@@ -206,6 +206,28 @@ def list_signals(store: SignalStore = Depends(get_store)):
     ]
 
 
+@app.get("/agent-runs", dependencies=[Depends(require_api_token)])
+def list_agent_runs(
+    method: str | None = None,
+    symbol: str | None = None,
+    limit: int = 20,
+    store: SignalStore = Depends(get_store),
+):
+    return [
+        {
+            "id": r.id,
+            "symbol": r.symbol,
+            "method": r.method,
+            "outcome": r.outcome,
+            "signal_id": r.signal_id,
+            "errors": r.errors,
+            "summary": r.summary,
+            "ran_at": r.ran_at.isoformat(),
+        }
+        for r in store.list_agent_runs(symbol=symbol, method=method, limit=limit)
+    ]
+
+
 @app.get("/stats", dependencies=[Depends(require_api_token)])
 def get_stats(
     method: str | None = None,

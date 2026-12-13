@@ -62,6 +62,27 @@ TOOL_SCHEMAS = [
     {
         "type": "function",
         "function": {
+            "name": "get_agent_run_history",
+            "description": (
+                "Đọc GET /agent-runs đã lọc theo method/symbol — các lần agent từng kết luận "
+                "về đúng setup này (ACCEPTED/REJECTED kèm lý do bị từ chối, hoặc NO_SETUP), mới "
+                "nhất trước. Dùng để tránh đề xuất lại một setup vừa bị từ chối vì lý do chưa "
+                "được khắc phục."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "method": {"type": "string"},
+                    "symbol": {"type": "string"},
+                },
+                "required": ["method", "symbol"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "emit_signal",
             "description": "Gửi tín hiệu đề xuất để service validate. Gọi đúng 1 lần nếu có setup hợp lệ; nếu không có setup, đừng gọi tool này.",
             "parameters": {
@@ -126,6 +147,24 @@ def get_setup_history_tool(
         )
         response.raise_for_status()
         return response.json()
+    except Exception as exc:
+        return {"error": str(exc)}
+
+
+def get_agent_run_history_tool(
+    method: str, symbol: str, base_url: str, token: str, limit: int = 10, client: httpx.Client | None = None
+) -> dict:
+    # Same broad-except convention as get_setup_history_tool: a 200 with a
+    # non-JSON body must not propagate out of the tool either.
+    try:
+        http_client = client or httpx.Client(timeout=10)
+        response = http_client.get(
+            f"{base_url}/agent-runs",
+            params={"method": method, "symbol": symbol, "limit": limit},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        response.raise_for_status()
+        return {"runs": response.json()}
     except Exception as exc:
         return {"error": str(exc)}
 
