@@ -55,15 +55,21 @@ def _build_system_prompt(cfg) -> str:
     )
 
 
-def _resolve_symbols(symbol: str | None, cfg, screener_fn) -> list[str]:
+def _resolve_symbols(symbol: str | None, cfg, screener_fn) -> tuple[list[str], int]:
     """Explicit symbol bypasses the screener entirely (debug mode — analyze
-    exactly one coin). No symbol means run the real screener and cap the
-    result at method.max_candidates_per_run — a config field that has
-    existed since Phase 0 with no code ever reading it until now."""
-    if symbol is not None:
-        return [symbol]
+    exactly one coin). An empty string is treated the same as no symbol
+    (final review, Minor #5) — a typo'd `""` must not silently become "the
+    symbol to analyze is the empty string". No symbol means run the real
+    screener and cap the result at method.max_candidates_per_run — a config
+    field that has existed since Phase 0 with no code ever reading it until
+    now. Returns (capped_symbols, total_candidates_found) — the total is
+    needed so callers can report when the cap actually drops candidates
+    (final review, Important #2)."""
+    if symbol:
+        return [symbol], 1
     candidates = screener_fn(cfg)
-    return [c.symbol for c in candidates[: cfg.method.max_candidates_per_run]]
+    capped = candidates[: cfg.method.max_candidates_per_run]
+    return [c.symbol for c in capped], len(candidates)
 
 
 def _call_tool(name: str, raw_arguments: str, tool_fns: dict) -> dict:
@@ -151,21 +157,27 @@ def run(symbol: str | None, dry_run: bool) -> None:
     load_dotenv()
     cfg = load_config()
 
-    symbols = _resolve_symbols(symbol, cfg, run_screener)
+    # Kiểm tra trước khi quét thị trường — thiếu key là lỗi .env 1 dòng,
+    # không đáng để chờ hết một lượt quét cả universe rồi mới báo
+    # (final review, Minor #7).
+    if "OPENROUTER_API_KEY" not in os.environ:
+        raise SystemExit("OPENROUTER_API_KEY chưa được set trong .env — không gọi được OpenRouter.")
+
+    symbols, total_found = _resolve_symbols(symbol, cfg, run_screener)
     if not symbols:
         print("Screener không tìm thấy candidate nào — kết thúc.")
         return
     if symbol is None:
-        print(f"Screener: phân tích {len(symbols)} candidate (giới hạn method.max_candidates_per_run).")
+        print(
+            f"Screener: tìm thấy {total_found} candidate, phân tích {len(symbols)} "
+            "(giới hạn method.max_candidates_per_run)."
+        )
 
     exchange = make_exchange()
     base_url = cfg.service.base_url
     token = os.environ.get("SIGNAL_API_TOKEN", "")
     if not token:
         print("CẢNH BÁO: SIGNAL_API_TOKEN rỗng — get_setup_history/emit_signal sẽ bị 401.")
-
-    if "OPENROUTER_API_KEY" not in os.environ:
-        raise SystemExit("OPENROUTER_API_KEY chưa được set trong .env — không gọi được OpenRouter.")
 
     # Mỗi lambda chỉ nhận đúng tên tham số mà TOOL_SCHEMAS khai báo cho tool
     # đó — base_url/token/cfg/exchange nằm trong closure, model không có
@@ -187,7 +199,13 @@ def run(symbol: str | None, dry_run: bool) -> None:
 
     for sym in symbols:
         print(f"\n===== {sym} =====")
-        _analyze_symbol(sym, dry_run, cfg, client, tool_fns)
+        # Một candidate lỗi (vd OpenRouter 429/5xx trên model free — phổ
+        # biến) không được làm mất hết các candidate còn lại của cả lượt
+        # quét, vốn đã tốn công quét thị trường (final review, Important #1).
+        try:
+            _analyze_symbol(sym, dry_run, cfg, client, tool_fns)
+        except Exception as exc:
+            print(f"LỖI khi phân tích {sym}: {type(exc).__name__}: {exc} — bỏ qua, sang candidate tiếp theo.")
 
 
 if __name__ == "__main__":

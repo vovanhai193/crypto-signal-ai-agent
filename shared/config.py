@@ -10,7 +10,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import yaml
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class ConfigError(Exception):
@@ -41,7 +41,11 @@ class TimeframesConfig(BaseModel):
 
 class MethodConfig(BaseModel):
     active: str
-    max_candidates_per_run: int
+    # scripts/local_run.py slices a candidate list with this (candidates[:n])
+    # — non-positive truncates from the wrong end or silently empties the
+    # list, so it must be rejected here rather than produce a misleading
+    # "no candidates found" downstream.
+    max_candidates_per_run: int = Field(gt=0)
 
 
 class ScreenerConfig(BaseModel):

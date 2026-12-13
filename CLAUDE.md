@@ -59,8 +59,8 @@ uv run python -m service.tracker     # chạy 1 lần (local, đọc DATABASE_UR
 # Agent
 uv run python -m scripts.local_run <symbol> --dry-run   # chạy agent local qua OpenRouter (đa provider, kể cả Claude) — không POST thật
 uv run python -m scripts.local_run <symbol>              # như trên, nhưng POST thật lên service
-uv run python -m scripts.local_run --dry-run             # bỏ trống symbol -> tự chạy toolkit.screener,
-                                                          # phân tích tối đa method.max_candidates_per_run candidate
+uv run python -m scripts.local_run --dry-run             # bỏ trống symbol -> tự chạy toolkit.screener, tối đa method.max_candidates_per_run candidate
+uv run python -m scripts.local_run                        # như trên, nhưng POST thật lên service
 uv run python scripts/setup_agent.py --apply            # tạo/cập nhật env + vault + agent
 uv run python scripts/setup_agent.py --session          # 1 session thủ công, stream event
 uv run python scripts/setup_agent.py --deploy           # tạo/cập nhật deployment theo cron

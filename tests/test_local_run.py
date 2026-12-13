@@ -1,5 +1,7 @@
 from dataclasses import dataclass
 
+import pytest
+
 from scripts.local_run import _build_system_prompt, _call_tool, _resolve_symbols
 from shared.config import load_config
 
@@ -101,27 +103,122 @@ def test_resolve_symbols_uses_explicit_symbol_without_calling_screener():
         raise AssertionError("screener_fn không được gọi khi đã có symbol tường minh")
 
     cfg = load_config("config/config.yaml")
-    result = _resolve_symbols("BTC/USDT:USDT", cfg, _screener_that_must_not_be_called)
-    assert result == ["BTC/USDT:USDT"]
+    symbols, total = _resolve_symbols("BTC/USDT:USDT", cfg, _screener_that_must_not_be_called)
+    assert symbols == ["BTC/USDT:USDT"]
+    assert total == 1
+
+
+def test_resolve_symbols_treats_empty_string_as_no_symbol():
+    # Final review, Minor #5: `python -m scripts.local_run ""` trước đây bị
+    # coi là "có symbol tường minh" (symbol is not None), bỏ qua screener và
+    # phân tích đúng chuỗi rỗng — một gõ nhầm biến thành bug im lặng.
+    cfg = load_config("config/config.yaml")
+    candidates = [_FakeCandidate("A/USDT:USDT")]
+    symbols, _ = _resolve_symbols("", cfg, lambda c: candidates)
+    assert symbols == ["A/USDT:USDT"]
 
 
 def test_resolve_symbols_runs_screener_when_no_symbol_given():
     cfg = load_config("config/config.yaml")
     candidates = [_FakeCandidate("A/USDT:USDT"), _FakeCandidate("B/USDT:USDT")]
-    result = _resolve_symbols(None, cfg, lambda c: candidates)
-    assert result == ["A/USDT:USDT", "B/USDT:USDT"]
+    symbols, total = _resolve_symbols(None, cfg, lambda c: candidates)
+    assert symbols == ["A/USDT:USDT", "B/USDT:USDT"]
+    assert total == 2
 
 
 def test_resolve_symbols_caps_at_max_candidates_per_run():
-    # config/config.yaml thật có method.max_candidates_per_run: 5
+    # Final review, Minor #4: dùng cap tường minh (3) thay vì giá trị thật
+    # của config/config.yaml — trước đây test tự tham chiếu
+    # cfg.method.max_candidates_per_run nên nếu đổi giá trị thật trong
+    # config.yaml, test vẫn xanh mà không còn chứng minh được gì.
     cfg = load_config("config/config.yaml")
+    cfg.method.max_candidates_per_run = 3
     candidates = [_FakeCandidate(f"S{i}/USDT:USDT") for i in range(8)]
-    result = _resolve_symbols(None, cfg, lambda c: candidates)
-    assert len(result) == cfg.method.max_candidates_per_run
-    assert result == [f"S{i}/USDT:USDT" for i in range(cfg.method.max_candidates_per_run)]
+    symbols, total = _resolve_symbols(None, cfg, lambda c: candidates)
+    assert symbols == ["S0/USDT:USDT", "S1/USDT:USDT", "S2/USDT:USDT"]
+    assert total == 8  # tổng số candidate trước khi cắt, không bị mất thông tin
 
 
 def test_resolve_symbols_returns_empty_list_when_screener_finds_nothing():
     cfg = load_config("config/config.yaml")
-    result = _resolve_symbols(None, cfg, lambda c: [])
-    assert result == []
+    symbols, total = _resolve_symbols(None, cfg, lambda c: [])
+    assert symbols == []
+    assert total == 0
+
+
+def test_run_continues_to_next_symbol_after_one_analysis_fails(monkeypatch):
+    # Final review, Important #1: _analyze_symbol's call to the real
+    # OpenRouter client is not wrapped — a transient failure on any one
+    # candidate (a 429 on a free model is routine) must not discard every
+    # remaining candidate from a scan that already cost a full market sweep.
+    import scripts.local_run as local_run_module
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    monkeypatch.setenv("SIGNAL_API_TOKEN", "test-token")
+
+    fake_candidates = [_FakeCandidate(f"S{i}/USDT:USDT") for i in range(3)]
+    monkeypatch.setattr("toolkit.screener.run_screener", lambda cfg: fake_candidates)
+    monkeypatch.setattr("toolkit.binance_client.make_exchange", lambda: object())
+    monkeypatch.setattr("openai.OpenAI", lambda *a, **k: object())
+
+    analyzed = []
+
+    def _fake_analyze_symbol(symbol, dry_run, cfg, client, tool_fns):
+        analyzed.append(symbol)
+        if symbol == "S1/USDT:USDT":
+            raise RuntimeError("simulated OpenRouter failure")
+
+    monkeypatch.setattr(local_run_module, "_analyze_symbol", _fake_analyze_symbol)
+
+    local_run_module.run(None, True)
+
+    assert analyzed == ["S0/USDT:USDT", "S1/USDT:USDT", "S2/USDT:USDT"]
+
+
+def test_run_prints_both_pre_cap_and_post_cap_candidate_counts(monkeypatch):
+    # Final review, Important #2: the plan's own spec prints both numbers —
+    # without the pre-cap total, nothing tells an operator tuning
+    # method.max_candidates_per_run whether the lever is actually biting.
+    import scripts.local_run as local_run_module
+
+    cfg = load_config("config/config.yaml")
+    cfg.method.max_candidates_per_run = 3
+    monkeypatch.setattr(local_run_module, "load_config", lambda: cfg)
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    monkeypatch.setenv("SIGNAL_API_TOKEN", "test-token")
+
+    fake_candidates = [_FakeCandidate(f"S{i}/USDT:USDT") for i in range(7)]
+    monkeypatch.setattr("toolkit.screener.run_screener", lambda cfg: fake_candidates)
+    monkeypatch.setattr("toolkit.binance_client.make_exchange", lambda: object())
+    monkeypatch.setattr("openai.OpenAI", lambda *a, **k: object())
+    monkeypatch.setattr(local_run_module, "_analyze_symbol", lambda *a, **k: None)
+
+    printed = []
+    monkeypatch.setattr("builtins.print", lambda *a, **k: printed.append(" ".join(str(x) for x in a)))
+
+    local_run_module.run(None, True)
+
+    assert any("7" in line and "3" in line for line in printed)
+
+
+def test_missing_openrouter_key_fails_fast_before_running_screener(monkeypatch):
+    # Final review, Minor #7: a missing API key is a one-line .env mistake —
+    # it should not cost a full market scan before telling the user.
+    import scripts.local_run as local_run_module
+
+    # run() calls load_dotenv() first — the real .env on this machine may
+    # genuinely have a key, which would reload it right back after delenv
+    # below. Stub load_dotenv so this test actually simulates "no key set",
+    # regardless of what the developer's own .env contains.
+    monkeypatch.setattr(local_run_module, "load_dotenv", lambda: None)
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    monkeypatch.setenv("SIGNAL_API_TOKEN", "test-token")
+
+    def _screener_that_must_not_be_called(cfg):
+        raise AssertionError("screener không nên chạy khi thiếu OPENROUTER_API_KEY")
+
+    monkeypatch.setattr("toolkit.screener.run_screener", _screener_that_must_not_be_called)
+
+    with pytest.raises(SystemExit):
+        local_run_module.run(None, True)

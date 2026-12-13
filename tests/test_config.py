@@ -172,3 +172,21 @@ def test_agent_config_has_no_effort_field():
     from shared.config import AgentConfig
 
     assert "effort" not in AgentConfig.model_fields
+
+
+def test_non_positive_max_candidates_per_run_rejected():
+    # Final review (local-run-screener plan), Minor #3: this is the first
+    # code to ever read method.max_candidates_per_run (scripts/local_run.py
+    # uses it to slice a candidate list) — a non-positive value either
+    # silently truncates from the wrong end (candidates[:-1]) or produces a
+    # misleading "no candidates found" (candidates[:0] == []). Must be
+    # rejected at the pydantic model level, same bound pattern as other
+    # fields in this file.
+    from pydantic import ValidationError
+
+    from shared.config import MethodConfig
+
+    with pytest.raises(ValidationError):
+        MethodConfig(active="trend-pullback", max_candidates_per_run=0)
+    with pytest.raises(ValidationError):
+        MethodConfig(active="trend-pullback", max_candidates_per_run=-1)
