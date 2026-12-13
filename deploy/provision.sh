@@ -129,15 +129,18 @@ log "docker compose up -d --build..."
 docker compose -f "$APP_DIR/service/docker-compose.yml" up -d --build
 
 # ---------------------------------------------------------------------------
-# 8. Cron: tracker (mỗi 5') + agent loop (mỗi giờ, phút :02 — khớp
+# 8. Cron: tracker (mỗi 15') + agent loop (mỗi giờ, phút :02 — khớp
 #    timeframes.active=swing/ltf=1h + agent.schedule_offset_minutes=2
 #    trong config/config.yaml; đổi timeframes.active thì SỬA TAY dòng
 #    cron thứ 2 bên dưới theo khung giờ mới).
+#    tracker.py chỉ check SL/TP trên nến ltf ĐÃ ĐÓNG (không dùng giá live)
+#    nên giữa 2 lần đóng nến 1h không có gì mới để xử lý — 15' đủ nhanh,
+#    đỡ tốn docker exec + Sheets API call dư thừa so với 5'.
 # ---------------------------------------------------------------------------
 log "Ghi /etc/cron.d/crypto-futures-signal..."
 cat > /etc/cron.d/crypto-futures-signal <<EOF
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$DEPLOY_HOME/.local/bin
-*/5 * * * * $DEPLOY_USER cd $APP_DIR && docker compose -f $APP_DIR/service/docker-compose.yml exec -T app uv run python -m service.tracker >> $APP_DIR/tracker.log 2>&1
+*/15 * * * * $DEPLOY_USER cd $APP_DIR && docker compose -f $APP_DIR/service/docker-compose.yml exec -T app uv run python -m service.tracker >> $APP_DIR/tracker.log 2>&1
 2 * * * * $DEPLOY_USER cd $APP_DIR && $UV_BIN run python -m scripts.local_run >> $APP_DIR/agent_run.log 2>&1
 EOF
 chmod 644 /etc/cron.d/crypto-futures-signal
