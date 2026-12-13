@@ -125,6 +125,18 @@ def load_config(path: str | Path = "config/config.yaml") -> AppConfig:
             f"risk.max_rr ({cfg.risk.max_rr})"
         )
 
+    # A non-positive or non-finite value here is not merely unusual, it is
+    # unusable: suggested_volume (service/sizing.py) divides it by a price
+    # gap and the result goes straight into a Telegram message, GET
+    # /signals, and the Sheet — a NaN would otherwise surface hours later as
+    # an unhandled 500 from GET /signals (JSON cannot encode NaN/inf), and a
+    # negative value would silently advertise a negative position size.
+    if not (cfg.risk.risk_per_trade_usd > 0) or cfg.risk.risk_per_trade_usd == float("inf"):
+        raise ConfigError(
+            f"risk.risk_per_trade_usd ({cfg.risk.risk_per_trade_usd}) phải là số dương hữu hạn "
+            "— 1R tính bằng USD."
+        )
+
     # Anchored to this module's own location, not to wherever `path` was
     # loaded from — resolving via the config file's own parent directories
     # (as an earlier version of this function did) breaks for any config

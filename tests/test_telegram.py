@@ -24,7 +24,16 @@ def test_format_includes_suggested_volume():
     # risk_per_trade_usd=20 -> volume = 20/1000 = 0.02
     text = format_signal_message(PAYLOAD, risk_per_trade_usd=20.0)
     assert "0.02" in text
-    assert "20" in text  # số tiền rủi ro cũng phải xuất hiện, không chỉ volume
+    assert "$20/lệnh" in text  # số tiền rủi ro phải xuất hiện gắn với volume, không chỉ "20" đâu đó
+
+
+def test_format_includes_lot_size_disclaimer():
+    # Final review (position-sizing plan), Important #1: plan's bolded global
+    # constraint is "phải nói rõ [không theo lot-size/step-size] ở bất kỳ đâu
+    # volume xuất hiện" — the shipped Telegram text covered "not a real order"
+    # but never mentioned lot-size/step-size at all.
+    text = format_signal_message(PAYLOAD, risk_per_trade_usd=20.0)
+    assert "lot-size" in text
 
 
 @respx.mock

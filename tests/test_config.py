@@ -144,3 +144,23 @@ def test_sheets_enabled_without_spreadsheet_id_raises(tmp_path):
     bad.write_text(_BASE_YAML.replace("sheets:\n  enabled: false", "sheets:\n  enabled: true"))
     with pytest.raises(ConfigError, match="spreadsheet_id"):
         load_config(bad)
+
+
+def test_negative_risk_per_trade_usd_raises(tmp_path):
+    # Final review (position-sizing plan), Important #2: a negative 1R-in-USD
+    # makes every suggested_volume negative and meaningless, but previously
+    # loaded silently — load_config must reject it loudly like min_rr/max_rr.
+    bad = tmp_path / "config.yaml"
+    bad.write_text(_BASE_YAML.replace("risk_per_trade_usd: 20", "risk_per_trade_usd: -20"))
+    with pytest.raises(ConfigError, match="risk_per_trade_usd"):
+        load_config(bad)
+
+
+def test_nan_risk_per_trade_usd_raises(tmp_path):
+    # Final review, Important #2: a NaN value previously loaded fine and only
+    # crashed later, as an unhandled 500 from GET /signals (JSON can't encode
+    # NaN) — must fail loudly at config load instead.
+    bad = tmp_path / "config.yaml"
+    bad.write_text(_BASE_YAML.replace("risk_per_trade_usd: 20", "risk_per_trade_usd: .nan"))
+    with pytest.raises(ConfigError, match="risk_per_trade_usd"):
+        load_config(bad)

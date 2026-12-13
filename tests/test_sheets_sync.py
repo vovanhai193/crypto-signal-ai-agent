@@ -53,7 +53,10 @@ def test_sync_writes_signals_and_summary_tabs():
     assert client.spreadsheet_id == "sheet-123"
     signals_rows = client.opened.worksheets["Signals"].updated_rows
     assert signals_rows[0][0] == "id"  # header row
-    assert "suggested_volume" in signals_rows[0]
+    # Final review, Important #1: a bare "suggested_volume" header gives a
+    # human reading the Sheet — the most likely place to copy this number
+    # from — no hint that it ignores exchange lot-size/step-size rules.
+    assert any("suggested_volume" in h and "lot-size" in h for h in signals_rows[0])
     assert "BTC/USDT:USDT" in signals_rows[1]
     summary_rows = client.opened.worksheets["Summary"].updated_rows
     assert any(row[0] == "win_rate" for row in summary_rows)

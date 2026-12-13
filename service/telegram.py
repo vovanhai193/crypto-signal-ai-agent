@@ -22,7 +22,8 @@ def format_signal_message(payload: SignalPayload, risk_per_trade_usd: float) -> 
         f"{take_profit_lines}\n"
         f"RR: {payload.rr}\n"
         f"Volume gợi ý: {volume:.6g} "
-        f"(rủi ro ${risk_per_trade_usd:g}/lệnh — chỉ tham khảo, không phải lệnh thật)\n"
+        f"(rủi ro ${risk_per_trade_usd:g}/lệnh — chỉ tham khảo, không theo lot-size/step-size "
+        f"sàn, không phải lệnh thật)\n"
         f"Method: {payload.method}\n"
         f"Reasons:\n{reasons_lines}"
     )
