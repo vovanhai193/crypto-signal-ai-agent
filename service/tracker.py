@@ -1,0 +1,103 @@
+"""Outcome tracker — closes ACTIVE signals once they hit SL, hit the final
+take-profit, or expire without hitting either.
+
+check_signal is a pure function (no network, no DB) so the outcome logic is
+fully unit-tested; run_tracker is the thin glue that fetches candles and
+writes the result back to the store. Invoked from cron on the VPS, not from
+inside the FastAPI app — polling and serving are kept separate.
+"""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from datetime import datetime
+
+import pandas as pd
+
+from service.store import SignalRecord, SignalStore
+from shared.config import AppConfig
+from shared.schemas import Direction
+
+
+@dataclass(frozen=True)
+class Outcome:
+    status: str  # "CLOSED_WIN" | "CLOSED_LOSS" | "EXPIRED"
+    outcome_rr: float
+    closed_at: datetime
+
+
+def check_signal(
+    record: SignalRecord,
+    candles: pd.DataFrame,
+    expire_after_bars: int,
+) -> Outcome | None:
+    """Pure: determine if/how a signal closed. None means still ACTIVE."""
+    direction = Direction(record.direction)
+    risk = abs(record.entry - record.stop_loss)
+    final_tp = record.take_profits[-1]
+
+    for candle in candles.itertuples():
+        if direction == Direction.LONG:
+            sl_hit = candle.low <= record.stop_loss
+            tp_hit = candle.high >= final_tp
+        else:
+            sl_hit = candle.high >= record.stop_loss
+            tp_hit = candle.low <= final_tp
+
+        # SL checked first — conservative: a candle touching both counts as a loss.
+        if sl_hit:
+            return Outcome("CLOSED_LOSS", -1.0, candle.timestamp)
+        if tp_hit:
+            return Outcome("CLOSED_WIN", record.rr, candle.timestamp)
+
+    if len(candles) >= expire_after_bars:
+        last_close = candles.iloc[-1].close
+        if direction == Direction.LONG:
+            mtm_rr = (last_close - record.entry) / risk
+        else:
+            mtm_rr = (record.entry - last_close) / risk
+        return Outcome("EXPIRED", mtm_rr, candles.iloc[-1].timestamp)
+
+    return None
+
+
+def run_tracker(cfg: AppConfig, store: SignalStore, exchange) -> list[int]:
+    """Check every open signal, close the ones that resolved. Returns closed IDs."""
+    from toolkit.binance_client import fetch_ohlcv
+
+    preset = cfg.timeframes.presets[cfg.timeframes.active]
+    closed_ids: list[int] = []
+
+    for record in store.list_open():
+        since_ms = record.candle_ts * 1000
+        candles = fetch_ohlcv(
+            exchange, record.symbol, preset.ltf,
+            limit=cfg.signals.expire_after_bars + 5, since=since_ms,
+        )
+        # fetch_ohlcv's `timestamp` column is tz-aware pandas.Timestamp; candle_ts
+        # is a plain epoch-second int — compare in the same type, or the filter
+        # below silently matches nothing (or everything).
+        candle_ts_aware = pd.Timestamp(record.candle_ts, unit="s", tz="UTC")
+        candles = candles[candles["timestamp"] >= candle_ts_aware]
+
+        outcome = check_signal(record, candles, cfg.signals.expire_after_bars)
+        if outcome is not None:
+            store.close_signal(record.id, outcome.status, outcome.outcome_rr, outcome.closed_at)
+            closed_ids.append(record.id)
+
+    return closed_ids
+
+
+if __name__ == "__main__":
+    from shared.config import load_config
+    from toolkit.binance_client import make_exchange
+
+    app_cfg = load_config()
+    store = SignalStore(os.environ["DATABASE_URL"])
+    exchange = make_exchange()
+
+    closed = run_tracker(app_cfg, store, exchange)
+    print(f"closed {len(closed)} signal(s): {closed}")
+    # Google Sheets sync is wired in by Task 6 (service/sheets_sync.py doesn't
+    # exist yet at this point in the plan).
