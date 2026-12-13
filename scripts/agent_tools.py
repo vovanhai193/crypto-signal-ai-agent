@@ -21,6 +21,7 @@ TOOL_SCHEMAS = [
                 "type": "object",
                 "properties": {"symbol": {"type": "string", "description": "vd BTC/USDT:USDT"}},
                 "required": ["symbol"],
+                "additionalProperties": False,
             },
         },
     },
@@ -37,6 +38,7 @@ TOOL_SCHEMAS = [
                     "limit": {"type": "integer", "default": 10},
                 },
                 "required": ["symbol", "timeframe"],
+                "additionalProperties": False,
             },
         },
     },
@@ -53,6 +55,7 @@ TOOL_SCHEMAS = [
                     "direction": {"type": "string", "enum": ["LONG", "SHORT"]},
                 },
                 "required": ["method", "symbol", "direction"],
+                "additionalProperties": False,
             },
         },
     },
@@ -81,6 +84,7 @@ TOOL_SCHEMAS = [
                     "symbol", "direction", "entry", "stop_loss", "take_profits", "rr",
                     "confidence", "reasons", "method", "htf", "ltf", "candle_ts",
                 ],
+                "additionalProperties": False,
             },
         },
     },
@@ -110,8 +114,11 @@ def get_recent_candles_tool(symbol: str, timeframe: str, exchange, limit: int = 
 def get_setup_history_tool(
     method: str, symbol: str, direction: str, base_url: str, token: str, client: httpx.Client | None = None
 ) -> dict:
-    http_client = client or httpx.Client()
+    # Broad except, not just httpx.HTTPError: a 200 with a non-JSON body
+    # (reverse proxy, captive portal, HTML error page) raises from
+    # response.json() itself, not from the HTTP layer — final review I2.
     try:
+        http_client = client or httpx.Client(timeout=10)
         response = http_client.get(
             f"{base_url}/stats",
             params={"method": method, "symbol": symbol, "direction": direction},
@@ -119,7 +126,7 @@ def get_setup_history_tool(
         )
         response.raise_for_status()
         return response.json()
-    except httpx.HTTPError as exc:
+    except Exception as exc:
         return {"error": str(exc)}
 
 
@@ -136,5 +143,11 @@ def emit_signal_tool(
 
     from toolkit.emit import emit_signal
 
-    result = emit_signal(base_url, token, signal_payload, client=client)
-    return {"accepted": result.accepted, "status_code": result.status_code, "body": result.body}
+    # Broad except: a down service (the single most likely failure on a
+    # dev box) must come back as {"error": ...}, not crash the loop —
+    # final review Critical #1.
+    try:
+        result = emit_signal(base_url, token, signal_payload, client=client)
+        return {"accepted": result.accepted, "status_code": result.status_code, "body": result.body}
+    except Exception as exc:
+        return {"error": str(exc)}

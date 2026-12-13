@@ -49,7 +49,8 @@ uv run python -m toolkit.market snapshot BTC/USDT:USDT  # fact dạng JSON
 uv run python -m service.tracker     # chạy 1 lần (local, đọc DATABASE_URL trực tiếp từ shell/.env tự export)
 # Trên VPS thật: KHÔNG chạy `uv run` trần ngoài container — service/app.py và
 # docker-compose.yml trỏ DATABASE_URL vào /app/data/signals.db bên trong volume,
-# còn .env không tự được load bởi tracker (không có load_dotenv() ở đâu cả) —
+# còn .env không tự được load bởi tracker/service (không gọi load_dotenv() —
+# khác với scripts/local_run.py, vốn là script local nên có gọi) —
 # chạy trần sẽ KeyError hoặc mở nhầm 1 DB rỗng khác, nhìn như chạy ổn nhưng không
 # đóng signal nào. Phải exec vào đúng container đang chạy, để kế thừa đúng env:
 #   */5 * * * * docker compose -f /path/to/repo/service/docker-compose.yml \

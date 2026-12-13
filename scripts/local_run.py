@@ -1,8 +1,10 @@
 """Local tool-calling loop against an OpenRouter model (any provider, Claude
 included — provider is just a config string) — the cheap way to iterate on
-SKILL.md/prompts before any cloud agent infrastructure exists. The loop
-itself (run()) is not unit tested: it makes a real network call to a real
-LLM. Verify it by actually running it; see CLAUDE.md.
+SKILL.md/prompts before any cloud agent infrastructure exists. run() itself
+is not unit tested: it makes a real network call to a real LLM. Verify it
+by actually running it; see CLAUDE.md. _build_system_prompt and _call_tool
+are pure and tested — _call_tool in particular is what keeps a
+hallucinating/misbehaving model from crashing the whole loop.
 """
 
 from __future__ import annotations
@@ -10,7 +12,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
-from functools import partial
+from pathlib import Path
 
 from dotenv import load_dotenv
 
@@ -25,20 +27,63 @@ from shared.config import load_config
 
 MAX_TURNS = 10
 
+# Anchored to this module's own location, not the process cwd — same
+# reasoning as shared/config.py's load_config(): a script invoked from
+# anywhere other than the repo root must still find SKILL.md.
+_REPO_ROOT = Path(__file__).resolve().parent.parent
+
 
 def _build_system_prompt(cfg) -> str:
-    skill_path = f".claude/skills/{cfg.method.active}/SKILL.md"
-    with open(skill_path, encoding="utf-8") as f:
-        skill_text = f.read()
+    skill_path = _REPO_ROOT / ".claude" / "skills" / cfg.method.active / "SKILL.md"
+    skill_text = skill_path.read_text(encoding="utf-8")
     preset = cfg.timeframes.presets[cfg.timeframes.active]
     return (
         f"Bạn là một nhà phân tích tín hiệu trading crypto futures, áp dụng đúng phương pháp "
         f"sau đây (method={cfg.method.active}, htf={preset.htf}, ltf={preset.ltf}):\n\n"
         f"{skill_text}\n\n"
-        "Dùng các tool được cung cấp để lấy dữ liệu thị trường. Nếu có setup hợp lệ theo đúng "
-        "phương pháp trên, gọi tool emit_signal đúng 1 lần với đầy đủ field. Nếu không có setup, "
-        "đừng gọi tool nào nữa — chỉ trả lời bằng text giải thích rõ vì sao không có setup."
+        "Dùng các tool được cung cấp để lấy dữ liệu thị trường. Phương pháp trên mô tả hành "
+        "động bằng tên hàm/toolkit chung — map sang đúng tool thật bạn có:\n"
+        "  - `snapshot <symbol>` / `python -m toolkit.market snapshot` → tool `get_market_snapshot`\n"
+        "  - `fetch_ohlcv` → tool `get_recent_candles`\n"
+        "  - `GET /stats?...` → tool `get_setup_history`\n"
+        "  - `POST /signals` → tool `emit_signal`\n"
+        "  - `web_search` (đọc tin tức): KHÔNG có trong bản này — bỏ qua hoàn toàn yếu tố tin "
+        "tức, đừng cố gọi hay giả định có tool này.\n\n"
+        "Nếu có setup hợp lệ theo đúng phương pháp trên, gọi tool emit_signal đúng 1 lần với đầy "
+        "đủ field. Nếu không có setup, đừng gọi tool nào nữa — chỉ trả lời bằng text giải thích "
+        "rõ vì sao không có setup."
     )
+
+
+def _call_tool(name: str, raw_arguments: str, tool_fns: dict) -> dict:
+    """Dispatch one model-requested tool call, never raising — a
+    hallucinated tool name, malformed/non-object JSON arguments, or a
+    wrong/missing/extra argument name must all come back as {"error": ...}
+    so the model can see what went wrong and self-correct, instead of
+    killing the whole run (final review, Critical #2).
+
+    Each entry in `tool_fns` must be a callable whose own parameter names
+    are exactly the tool's declared schema properties — binding shared
+    context (base_url, token, cfg, exchange) in the callable's closure,
+    never as a keyword the model's own arguments could shadow (final
+    review, Important #1: functools.partial's bound keywords are
+    overridable by call-time keywords of the same name).
+    """
+    fn = tool_fns.get(name)
+    if fn is None:
+        return {"error": f"tool '{name}' không tồn tại; các tool có sẵn: {', '.join(tool_fns)}"}
+
+    try:
+        args = json.loads(raw_arguments)
+    except json.JSONDecodeError as exc:
+        return {"error": f"tham số JSON không hợp lệ: {exc}"}
+    if not isinstance(args, dict):
+        return {"error": "tham số phải là object JSON (vd {\"symbol\": \"...\"}), không phải mảng hay giá trị đơn"}
+
+    try:
+        return fn(**args)
+    except TypeError as exc:
+        return {"error": f"sai tham số cho tool '{name}': {exc}"}
 
 
 def run(symbol: str, dry_run: bool) -> None:
@@ -50,11 +95,23 @@ def run(symbol: str, dry_run: bool) -> None:
     exchange = make_exchange()
     base_url = cfg.service.base_url
     token = os.environ.get("SIGNAL_API_TOKEN", "")
+    if not token:
+        print("CẢNH BÁO: SIGNAL_API_TOKEN rỗng — get_setup_history/emit_signal sẽ bị 401.")
 
+    if "OPENROUTER_API_KEY" not in os.environ:
+        raise SystemExit("OPENROUTER_API_KEY chưa được set trong .env — không gọi được OpenRouter.")
+
+    # Mỗi lambda chỉ nhận đúng tên tham số mà TOOL_SCHEMAS khai báo cho tool
+    # đó — base_url/token/cfg/exchange nằm trong closure, model không có
+    # cách nào đặt tên một argument để ghi đè chúng (Important #1).
     tool_fns = {
-        "get_market_snapshot": partial(get_market_snapshot_tool, exchange=exchange, cfg=cfg),
-        "get_recent_candles": partial(get_recent_candles_tool, exchange=exchange),
-        "get_setup_history": partial(get_setup_history_tool, base_url=base_url, token=token),
+        "get_market_snapshot": lambda symbol: get_market_snapshot_tool(symbol, exchange=exchange, cfg=cfg),
+        "get_recent_candles": lambda symbol, timeframe, limit=10: get_recent_candles_tool(
+            symbol, timeframe, exchange=exchange, limit=limit
+        ),
+        "get_setup_history": lambda method, symbol, direction: get_setup_history_tool(
+            method, symbol, direction, base_url=base_url, token=token
+        ),
         "emit_signal": lambda **kwargs: emit_signal_tool(
             payload=kwargs, base_url=base_url, token=token, dry_run=dry_run
         ),
@@ -70,6 +127,9 @@ def run(symbol: str, dry_run: bool) -> None:
         response = client.chat.completions.create(
             model=cfg.agent.model, messages=messages, tools=TOOL_SCHEMAS,
         )
+        if response.usage:
+            print(f"usage: {response.usage.model_dump()}")
+
         message = response.choices[0].message
         print(f"--- turn {turn + 1} ---")
         if message.content:
@@ -79,11 +139,20 @@ def run(symbol: str, dry_run: bool) -> None:
             print("(agent kết luận xong, không gọi thêm tool)")
             return
 
-        messages.append(message.model_dump(exclude_none=True))
+        # Dựng lại message của assistant từ đúng 2 field cần cho vòng sau
+        # (content + tool_calls), thay vì model_dump(exclude_none=True) thô
+        # — tránh gửi ngược các field riêng của provider (vd "reasoning")
+        # vào request kế tiếp, vốn có thể không được một provider khác
+        # chấp nhận (Minor #6 — liên quan trực tiếp tới việc đổi provider
+        # chỉ bằng 1 dòng config, đúng mục tiêu của toàn bộ thay đổi này).
+        messages.append({
+            "role": "assistant",
+            "content": message.content,
+            "tool_calls": [tc.model_dump() for tc in message.tool_calls],
+        })
         for call in message.tool_calls:
-            args = json.loads(call.function.arguments)
-            print(f"tool_call: {call.function.name}({args})")
-            result = tool_fns[call.function.name](**args)
+            print(f"tool_call: {call.function.name}({call.function.arguments})")
+            result = _call_tool(call.function.name, call.function.arguments, tool_fns)
             print(f"tool_result: {json.dumps(result, ensure_ascii=False, default=str)[:800]}")
             messages.append({
                 "role": "tool",

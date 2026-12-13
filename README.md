@@ -12,7 +12,7 @@ không có API key sàn, không có code đặt order. Chi tiết đầy đủ v
 
 | | Chạy ở đâu | Việc của nó |
 |---|---|---|
-| **Agent** | Cloud (Claude Managed Agents) | Đọc thị trường, suy luận theo phương pháp, đề xuất tín hiệu |
+| **Agent** | Local (`scripts/local_run.py`, qua OpenRouter) — cloud thật để sau | Đọc thị trường, suy luận theo phương pháp, đề xuất tín hiệu |
 | **Service** | VPS của bạn | Validate, lưu DB, gửi Telegram, theo dõi TP/SL, đồng bộ Google Sheet |
 
 Agent đề xuất — service phán quyết. Mọi ràng buộc kiểm chứng được (RR, phía SL, độ trôi
@@ -104,7 +104,8 @@ docs/superpowers/plans/ # plan triển khai từng phase, có ledger quyết đ�
 - ✅ Nền deterministic (toolkit, service, guardrail, Docker)
 - ✅ Phương pháp `trend-pullback` (`.claude/skills/trend-pullback/SKILL.md`)
 - ✅ Theo dõi outcome signal (`service/tracker.py`) + thống kê (`GET /stats`) + Google Sheet
-- ⬜ Agent thật chạy trên cloud (`agent/prompts/*`, `scripts/local_run.py`, Managed Agents)
+- ✅ Agent loop local qua OpenRouter (`scripts/local_run.py`) — đa provider (kể cả Claude), verify thật với model free
+- ⬜ Agent chạy theo lịch trên cloud/VPS (cron hoặc Managed Agents), đọc tin tức (`web_search`), ghi memory store
 - ⬜ Thêm phương pháp trading thứ hai (ví dụ breakout-retest)
 
 Xem [`CLAUDE.md`](./CLAUDE.md) để biết đầy đủ quy tắc không được vi phạm, cách thêm phương

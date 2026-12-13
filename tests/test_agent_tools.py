@@ -90,6 +90,21 @@ def test_get_setup_history_tool_returns_error_on_failure_without_raising():
     assert "error" in result
 
 
+@respx.mock
+def test_get_setup_history_tool_returns_error_on_non_json_response_without_raising():
+    # Final review (local-agent-run plan), Important #2: a 200 with a
+    # non-JSON body (reverse proxy / captive portal / HTML error page) is
+    # not an httpx.HTTPError — response.json()'s decode error must still
+    # be caught, not propagate out of the tool.
+    respx.get("https://signals.example.com/stats").mock(
+        return_value=httpx.Response(200, text="<html>not json</html>")
+    )
+    result = get_setup_history_tool(
+        "trend-pullback", "BTC/USDT:USDT", "LONG", "https://signals.example.com", "tok"
+    )
+    assert "error" in result
+
+
 def test_emit_signal_tool_rejects_bad_schema_without_raising():
     result = emit_signal_tool({"symbol": "BTC/USDT:USDT"}, "https://signals.example.com", "tok", dry_run=True)
     assert "error" in result
@@ -121,3 +136,39 @@ def test_emit_signal_tool_posts_for_real_when_not_dry_run():
     result = emit_signal_tool(payload, "https://signals.example.com", "tok", dry_run=False)
     assert route.called
     assert result["accepted"] is True
+
+
+@respx.mock
+def test_emit_signal_tool_returns_error_on_connection_failure_without_raising():
+    # Final review, Critical #1: a down service (the most likely failure on
+    # a dev box — exactly what the plan names) must not crash the loop.
+    respx.post("https://signals.example.com/signals").mock(side_effect=httpx.ConnectError("down"))
+    payload = dict(
+        symbol="BTC/USDT:USDT", direction="LONG", entry=50000.0, stop_loss=49000.0,
+        take_profits=[51500.0], rr=1.5, confidence=0.7, reasons=["test"],
+        method="trend-pullback", htf="4h", ltf="1h", candle_ts=1_700_000_000,
+    )
+    result = emit_signal_tool(payload, "https://signals.example.com", "tok", dry_run=False)
+    assert "error" in result
+
+
+@respx.mock
+def test_emit_signal_tool_returns_error_on_non_json_response_without_raising():
+    respx.post("https://signals.example.com/signals").mock(
+        return_value=httpx.Response(502, text="<html>bad gateway</html>")
+    )
+    payload = dict(
+        symbol="BTC/USDT:USDT", direction="LONG", entry=50000.0, stop_loss=49000.0,
+        take_profits=[51500.0], rr=1.5, confidence=0.7, reasons=["test"],
+        method="trend-pullback", htf="4h", ltf="1h", candle_ts=1_700_000_000,
+    )
+    result = emit_signal_tool(payload, "https://signals.example.com", "tok", dry_run=False)
+    assert "error" in result
+
+
+def test_tool_schemas_reject_additional_properties():
+    # Defense in depth for Critical #2 (dispatch loop crashing on
+    # model-supplied extra args) — nudging compliant models away from
+    # sending args the dispatcher wasn't built to receive.
+    for schema in TOOL_SCHEMAS:
+        assert schema["function"]["parameters"]["additionalProperties"] is False
