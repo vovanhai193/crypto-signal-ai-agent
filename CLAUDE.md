@@ -56,7 +56,8 @@ uv run python -m service.tracker     # chạy 1 lần (local, đọc DATABASE_UR
 #     exec -T app uv run python -m service.tracker >> /path/to/repo/tracker.log 2>&1
 
 # Agent
-uv run python scripts/local_run.py --dry-run            # chạy agent trên máy để sửa prompt (rẻ)
+uv run python -m scripts.local_run <symbol> --dry-run   # chạy agent local qua OpenRouter (đa provider, kể cả Claude) — không POST thật
+uv run python -m scripts.local_run <symbol>              # như trên, nhưng POST thật lên service
 uv run python scripts/setup_agent.py --apply            # tạo/cập nhật env + vault + agent
 uv run python scripts/setup_agent.py --session          # 1 session thủ công, stream event
 uv run python scripts/setup_agent.py --deploy           # tạo/cập nhật deployment theo cron
@@ -85,11 +86,20 @@ service (validate trên VPS) và `scripts/setup_agent.py` (render manifest cho a
 | Cặp khung giờ | `timeframes.active` → preset (`swing` H4–H1, `intraday` H1–M15, `position` D1–H4). Đổi cái này thì cron của deployment cũng tự đổi theo. |
 | Phương pháp trade | `method.active` → trỏ tới `.claude/skills/<tên>/SKILL.md` |
 | Tỷ lệ RR và guardrail | `risk` — `min_rr`, `max_rr`, `max_price_drift_pct` |
-| Độ chặt của bộ lọc / chi phí | `screener`, `method.max_candidates_per_run`, `agent.effort` |
+| Độ chặt của bộ lọc / chi phí | `screener`, `method.max_candidates_per_run` |
+| Model/provider của agent | `agent.model` — chuỗi OpenRouter tự do (`vendor/model[:free]`, xem openrouter.ai/models); đổi provider (kể cả sang/từ Claude) chỉ cần đổi dòng này, không đổi code |
 | Nguồn tin agent được đọc | `news.allowed_domains` |
 
 Secret **không bao giờ** nằm trong YAML: trên VPS dùng `.env`, trên cloud dùng vault. Không đặt key
 vào system prompt hay user message — chúng nằm lại vĩnh viễn trong event history của session.
+`scripts/local_run.py` cần `OPENROUTER_API_KEY` trong `.env` (tự load qua `python-dotenv`, không
+cần `export` tay).
+
+**Phạm vi v1 của `scripts/local_run.py`** (chủ ý, không phải thiếu sót): chạy được Bước 1-3, 5, 6
+của playbook gốc ở trên, nhưng **chưa** đọc tin tức (Bước 4 — `web_search` là hosted tool riêng
+của Claude API, OpenRouter không có) và **chưa** ghi nhật ký vào memory store (Bước 7 — memory
+store thật chưa tồn tại). Agent chỉ có 4 tool: `get_market_snapshot`, `get_recent_candles`,
+`get_setup_history` (đọc `GET /stats`), `emit_signal` (`POST /signals`).
 
 ## Phương pháp trading là Skill, không phải code
 
