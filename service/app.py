@@ -116,7 +116,7 @@ def create_signal(
 
     telegram_client = get_telegram_client()
     notified = send_telegram_message(
-        format_signal_message(payload),
+        format_signal_message(payload, cfg.risk.risk_per_trade_usd),
         os.environ["TELEGRAM_BOT_TOKEN"],
         os.environ["TELEGRAM_CHAT_ID"],
         client=telegram_client,

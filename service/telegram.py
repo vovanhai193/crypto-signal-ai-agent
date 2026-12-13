@@ -5,20 +5,24 @@ from __future__ import annotations
 import httpx
 from loguru import logger
 
+from service.sizing import suggested_volume
 from shared.schemas import SignalPayload
 
 
-def format_signal_message(payload: SignalPayload) -> str:
+def format_signal_message(payload: SignalPayload, risk_per_trade_usd: float) -> str:
     take_profit_lines = "\n".join(
         f"  TP{i + 1}: {tp}" for i, tp in enumerate(payload.take_profits)
     )
     reasons_lines = "\n".join(f"  - {reason}" for reason in payload.reasons)
+    volume = suggested_volume(payload.entry, payload.stop_loss, risk_per_trade_usd)
     return (
         f"{payload.symbol} {payload.direction.value}\n"
         f"Entry: {payload.entry}\n"
         f"SL: {payload.stop_loss}\n"
         f"{take_profit_lines}\n"
         f"RR: {payload.rr}\n"
+        f"Volume gợi ý: {volume:.6g} "
+        f"(rủi ro ${risk_per_trade_usd:g}/lệnh — chỉ tham khảo, không phải lệnh thật)\n"
         f"Method: {payload.method}\n"
         f"Reasons:\n{reasons_lines}"
     )

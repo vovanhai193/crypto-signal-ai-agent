@@ -13,10 +13,18 @@ PAYLOAD = SignalPayload(
 
 
 def test_format_includes_all_key_fields():
-    text = format_signal_message(PAYLOAD)
+    text = format_signal_message(PAYLOAD, risk_per_trade_usd=20.0)
     for expected in ["BTC/USDT:USDT", "LONG", "50000", "49000", "51500", "52500", "trend-pullback",
                       "htf uptrend", "pullback to ema20"]:
         assert expected in text
+
+
+def test_format_includes_suggested_volume():
+    # PAYLOAD: entry=50000.0, stop_loss=49000.0 -> risk_per_unit=1000
+    # risk_per_trade_usd=20 -> volume = 20/1000 = 0.02
+    text = format_signal_message(PAYLOAD, risk_per_trade_usd=20.0)
+    assert "0.02" in text
+    assert "20" in text  # số tiền rủi ro cũng phải xuất hiện, không chỉ volume
 
 
 @respx.mock
