@@ -69,3 +69,4 @@ service:
 sheets:                         # ===== đồng bộ Google Sheet một chiều — CHỈ service ghi, agent không đụng tới =====
   enabled: true                  # bật sau khi đã tạo service account + share Sheet (xem CLAUDE.md)
   spreadsheet_id: "1fwM-cvchIx0E7AOAB8geZE2ORMXDGw_ZDkjB9CQFNMY"
+  max_rows: 500                  # trần số dòng hiển thị tab Signals — DB vẫn giữ full lịch sử, Sheet chỉ mirror N gần nhất

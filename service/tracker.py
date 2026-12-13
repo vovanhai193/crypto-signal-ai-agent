@@ -135,6 +135,7 @@ if __name__ == "__main__":
             sync_to_sheet(
                 app_cfg.sheets.spreadsheet_id, all_records, compute_stats(all_records),
                 risk_per_trade_usd=app_cfg.risk.risk_per_trade_usd,
+                max_rows=app_cfg.sheets.max_rows,
             )
         except Exception as exc:
             # Sheets is a convenience mirror, not the system of record — a sync

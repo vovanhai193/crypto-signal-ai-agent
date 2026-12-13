@@ -94,6 +94,9 @@ class ServiceConfig(BaseModel):
 class SheetsConfig(BaseModel):
     enabled: bool
     spreadsheet_id: str = ""
+    # DB giữ signal mãi mãi, Sheet thì không nên — xem comment trong
+    # service/sheets_sync.py::sync_to_sheet.
+    max_rows: int = 500
 
 
 class AppConfig(BaseModel):

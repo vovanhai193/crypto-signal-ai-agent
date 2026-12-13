@@ -115,6 +115,7 @@ service (validate trên VPS) và `scripts/setup_agent.py` (render manifest cho a
 | Độ chặt của bộ lọc / chi phí | `screener`, `method.max_candidates_per_run` |
 | Model/provider của agent | `agent.model` — chuỗi OpenRouter tự do (`vendor/model[:free]`, xem openrouter.ai/models); đổi provider (kể cả sang/từ Claude) chỉ cần đổi dòng này, không đổi code |
 | Nguồn tin agent được đọc | `news.allowed_domains` |
+| Trần số dòng hiển thị trên Google Sheet | `sheets.max_rows` (mặc định 500) — DB vẫn giữ full lịch sử, chỉ Sheet bị cắt để tránh phình vô hạn |
 
 Secret **không bao giờ** nằm trong YAML: trên VPS dùng `.env`, trên cloud dùng vault. Không đặt key
 vào system prompt hay user message — chúng nằm lại vĩnh viễn trong event history của session.

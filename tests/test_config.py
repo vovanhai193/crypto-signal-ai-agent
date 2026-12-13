@@ -138,6 +138,15 @@ def test_require_sl_side_check_false_rejected(tmp_path):
         load_config(bad)
 
 
+def test_sheets_max_rows_defaults_when_omitted(tmp_path):
+    # _BASE_YAML không khai báo max_rows — YAML cũ (trước field này tồn
+    # tại) không được phép crash khi load, phải có default hợp lý.
+    cfg_path = tmp_path / "config.yaml"
+    cfg_path.write_text(_BASE_YAML)
+    cfg = load_config(cfg_path)
+    assert cfg.sheets.max_rows == 500
+
+
 def test_sheets_enabled_without_spreadsheet_id_raises(tmp_path):
     bad = tmp_path / "config.yaml"
     bad.write_text(_BASE_YAML.replace("sheets:\n  enabled: false", "sheets:\n  enabled: true"))

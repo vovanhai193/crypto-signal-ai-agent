@@ -192,6 +192,31 @@ def test_sync_skips_coloring_rows_with_unknown_status():
     assert "A2:O2" not in formats
 
 
+def test_sync_truncates_signals_to_max_rows_keeping_most_recent():
+    # DB giữ toàn bộ lịch sử signal vĩnh viễn (không prune) — Sheet chỉ là
+    # mirror tiện lợi để nhìn nhanh, không phải nguồn sự thật (module
+    # docstring), nên không cần/nên phình theo DB vô hạn. records giả định
+    # tới theo thứ tự cũ->mới, giống store.list_all() (không có ORDER BY,
+    # SQLite trả theo rowid = thứ tự chèn).
+    client = _FakeClient()
+    records = [_FakeRecord(id=i) for i in range(5)]
+    sync_to_sheet(
+        "sheet-123", records, compute_stats(records), risk_per_trade_usd=20.0,
+        client=client, max_rows=3,
+    )
+    signals_rows = client.opened.worksheets["Signals"].updated_rows
+    assert len(signals_rows) == 1 + 3  # header + 3 dòng gần nhất
+    assert [row[0] for row in signals_rows[1:]] == [2, 3, 4]
+
+
+def test_sync_default_max_rows_does_not_truncate_small_record_counts():
+    client = _FakeClient()
+    records = [_FakeRecord(id=i) for i in range(5)]
+    sync_to_sheet("sheet-123", records, compute_stats(records), risk_per_trade_usd=20.0, client=client)
+    signals_rows = client.opened.worksheets["Signals"].updated_rows
+    assert len(signals_rows) == 1 + 5
+
+
 def test_sync_adds_metric_value_header_to_summary_tab():
     client = _FakeClient()
     stats = compute_stats([_FakeRecord()])

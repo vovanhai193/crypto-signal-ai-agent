@@ -103,10 +103,20 @@ def _color_rows_by_status(ws, records: list, num_cols: int) -> None:
 
 
 def sync_to_sheet(
-    spreadsheet_id: str, records: list, stats: dict, risk_per_trade_usd: float, client=None
+    spreadsheet_id: str, records: list, stats: dict, risk_per_trade_usd: float,
+    client=None, max_rows: int = 500,
 ) -> None:
     client = client or _get_client()
     sh = client.open_by_key(spreadsheet_id)
+
+    # DB giữ signal mãi mãi (không prune) — Sheet chỉ là mirror để nhìn
+    # nhanh, không phải nguồn sự thật (module docstring), nên không để nó
+    # phình vô hạn theo DB: ghi lại + tô màu N dòng ngày càng lớn mỗi 5
+    # phút sẽ ngày càng chậm và tốn quota Sheets API. `stats` (tính win_rate)
+    # không bị ảnh hưởng — caller tính trên toàn bộ records trước khi gọi
+    # hàm này. records giả định tới theo thứ tự cũ->mới (list_all() không
+    # ORDER BY, SQLite trả theo rowid = thứ tự chèn) nên lấy N phần tử cuối.
+    display_records = records[-max_rows:] if len(records) > max_rows else records
 
     signals_ws = _worksheet(sh, "Signals")
     signals_ws.clear()
@@ -119,11 +129,11 @@ def sync_to_sheet(
             suggested_volume(r.entry, r.stop_loss, risk_per_trade_usd),
             suggested_notional_usdt(r.entry, r.stop_loss, risk_per_trade_usd),
         ]
-        for r in records
+        for r in display_records
     ]
     signals_ws.update([_SIGNALS_HEADER] + rows)
     _style_header(signals_ws, len(_SIGNALS_HEADER))
-    _color_rows_by_status(signals_ws, records, len(_SIGNALS_HEADER))
+    _color_rows_by_status(signals_ws, display_records, len(_SIGNALS_HEADER))
 
     summary_ws = _worksheet(sh, "Summary")
     summary_ws.clear()
