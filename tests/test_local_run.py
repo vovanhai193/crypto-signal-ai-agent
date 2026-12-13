@@ -312,3 +312,121 @@ def test_analyze_symbol_does_not_log_no_setup_when_emit_signal_was_called(monkey
         "x", "y",
     )
     assert logged == []
+
+
+class _OneShotNoToolMessage:
+    content = "Không có setup."
+    tool_calls = None
+
+
+class _OneShotNoToolResponse:
+    usage = None
+    choices = [type("C", (), {"message": _OneShotNoToolMessage()})()]
+
+
+class _OneShotNoToolClient:
+    class chat:
+        class completions:
+            @staticmethod
+            def create(**kwargs):
+                return _OneShotNoToolResponse()
+
+
+def test_analyze_symbol_does_not_call_log_no_setup_tool_when_dry_run(monkeypatch):
+    # Final review, Important #2: CLAUDE.md documents --dry-run as "không
+    # POST thật" and emit_signal_tool honors that, but log_no_setup_tool
+    # was called for real regardless of dry_run — the overwhelmingly common
+    # no-setup case was writing real rows to the production journal while
+    # someone iterated on SKILL.md locally.
+    import scripts.local_run as local_run_module
+
+    called = []
+    monkeypatch.setattr(
+        local_run_module, "log_no_setup_tool", lambda *a, **k: called.append(a) or {}
+    )
+
+    cfg = load_config("config/config.yaml")
+    local_run_module._analyze_symbol(
+        "BTC/USDT:USDT", True, cfg, _OneShotNoToolClient(), {}, "x", "y",
+    )
+    assert called == []
+
+
+def test_analyze_symbol_prints_warning_when_log_no_setup_tool_fails(monkeypatch, capsys):
+    # Final review, Important #3: the plan's own constraint says a failed
+    # journal report should at least print a warning. The return value was
+    # being silently discarded at both call sites.
+    import scripts.local_run as local_run_module
+
+    monkeypatch.setattr(
+        local_run_module, "log_no_setup_tool", lambda *a, **k: {"error": "service down"}
+    )
+
+    cfg = load_config("config/config.yaml")
+    local_run_module._analyze_symbol(
+        "BTC/USDT:USDT", False, cfg, _OneShotNoToolClient(), {}, "x", "y",
+    )
+    assert "service down" in capsys.readouterr().out
+
+
+def test_analyze_symbol_logs_no_setup_when_emit_signal_call_itself_errors(monkeypatch):
+    # Final review, Important #5: `emitted` was set the moment the model
+    # *called* emit_signal, before the tool result was known. A locally
+    # rejected payload (bad schema) or an unreachable service both return
+    # {"error": ...} without ever POSTing — so neither ACCEPTED/REJECTED
+    # (service never saw it) nor NO_SETUP (emitted was wrongly True) gets
+    # journaled. The flag must track whether the POST actually reached the
+    # service, not whether the model attempted the call.
+    import scripts.local_run as local_run_module
+
+    class _FakeFunctionCall:
+        name = "emit_signal"
+        arguments = "{}"
+
+    class _FakeToolCall:
+        id = "call_1"
+        function = _FakeFunctionCall()
+
+        def model_dump(self, **kwargs):
+            return {"id": self.id, "function": {"name": self.function.name, "arguments": self.function.arguments}}
+
+    class _FakeMessageWithTool:
+        content = None
+        tool_calls = [_FakeToolCall()]
+
+        def model_dump(self, **kwargs):
+            return {"content": None, "tool_calls": []}
+
+    class _FakeMessageNoTool:
+        content = "Dừng sau khi emit_signal báo lỗi."
+        tool_calls = None
+
+    responses = iter([_FakeMessageWithTool(), _FakeMessageNoTool()])
+
+    class _FakeResponse:
+        usage = None
+
+        def __init__(self, message):
+            self.choices = [type("C", (), {"message": message})()]
+
+    class _FakeClient:
+        class chat:
+            class completions:
+                @staticmethod
+                def create(**kwargs):
+                    return _FakeResponse(next(responses))
+
+    logged = []
+    monkeypatch.setattr(
+        local_run_module, "log_no_setup_tool",
+        lambda *a, **k: logged.append(a) or {},
+    )
+
+    cfg = load_config("config/config.yaml")
+    local_run_module._analyze_symbol(
+        "BTC/USDT:USDT", False, cfg,
+        _FakeClient(),
+        {"emit_signal": lambda **k: {"error": "schema đầu vào sai: ..."}},
+        "x", "y",
+    )
+    assert len(logged) == 1

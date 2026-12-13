@@ -104,6 +104,20 @@ def _call_tool(name: str, raw_arguments: str, tool_fns: dict) -> dict:
         return {"error": f"sai tham số cho tool '{name}': {exc}"}
 
 
+def _log_no_setup(symbol: str, cfg, summary: str, base_url: str, token: str, dry_run: bool) -> None:
+    """Reports the NO_SETUP conclusion, unless dry_run — a dry run must not
+    write to the real service journal any more than it POSTs a real signal
+    (final review, Important #2). A failed report is not silent: the agent
+    never retries this on its own, so a dropped row needs to be visible to
+    whoever is watching the run (final review, Important #3)."""
+    if dry_run:
+        print(f"(dry-run: sẽ gọi POST /agent-runs cho {symbol} — summary: {summary})")
+        return
+    result = log_no_setup_tool(symbol, cfg.method.active, summary, base_url, token)
+    if "error" in result:
+        print(f"CẢNH BÁO: không ghi được NO_SETUP cho {symbol}: {result['error']}")
+
+
 def _analyze_symbol(symbol: str, dry_run: bool, cfg, client, tool_fns: dict, base_url: str, token: str) -> None:
     messages = [
         {"role": "system", "content": _build_system_prompt(cfg)},
@@ -126,8 +140,8 @@ def _analyze_symbol(symbol: str, dry_run: bool, cfg, client, tool_fns: dict, bas
         if not message.tool_calls:
             print("(agent kết luận xong, không gọi thêm tool)")
             if not emitted:
-                log_no_setup_tool(
-                    symbol, cfg.method.active, message.content or "(không có nội dung)", base_url, token
+                _log_no_setup(
+                    symbol, cfg, message.content or "(không có nội dung)", base_url, token, dry_run
                 )
             return
 
@@ -143,11 +157,16 @@ def _analyze_symbol(symbol: str, dry_run: bool, cfg, client, tool_fns: dict, bas
             "tool_calls": [tc.model_dump() for tc in message.tool_calls],
         })
         for call in message.tool_calls:
-            if call.function.name == "emit_signal":
-                emitted = True
             print(f"tool_call: {call.function.name}({call.function.arguments})")
             result = _call_tool(call.function.name, call.function.arguments, tool_fns)
             print(f"tool_result: {json.dumps(result, ensure_ascii=False, default=str)[:800]}")
+            # True only once the POST actually reached the service — a
+            # locally-rejected payload or an unreachable service both come
+            # back as {"error": ...} without ever writing ACCEPTED/REJECTED
+            # server-side, so those must still fall through to NO_SETUP
+            # (final review, Important #5).
+            if call.function.name == "emit_signal" and "error" not in result:
+                emitted = True
             messages.append({
                 "role": "tool",
                 "tool_call_id": call.id,
@@ -155,8 +174,8 @@ def _analyze_symbol(symbol: str, dry_run: bool, cfg, client, tool_fns: dict, bas
             })
 
     if not emitted:
-        log_no_setup_tool(
-            symbol, cfg.method.active, "Dừng ở giới hạn vòng lặp, chưa có kết luận rõ ràng.", base_url, token
+        _log_no_setup(
+            symbol, cfg, "Dừng ở giới hạn vòng lặp, chưa có kết luận rõ ràng.", base_url, token, dry_run
         )
     print(f"(dừng: đã tới giới hạn {MAX_TURNS} vòng lặp)")
 

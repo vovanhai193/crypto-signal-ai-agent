@@ -148,8 +148,13 @@ curl -XPOST localhost:8000/agent-runs \
   -d '{"symbol": "BTC/USDT:USDT", "method": "trend-pullback", "summary": "HTF không có xu hướng rõ"}'
 ```
 
-Bảng `agent_runs` hiện **chỉ để xem lại thủ công** (`sqlite3`/`docker exec`) — chưa có `GET`
-endpoint, chưa dùng để feedback vào `confidence` hay bất kỳ quyết định nào của agent.
+Bảng `agent_runs` hiện **chỉ để xem lại thủ công** — chưa có `GET` endpoint, chưa dùng để feedback
+vào `confidence` hay bất kỳ quyết định nào của agent. Image `python:3.12-slim` không có sẵn
+`sqlite3` CLI, nên dùng module `sqlite3` của Python qua `docker exec` thay vì gọi thẳng `sqlite3`:
+```bash
+docker compose -f service/docker-compose.yml exec -T app python3 -c \
+  "import sqlite3; print(sqlite3.connect('/app/data/signals.db').execute('SELECT outcome, symbol, errors, signal_id FROM agent_runs').fetchall())"
+```
 
 ## `GET /signals`
 

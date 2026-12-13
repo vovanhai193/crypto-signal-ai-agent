@@ -211,6 +211,41 @@ def test_create_agent_run_persists_no_setup_outcome(client):
     assert run.summary == "HTF không có xu hướng rõ"
 
 
+@respx.mock
+def test_accepted_signal_still_notifies_when_journal_write_fails(client):
+    # Final review, Important #1: record_agent_run sat unguarded between
+    # store.save and send_telegram_message. A transient journal failure
+    # (e.g. sqlite "database is locked" from a concurrent tracker.py write)
+    # must not turn an already-saved, trackable signal into one the user is
+    # never told about — especially since a retry hits the duplicate branch
+    # and the notification is then lost for good, not just delayed.
+    tg_route = respx.post("https://api.telegram.org/bottg-token/sendMessage").mock(
+        return_value=httpx.Response(200, json={"ok": True})
+    )
+    store = app.dependency_overrides[get_store]()
+    store.record_agent_run = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("database is locked"))
+
+    response = client.post("/signals", json=GOOD, headers=AUTH)
+
+    assert response.status_code == 201
+    assert response.json()["accepted"] is True
+    assert tg_route.called
+
+
+def test_rejected_signal_still_returns_422_when_journal_write_fails(client):
+    # Same guard as above, for the REJECTED call site (service/app.py:104):
+    # a broken journal must not turn a clean 422 + real error codes into an
+    # opaque 500 that hides the actual guardrail violation from the agent.
+    store = app.dependency_overrides[get_store]()
+    store.record_agent_run = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("database is locked"))
+
+    bad = dict(GOOD, take_profits=[50100.0], rr=0.2)
+    response = client.post("/signals", json=bad, headers=AUTH)
+
+    assert response.status_code == 422
+    assert "rr_below_min" in response.json()["errors"]
+
+
 def test_get_stats_requires_auth(client):
     response = client.get("/stats")
     assert response.status_code == 401

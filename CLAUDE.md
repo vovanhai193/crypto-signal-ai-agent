@@ -80,10 +80,17 @@ tự báo khi kết luận không có setup — nhánh duy nhất service không
 (`rr_below_min`, `invalid_sl_side`, `duplicate_recent_signal`...), và status code: xem
 [`docs/api.md`](./docs/api.md).
 
-Mỗi lần agent chạy, bảng `agent_runs` (SQLite, trong `signals.db`) luôn có đúng 1 dòng mới:
-`ACCEPTED`/`REJECTED` service tự ghi bên trong `POST /signals`, `NO_SETUP` agent tự báo qua
-`POST /agent-runs`. Hiện **chỉ xem được thủ công** (`sqlite3`/`docker exec`) — chưa có `GET`
-endpoint, chưa dùng để feedback vào `confidence` hay bất kỳ quyết định nào của agent.
+Bảng `agent_runs` (SQLite, trong `signals.db`) có 1 dòng mỗi lần service thực sự thấy một kết
+luận: `ACCEPTED`/`REJECTED` service tự ghi bên trong `POST /signals`, `NO_SETUP` agent tự báo qua
+`POST /agent-runs`. Không phải mọi lần gọi `POST /signals` đều sinh dòng — `200 duplicate` (trùng
+`candle_ts`) và `503 live_price_unavailable` thì không. Hiện **chỉ xem được thủ công**, image
+`python:3.12-slim` không có sẵn `sqlite3` CLI nên dùng module `sqlite3` của Python thay vì
+`docker exec ... sqlite3`:
+```bash
+docker compose -f service/docker-compose.yml exec -T app python3 -c \
+  "import sqlite3; print(sqlite3.connect('/app/data/signals.db').execute('SELECT outcome, symbol, errors, signal_id FROM agent_runs').fetchall())"
+```
+Chưa có `GET` endpoint, chưa dùng để feedback vào `confidence` hay bất kỳ quyết định nào của agent.
 
 ## Mọi thứ đều config — không hardcode
 

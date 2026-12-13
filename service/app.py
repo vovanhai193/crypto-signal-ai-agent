@@ -101,7 +101,10 @@ def create_signal(
     result = validate_signal(payload, cfg.risk, cfg.signals, live_price, store.list_open_info())
 
     if not result.accepted:
-        store.record_agent_run(payload.symbol, payload.method, "REJECTED", errors=result.errors)
+        try:
+            store.record_agent_run(payload.symbol, payload.method, "REJECTED", errors=result.errors)
+        except Exception:
+            logger.exception("record_agent_run (REJECTED) thất bại cho symbol={}", payload.symbol)
         return JSONResponse(
             status_code=422, content={"accepted": False, "errors": result.errors}
         )
@@ -117,7 +120,10 @@ def create_signal(
             return JSONResponse(status_code=200, content={"duplicate": True, "id": existing.id})
         raise
 
-    store.record_agent_run(payload.symbol, payload.method, "ACCEPTED", signal_id=record.id)
+    try:
+        store.record_agent_run(payload.symbol, payload.method, "ACCEPTED", signal_id=record.id)
+    except Exception:
+        logger.exception("record_agent_run (ACCEPTED) thất bại cho signal id={}", record.id)
 
     telegram_client = get_telegram_client()
     notified = send_telegram_message(
