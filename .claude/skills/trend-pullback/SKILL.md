@@ -86,6 +86,21 @@ tùy mức độ có mặt:
 - **Tin tức** từ `web_search` thuận chiều hoặc trung lập với hướng lệnh dự kiến — không
   có rủi ro tin tức lớn ngược chiều đang treo lơ lửng.
 
+## Đọc lại lịch sử của đúng setup này
+
+Nếu gọi được, hỏi `GET /stats?method=trend-pullback&symbol=<symbol>&direction=<direction>`
+trước khi chốt confidence — đây là lịch sử của **chính setup đang xét** (cùng coin, cùng
+hướng, cùng phương pháp), không phải thống kê chung chung.
+
+Nhìn vào `recent_outcomes` (vài lần gần nhất) nhiều hơn là `win_rate` tổng của field đó —
+một chuỗi thua liên tiếp gần đây trên đúng coin + hướng này đáng để hạ confidence hoặc bỏ
+qua, kể cả khi `win_rate` dài hạn vẫn ổn (dài hạn có thể đang được kéo lên bởi một giai đoạn
+thị trường đã qua).
+
+Đây là thông tin tham khảo thêm, không phải điều kiện bắt buộc — hệ thống có thể chưa có đủ
+lịch sử (mới chạy, hoặc setup này hiếm gặp), và việc gọi `/stats` thất bại hay trả về rỗng
+không được chặn việc ra tín hiệu.
+
 ## Đặt SL
 
 SL = `nearest_support` (LONG) hoặc `nearest_resistance` (SHORT) trên LTF, trừ (LONG) hoặc
