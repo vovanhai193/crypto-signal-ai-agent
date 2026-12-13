@@ -9,6 +9,15 @@ services:
       # trên cùng máy, gọi qua localhost; không có lý do mở cổng này ra
       # internet (Security Group chỉ cần mở 22, không cần mở 8000).
       - "127.0.0.1:8000:8000"
+    # json-file mặc định của Docker KHÔNG giới hạn dung lượng — log
+    # uvicorn/loguru của container (khác với tracker.log/agent_run.log do
+    # cron ghi, đã có logrotate riêng ở deploy/provision.sh) sẽ phình vô
+    # hạn nếu không giới hạn ở đây. Docker tự xoay vòng, không cần cron.
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     env_file:
       - ../.env
     environment:
