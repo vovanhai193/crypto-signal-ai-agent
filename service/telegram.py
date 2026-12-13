@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import html
+
 import httpx
 from loguru import logger
 
@@ -9,22 +11,32 @@ from service.sizing import suggested_volume
 from shared.schemas import SignalPayload
 
 
+def _code(value: object) -> str:
+    """Wrap a value in Telegram HTML's <code> tag — monospace with tap-to-copy
+    on mobile. Only ever used on numbers the service itself formatted, never
+    on agent-written free text, so no escaping is needed here (see
+    format_signal_message for where free text is escaped instead)."""
+    return f"<code>{value}</code>"
+
+
 def format_signal_message(payload: SignalPayload, risk_per_trade_usd: float) -> str:
     take_profit_lines = "\n".join(
-        f"  TP{i + 1}: {tp}" for i, tp in enumerate(payload.take_profits)
+        f"  TP{i + 1}: {_code(tp)}" for i, tp in enumerate(payload.take_profits)
     )
-    reasons_lines = "\n".join(f"  - {reason}" for reason in payload.reasons)
+    # Reasons (and, in principle, method/symbol) are free text the agent
+    # writes from SKILL.md — must be HTML-escaped now that parse_mode=HTML
+    # is in use, or a stray "<"/"&" breaks Telegram's HTML parsing entirely.
+    reasons_lines = "\n".join(f"  - {html.escape(reason)}" for reason in payload.reasons)
     volume = suggested_volume(payload.entry, payload.stop_loss, risk_per_trade_usd)
     return (
-        f"{payload.symbol} {payload.direction.value}\n"
-        f"Entry: {payload.entry}\n"
-        f"SL: {payload.stop_loss}\n"
+        f"{html.escape(payload.symbol)} {payload.direction.value}\n"
+        f"Entry: {_code(payload.entry)}\n"
+        f"SL: {_code(payload.stop_loss)}\n"
         f"{take_profit_lines}\n"
         f"RR: {payload.rr}\n"
-        f"Volume gợi ý: {volume:.6g} "
-        f"(rủi ro ${risk_per_trade_usd:g}/lệnh — chỉ tham khảo, không theo lot-size/step-size "
-        f"sàn, không phải lệnh thật)\n"
-        f"Method: {payload.method}\n"
+        f"Volume gợi ý: {_code(f'{volume:.6g}')} "
+        f"(rủi ro ${risk_per_trade_usd:g}/lệnh — không theo lot-size/step-size sàn)\n"
+        f"Method: {html.escape(payload.method)}\n"
         f"Reasons:\n{reasons_lines}"
     )
 
@@ -39,7 +51,7 @@ def send_telegram_message(
     try:
         response = http_client.post(
             f"https://api.telegram.org/bot{bot_token}/sendMessage",
-            json={"chat_id": chat_id, "text": text},
+            json={"chat_id": chat_id, "text": text, "parse_mode": "HTML"},
         )
     except httpx.HTTPError as exc:
         # A connection-level failure (DNS, network blip, timeout) never even

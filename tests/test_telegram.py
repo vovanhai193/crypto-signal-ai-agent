@@ -1,3 +1,5 @@
+import json
+
 import httpx
 import respx
 
@@ -36,12 +38,64 @@ def test_format_includes_lot_size_disclaimer():
     assert "lot-size" in text
 
 
+def test_format_drops_the_advisory_only_phrase():
+    # User-requested simplification: drop "chỉ tham khảo, không phải lệnh
+    # thật" from the message body — the lot-size caveat stays (still
+    # required by the plan's global constraint), this is just removing the
+    # separate "this isn't a real order" filler sentence.
+    text = format_signal_message(PAYLOAD, risk_per_trade_usd=20.0)
+    assert "chỉ tham khảo" not in text
+    assert "không phải lệnh thật" not in text
+    assert "lot-size" in text  # caveat that stays
+
+
+def test_format_wraps_entry_sl_tp_and_volume_in_code_tags():
+    # Telegram renders <code>...</code> (HTML parse mode) as monospace with
+    # tap-to-copy on mobile — user asked for this on entry/SL/TP/volume so
+    # those four numbers can be copied straight into an exchange UI without
+    # retyping.
+    text = format_signal_message(PAYLOAD, risk_per_trade_usd=20.0)
+    assert "<code>50000.0</code>" in text  # entry
+    assert "<code>49000.0</code>" in text  # stop_loss
+    assert "<code>51500.0</code>" in text  # TP1
+    assert "<code>52500.0</code>" in text  # TP2
+    assert "<code>0.02</code>" in text     # suggested_volume
+
+
+def test_format_escapes_html_special_characters_in_reasons():
+    # Reasons are free text the agent writes from SKILL.md — with HTML parse
+    # mode now in use, an unescaped "<"/"&" in a reason would either break
+    # Telegram's HTML parsing (silent send failure) or render as a stray tag.
+    payload = SignalPayload(
+        symbol="BTC/USDT:USDT", direction=Direction.LONG, entry=50000.0, stop_loss=49000.0,
+        take_profits=[51500.0], rr=1.5, confidence=0.7,
+        reasons=["price < ema20 & rising"], method="trend-pullback",
+        htf="4h", ltf="1h", candle_ts=1_700_000_000,
+    )
+    text = format_signal_message(payload, risk_per_trade_usd=20.0)
+    assert "price &lt; ema20 &amp; rising" in text
+    assert "price < ema20 & rising" not in text
+
+
 @respx.mock
 def test_send_returns_true_on_success():
     respx.post("https://api.telegram.org/bottoken123/sendMessage").mock(
         return_value=httpx.Response(200, json={"ok": True})
     )
     assert send_telegram_message("hello", "token123", "chat1") is True
+
+
+@respx.mock
+def test_send_uses_html_parse_mode_so_code_tags_render():
+    # format_signal_message now emits <code> tags for tap-to-copy; Telegram
+    # only interprets those as HTML (instead of showing the literal tags) if
+    # the request sets parse_mode=HTML.
+    route = respx.post("https://api.telegram.org/bottoken123/sendMessage").mock(
+        return_value=httpx.Response(200, json={"ok": True})
+    )
+    send_telegram_message("<code>50000.0</code>", "token123", "chat1")
+    sent_body = json.loads(route.calls.last.request.content)
+    assert sent_body["parse_mode"] == "HTML"
 
 
 @respx.mock
