@@ -145,15 +145,18 @@ hiệu quả quá khứ (đó là `GET /stats`).
     "candle_ts": 1700000000,
     "status": "ACTIVE",
     "created_at": "2026-12-13T06:50:45.519071+00:00",
-    "suggested_volume": 0.02
+    "suggested_volume": 0.02,
+    "suggested_volume_usdt": 1000.0
   }
 ]
 ```
 
 `suggested_volume` = `risk.risk_per_trade_usd / |entry - stop_loss|` (mặc định 1R = $20, settable
-trong `config/config.yaml`) — **chỉ tham khảo**, không theo lot-size/step-size của sàn, không lưu
-thành cột DB riêng (luôn tính lại tại thời điểm hiển thị từ `entry`/`stop_loss`), hệ thống **không
-vào lệnh**.
+trong `config/config.yaml`) — số lượng coin gợi ý (base asset), dùng cho ô "Qty" khi đặt lệnh.
+`suggested_volume_usdt` = `suggested_volume × entry` — cùng khối lượng đó tính theo USDT (quote
+asset), dùng cho ô "Cost"/USDT trên các sàn hỗ trợ nhập theo giá trị USDT (ví dụ Binance Futures).
+Cả hai chỉ là **tham khảo**, không theo lot-size/step-size của sàn, không lưu thành cột DB riêng
+(luôn tính lại tại thời điểm hiển thị từ `entry`/`stop_loss`), hệ thống **không vào lệnh**.
 
 `status` luôn là `ACTIVE` ở endpoint này — xem `GET /stats` để biết phân phối trạng thái khác
 (`CLOSED_WIN`/`CLOSED_LOSS`/`EXPIRED`).
