@@ -57,7 +57,7 @@ news:                          # ===== web_search allowlist (chạy trên server
     - binance.com
 
 agent:
-  model: nvidia/nemotron-3-ultra-550b-a55b:free  # chuỗi model OpenRouter (vendor/model[:free]) — xem openrouter.ai/models; đổi provider (kể cả Claude) chỉ cần đổi dòng này
+  model: deepseek/deepseek-v4-flash  # chuỗi model OpenRouter (vendor/model[:free]) — xem openrouter.ai/models; đổi provider (kể cả Claude) chỉ cần đổi dòng này; trả phí, trừ vào credit OpenRouter, không còn trần free_model_daily_requests
   per_session_budget_usd: 0.40 # hard cap MỖI SESSION (deployment budget), không phải cap tháng
   schedule_timezone: Asia/Ho_Chi_Minh
   schedule_offset_minutes: 2   # chạy sau nhịp đóng nến (lịch vẫn có thể jitter tới 9 phút)
