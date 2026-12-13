@@ -42,3 +42,5 @@ class SignalRecord(Base):
     candle_ts: Mapped[int] = mapped_column(Integer, nullable=False)
     status: Mapped[str] = mapped_column(String, nullable=False, default="ACTIVE")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
+    outcome_rr: Mapped[float | None] = mapped_column(Float, nullable=True, default=None)

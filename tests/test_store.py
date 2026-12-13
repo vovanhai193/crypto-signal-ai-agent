@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+
 import pytest
 
 from shared.schemas import Direction, SignalPayload
@@ -79,3 +81,31 @@ def test_concurrent_identical_signal_raises_integrity_error(store):
     store.save(_payload(candle_ts=42))
     with pytest.raises(IntegrityError):
         store.save(_payload(candle_ts=42))
+
+
+def test_close_signal_updates_status_rr_and_closed_at(store):
+    saved = store.save(_payload())
+    closed_at = datetime(2026, 1, 2, tzinfo=timezone.utc)
+    store.close_signal(saved.id, "CLOSED_WIN", 1.5, closed_at)
+    [record] = store.list_all()
+    assert record.status == "CLOSED_WIN"
+    assert record.outcome_rr == 1.5
+    assert record.closed_at == closed_at
+
+
+def test_list_all_includes_closed_and_active(store):
+    a = store.save(_payload(candle_ts=1))
+    b = store.save(_payload(candle_ts=2, symbol="ETH/USDT:USDT"))
+    store.close_signal(a.id, "CLOSED_LOSS", -1.0, datetime(2026, 1, 1, tzinfo=timezone.utc))
+    all_records = store.list_all()
+    assert {r.id for r in all_records} == {a.id, b.id}
+    assert len(store.list_all(status="ACTIVE")) == 1
+
+
+def test_closed_at_is_timezone_aware_after_round_trip(store):
+    # Cùng lớp lỗi với Task 12 của Phase 0 (SQLite làm mất tzinfo) — lần này
+    # phải đúng ngay từ đầu cho cột closed_at mới thêm, không lặp lại lỗi.
+    saved = store.save(_payload())
+    store.close_signal(saved.id, "CLOSED_WIN", 1.0, datetime(2026, 1, 1, tzinfo=timezone.utc))
+    [record] = store.list_all()
+    assert record.closed_at.tzinfo is not None

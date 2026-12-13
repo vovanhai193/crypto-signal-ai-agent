@@ -51,15 +51,18 @@ class SignalStore:
         return record
 
     @staticmethod
-    def _normalize_created_at(record: SignalRecord) -> SignalRecord:
+    def _normalize_datetimes(record: SignalRecord) -> SignalRecord:
         # SQLite drops tzinfo through DateTime(timezone=True) — every
-        # created_at round-tripped through it comes back naive, even though
+        # datetime round-tripped through it comes back naive, even though
         # it was stored as an aware UTC datetime. Re-attach UTC rather than
-        # trust tzinfo to have survived. Applied once at every read boundary
-        # so no consumer (list_open_info, GET /signals, future callers) can
-        # rediscover this the way Task 12's smoke test did.
+        # trust tzinfo to have survived. Applied once at every read boundary,
+        # to both created_at and closed_at, so no consumer (list_open_info,
+        # GET /signals, GET /stats, the Sheets sync) can rediscover this the
+        # way Task 12's smoke test did.
         if record.created_at.tzinfo is None:
             record.created_at = record.created_at.replace(tzinfo=timezone.utc)
+        if record.closed_at is not None and record.closed_at.tzinfo is None:
+            record.closed_at = record.closed_at.replace(tzinfo=timezone.utc)
         return record
 
     def list_open(self, symbol: str | None = None) -> list[SignalRecord]:
@@ -69,7 +72,7 @@ class SignalStore:
                 query = query.filter(SignalRecord.symbol == symbol)
             records = query.all()
             session.expunge_all()
-        return [self._normalize_created_at(record) for record in records]
+        return [self._normalize_datetimes(record) for record in records]
 
     def list_open_info(self) -> list[OpenSignalInfo]:
         return [
@@ -96,8 +99,25 @@ class SignalStore:
             )
             if record is not None:
                 session.expunge(record)
-        return self._normalize_created_at(record) if record is not None else None
+        return self._normalize_datetimes(record) if record is not None else None
 
     def count_active(self) -> int:
         with Session(self._engine) as session:
             return session.query(SignalRecord).filter(SignalRecord.status == "ACTIVE").count()
+
+    def close_signal(self, signal_id: int, status: str, outcome_rr: float, closed_at: datetime) -> None:
+        with Session(self._engine) as session:
+            record = session.get(SignalRecord, signal_id)
+            record.status = status
+            record.outcome_rr = outcome_rr
+            record.closed_at = closed_at
+            session.commit()
+
+    def list_all(self, status: str | None = None) -> list[SignalRecord]:
+        with Session(self._engine) as session:
+            query = session.query(SignalRecord)
+            if status is not None:
+                query = query.filter(SignalRecord.status == status)
+            records = query.all()
+            session.expunge_all()
+        return [self._normalize_datetimes(record) for record in records]
