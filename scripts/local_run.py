@@ -55,6 +55,17 @@ def _build_system_prompt(cfg) -> str:
     )
 
 
+def _resolve_symbols(symbol: str | None, cfg, screener_fn) -> list[str]:
+    """Explicit symbol bypasses the screener entirely (debug mode — analyze
+    exactly one coin). No symbol means run the real screener and cap the
+    result at method.max_candidates_per_run — a config field that has
+    existed since Phase 0 with no code ever reading it until now."""
+    if symbol is not None:
+        return [symbol]
+    candidates = screener_fn(cfg)
+    return [c.symbol for c in candidates[: cfg.method.max_candidates_per_run]]
+
+
 def _call_tool(name: str, raw_arguments: str, tool_fns: dict) -> dict:
     """Dispatch one model-requested tool call, never raising — a
     hallucinated tool name, malformed/non-object JSON arguments, or a

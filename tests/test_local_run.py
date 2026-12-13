@@ -1,5 +1,12 @@
-from scripts.local_run import _build_system_prompt, _call_tool
+from dataclasses import dataclass
+
+from scripts.local_run import _build_system_prompt, _call_tool, _resolve_symbols
 from shared.config import load_config
+
+
+@dataclass
+class _FakeCandidate:
+    symbol: str
 
 
 def test_system_prompt_includes_skill_content_and_timeframes():
@@ -87,3 +94,34 @@ def test_call_tool_cannot_override_bound_context_via_model_arguments():
     # _call_tool bắt lại, không gọi được hàm, không có cách nào "ghi đè" gì cả.
     assert "error" in result
     assert "called_with" not in captured
+
+
+def test_resolve_symbols_uses_explicit_symbol_without_calling_screener():
+    def _screener_that_must_not_be_called(cfg):
+        raise AssertionError("screener_fn không được gọi khi đã có symbol tường minh")
+
+    cfg = load_config("config/config.yaml")
+    result = _resolve_symbols("BTC/USDT:USDT", cfg, _screener_that_must_not_be_called)
+    assert result == ["BTC/USDT:USDT"]
+
+
+def test_resolve_symbols_runs_screener_when_no_symbol_given():
+    cfg = load_config("config/config.yaml")
+    candidates = [_FakeCandidate("A/USDT:USDT"), _FakeCandidate("B/USDT:USDT")]
+    result = _resolve_symbols(None, cfg, lambda c: candidates)
+    assert result == ["A/USDT:USDT", "B/USDT:USDT"]
+
+
+def test_resolve_symbols_caps_at_max_candidates_per_run():
+    # config/config.yaml thật có method.max_candidates_per_run: 5
+    cfg = load_config("config/config.yaml")
+    candidates = [_FakeCandidate(f"S{i}/USDT:USDT") for i in range(8)]
+    result = _resolve_symbols(None, cfg, lambda c: candidates)
+    assert len(result) == cfg.method.max_candidates_per_run
+    assert result == [f"S{i}/USDT:USDT" for i in range(cfg.method.max_candidates_per_run)]
+
+
+def test_resolve_symbols_returns_empty_list_when_screener_finds_nothing():
+    cfg = load_config("config/config.yaml")
+    result = _resolve_symbols(None, cfg, lambda c: [])
+    assert result == []
