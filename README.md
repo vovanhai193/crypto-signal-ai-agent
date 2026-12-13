@@ -68,6 +68,9 @@ curl localhost:8000/stats   -H "Authorization: Bearer $SIGNAL_API_TOKEN"
 docker compose -f service/docker-compose.yml down   # thêm -v để xoá luôn dữ liệu
 ```
 
+Chi tiết đầy đủ request/response của từng endpoint, mã lỗi guardrail, và status code: xem
+[`docs/api.md`](./docs/api.md).
+
 **Chạy tracker** (đóng signal đã chạm SL/TP/hết hạn) — phải chạy **bên trong container**, vì
 container dùng DB trong volume riêng, không phải file mà `.env` ở host trỏ tới:
 

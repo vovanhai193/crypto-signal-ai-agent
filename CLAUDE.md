@@ -69,7 +69,9 @@ ant beta:deployments pause <depl_id>                    # TẮT AGENT (dùng cá
 Endpoint của service (đều yêu cầu `Authorization: Bearer <SIGNAL_API_TOKEN>` trừ `/health`):
 `POST /signals` (nhận signal, agent gọi), `GET /signals` (danh sách signal đang mở),
 `GET /stats` (winrate/RR trung bình/breakdown theo method — **đây là chỗ agent đọc lại hiệu
-quả quá khứ**, không phải qua Google Sheet).
+quả quá khứ**, không phải qua Google Sheet). Chi tiết đầy đủ request/response, mã lỗi guardrail
+(`rr_below_min`, `invalid_sl_side`, `duplicate_recent_signal`...), và status code: xem
+[`docs/api.md`](./docs/api.md).
 
 ## Mọi thứ đều config — không hardcode
 

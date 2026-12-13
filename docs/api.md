@@ -1,0 +1,207 @@
+# API Reference — Signal Service
+
+Service tự host trên VPS (`service/app.py`, FastAPI). Đây là **nơi duy nhất** một signal được
+validate, lưu DB, và gửi Telegram — agent không có đường tắt nào bỏ qua nó. Tài liệu này mô tả
+đầy đủ request/response của từng endpoint; tổng quan kiến trúc nằm ở `CLAUDE.md`, hướng dẫn chạy/test
+nằm ở `README.md`.
+
+## Auth
+
+Mọi endpoint **trừ `GET /health`** yêu cầu header:
+
+```
+Authorization: Bearer <SIGNAL_API_TOKEN>
+```
+
+`SIGNAL_API_TOKEN` lấy từ `.env` trên VPS. Thiếu header, token sai, hoặc token rỗng/chưa set ở
+server đều trả **401** — không có trường hợp nào "không cần auth" được coi là hợp lệ. Auth được
+resolve **trước khi** body request được parse, nên một caller không hợp lệ không bao giờ thấy lỗi
+schema của body, dù body đó có đúng hay sai.
+
+```bash
+curl localhost:8000/signals -H "Authorization: Bearer $SIGNAL_API_TOKEN"
+```
+
+## `GET /health`
+
+Không cần auth. Dùng để healthcheck (Docker, uptime monitor).
+
+**Response `200`:**
+```json
+{"status": "ok"}
+```
+
+## `POST /signals`
+
+Agent gọi endpoint này sau khi một setup đạt confluence theo `SKILL.md`. Service **tự tính lại
+mọi số học** (RR, phía SL/TP, độ lệch giá) — không tin số agent gửi lên. Trình tự xử lý:
+dedupe theo `(symbol, direction, candle_ts)` → lấy giá live Binance → `validate_signal` → lưu DB →
+gửi Telegram. Telegram chỉ bắn nếu lưu DB thành công, và lưu DB chỉ xảy ra nếu validate pass.
+
+### Request body (`SignalPayload`)
+
+| Field | Kiểu | Bắt buộc | Ghi chú |
+|---|---|---|---|
+| `symbol` | string | ✓ | Format ccxt Binance USDT-M perpetual, ví dụ `BTC/USDT:USDT` |
+| `direction` | `"LONG"` \| `"SHORT"` | ✓ | |
+| `entry` | float | ✓ | Giá đề xuất vào lệnh |
+| `stop_loss` | float | ✓ | Phải đúng phía so với `entry` theo `direction` (LONG: dưới entry; SHORT: trên entry), service tự kiểm |
+| `take_profits` | list[float] | ✓, không rỗng | RR được tính từ phần tử **cuối** của list (TP xa nhất) |
+| `rr` | float | ✓ | RR mà agent tự tính — chỉ dùng để **đối chiếu** với RR service tự tính lại (dung sai 10%, xem bên dưới), không được tin tuyệt đối |
+| `confidence` | float | ✓ | Trong khoảng `[0.0, 1.0]`, pydantic reject ngoài khoảng này |
+| `reasons` | list[string] | ✓, không rỗng | Lý do vào lệnh, từ `SKILL.md` |
+| `method` | string | ✓ | Tên phương pháp, ví dụ `trend-pullback` |
+| `htf` / `ltf` | string | ✓ | Khung giờ dùng, ví dụ `4h` / `1h` |
+| `candle_ts` | int | ✓ | Unix timestamp (giây) của nến xác nhận — dùng để dedupe và tránh double-fire |
+
+Body sai kiểu/thiếu field (lỗi schema pydantic) trả **422** theo format chuẩn của FastAPI
+(`{"detail": [...]}`), khác với format `{"accepted": false, "errors": [...]}` ở dưới — đây là hai
+loại 422 khác nhau, phân biệt bằng field `detail` so với `accepted`/`errors`.
+
+### Response
+
+**`201` — signal mới, được chấp nhận:**
+```json
+{"accepted": true, "id": 42, "notified": true}
+```
+`notified` là `false` nếu Telegram gửi thất bại (mất kết nối, token sai...) — signal **vẫn đã được
+lưu DB** trong trường hợp này, chỉ là không có tin nhắn. Không retry tự động.
+
+**`200` — trùng signal đã mở** (cùng `symbol` + `direction` + `candle_ts` với một signal đang có):
+```json
+{"duplicate": true, "id": 17}
+```
+`id` là id của signal đã tồn tại, không phải signal mới. Không validate lại, không gửi Telegram lại.
+
+**`422` — bị guardrail từ chối:**
+```json
+{"accepted": false, "errors": ["rr_below_min", "price_drift_exceeded"]}
+```
+`errors` có thể chứa nhiều mã cùng lúc (trừ `invalid_sl_side`/`invalid_take_profit_side`, hai mã
+này luôn trả về một mình vì các check sau đó giả định hình học đã đúng phía). Xem bảng mã lỗi bên dưới.
+
+**`503` — không lấy được giá live từ Binance** (timeout, symbol delisted, giá trả về không hợp lệ):
+```json
+{"accepted": false, "errors": ["live_price_unavailable"]}
+```
+Không phải lỗi của signal — agent nên thử lại ở run sau, không phải sửa payload.
+
+**`401` — thiếu/sai token.**
+
+### Mã lỗi của `errors` (từ `service/validate.py`)
+
+| Mã | Khi nào | Dừng ở đây (không check tiếp)? |
+|---|---|---|
+| `invalid_sl_side` | SL nằm sai phía so với entry (LONG: SL phải < entry; SHORT: SL phải > entry) | ✓ |
+| `invalid_take_profit_side` | Có TP nằm sai phía so với entry | ✓ |
+| `rr_mismatch` | RR agent khai lệch > 10% so với RR tính lại từ `entry`/`stop_loss`/TP cuối | |
+| `rr_below_min` | RR tính lại < `risk.min_rr` (config) | |
+| `rr_above_max` | RR tính lại > `risk.max_rr` — RR đẹp bất thường thường là agent tính sai | |
+| `price_drift_exceeded` | `entry` lệch so với giá live Binance quá `risk.max_price_drift_pct` (%) | |
+| `duplicate_recent_signal` | Đã có signal cùng `symbol` + `direction` mở trong vòng `signals.dedupe_hours` giờ qua | |
+| `max_active_per_symbol_exceeded` | Symbol này đã có ≥ `signals.max_active_per_symbol` signal đang mở | |
+| `max_active_total_exceeded` | Toàn hệ thống đã có ≥ `signals.max_active_total` signal đang mở | |
+
+Tất cả ngưỡng (`min_rr`, `max_rr`, `max_price_drift_pct`, `dedupe_hours`, `max_active_per_symbol`,
+`max_active_total`) đọc từ `config/config.yaml`, không hardcode — xem giá trị hiện tại trong
+`CLAUDE.md`. Các cap `max_active_*` tự giải phóng theo thời gian nhờ `service/tracker.py` (đóng
+signal khi chạm SL/TP hoặc hết hạn), không cần xóa tay trong DB.
+
+### Ví dụ
+
+```bash
+curl -XPOST localhost:8000/signals \
+  -H "Authorization: Bearer $SIGNAL_API_TOKEN" -H "Content-Type: application/json" \
+  -d '{
+    "symbol": "BTC/USDT:USDT", "direction": "LONG",
+    "entry": 50000.0, "stop_loss": 49000.0, "take_profits": [51500.0, 52500.0],
+    "rr": 1.5, "confidence": 0.7,
+    "reasons": ["htf uptrend", "pullback to ema20"],
+    "method": "trend-pullback", "htf": "4h", "ltf": "1h", "candle_ts": 1700000000
+  }'
+```
+
+## `GET /signals`
+
+Danh sách signal đang `ACTIVE` (chưa đóng). Dùng để kiểm tra nhanh, không phải nơi agent đọc lại
+hiệu quả quá khứ (đó là `GET /stats`).
+
+**Response `200`:**
+```json
+[
+  {
+    "id": 42,
+    "symbol": "BTC/USDT:USDT",
+    "direction": "LONG",
+    "entry": 50000.0,
+    "stop_loss": 49000.0,
+    "take_profits": [51500.0, 52500.0],
+    "rr": 1.5,
+    "confidence": 0.7,
+    "reasons": ["htf uptrend", "pullback to ema20"],
+    "method": "trend-pullback",
+    "htf": "4h",
+    "ltf": "1h",
+    "candle_ts": 1700000000,
+    "status": "ACTIVE",
+    "created_at": "2026-12-13T06:50:45.519071+00:00",
+    "suggested_volume": 0.02
+  }
+]
+```
+
+`suggested_volume` = `risk.risk_per_trade_usd / |entry - stop_loss|` (mặc định 1R = $20, settable
+trong `config/config.yaml`) — **chỉ tham khảo**, không theo lot-size/step-size của sàn, không lưu
+thành cột DB riêng (luôn tính lại tại thời điểm hiển thị từ `entry`/`stop_loss`), hệ thống **không
+vào lệnh**.
+
+`status` luôn là `ACTIVE` ở endpoint này — xem `GET /stats` để biết phân phối trạng thái khác
+(`CLOSED_WIN`/`CLOSED_LOSS`/`EXPIRED`).
+
+## `GET /stats`
+
+Thống kê trên **toàn bộ** signal (mọi trạng thái) — đây là chỗ agent đọc lại hiệu quả quá khứ của
+chính nó trước khi ra tín hiệu mới (Bước 5 trong `agent/prompts/run_playbook.md`), không phải qua
+Google Sheet.
+
+**Response `200`:**
+```json
+{
+  "total_signals": 23,
+  "active": 3,
+  "closed": 15,
+  "expired": 5,
+  "wins": 9,
+  "losses": 6,
+  "win_rate": 0.6,
+  "avg_win_rr": 2.1,
+  "avg_loss_rr": -1.0,
+  "avg_expired_rr": 0.3,
+  "overall_avg_rr": 0.72,
+  "expectancy_rr": 0.86,
+  "by_method": {
+    "trend-pullback": {"wins": 9, "losses": 6, "win_rate": 0.6}
+  }
+}
+```
+
+| Field | Ý nghĩa |
+|---|---|
+| `active` / `closed` / `expired` | Đếm theo `status`: `ACTIVE`, (`CLOSED_WIN` + `CLOSED_LOSS`), `EXPIRED` |
+| `win_rate`, `expectancy_rr` | **Chỉ** tính trên WIN/LOSS (lệnh đã thật sự chạm SL/TP) — không gộp `EXPIRED`, để không đọc nhầm expectancy của một phần nhỏ signal thành expectancy của cả hệ thống |
+| `avg_win_rr` / `avg_loss_rr` / `avg_expired_rr` | RR trung bình theo từng nhóm — RR ở đây là RR **thực đạt được**, tính lại bởi `service/tracker.py` khi đóng signal, không phải RR agent khai lúc gửi |
+| `overall_avg_rr` | RR trung bình gộp cả WIN + LOSS + EXPIRED — cái nhìn toàn cảnh hơn `expectancy_rr` |
+| `by_method` | Breakdown winrate theo từng `method` (hữu ích khi có ≥ 2 phương pháp cùng chạy) |
+
+Mọi field RR/win_rate có thể là `null` nếu chưa có dữ liệu thuộc nhóm đó (ví dụ chưa có signal nào
+đóng → `win_rate: null`), không phải `0` — tránh đọc nhầm "chưa có dữ liệu" thành "thắng 0%".
+
+## Response status code — tóm tắt
+
+| Code | Khi nào |
+|---|---|
+| `200` | GET thành công; hoặc POST trùng signal đã mở (`duplicate: true`) |
+| `201` | POST signal mới, được guardrail chấp nhận |
+| `401` | Thiếu/sai `Authorization` |
+| `422` | Body sai schema (lỗi pydantic, format `{"detail": [...]}`) **hoặc** bị guardrail từ chối (format `{"accepted": false, "errors": [...]}`) — phân biệt bằng key `detail` vs `accepted` |
+| `503` | Không lấy được giá live từ Binance — thử lại sau, không phải lỗi payload |
