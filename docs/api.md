@@ -163,9 +163,27 @@ Cả hai chỉ là **tham khảo**, không theo lot-size/step-size của sàn, k
 
 ## `GET /stats`
 
-Thống kê trên **toàn bộ** signal (mọi trạng thái) — đây là chỗ agent đọc lại hiệu quả quá khứ của
-chính nó trước khi ra tín hiệu mới (Bước 5 trong `agent/prompts/run_playbook.md`), không phải qua
-Google Sheet.
+Thống kê trên signal (mọi trạng thái) — đây là chỗ agent đọc lại hiệu quả quá khứ của chính nó
+trước khi ra tín hiệu mới, không phải qua Google Sheet.
+
+**Query param (tất cả tùy chọn, lọc kiểu AND, so sánh string thô):**
+
+| Param | Ý nghĩa |
+|---|---|
+| `method` | Chỉ tính trên signal có `method` khớp đúng chuỗi này |
+| `symbol` | Chỉ tính trên signal có `symbol` khớp đúng chuỗi này (ví dụ `BTC/USDT:USDT`) |
+| `direction` | Chỉ tính trên signal có `direction` khớp đúng chuỗi này (`LONG`/`SHORT`) |
+
+Không truyền param nào → tính trên **toàn bộ** lịch sử, y hệt hành vi trước khi có filter. Giá
+trị không khớp signal nào (symbol lạ, gõ sai) → trả về `200` với stats rỗng hợp lệ (`closed: 0`,
+`recent_outcomes: []`...), không phải lỗi. Dùng 3 param cùng lúc để hỏi "đúng setup này (cùng
+coin, cùng hướng, cùng phương pháp) trước đây ra sao" — xem `.claude/skills/trend-pullback/SKILL.md`
+mục "Đọc lại lịch sử của đúng setup này".
+
+```bash
+curl -s "localhost:8000/stats?method=trend-pullback&symbol=BTC/USDT:USDT&direction=LONG" \
+  -H "Authorization: Bearer $SIGNAL_API_TOKEN"
+```
 
 **Response `200`:**
 ```json
@@ -184,7 +202,11 @@ Google Sheet.
   "expectancy_rr": 0.86,
   "by_method": {
     "trend-pullback": {"wins": 9, "losses": 6, "win_rate": 0.6}
-  }
+  },
+  "recent_outcomes": [
+    {"symbol": "BTC/USDT:USDT", "status": "CLOSED_LOSS", "outcome_rr": -1.0, "closed_at": "2026-12-12T08:00:00+00:00"},
+    {"symbol": "BTC/USDT:USDT", "status": "CLOSED_WIN", "outcome_rr": 2.0, "closed_at": "2026-12-11T04:00:00+00:00"}
+  ]
 }
 ```
 
@@ -195,6 +217,7 @@ Google Sheet.
 | `avg_win_rr` / `avg_loss_rr` / `avg_expired_rr` | RR trung bình theo từng nhóm — RR ở đây là RR **thực đạt được**, tính lại bởi `service/tracker.py` khi đóng signal, không phải RR agent khai lúc gửi |
 | `overall_avg_rr` | RR trung bình gộp cả WIN + LOSS + EXPIRED — cái nhìn toàn cảnh hơn `expectancy_rr` |
 | `by_method` | Breakdown winrate theo từng `method` (hữu ích khi có ≥ 2 phương pháp cùng chạy) |
+| `recent_outcomes` | Tối đa 5 signal **đã resolved** gần nhất trong tập đã lọc (gồm cả `EXPIRED`, khác với `win_rate`), mới nhất trước — cho thấy pattern gần đây mà một con số trung bình dài hạn có thể che mất |
 
 Mọi field RR/win_rate có thể là `null` nếu chưa có dữ liệu thuộc nhóm đó (ví dụ chưa có signal nào
 đóng → `win_rate: null`), không phải `0` — tránh đọc nhầm "chưa có dữ liệu" thành "thắng 0%".
