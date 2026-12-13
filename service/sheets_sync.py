@@ -58,5 +58,12 @@ def sync_to_sheet(
 
     summary_ws = _worksheet(sh, "Summary")
     summary_ws.clear()
-    summary_rows = [[key, value] for key, value in stats.items() if not isinstance(value, dict)]
+    # Excludes by_method (dict) and recent_outcomes (list of dicts) — a
+    # Sheets cell can only hold a scalar; gspread performs no client-side
+    # validation, so an object value either gets rejected by the API (400,
+    # which tracker.py's catch-all then silently freezes this tab forever
+    # on) or writes garbage.
+    summary_rows = [
+        [key, value] for key, value in stats.items() if not isinstance(value, (dict, list))
+    ]
     summary_ws.update(summary_rows)
