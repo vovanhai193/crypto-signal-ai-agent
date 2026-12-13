@@ -56,7 +56,11 @@ def test_sync_writes_signals_and_summary_tabs():
     # User-requested simplification: drop the lot-size/step-size caveat from
     # the header too — plain field name now, same as every other column.
     assert "suggested_volume" in signals_rows[0]
+    assert "suggested_volume_usdt" in signals_rows[0]
     assert not any("lot-size" in h for h in signals_rows[0])
     assert "BTC/USDT:USDT" in signals_rows[1]
+    # _FakeRecord: entry=100.0, stop_loss=95.0, risk_per_trade_usd=20.0 ->
+    # volume=4.0, notional = 4.0 * 100 = 400.0.
+    assert 400.0 in signals_rows[1]
     summary_rows = client.opened.worksheets["Summary"].updated_rows
     assert any(row[0] == "win_rate" for row in summary_rows)

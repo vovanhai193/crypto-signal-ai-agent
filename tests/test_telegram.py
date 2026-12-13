@@ -46,6 +46,17 @@ def test_format_drops_the_lot_size_disclaimer():
     assert "step-size" not in text
 
 
+def test_format_includes_both_coin_quantity_and_usdt_notional():
+    # User asked to show both: the coin quantity (what you type into an
+    # exchange's "Qty" field) and the USDT notional (what you'd type into a
+    # "Cost"/USDT-denominated size field).
+    # PAYLOAD: entry=50000.0, stop_loss=49000.0, risk=20 -> volume=0.02 coin,
+    # notional = 0.02 * 50000 = 1000 USDT.
+    text = format_signal_message(PAYLOAD, risk_per_trade_usd=20.0)
+    assert "<code>0.02</code>" in text      # coin quantity
+    assert "<code>$1000</code>" in text     # USDT notional
+
+
 def test_format_wraps_entry_sl_tp_and_volume_in_code_tags():
     # Telegram renders <code>...</code> (HTML parse mode) as monospace with
     # tap-to-copy on mobile — user asked for this on entry/SL/TP/volume so

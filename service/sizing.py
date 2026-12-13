@@ -15,3 +15,10 @@ def suggested_volume(entry: float, stop_loss: float, risk_per_trade_usd: float) 
     if risk_per_unit <= 0:
         return 0.0
     return risk_per_trade_usd / risk_per_unit
+
+
+def suggested_notional_usdt(entry: float, stop_loss: float, risk_per_trade_usd: float) -> float:
+    """suggested_volume expressed as a USDT position value (quantity × entry)
+    rather than a coin quantity — some exchange order UIs (e.g. Binance
+    Futures' "Cost" tab) take the order size in quote currency directly."""
+    return suggested_volume(entry, stop_loss, risk_per_trade_usd) * entry

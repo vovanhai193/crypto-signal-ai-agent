@@ -116,8 +116,10 @@ def test_get_signals_includes_suggested_volume(client):
     response = client.get("/signals", headers=AUTH)
     [signal] = response.json()
     # GOOD: entry=50000.0, stop_loss=49000.0 -> risk=1000; config/config.yaml
-    # thật có risk_per_trade_usd=20 -> volume kỳ vọng 0.02.
+    # thật có risk_per_trade_usd=20 -> volume kỳ vọng 0.02, notional kỳ vọng
+    # 0.02 * 50000 = 1000 USDT.
     assert signal["suggested_volume"] == pytest.approx(0.02)
+    assert signal["suggested_volume_usdt"] == pytest.approx(1000.0)
 
 
 def test_missing_auth_short_circuits_before_body_is_parsed(client):

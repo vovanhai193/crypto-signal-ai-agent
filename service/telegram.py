@@ -7,7 +7,7 @@ import html
 import httpx
 from loguru import logger
 
-from service.sizing import suggested_volume
+from service.sizing import suggested_notional_usdt, suggested_volume
 from shared.schemas import SignalPayload
 
 
@@ -28,13 +28,15 @@ def format_signal_message(payload: SignalPayload, risk_per_trade_usd: float) -> 
     # is in use, or a stray "<"/"&" breaks Telegram's HTML parsing entirely.
     reasons_lines = "\n".join(f"  - {html.escape(reason)}" for reason in payload.reasons)
     volume = suggested_volume(payload.entry, payload.stop_loss, risk_per_trade_usd)
+    notional_usdt = suggested_notional_usdt(payload.entry, payload.stop_loss, risk_per_trade_usd)
     return (
         f"{html.escape(payload.symbol)} {payload.direction.value}\n"
         f"Entry: {_code(payload.entry)}\n"
         f"SL: {_code(payload.stop_loss)}\n"
         f"{take_profit_lines}\n"
         f"RR: {payload.rr}\n"
-        f"Volume gợi ý: {_code(f'{volume:.6g}')} (rủi ro ${risk_per_trade_usd:g}/lệnh)\n"
+        f"Volume gợi ý: {_code(f'{volume:.6g}')} (~{_code(f'${notional_usdt:.6g}')} USDT) "
+        f"(rủi ro ${risk_per_trade_usd:g}/lệnh)\n"
         f"Method: {html.escape(payload.method)}\n"
         f"Reasons:\n{reasons_lines}"
     )

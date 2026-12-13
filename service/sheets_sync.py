@@ -12,11 +12,12 @@ from __future__ import annotations
 import json
 import os
 
-from service.sizing import suggested_volume
+from service.sizing import suggested_notional_usdt, suggested_volume
 
 _SIGNALS_HEADER = [
     "id", "symbol", "direction", "entry", "stop_loss", "take_profits",
-    "rr", "confidence", "method", "status", "outcome_rr", "suggested_volume",
+    "rr", "confidence", "method", "status", "outcome_rr",
+    "suggested_volume", "suggested_volume_usdt",
 ]
 
 
@@ -49,6 +50,7 @@ def sync_to_sheet(
             r.id, r.symbol, r.direction, r.entry, r.stop_loss, str(r.take_profits),
             r.rr, r.confidence, r.method, r.status, r.outcome_rr,
             suggested_volume(r.entry, r.stop_loss, risk_per_trade_usd),
+            suggested_notional_usdt(r.entry, r.stop_loss, risk_per_trade_usd),
         ]
         for r in records
     ]
