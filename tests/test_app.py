@@ -162,3 +162,38 @@ def test_get_stats_with_valid_auth_succeeds(client):
     response = client.get("/stats", headers=AUTH)
     assert response.status_code == 200
     assert "win_rate" in response.json()
+
+
+@respx.mock
+def test_get_stats_filters_by_method_symbol_direction(client):
+    respx.post("https://api.telegram.org/bottg-token/sendMessage").mock(
+        return_value=httpx.Response(200, json={"ok": True})
+    )
+    # Hai signal khác nhau đúng 1 field (symbol) để xác nhận filter là AND,
+    # không phải OR — lọc theo symbol của GOOD phải loại signal kia.
+    other_symbol = dict(GOOD, symbol="ETH/USDT:USDT", candle_ts=GOOD["candle_ts"] + 1)
+    client.post("/signals", json=GOOD, headers=AUTH)
+    client.post("/signals", json=other_symbol, headers=AUTH)
+
+    response = client.get(
+        "/stats", params={"symbol": GOOD["symbol"], "direction": GOOD["direction"], "method": GOOD["method"]},
+        headers=AUTH,
+    )
+    assert response.json()["active"] == 1  # chỉ signal khớp cả 3 filter
+
+
+def test_get_stats_without_filters_returns_full_stats_shape(client):
+    # Không truyền filter nào -> tương đương store.list_all() đầy đủ (hành vi
+    # cũ), và response có field recent_outcomes mới.
+    response = client.get("/stats", headers=AUTH)
+    assert response.status_code == 200
+    assert "recent_outcomes" in response.json()
+
+
+def test_get_stats_filter_matching_nothing_returns_valid_empty_stats(client):
+    # Trọng tâm review: symbol lạ/gõ sai không được crash — phải trả 200
+    # với stats rỗng hợp lệ, giống compute_stats([]).
+    response = client.get("/stats", params={"symbol": "DOES-NOT-EXIST"}, headers=AUTH)
+    assert response.status_code == 200
+    assert response.json()["closed"] == 0
+    assert response.json()["recent_outcomes"] == []

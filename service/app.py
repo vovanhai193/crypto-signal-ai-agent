@@ -154,5 +154,17 @@ def list_signals(store: SignalStore = Depends(get_store)):
 
 
 @app.get("/stats", dependencies=[Depends(require_api_token)])
-def get_stats(store: SignalStore = Depends(get_store)):
-    return compute_stats(store.list_all())
+def get_stats(
+    method: str | None = None,
+    symbol: str | None = None,
+    direction: str | None = None,
+    store: SignalStore = Depends(get_store),
+):
+    records = store.list_all()
+    if method is not None:
+        records = [r for r in records if r.method == method]
+    if symbol is not None:
+        records = [r for r in records if r.symbol == symbol]
+    if direction is not None:
+        records = [r for r in records if r.direction == direction]
+    return compute_stats(records)
