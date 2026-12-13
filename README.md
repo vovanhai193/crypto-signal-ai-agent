@@ -1,0 +1,108 @@
+# crypto-futures-signal
+
+Hệ thống **phát hiện tín hiệu** trading crypto futures (entry / SL / TP kèm lý do). Bộ não
+là một AI agent, phần còn lại là code deterministic kiểm chứng mọi đề xuất của agent trước
+khi nó tới tay người dùng.
+
+**KHÔNG phải trading bot — không bao giờ đặt lệnh.** Chỉ dùng public market data của Binance,
+không có API key sàn, không có code đặt order. Chi tiết đầy đủ về kiến trúc, quy tắc, và quy
+ước code nằm ở [`CLAUDE.md`](./CLAUDE.md) — đọc file đó trước khi sửa code.
+
+## Kiến trúc tóm tắt
+
+| | Chạy ở đâu | Việc của nó |
+|---|---|---|
+| **Agent** | Cloud (Claude Managed Agents) | Đọc thị trường, suy luận theo phương pháp, đề xuất tín hiệu |
+| **Service** | VPS của bạn | Validate, lưu DB, gửi Telegram, theo dõi TP/SL, đồng bộ Google Sheet |
+
+Agent đề xuất — service phán quyết. Mọi ràng buộc kiểm chứng được (RR, phía SL, độ trôi
+giá, dedupe, trần số lệnh) được enforce ở `service/validate.py`, không nằm trong prompt.
+
+## Cài đặt
+
+```bash
+uv sync
+cp .env.example .env
+```
+
+Điền tối thiểu vào `.env` để chạy local:
+
+```
+SIGNAL_API_TOKEN=bất-kỳ-chuỗi-nào-bạn-tự-đặt
+TELEGRAM_BOT_TOKEN=            # để trống vẫn chạy được, chỉ không gửi được tin thật
+TELEGRAM_CHAT_ID=
+DATABASE_URL=sqlite:///signals.db
+GOOGLE_SERVICE_ACCOUNT_JSON=   # để trống nếu chưa dùng Google Sheet
+```
+
+## Chạy & test
+
+**Test (không tốn tiền, không cần mạng):**
+
+```bash
+uv run pytest           # chạy toàn bộ suite
+uv run pytest -v        # xem tên từng test
+uv run pytest tests/test_validate.py -v   # chỉ 1 file — hữu ích khi debug guardrail
+```
+
+**Thử phần deterministic riêng lẻ** (gọi Binance public API thật, không cần key):
+
+```bash
+uv run python -m toolkit.screener                        # quét top-30 coin, in candidate
+uv run python -m toolkit.market snapshot BTC/USDT:USDT   # xem fact JSON của 1 coin
+```
+
+**Chạy service thật** (API nhận/validate/lưu signal + Telegram):
+
+```bash
+docker compose -f service/docker-compose.yml up -d --build
+curl localhost:8000/health
+
+curl -XPOST localhost:8000/signals \
+  -H "Authorization: Bearer $SIGNAL_API_TOKEN" -H "Content-Type: application/json" \
+  -d @tests/fixtures/good_signal.json
+
+curl localhost:8000/signals -H "Authorization: Bearer $SIGNAL_API_TOKEN"
+curl localhost:8000/stats   -H "Authorization: Bearer $SIGNAL_API_TOKEN"
+
+docker compose -f service/docker-compose.yml down   # thêm -v để xoá luôn dữ liệu
+```
+
+**Chạy tracker** (đóng signal đã chạm SL/TP/hết hạn) — phải chạy **bên trong container**, vì
+container dùng DB trong volume riêng, không phải file mà `.env` ở host trỏ tới:
+
+```bash
+docker compose -f service/docker-compose.yml exec -T app uv run python -m service.tracker
+```
+
+Trên VPS thật, đặt lệnh này chạy bằng cron (chi tiết + lý do không chạy trần ngoài container:
+xem mục "Commands" trong `CLAUDE.md`).
+
+**Bật đồng bộ Google Sheet** (tuỳ chọn): xem mục "Setup Google Sheet" trong `CLAUDE.md` —
+cần tạo service account, share Sheet, điền `GOOGLE_SERVICE_ACCOUNT_JSON` và
+`config/config.yaml`'s `sheets.spreadsheet_id` + `sheets.enabled: true`.
+
+## Cấu trúc thư mục
+
+```
+config/config.yaml      # nguồn sự thật cho mọi tham số — không hardcode số trong code
+shared/                 # config schema + wire-format signal, dùng chung toolkit/ và service/
+toolkit/                # chạy trong sandbox của agent — chỉ trả fact, không ra quyết định
+service/                # chạy trên VPS — validate, lưu DB, Telegram, tracker, Google Sheet
+.claude/skills/         # phương pháp trading, viết dạng playbook (không phải code)
+agent/                  # prompt + cấu hình cho agent trên cloud (chưa triển khai)
+scripts/                # script setup/chạy agent (chưa triển khai)
+tests/                  # pytest, 1 file test cho mỗi module tương ứng
+docs/superpowers/plans/ # plan triển khai từng phase, có ledger quyết định đi kèm
+```
+
+## Trạng thái dự án
+
+- ✅ Nền deterministic (toolkit, service, guardrail, Docker)
+- ✅ Phương pháp `trend-pullback` (`.claude/skills/trend-pullback/SKILL.md`)
+- ✅ Theo dõi outcome signal (`service/tracker.py`) + thống kê (`GET /stats`) + Google Sheet
+- ⬜ Agent thật chạy trên cloud (`agent/prompts/*`, `scripts/local_run.py`, Managed Agents)
+- ⬜ Thêm phương pháp trading thứ hai (ví dụ breakout-retest)
+
+Xem [`CLAUDE.md`](./CLAUDE.md) để biết đầy đủ quy tắc không được vi phạm, cách thêm phương
+pháp mới, và các giới hạn đã biết hiện tại.
