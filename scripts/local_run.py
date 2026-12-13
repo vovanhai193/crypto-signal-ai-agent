@@ -24,9 +24,15 @@ from scripts.agent_tools import (
     get_setup_history_tool,
     log_no_setup_tool,
 )
+from scripts.openrouter_usage import check_openrouter_usage
+from service.telegram import send_error_alert
 from shared.config import load_config
 
 MAX_TURNS = 10
+# Ngưỡng cảnh báo sớm — không phải ngưỡng chặn (đó là remaining <= 0, xem
+# run()). Chọn 5 vì method.max_candidates_per_run mặc định cũng là 5: còn
+# đúng 1 lượt quét nữa là hết quota free-tier trong ngày.
+FREE_QUOTA_WARN_THRESHOLD = 5
 
 # Anchored to this module's own location, not the process cwd — same
 # reasoning as shared/config.py's load_config(): a script invoked from
@@ -181,7 +187,7 @@ def _analyze_symbol(symbol: str, dry_run: bool, cfg, client, tool_fns: dict, bas
 
 
 def run(symbol: str | None, dry_run: bool) -> None:
-    from openai import OpenAI
+    from openai import OpenAI, RateLimitError
     from toolkit.binance_client import make_exchange
     from toolkit.screener import run_screener
 
@@ -193,6 +199,34 @@ def run(symbol: str | None, dry_run: bool) -> None:
     # (final review, Minor #7).
     if "OPENROUTER_API_KEY" not in os.environ:
         raise SystemExit("OPENROUTER_API_KEY chưa được set trong .env — không gọi được OpenRouter.")
+
+    bot_token = os.environ.get("TELEGRAM_BOT_TOKEN")
+    chat_id = os.environ.get("TELEGRAM_CHAT_ID")
+
+    # Lỗi thật đã gặp trong production: "429 Rate limit exceeded:
+    # free-models-per-day" — đây là trần THEO NGÀY, không phải lỗi thoáng
+    # qua, nên kiểm tra TRƯỚC khi quét thị trường (screener vẫn tốn request
+    # Binance dù sau đó chắc chắn 429 ở bước gọi LLM đầu tiên).
+    usage = check_openrouter_usage(os.environ["OPENROUTER_API_KEY"])
+    if "error" in usage:
+        print(f"Không kiểm tra được quota OpenRouter: {usage['error']}")
+    else:
+        free_quota = usage.get("free_model_daily_requests") or {}
+        used, limit, remaining = free_quota.get("used"), free_quota.get("limit"), free_quota.get("remaining")
+        if remaining is not None:
+            print(f"OpenRouter free-tier: {used}/{limit} request đã dùng hôm nay, còn {remaining}.")
+            if remaining <= 0:
+                send_error_alert(
+                    f"OpenRouter đã hết quota free-tier hôm nay ({used}/{limit}) — bỏ qua lượt chạy này.",
+                    bot_token, chat_id,
+                )
+                print("Hết quota free-tier OpenRouter hôm nay — bỏ qua lượt chạy này.")
+                return
+            if remaining <= FREE_QUOTA_WARN_THRESHOLD:
+                send_error_alert(
+                    f"OpenRouter free-tier sắp hết: còn {remaining}/{limit} request hôm nay.",
+                    bot_token, chat_id,
+                )
 
     symbols, total_found = _resolve_symbols(symbol, cfg, run_screener)
     if not symbols:
@@ -230,12 +264,25 @@ def run(symbol: str | None, dry_run: bool) -> None:
 
     for sym in symbols:
         print(f"\n===== {sym} =====")
-        # Một candidate lỗi (vd OpenRouter 429/5xx trên model free — phổ
-        # biến) không được làm mất hết các candidate còn lại của cả lượt
-        # quét, vốn đã tốn công quét thị trường (final review, Important #1).
         try:
             _analyze_symbol(sym, dry_run, cfg, client, tool_fns, base_url, token)
+        except RateLimitError as exc:
+            # Quota free-tier là trần THEO NGÀY, không phải lỗi thoáng qua
+            # — khác với except Exception bên dưới, mọi candidate còn lại
+            # CHẮC CHẮN cũng sẽ 429 (đã kiểm tra quota trước vòng lặp này
+            # rồi mà vẫn dính, nghĩa là vừa hết ngay giữa lượt quét). Dừng
+            # hẳn thay vì tốn thêm request Binance vô ích cho từng candidate.
+            print(f"LỖI 429 (rate limit) khi phân tích {sym}: {exc} — dừng hẳn lượt quét này.")
+            send_error_alert(
+                f"OpenRouter rate limit (429) khi phân tích {sym} — dừng lượt quét, "
+                "các candidate còn lại chưa được phân tích.",
+                bot_token, chat_id,
+            )
+            break
         except Exception as exc:
+            # Một candidate lỗi khác (timeout, 5xx thoáng qua...) không
+            # được làm mất hết các candidate còn lại của cả lượt quét, vốn
+            # đã tốn công quét thị trường (final review, Important #1).
             print(f"LỖI khi phân tích {sym}: {type(exc).__name__}: {exc} — bỏ qua, sang candidate tiếp theo.")
 
 

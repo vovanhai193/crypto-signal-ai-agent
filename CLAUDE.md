@@ -122,6 +122,15 @@ của Claude API, OpenRouter không có) và **chưa** ghi nhật ký vào memor
 store thật chưa tồn tại). Agent chỉ có 4 tool: `get_market_snapshot`, `get_recent_candles`,
 `get_setup_history` (đọc `GET /stats`), `emit_signal` (`POST /signals`).
 
+**Free-tier OpenRouter dễ dính `429 free-models-per-day`** (gặp thật trong production — giới hạn
+request/ngày cho model `:free`, không phải lỗi thoáng qua). `run()` tự kiểm tra quota qua
+`scripts/openrouter_usage.py::check_openrouter_usage` (gọi `GET /api/v1/key`) **trước** khi chạy
+screener: hết hẳn (`remaining <= 0`) → bắn alert Telegram rồi bỏ qua cả lượt chạy; còn ít
+(`<= FREE_QUOTA_WARN_THRESHOLD`) → bắn alert cảnh báo nhưng vẫn chạy tiếp. Nếu dính 429 ngay giữa
+vòng lặp candidate (quota vừa hết đúng lúc đó), `run()` bắt riêng `openai.RateLimitError` → bắn
+alert + `break` hẳn (không `continue` sang candidate kế — khác hẳn lỗi khác như timeout/5xx, vì
+đây là trần theo ngày nên mọi candidate còn lại chắc chắn cũng 429).
+
 ## Phương pháp trading là Skill, không phải code
 
 Phương pháp sống trong `.claude/skills/<tên>/SKILL.md`, **viết bằng lời như dạy cho một trader**,

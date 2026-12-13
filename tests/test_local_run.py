@@ -149,12 +149,17 @@ def test_resolve_symbols_returns_empty_list_when_screener_finds_nothing():
 def test_run_continues_to_next_symbol_after_one_analysis_fails(monkeypatch):
     # Final review, Important #1: _analyze_symbol's call to the real
     # OpenRouter client is not wrapped — a transient failure on any one
-    # candidate (a 429 on a free model is routine) must not discard every
+    # candidate (a timeout or 5xx is routine) must not discard every
     # remaining candidate from a scan that already cost a full market sweep.
+    # (A 429 free-tier quota error is the one exception to this — see
+    # test_run_breaks_loop_and_alerts_on_rate_limit_error below — because
+    # that one is a daily cap, not a transient failure: every remaining
+    # candidate would 429 too.)
     import scripts.local_run as local_run_module
 
     monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
     monkeypatch.setenv("SIGNAL_API_TOKEN", "test-token")
+    monkeypatch.setattr(local_run_module, "check_openrouter_usage", lambda api_key: {"error": "skip in test"})
 
     fake_candidates = [_FakeCandidate(f"S{i}/USDT:USDT") for i in range(3)]
     monkeypatch.setattr("toolkit.screener.run_screener", lambda cfg: fake_candidates)
@@ -187,6 +192,7 @@ def test_run_prints_both_pre_cap_and_post_cap_candidate_counts(monkeypatch):
 
     monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
     monkeypatch.setenv("SIGNAL_API_TOKEN", "test-token")
+    monkeypatch.setattr(local_run_module, "check_openrouter_usage", lambda api_key: {"error": "skip in test"})
 
     fake_candidates = [_FakeCandidate(f"S{i}/USDT:USDT") for i in range(7)]
     monkeypatch.setattr("toolkit.screener.run_screener", lambda cfg: fake_candidates)
@@ -200,6 +206,108 @@ def test_run_prints_both_pre_cap_and_post_cap_candidate_counts(monkeypatch):
     local_run_module.run(None, True)
 
     assert any("7" in line and "3" in line for line in printed)
+
+
+def test_run_skips_entirely_when_free_tier_quota_exhausted(monkeypatch):
+    # User-reported: hit "429 Rate limit exceeded: free-models-per-day" in
+    # production. That's a daily cap, not a transient failure — checking
+    # usage BEFORE even running the screener avoids wasting a market scan
+    # on a run that is certain to 429 on the first LLM call, and alerts so
+    # the operator isn't left guessing why no signals showed up all day.
+    import scripts.local_run as local_run_module
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    monkeypatch.setenv("SIGNAL_API_TOKEN", "test-token")
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "tg-token")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "chat1")
+
+    monkeypatch.setattr(
+        local_run_module, "check_openrouter_usage",
+        lambda api_key: {"free_model_daily_requests": {"used": 50, "limit": 50, "remaining": 0}},
+    )
+
+    def _screener_that_must_not_be_called(cfg):
+        raise AssertionError("screener không nên chạy khi quota free-tier đã hết")
+
+    monkeypatch.setattr("toolkit.screener.run_screener", _screener_that_must_not_be_called)
+
+    alerts = []
+    monkeypatch.setattr(
+        local_run_module, "send_error_alert", lambda text, bot_token, chat_id, **k: alerts.append(text)
+    )
+
+    local_run_module.run(None, True)
+
+    assert len(alerts) == 1
+
+
+def test_run_sends_warning_alert_when_quota_low_but_still_proceeds(monkeypatch):
+    # Low (but nonzero) remaining quota should warn ahead of time, without
+    # blocking the run — there's still budget left for this cycle.
+    import scripts.local_run as local_run_module
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    monkeypatch.setenv("SIGNAL_API_TOKEN", "test-token")
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "tg-token")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "chat1")
+
+    monkeypatch.setattr(
+        local_run_module, "check_openrouter_usage",
+        lambda api_key: {"free_model_daily_requests": {"used": 47, "limit": 50, "remaining": 3}},
+    )
+    screener_called = []
+    monkeypatch.setattr("toolkit.screener.run_screener", lambda cfg: screener_called.append(True) or [])
+
+    alerts = []
+    monkeypatch.setattr(
+        local_run_module, "send_error_alert", lambda text, bot_token, chat_id, **k: alerts.append(text)
+    )
+
+    local_run_module.run(None, True)
+
+    assert len(alerts) == 1
+    assert screener_called == [True]  # cảnh báo nhưng không chặn
+
+
+def test_run_breaks_loop_and_alerts_on_rate_limit_error(monkeypatch):
+    # User-reported: once 429 actually hits mid-scan, every remaining
+    # candidate is certain to 429 too (daily cap) — continuing to the next
+    # candidate wastes a Binance call for nothing. Must break, not continue.
+    import httpx2
+    import openai
+
+    import scripts.local_run as local_run_module
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    monkeypatch.setenv("SIGNAL_API_TOKEN", "test-token")
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "tg-token")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "chat1")
+    monkeypatch.setattr(local_run_module, "check_openrouter_usage", lambda api_key: {"error": "skip in test"})
+
+    fake_candidates = [_FakeCandidate(f"S{i}/USDT:USDT") for i in range(3)]
+    monkeypatch.setattr("toolkit.screener.run_screener", lambda cfg: fake_candidates)
+    monkeypatch.setattr("toolkit.binance_client.make_exchange", lambda: object())
+    monkeypatch.setattr("openai.OpenAI", lambda *a, **k: object())
+
+    analyzed = []
+
+    def _fake_analyze_symbol(symbol, dry_run, cfg, client, tool_fns, base_url, token):
+        analyzed.append(symbol)
+        if symbol == "S1/USDT:USDT":
+            resp = httpx2.Response(429, request=httpx2.Request("POST", "https://openrouter.ai/x"))
+            raise openai.RateLimitError("rate limited", response=resp, body=None)
+
+    monkeypatch.setattr(local_run_module, "_analyze_symbol", _fake_analyze_symbol)
+
+    alerts = []
+    monkeypatch.setattr(
+        local_run_module, "send_error_alert", lambda text, bot_token, chat_id, **k: alerts.append(text)
+    )
+
+    local_run_module.run(None, True)
+
+    assert analyzed == ["S0/USDT:USDT", "S1/USDT:USDT"]  # S2 không bao giờ được phân tích
+    assert len(alerts) == 1
 
 
 def test_missing_openrouter_key_fails_fast_before_running_screener(monkeypatch):
