@@ -155,4 +155,6 @@ cho chạy live, ghi tín hiệu, không bỏ tiền, đọc winrate sau vài tu
 ## Ghi chú
 
 Symbol dùng format ccxt Binance USDT-M perpetual: `BTC/USDT:USDT`.
-`risk.account_balance` / `risk_per_trade_pct` chỉ để **gợi ý** size trong message — hệ thống không vào lệnh.
+`risk.risk_per_trade_usd` (mặc định $20): 1R = số tiền này. Hệ thống tự tính volume gợi ý
+= `risk_per_trade_usd / |entry - stop_loss|`, hiện trong tin Telegram, `GET /signals`, và
+Google Sheet — chỉ là tham khảo, không theo lot-size/step-size của sàn, hệ thống không vào lệnh.
