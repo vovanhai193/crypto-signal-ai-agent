@@ -42,9 +42,9 @@ risk:                          # ===== RR và guardrail (service enforce, không
 
 signals:
   dedupe_hours: 12             # không nhận lại cùng (symbol, direction) trong N giờ
-  max_active_per_symbol: 1
-  max_active_total: 10
-  expire_after_bars: 5         # entry chưa khớp sau N nến → EXPIRED
+  max_active_per_symbol: 2
+  max_active_total: 20
+  expire_after_bars: 24        # entry chưa khớp sau N nến → EXPIRED (24 bars × ltf 1h = 24h, khớp nhịp swing)
 
 news:                          # ===== web_search allowlist (chạy trên server Anthropic) =====
   enabled: true
