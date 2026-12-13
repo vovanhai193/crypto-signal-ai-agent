@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -10,6 +11,8 @@ class _FakeRecord:
     status: str
     outcome_rr: float | None
     method: str = "trend-pullback"
+    symbol: str = "BTC/USDT:USDT"
+    closed_at: datetime | None = None
 
 
 def test_empty_records_does_not_crash():
@@ -72,3 +75,34 @@ def test_expired_average_is_none_when_no_expired_signals():
     stats = compute_stats([_FakeRecord(status="CLOSED_WIN", outcome_rr=2.0)])
     assert stats["avg_expired_rr"] is None
     assert stats["overall_avg_rr"] == pytest.approx(2.0)
+
+
+def test_recent_outcomes_returns_resolved_sorted_newest_first():
+    base = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    records = [
+        _FakeRecord(status="CLOSED_WIN", outcome_rr=2.0, closed_at=base),
+        _FakeRecord(status="CLOSED_LOSS", outcome_rr=-1.0, closed_at=base + timedelta(hours=1)),
+        _FakeRecord(status="EXPIRED", outcome_rr=0.3, closed_at=base + timedelta(hours=2)),
+        _FakeRecord(status="ACTIVE", outcome_rr=None, closed_at=None),  # phải bị loại
+    ]
+    stats = compute_stats(records)
+    outcomes = stats["recent_outcomes"]
+    assert len(outcomes) == 3  # ACTIVE bị loại
+    assert outcomes[0]["status"] == "EXPIRED"  # mới nhất trước
+    assert outcomes[0]["outcome_rr"] == pytest.approx(0.3)
+    assert outcomes[-1]["status"] == "CLOSED_WIN"  # cũ nhất cuối
+
+
+def test_recent_outcomes_respects_recent_limit():
+    base = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    records = [
+        _FakeRecord(status="CLOSED_WIN", outcome_rr=1.0, closed_at=base + timedelta(hours=i))
+        for i in range(7)
+    ]
+    stats = compute_stats(records, recent_limit=3)
+    assert len(stats["recent_outcomes"]) == 3
+
+
+def test_recent_outcomes_empty_when_nothing_resolved():
+    stats = compute_stats([_FakeRecord(status="ACTIVE", outcome_rr=None, closed_at=None)])
+    assert stats["recent_outcomes"] == []

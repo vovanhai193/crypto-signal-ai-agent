@@ -7,7 +7,7 @@ Summary tab mirrors.
 from __future__ import annotations
 
 
-def compute_stats(records: list) -> dict:
+def compute_stats(records: list, recent_limit: int = 5) -> dict:
     active = [r for r in records if r.status == "ACTIVE"]
     closed = [r for r in records if r.status in ("CLOSED_WIN", "CLOSED_LOSS")]
     wins = [r for r in closed if r.status == "CLOSED_WIN"]
@@ -29,6 +29,24 @@ def compute_stats(records: list) -> dict:
     # their signals while believing it describes the whole book.
     resolved = wins + losses + expired
     overall_avg_rr = sum(r.outcome_rr for r in resolved) / len(resolved) if resolved else None
+
+    # Shows the agent a recent pattern (e.g. "last 2 SHORTs on this exact
+    # coin both lost") that a long-run win_rate average would smooth away —
+    # includes EXPIRED like overall_avg_rr does, unlike win_rate/expectancy.
+    recent = sorted(
+        (r for r in resolved if r.closed_at is not None),
+        key=lambda r: r.closed_at,
+        reverse=True,
+    )[:recent_limit]
+    recent_outcomes = [
+        {
+            "symbol": r.symbol,
+            "status": r.status,
+            "outcome_rr": r.outcome_rr,
+            "closed_at": r.closed_at.isoformat(),
+        }
+        for r in recent
+    ]
 
     by_method: dict[str, dict] = {}
     for record in closed:
@@ -52,4 +70,5 @@ def compute_stats(records: list) -> dict:
         "overall_avg_rr": overall_avg_rr,
         "expectancy_rr": expectancy_rr,
         "by_method": by_method,
+        "recent_outcomes": recent_outcomes,
     }
