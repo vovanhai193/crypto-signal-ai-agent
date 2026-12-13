@@ -11,14 +11,36 @@ from __future__ import annotations
 
 import json
 import os
+from datetime import datetime, timedelta, timezone
 
 from service.sizing import suggested_notional_usdt, suggested_volume
 
 _SIGNALS_HEADER = [
-    "id", "symbol", "direction", "entry", "stop_loss", "take_profits",
-    "rr", "confidence", "method", "status", "outcome_rr",
-    "suggested_volume", "suggested_volume_usdt",
+    "id", "created_at", "symbol", "direction", "entry", "stop_loss", "take_profits",
+    "rr", "confidence", "method", "status", "closed_at",
+    "outcome_rr", "suggested_volume", "suggested_volume_usdt",
 ]
+
+# Giờ Việt Nam cho người đọc Sheet — khác GET /signals (service/app.py),
+# vốn trả UTC cho máy tiêu thụ (Telegram, agent). Đây là nơi duy nhất người
+# thật đọc trực tiếp các cột thời gian này.
+_ICT = timezone(timedelta(hours=7))
+
+
+def _format_ts(dt: datetime | None) -> str:
+    if dt is None:
+        return ""
+    return dt.astimezone(_ICT).isoformat(timespec="seconds")
+
+
+# Màu nhạt, chỉ để quét mắt nhanh trạng thái — không phải trạng thái nào
+# cũng cần tô (status lạ/chưa biết thì bỏ qua, không raise, không tô bừa).
+_STATUS_COLORS = {
+    "ACTIVE": {"red": 0.91, "green": 0.95, "blue": 1.0},
+    "CLOSED_WIN": {"red": 0.85, "green": 0.94, "blue": 0.85},
+    "CLOSED_LOSS": {"red": 0.97, "green": 0.85, "blue": 0.85},
+    "EXPIRED": {"red": 0.92, "green": 0.92, "blue": 0.92},
+}
 
 
 def _get_client():
@@ -37,6 +59,42 @@ def _worksheet(sh, title: str):
         return sh.add_worksheet(title=title, rows=1000, cols=20)
 
 
+def _style_header(ws, num_cols: int) -> None:
+    """Bold + frozen header row, columns auto-sized to content. Re-applied
+    on every sync (not a one-time UI tweak) because sync_to_sheet rewrites
+    both tabs from scratch each run — formatting set by hand would survive
+    a .clear() (Sheets only clears values), but the header row itself
+    would stop being row 1 the moment the row count changes."""
+    from gspread.utils import rowcol_to_a1
+
+    last_col = rowcol_to_a1(1, num_cols)
+    ws.format(
+        f"A1:{last_col}1",
+        {"textFormat": {"bold": True}, "backgroundColor": {"red": 0.85, "green": 0.88, "blue": 0.95}},
+    )
+    ws.freeze(rows=1)
+    ws.columns_auto_resize(0, num_cols)
+
+
+def _color_rows_by_status(ws, records: list, num_cols: int) -> None:
+    """Tô nền từng dòng theo status, một batch_format duy nhất (không phải
+    N lệnh format() riêng lẻ) — cron gọi sync_to_sheet mỗi 5 phút, số lệnh
+    gọi Sheets API càng ít càng tránh được rate limit khi signal tích lũy
+    nhiều."""
+    from gspread.utils import rowcol_to_a1
+
+    last_col = rowcol_to_a1(1, num_cols).rstrip("0123456789")
+    formats = []
+    for i, r in enumerate(records):
+        color = _STATUS_COLORS.get(r.status)
+        if color is None:
+            continue
+        row_num = i + 2  # dòng 1 là header
+        formats.append({"range": f"A{row_num}:{last_col}{row_num}", "format": {"backgroundColor": color}})
+    if formats:
+        ws.batch_format(formats)
+
+
 def sync_to_sheet(
     spreadsheet_id: str, records: list, stats: dict, risk_per_trade_usd: float, client=None
 ) -> None:
@@ -47,14 +105,18 @@ def sync_to_sheet(
     signals_ws.clear()
     rows = [
         [
-            r.id, r.symbol, r.direction, r.entry, r.stop_loss, str(r.take_profits),
-            r.rr, r.confidence, r.method, r.status, r.outcome_rr,
+            r.id, _format_ts(r.created_at), r.symbol, r.direction, r.entry, r.stop_loss,
+            str(r.take_profits), r.rr, r.confidence, r.method, r.status,
+            _format_ts(r.closed_at),
+            r.outcome_rr,
             suggested_volume(r.entry, r.stop_loss, risk_per_trade_usd),
             suggested_notional_usdt(r.entry, r.stop_loss, risk_per_trade_usd),
         ]
         for r in records
     ]
     signals_ws.update([_SIGNALS_HEADER] + rows)
+    _style_header(signals_ws, len(_SIGNALS_HEADER))
+    _color_rows_by_status(signals_ws, records, len(_SIGNALS_HEADER))
 
     summary_ws = _worksheet(sh, "Summary")
     summary_ws.clear()
@@ -63,7 +125,8 @@ def sync_to_sheet(
     # validation, so an object value either gets rejected by the API (400,
     # which tracker.py's catch-all then silently freezes this tab forever
     # on) or writes garbage.
-    summary_rows = [
+    summary_rows = [["Metric", "Value"]] + [
         [key, value] for key, value in stats.items() if not isinstance(value, (dict, list))
     ]
     summary_ws.update(summary_rows)
+    _style_header(summary_ws, 2)

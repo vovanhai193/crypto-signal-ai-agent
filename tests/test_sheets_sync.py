@@ -18,6 +18,9 @@ class _FakeRecord:
     method: str = "trend-pullback"
     status: str = "CLOSED_WIN"
     outcome_rr: float | None = 2.0
+    created_at: datetime = field(
+        default_factory=lambda: datetime(2025, 12, 31, tzinfo=timezone.utc)
+    )
     closed_at: datetime | None = field(
         default_factory=lambda: datetime(2026, 1, 1, tzinfo=timezone.utc)
     )
@@ -26,12 +29,28 @@ class _FakeRecord:
 class _FakeWorksheet:
     def __init__(self):
         self.updated_rows = None
+        self.formatted_ranges = []
+        self.frozen_rows = None
+        self.auto_resized_cols = None
 
     def clear(self):
         self.updated_rows = None
 
     def update(self, rows):
         self.updated_rows = rows
+
+    def format(self, cell_range, format_dict):
+        self.formatted_ranges.append((cell_range, format_dict))
+
+    def batch_format(self, formats):
+        for entry in formats:
+            self.formatted_ranges.append((entry["range"], entry["format"]))
+
+    def freeze(self, rows=None):
+        self.frozen_rows = rows
+
+    def columns_auto_resize(self, start_column_index, end_column_index):
+        self.auto_resized_cols = (start_column_index, end_column_index)
 
 
 class _FakeSpreadsheet:
@@ -78,5 +97,100 @@ def test_sync_writes_signals_and_summary_tabs():
     # now returns recent_outcomes (a list of dicts) — a Sheets cell can only
     # hold a scalar. Every Summary row's value must be a scalar, or gspread
     # either rejects the write (400) or writes garbage.
-    for row in summary_rows:
+    for row in summary_rows[1:]:  # row 0 is the header ("Metric"/"Value")
         assert not isinstance(row[1], (dict, list)), f"non-scalar Summary cell: {row}"
+
+
+def test_sync_styles_header_row_on_both_tabs():
+    # Sheet is fully rewritten every sync (module docstring) — formatting
+    # must be re-applied every run too, not just set once by hand in the UI.
+    client = _FakeClient()
+    stats = compute_stats([_FakeRecord()])
+    sync_to_sheet("sheet-123", [_FakeRecord()], stats, risk_per_trade_usd=20.0, client=client)
+
+    for title in ("Signals", "Summary"):
+        ws = client.opened.worksheets[title]
+        assert ws.frozen_rows == 1
+        assert ws.formatted_ranges, f"{title}: no header format applied"
+        cell_range, format_dict = ws.formatted_ranges[0]
+        assert cell_range.startswith("A1:") and cell_range.endswith("1")
+        assert format_dict["textFormat"]["bold"] is True
+        assert ws.auto_resized_cols == (0, len(ws.updated_rows[0]))
+
+
+def test_sync_includes_created_at_and_closed_at_timestamps():
+    # Trọng tâm review của người dùng: thiếu cột thời gian mở/đóng lệnh làm
+    # Sheet không trả lời được "lúc nào" — thêm created_at/closed_at, quy
+    # đổi sang giờ Việt Nam (+7, khác GET /signals vốn trả UTC) và cắt tới
+    # giây (bỏ microsecond) để đọc trên Sheet không bị rối.
+    client = _FakeClient()
+    record = _FakeRecord()
+    sync_to_sheet("sheet-123", [record], compute_stats([record]), risk_per_trade_usd=20.0, client=client)
+    header = client.opened.worksheets["Signals"].updated_rows[0]
+    row = client.opened.worksheets["Signals"].updated_rows[1]
+    assert "created_at" in header and "closed_at" in header
+    assert row[header.index("created_at")] == "2025-12-31T07:00:00+07:00"
+    assert row[header.index("closed_at")] == "2026-01-01T07:00:00+07:00"
+
+
+def test_sync_puts_created_at_as_second_column_right_after_id():
+    client = _FakeClient()
+    record = _FakeRecord()
+    sync_to_sheet("sheet-123", [record], compute_stats([record]), risk_per_trade_usd=20.0, client=client)
+    header = client.opened.worksheets["Signals"].updated_rows[0]
+    assert header[0] == "id"
+    assert header[1] == "created_at"
+
+
+def test_sync_truncates_timestamp_to_second_precision():
+    client = _FakeClient()
+    record = _FakeRecord(created_at=datetime(2026, 3, 4, 5, 6, 7, 891234, tzinfo=timezone.utc))
+    sync_to_sheet("sheet-123", [record], compute_stats([record]), risk_per_trade_usd=20.0, client=client)
+    header = client.opened.worksheets["Signals"].updated_rows[0]
+    row = client.opened.worksheets["Signals"].updated_rows[1]
+    assert "." not in row[header.index("created_at")]  # không còn microsecond
+
+
+def test_sync_renders_closed_at_as_empty_string_for_open_signals():
+    # Signal còn ACTIVE chưa có closed_at (None) — None không phải giá trị
+    # scalar hợp lệ để gspread ghi vào ô, phải thành chuỗi rỗng, không phải
+    # "None" (sẽ trông như dữ liệu thật) hay lỗi serialize.
+    client = _FakeClient()
+    record = _FakeRecord(status="ACTIVE", outcome_rr=None, closed_at=None)
+    sync_to_sheet("sheet-123", [record], compute_stats([record]), risk_per_trade_usd=20.0, client=client)
+    header = client.opened.worksheets["Signals"].updated_rows[0]
+    row = client.opened.worksheets["Signals"].updated_rows[1]
+    assert row[header.index("closed_at")] == ""
+
+
+def test_sync_colors_each_row_background_by_status():
+    client = _FakeClient()
+    win = _FakeRecord(id=1, status="CLOSED_WIN")
+    loss = _FakeRecord(id=2, status="CLOSED_LOSS")
+    records = [win, loss]
+    sync_to_sheet("sheet-123", records, compute_stats(records), risk_per_trade_usd=20.0, client=client)
+
+    ws = client.opened.worksheets["Signals"]
+    formats = dict(ws.formatted_ranges)  # range -> format dict
+    # win là dòng 2 (dòng 1 là header), loss là dòng 3.
+    assert formats["A2:O2"]["backgroundColor"] == {"red": 0.85, "green": 0.94, "blue": 0.85}
+    assert formats["A3:O3"]["backgroundColor"] == {"red": 0.97, "green": 0.85, "blue": 0.85}
+
+
+def test_sync_skips_coloring_rows_with_unknown_status():
+    # Phòng khi status lạ (lỗi dữ liệu, giá trị tương lai chưa biết) — bỏ
+    # qua tô màu thay vì raise hay tô bừa, không phải lỗi hệ thống.
+    client = _FakeClient()
+    record = _FakeRecord(id=1, status="SOME_FUTURE_STATUS")
+    sync_to_sheet("sheet-123", [record], compute_stats([record]), risk_per_trade_usd=20.0, client=client)
+    ws = client.opened.worksheets["Signals"]
+    formats = dict(ws.formatted_ranges)
+    assert "A2:O2" not in formats
+
+
+def test_sync_adds_metric_value_header_to_summary_tab():
+    client = _FakeClient()
+    stats = compute_stats([_FakeRecord()])
+    sync_to_sheet("sheet-123", [_FakeRecord()], stats, risk_per_trade_usd=20.0, client=client)
+    summary_rows = client.opened.worksheets["Summary"].updated_rows
+    assert summary_rows[0] == ["Metric", "Value"]
