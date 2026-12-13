@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 import pandas as pd
+from loguru import logger
 
 from service.store import SignalRecord, SignalStore
 from shared.config import AppConfig
@@ -99,5 +100,15 @@ if __name__ == "__main__":
 
     closed = run_tracker(app_cfg, store, exchange)
     print(f"closed {len(closed)} signal(s): {closed}")
-    # Google Sheets sync is wired in by Task 6 (service/sheets_sync.py doesn't
-    # exist yet at this point in the plan).
+
+    if app_cfg.sheets.enabled:
+        try:
+            from service.sheets_sync import sync_to_sheet
+            from service.stats import compute_stats
+
+            all_records = store.list_all()
+            sync_to_sheet(app_cfg.sheets.spreadsheet_id, all_records, compute_stats(all_records))
+        except Exception as exc:
+            # Sheets is a convenience mirror, not the system of record — a sync
+            # failure must never roll back or mask the DB updates above.
+            logger.error("Google Sheets sync failed: {}", exc)
