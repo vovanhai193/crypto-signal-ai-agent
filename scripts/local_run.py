@@ -97,38 +97,7 @@ def _call_tool(name: str, raw_arguments: str, tool_fns: dict) -> dict:
         return {"error": f"sai tham số cho tool '{name}': {exc}"}
 
 
-def run(symbol: str, dry_run: bool) -> None:
-    from openai import OpenAI
-    from toolkit.binance_client import make_exchange
-
-    load_dotenv()
-    cfg = load_config()
-    exchange = make_exchange()
-    base_url = cfg.service.base_url
-    token = os.environ.get("SIGNAL_API_TOKEN", "")
-    if not token:
-        print("CẢNH BÁO: SIGNAL_API_TOKEN rỗng — get_setup_history/emit_signal sẽ bị 401.")
-
-    if "OPENROUTER_API_KEY" not in os.environ:
-        raise SystemExit("OPENROUTER_API_KEY chưa được set trong .env — không gọi được OpenRouter.")
-
-    # Mỗi lambda chỉ nhận đúng tên tham số mà TOOL_SCHEMAS khai báo cho tool
-    # đó — base_url/token/cfg/exchange nằm trong closure, model không có
-    # cách nào đặt tên một argument để ghi đè chúng (Important #1).
-    tool_fns = {
-        "get_market_snapshot": lambda symbol: get_market_snapshot_tool(symbol, exchange=exchange, cfg=cfg),
-        "get_recent_candles": lambda symbol, timeframe, limit=10: get_recent_candles_tool(
-            symbol, timeframe, exchange=exchange, limit=limit
-        ),
-        "get_setup_history": lambda method, symbol, direction: get_setup_history_tool(
-            method, symbol, direction, base_url=base_url, token=token
-        ),
-        "emit_signal": lambda **kwargs: emit_signal_tool(
-            payload=kwargs, base_url=base_url, token=token, dry_run=dry_run
-        ),
-    }
-
-    client = OpenAI(base_url="https://openrouter.ai/api/v1", api_key=os.environ["OPENROUTER_API_KEY"])
+def _analyze_symbol(symbol: str, dry_run: bool, cfg, client, tool_fns: dict) -> None:
     messages = [
         {"role": "system", "content": _build_system_prompt(cfg)},
         {"role": "user", "content": f"Phân tích symbol {symbol} ngay bây giờ."},
@@ -174,9 +143,56 @@ def run(symbol: str, dry_run: bool) -> None:
     print(f"(dừng: đã tới giới hạn {MAX_TURNS} vòng lặp)")
 
 
+def run(symbol: str | None, dry_run: bool) -> None:
+    from openai import OpenAI
+    from toolkit.binance_client import make_exchange
+    from toolkit.screener import run_screener
+
+    load_dotenv()
+    cfg = load_config()
+
+    symbols = _resolve_symbols(symbol, cfg, run_screener)
+    if not symbols:
+        print("Screener không tìm thấy candidate nào — kết thúc.")
+        return
+    if symbol is None:
+        print(f"Screener: phân tích {len(symbols)} candidate (giới hạn method.max_candidates_per_run).")
+
+    exchange = make_exchange()
+    base_url = cfg.service.base_url
+    token = os.environ.get("SIGNAL_API_TOKEN", "")
+    if not token:
+        print("CẢNH BÁO: SIGNAL_API_TOKEN rỗng — get_setup_history/emit_signal sẽ bị 401.")
+
+    if "OPENROUTER_API_KEY" not in os.environ:
+        raise SystemExit("OPENROUTER_API_KEY chưa được set trong .env — không gọi được OpenRouter.")
+
+    # Mỗi lambda chỉ nhận đúng tên tham số mà TOOL_SCHEMAS khai báo cho tool
+    # đó — base_url/token/cfg/exchange nằm trong closure, model không có
+    # cách nào đặt tên một argument để ghi đè chúng (Important #1).
+    tool_fns = {
+        "get_market_snapshot": lambda symbol: get_market_snapshot_tool(symbol, exchange=exchange, cfg=cfg),
+        "get_recent_candles": lambda symbol, timeframe, limit=10: get_recent_candles_tool(
+            symbol, timeframe, exchange=exchange, limit=limit
+        ),
+        "get_setup_history": lambda method, symbol, direction: get_setup_history_tool(
+            method, symbol, direction, base_url=base_url, token=token
+        ),
+        "emit_signal": lambda **kwargs: emit_signal_tool(
+            payload=kwargs, base_url=base_url, token=token, dry_run=dry_run
+        ),
+    }
+
+    client = OpenAI(base_url="https://openrouter.ai/api/v1", api_key=os.environ["OPENROUTER_API_KEY"])
+
+    for sym in symbols:
+        print(f"\n===== {sym} =====")
+        _analyze_symbol(sym, dry_run, cfg, client, tool_fns)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("symbol")
+    parser.add_argument("symbol", nargs="?", default=None, help="Bỏ trống để tự quét bằng toolkit.screener")
     parser.add_argument("--dry-run", action="store_true")
     parsed = parser.parse_args()
     run(parsed.symbol, parsed.dry_run)
