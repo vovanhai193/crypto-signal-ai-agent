@@ -136,3 +136,14 @@ def test_accepted_response_reports_telegram_notification_status(client):
     response = client.post("/signals", json=GOOD, headers=AUTH)
     assert response.status_code == 201
     assert response.json()["notified"] is False
+
+
+def test_get_stats_requires_auth(client):
+    response = client.get("/stats")
+    assert response.status_code == 401
+
+
+def test_get_stats_with_valid_auth_succeeds(client):
+    response = client.get("/stats", headers=AUTH)
+    assert response.status_code == 200
+    assert "win_rate" in response.json()

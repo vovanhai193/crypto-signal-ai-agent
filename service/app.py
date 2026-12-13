@@ -17,6 +17,7 @@ import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.responses import JSONResponse
 
+from service.stats import compute_stats
 from service.store import SignalStore
 from service.telegram import format_signal_message, send_telegram_message
 from service.validate import validate_signal
@@ -145,3 +146,8 @@ def list_signals(store: SignalStore = Depends(get_store)):
         }
         for r in store.list_open()
     ]
+
+
+@app.get("/stats", dependencies=[Depends(require_api_token)])
+def get_stats(store: SignalStore = Depends(get_store)):
+    return compute_stats(store.list_all())
