@@ -38,8 +38,7 @@ risk:                          # ===== RR và guardrail (service enforce, không
   max_price_drift_pct: 0.5     # entry lệch quá mức so với giá live → từ chối
   require_sl_side_check: true  # SL phải nằm đúng phía so với entry theo hướng lệnh
   atr_period: 14
-  account_balance: 1000        # CHỈ để gợi ý size trong message — hệ thống không vào lệnh
-  risk_per_trade_pct: 1.0
+  risk_per_trade_usd: 20       # 1R = số tiền này (USD) — chỉ để gợi ý volume, hệ thống không vào lệnh
 
 signals:
   dedupe_hours: 12             # không nhận lại cùng (symbol, direction) trong N giờ

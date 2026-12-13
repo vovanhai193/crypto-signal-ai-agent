@@ -35,8 +35,7 @@ risk:
   max_price_drift_pct: 0.5
   require_sl_side_check: true
   atr_period: 14
-  account_balance: 1000
-  risk_per_trade_pct: 1.0
+  risk_per_trade_usd: 20
 
 signals:
   dedupe_hours: 12

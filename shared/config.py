@@ -59,8 +59,7 @@ class RiskConfig(BaseModel):
     max_price_drift_pct: float
     require_sl_side_check: bool
     atr_period: int
-    account_balance: float
-    risk_per_trade_pct: float
+    risk_per_trade_usd: float
 
 
 class SignalsConfig(BaseModel):
