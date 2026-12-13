@@ -67,5 +67,5 @@ service:
   binance_host: fapi.binance.com
 
 sheets:                         # ===== đồng bộ Google Sheet một chiều — CHỈ service ghi, agent không đụng tới =====
-  enabled: false                 # bật sau khi đã tạo service account + share Sheet (xem CLAUDE.md)
-  spreadsheet_id: ""             # lấy từ URL của Google Sheet, ví dụ .../d/<ĐÂY>/edit
+  enabled: true                  # bật sau khi đã tạo service account + share Sheet (xem CLAUDE.md)
+  spreadsheet_id: "1fwM-cvchIx0E7AOAB8geZE2ORMXDGw_ZDkjB9CQFNMY"
