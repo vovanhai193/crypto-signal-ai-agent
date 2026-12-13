@@ -16,7 +16,7 @@ thêm tính năng, không được mở đường nào dẫn tới việc gửi 
 | | Chạy ở đâu | Việc của nó |
 |---|---|---|
 | **Agent** | Cloud của Anthropic (Managed Agents) | Đọc thị trường, suy luận theo phương pháp, đề xuất tín hiệu |
-| **Service** | VPS của chúng ta | Validate, lưu DB, gửi Telegram, theo dõi TP/SL, dashboard |
+| **Service** | VPS của chúng ta | Validate, lưu DB, gửi Telegram, theo dõi TP/SL, đồng bộ Google Sheet |
 
 Agent đề xuất — service phán quyết. Agent **không** được tin về mặt số học.
 
@@ -46,6 +46,8 @@ docker compose -f service/docker-compose.yml up -d
 uv run pytest
 uv run python -m toolkit.screener                       # candidates hiện tại
 uv run python -m toolkit.market snapshot BTC/USDT:USDT  # fact dạng JSON
+uv run python -m service.tracker     # chạy 1 lần: đóng signal đã chạm SL/TP/hết hạn, sync Sheet nếu bật
+# Trên VPS thật, đặt cron: */5 * * * * cd /path/to/repo && uv run python -m service.tracker >> tracker.log 2>&1
 
 # Agent
 uv run python scripts/local_run.py --dry-run            # chạy agent trên máy để sửa prompt (rẻ)
@@ -57,6 +59,11 @@ uv run python scripts/watchdog.py                       # run lỗi + chi phí c
 ant beta:deployments run <depl_id>                      # fire 1 lần, không chờ lịch
 ant beta:deployments pause <depl_id>                    # TẮT AGENT (dùng cái này, đừng archive)
 ```
+
+Endpoint của service (đều yêu cầu `Authorization: Bearer <SIGNAL_API_TOKEN>` trừ `/health`):
+`POST /signals` (nhận signal, agent gọi), `GET /signals` (danh sách signal đang mở),
+`GET /stats` (winrate/RR trung bình/breakdown theo method — **đây là chỗ agent đọc lại hiệu
+quả quá khứ**, không phải qua Google Sheet).
 
 ## Mọi thứ đều config — không hardcode
 
@@ -107,20 +114,29 @@ Vì commit được vào repo là sửa được hành vi agent (agent có `bash
    numpy≥2). Mỗi hàm có test với chuỗi giá biết trước.
 8. **Không thêm code đặt order**, không thêm API key có quyền trade.
 
-## Giới hạn đã biết của Phase 0 (đọc trước khi debug "sao không ra signal nữa")
+## Config field chưa triển khai (đọc trước khi đổi các giá trị này)
 
-Phase 0 chỉ xây phần deterministic; vài hành vi **có vẻ là bug nhưng là giới hạn đã biết**, sẽ
-được giải quyết ở phase sau — đừng tự nới `service/validate.py` để "sửa" chúng:
+3 config field sau bị `load_config()` chặn nếu đặt khác giá trị mặc định, vì chưa có code
+triển khai hành vi thay thế — đừng tự nới `service/validate.py`/`shared/config.py` để "sửa" chúng:
+`screener.require_htf_trend` phải là `true`, `universe.mode` phải là `top_volume`,
+`risk.require_sl_side_check` phải là `true`. Đặt khác đi sẽ raise `ConfigError` rõ ràng ngay
+lúc load, không im lặng bỏ qua.
 
-- **Signal không bao giờ tự đóng.** Chưa có `tracker.py` (Phase 4) để chuyển `status` từ `ACTIVE`
-  sang `CLOSED_WIN/CLOSED_LOSS/EXPIRED`. Nghĩa là sau `signals.max_active_per_symbol` (mặc định 1)
-  signal trên một symbol, hoặc sau `signals.max_active_total` (mặc định 10) signal toàn hệ thống,
-  service sẽ từ chối mọi signal mới cho tới khi có người xóa thủ công trong DB. Đây là hành vi
-  đúng của guardrail, không phải lỗi — cứ để vậy cho tới Phase 4.
-- **3 config field sau bị `load_config()` chặn nếu đặt khác giá trị mặc định**, vì chưa có code
-  triển khai hành vi thay thế: `screener.require_htf_trend` phải là `true`, `universe.mode` phải
-  là `top_volume`, `risk.require_sl_side_check` phải là `true`. Đặt khác đi sẽ raise `ConfigError`
-  rõ ràng ngay lúc load, không im lặng bỏ qua.
+`signals.max_active_per_symbol`/`max_active_total` vẫn là trần cứng: `service/tracker.py` (chạy
+qua cron, xem mục Commands) tự đóng signal khi chạm SL/TP hoặc hết hạn theo `expire_after_bars`,
+nên các trần này tự giải phóng theo thời gian — không cần xóa thủ công trong DB nữa.
+
+## Setup Google Sheet (việc thủ công, không tự động hoá được)
+
+Để bật đồng bộ Sheet (`sheets.enabled: true` trong `config.yaml`):
+1. Tạo một Google Cloud service account, tải file JSON key.
+2. Dán nội dung JSON đó (một dòng) vào `GOOGLE_SERVICE_ACCOUNT_JSON` trong `.env`.
+3. Tạo một Google Sheet, share quyền **Editor** cho email của service account (dạng
+   `...@...iam.gserviceaccount.com`, có trong file JSON).
+4. Lấy `spreadsheet_id` từ URL của Sheet (`.../d/<ĐÂY>/edit`), điền vào `config/config.yaml`.
+
+Sheet chỉ được `service/tracker.py` ghi một chiều, mỗi lần chạy — agent không bao giờ có
+credential này.
 
 ## Về backtest
 
