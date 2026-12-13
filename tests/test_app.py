@@ -80,6 +80,44 @@ def test_retried_identical_signal_does_not_double_fire(client):
     assert tg_route.call_count == 1
 
 
+@respx.mock
+def test_accepted_signal_creates_agent_run_record(client):
+    respx.post("https://api.telegram.org/bottg-token/sendMessage").mock(
+        return_value=httpx.Response(200, json={"ok": True})
+    )
+    response = client.post("/signals", json=GOOD, headers=AUTH)
+    record_id = response.json()["id"]
+
+    store = app.dependency_overrides[get_store]()
+    runs = store.list_agent_runs()
+    assert len(runs) == 1
+    assert runs[0].outcome == "ACCEPTED"
+    assert runs[0].signal_id == record_id
+
+
+def test_rejected_signal_creates_agent_run_record_with_errors(client):
+    bad = dict(GOOD, take_profits=[50100.0], rr=0.2)
+    client.post("/signals", json=bad, headers=AUTH)
+
+    store = app.dependency_overrides[get_store]()
+    runs = store.list_agent_runs()
+    assert len(runs) == 1
+    assert runs[0].outcome == "REJECTED"
+    assert "rr_below_min" in runs[0].errors
+
+
+@respx.mock
+def test_duplicate_signal_does_not_create_a_second_agent_run(client):
+    respx.post("https://api.telegram.org/bottg-token/sendMessage").mock(
+        return_value=httpx.Response(200, json={"ok": True})
+    )
+    client.post("/signals", json=GOOD, headers=AUTH)
+    client.post("/signals", json=GOOD, headers=AUTH)  # trùng candle_ts -> 200 duplicate
+
+    store = app.dependency_overrides[get_store]()
+    assert len(store.list_agent_runs()) == 1
+
+
 def test_empty_signal_api_token_is_rejected_at_startup(tmp_path, monkeypatch):
     # Critical finding from final review: an empty SIGNAL_API_TOKEN made
     # `Authorization: Bearer ` (empty) authenticate successfully. The service

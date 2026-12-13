@@ -38,6 +38,18 @@ def test_mark_notified_updates_flag(store):
     assert reloaded.telegram_notified is True
 
 
+def test_record_agent_run_accepted_and_rejected(store):
+    store.record_agent_run("BTC/USDT:USDT", "trend-pullback", "ACCEPTED", signal_id=1)
+    store.record_agent_run("ETH/USDT:USDT", "trend-pullback", "REJECTED", errors=["rr_below_min"])
+
+    runs = store.list_agent_runs()
+    assert len(runs) == 2
+    accepted = next(r for r in runs if r.outcome == "ACCEPTED")
+    rejected = next(r for r in runs if r.outcome == "REJECTED")
+    assert accepted.signal_id == 1
+    assert rejected.errors == ["rr_below_min"]
+
+
 def test_find_by_candle_matches_exact_signal(store):
     saved = store.save(_payload(candle_ts=1_700_000_000))
     found = store.find_by_candle("BTC/USDT:USDT", Direction.LONG, 1_700_000_000)

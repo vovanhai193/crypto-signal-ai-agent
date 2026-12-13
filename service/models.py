@@ -48,3 +48,24 @@ class SignalRecord(Base):
     # in service/app.py and returned to the caller as `notified`, but never
     # persisted, so a failed notification left no trace to audit later.
     telegram_notified: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+
+
+class AgentRunRecord(Base):
+    """Journal of every conclusion the agent reaches, not just the ones that
+    became a stored signal — ACCEPTED/REJECTED are logged by the service
+    itself inside POST /signals (it already has everything it needs);
+    NO_SETUP is the one outcome only the agent ever sees, reported via
+    POST /agent-runs. Read-back (a GET endpoint, or feeding this into
+    confidence scoring) is deliberately out of scope for now — this is
+    write-only until a later plan decides to use it."""
+
+    __tablename__ = "agent_runs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    symbol: Mapped[str] = mapped_column(String, nullable=False)
+    method: Mapped[str] = mapped_column(String, nullable=False)
+    outcome: Mapped[str] = mapped_column(String, nullable=False)  # ACCEPTED | REJECTED | NO_SETUP
+    signal_id: Mapped[int | None] = mapped_column(Integer, nullable=True, default=None)
+    errors: Mapped[list | None] = mapped_column(JSON, nullable=True, default=None)
+    summary: Mapped[str | None] = mapped_column(String, nullable=True, default=None)
+    ran_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)

@@ -101,6 +101,7 @@ def create_signal(
     result = validate_signal(payload, cfg.risk, cfg.signals, live_price, store.list_open_info())
 
     if not result.accepted:
+        store.record_agent_run(payload.symbol, payload.method, "REJECTED", errors=result.errors)
         return JSONResponse(
             status_code=422, content={"accepted": False, "errors": result.errors}
         )
@@ -115,6 +116,8 @@ def create_signal(
         if existing is not None:
             return JSONResponse(status_code=200, content={"duplicate": True, "id": existing.id})
         raise
+
+    store.record_agent_run(payload.symbol, payload.method, "ACCEPTED", signal_id=record.id)
 
     telegram_client = get_telegram_client()
     notified = send_telegram_message(

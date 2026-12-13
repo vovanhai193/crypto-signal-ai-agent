@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
-from service.models import Base, SignalRecord
+from service.models import AgentRunRecord, Base, SignalRecord
 from shared.schemas import Direction, SignalPayload
 
 
@@ -137,6 +137,32 @@ class SignalStore:
             record = session.get(SignalRecord, signal_id)
             record.telegram_notified = notified
             session.commit()
+
+    def record_agent_run(
+        self,
+        symbol: str,
+        method: str,
+        outcome: str,
+        signal_id: int | None = None,
+        errors: list | None = None,
+        summary: str | None = None,
+    ) -> AgentRunRecord:
+        record = AgentRunRecord(
+            symbol=symbol, method=method, outcome=outcome,
+            signal_id=signal_id, errors=errors, summary=summary,
+        )
+        with Session(self._engine) as session:
+            session.add(record)
+            session.commit()
+            session.refresh(record)
+            session.expunge(record)
+        return record
+
+    def list_agent_runs(self) -> list[AgentRunRecord]:
+        with Session(self._engine) as session:
+            records = session.query(AgentRunRecord).all()
+            session.expunge_all()
+        return records
 
     def list_all(self, status: str | None = None) -> list[SignalRecord]:
         with Session(self._engine) as session:
