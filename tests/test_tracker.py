@@ -104,3 +104,82 @@ def test_run_tracker_fetches_since_candle_ts_and_closes_in_store(store):
     assert closed_ids == [record.id]
     [updated] = store.list_all()
     assert updated.status == "CLOSED_LOSS"
+
+
+def test_candle_at_candle_ts_itself_is_not_scanned(store):
+    # Critical #1 (final review): candle_ts là nến XÁC NHẬN đã đóng TRƯỚC khi
+    # entry được đặt — quét luôn nến đó là quét dữ liệu từ trước khi lệnh tồn
+    # tại, có thể tạo loss giả có hệ thống (SL thường đặt ngay dưới/trên vùng
+    # mà chính nến xác nhận đã chạm). run_tracker phải loại trừ đúng nến tại
+    # candle_ts, chỉ quét nến sau nó.
+    from service.tracker import run_tracker
+    from shared.config import load_config
+
+    record = _record(store, candle_ts=1_700_000_000, stop_loss=95.0, take_profits=[110.0])
+
+    class RecordingExchange:
+        def fetch_ohlcv(self, symbol, timeframe, since=None, limit=None):
+            # Nến đúng tại candle_ts (timestamp == since) chạm SL — phải bị
+            # loại trừ khỏi vùng quét. Không có nến nào khác sau đó.
+            return [[since, 101.0, 101.0, 94.0, 96.0, 10.0]]
+
+    cfg = load_config("config/config.yaml")
+    closed_ids = run_tracker(cfg, store, RecordingExchange())
+
+    assert closed_ids == []
+    [updated] = store.list_all()
+    assert updated.status == "ACTIVE"
+
+
+def test_check_signal_window_is_bounded_regardless_of_candles_passed_in():
+    # Important #3 (final review): nếu tracker chạy trễ và được đưa nhiều nến
+    # hơn expire_after_bars, kết quả phải GIỐNG như khi chạy đúng giờ — không
+    # được quét vượt quá cửa sổ expire_after_bars, nếu không việc đóng signal
+    # thành EXPIRED hay CLOSED_LOSS sẽ phụ thuộc vào uptime của cron.
+    from service.store import SignalStore
+    tmp_store = SignalStore("sqlite:///:memory:")
+    record = _record(tmp_store)  # entry=100, stop_loss=95, take_profits=[110]
+    rows = [(i, 102.0, 98.0, 100.0) for i in range(1, 6)]       # 5 nến đầu: không chạm gì
+    rows.append((8, 102.0, 94.0, 96.0))                          # nến thứ 6: chạm SL (94<=95), NGOÀI cửa sổ 5 nến
+    rows.append((9, 102.0, 98.0, 100.0))
+    candles = _candles(rows)
+    outcome = check_signal(record, candles, expire_after_bars=5)
+    assert outcome.status == "EXPIRED"
+    assert outcome.outcome_rr == pytest.approx(0.0)
+
+
+def test_win_outcome_rr_is_recomputed_from_geometry_not_the_claimed_rr(store):
+    # Important #4 (final review): claimed rr có thể lệch tới 10% so với hình
+    # học thật (dung sai của validate.py lúc tạo signal) — outcome_rr của một
+    # WIN phải dùng đúng hình học (reward/risk), không phải con số agent claim.
+    record = _record(store, entry=100.0, stop_loss=95.0, take_profits=[110.0], rr=2.2)
+    # risk=5, reward=10 -> RR hình học thật = 2.0, lệch ~10% so với claimed rr=2.2.
+    candles = _candles([(1, 112.0, 103.0, 111.0)])
+    outcome = check_signal(record, candles, expire_after_bars=5)
+    assert outcome.status == "CLOSED_WIN"
+    assert outcome.outcome_rr == pytest.approx(2.0)
+
+
+def test_run_tracker_continues_after_one_symbol_fails(store):
+    # Important #6 (final review): một symbol lỗi (vd BadSymbol từ sàn khi
+    # delist) không được làm cả lần chạy tracker crash — các signal khác vẫn
+    # phải được xử lý đúng, nếu không tracker bị kẹt vĩnh viễn ở cùng 1 lỗi.
+    from service.tracker import run_tracker
+    from shared.config import load_config
+
+    bad = _record(store, symbol="DOGE/USDT:USDT", candle_ts=1)
+    good = _record(store, symbol="BTC/USDT:USDT", candle_ts=1)
+
+    class FlakyExchange:
+        def fetch_ohlcv(self, symbol, timeframe, since=None, limit=None):
+            if symbol == "DOGE/USDT:USDT":
+                raise RuntimeError("ccxt BadSymbol: delisted")
+            return [[since + 3_600_000, 101.0, 101.0, 94.0, 96.0, 10.0]]
+
+    cfg = load_config("config/config.yaml")
+    closed_ids = run_tracker(cfg, store, FlakyExchange())
+
+    assert closed_ids == [good.id]
+    statuses = {r.id: r.status for r in store.list_all()}
+    assert statuses[bad.id] == "ACTIVE"
+    assert statuses[good.id] == "CLOSED_LOSS"

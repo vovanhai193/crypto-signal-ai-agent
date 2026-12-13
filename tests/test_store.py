@@ -109,3 +109,56 @@ def test_closed_at_is_timezone_aware_after_round_trip(store):
     store.close_signal(saved.id, "CLOSED_WIN", 1.0, datetime(2026, 1, 1, tzinfo=timezone.utc))
     [record] = store.list_all()
     assert record.closed_at.tzinfo is not None
+
+
+def test_store_adds_missing_columns_to_a_pre_existing_signals_table(tmp_path):
+    # Critical #2 (final review): SignalStore.__init__ chỉ chạy create_all,
+    # vốn chỉ tạo BẢNG còn thiếu, không tự thêm CỘT còn thiếu trên bảng đã
+    # tồn tại — mở một signals.db có từ trước khi closed_at/outcome_rr được
+    # thêm vào (ví dụ DB thật trên VPS, hoặc Docker volume cũ) sẽ crash ngay
+    # ở list_open()/list_all() với "no such column". Dựng một bảng "cũ"
+    # (thiếu 2 cột) bằng tay rồi mở SignalStore vào đúng file đó — phải tự
+    # thêm cột, không crash.
+    import sqlite3
+
+    db_path = tmp_path / "legacy.db"
+    conn = sqlite3.connect(db_path)
+    conn.execute(
+        """
+        CREATE TABLE signals (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            symbol VARCHAR NOT NULL,
+            direction VARCHAR NOT NULL,
+            entry FLOAT NOT NULL,
+            stop_loss FLOAT NOT NULL,
+            take_profits JSON NOT NULL,
+            rr FLOAT NOT NULL,
+            confidence FLOAT NOT NULL,
+            reasons JSON NOT NULL,
+            method VARCHAR NOT NULL,
+            htf VARCHAR NOT NULL,
+            ltf VARCHAR NOT NULL,
+            candle_ts INTEGER NOT NULL,
+            status VARCHAR NOT NULL,
+            created_at DATETIME
+        )
+        """
+    )
+    conn.execute(
+        "INSERT INTO signals (symbol, direction, entry, stop_loss, take_profits, rr, "
+        "confidence, reasons, method, htf, ltf, candle_ts, status, created_at) "
+        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        ("BTC/USDT:USDT", "LONG", 100.0, 95.0, "[110.0]", 2.0, 0.7, '["legacy"]',
+         "trend-pullback", "4h", "1h", 1, "ACTIVE", "2026-01-01 00:00:00+00:00"),
+    )
+    conn.commit()
+    conn.close()
+
+    legacy_store = SignalStore(f"sqlite:///{db_path}")
+    [record] = legacy_store.list_all()
+    assert record.closed_at is None
+    assert record.outcome_rr is None
+
+    legacy_store.close_signal(record.id, "CLOSED_WIN", 2.0, datetime(2026, 1, 2, tzinfo=timezone.utc))
+    [updated] = legacy_store.list_all()
+    assert updated.status == "CLOSED_WIN"

@@ -17,10 +17,18 @@ def compute_stats(records: list) -> dict:
     win_rate = len(wins) / len(closed) if closed else None
     avg_win_rr = sum(r.outcome_rr for r in wins) / len(wins) if wins else None
     avg_loss_rr = sum(r.outcome_rr for r in losses) / len(losses) if losses else None
+    avg_expired_rr = sum(r.outcome_rr for r in expired) / len(expired) if expired else None
 
     expectancy_rr = None
     if win_rate is not None and avg_win_rr is not None and avg_loss_rr is not None:
         expectancy_rr = win_rate * avg_win_rr + (1 - win_rate) * avg_loss_rr
+
+    # win_rate/expectancy intentionally cover only WIN/LOSS (trades that
+    # actually resolved against SL/TP) — overall_avg_rr blends in EXPIRED
+    # too, so an operator isn't reading the expectancy of a minority of
+    # their signals while believing it describes the whole book.
+    resolved = wins + losses + expired
+    overall_avg_rr = sum(r.outcome_rr for r in resolved) / len(resolved) if resolved else None
 
     by_method: dict[str, dict] = {}
     for record in closed:
@@ -40,6 +48,8 @@ def compute_stats(records: list) -> dict:
         "win_rate": win_rate,
         "avg_win_rr": avg_win_rr,
         "avg_loss_rr": avg_loss_rr,
+        "avg_expired_rr": avg_expired_rr,
+        "overall_avg_rr": overall_avg_rr,
         "expectancy_rr": expectancy_rr,
         "by_method": by_method,
     }

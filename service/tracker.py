@@ -33,10 +33,20 @@ def check_signal(
     candles: pd.DataFrame,
     expire_after_bars: int,
 ) -> Outcome | None:
-    """Pure: determine if/how a signal closed. None means still ACTIVE."""
+    """Pure: determine if/how a signal closed. None means still ACTIVE.
+
+    `candles` is expected to already exclude the signal's own candle_ts bar
+    (that candle closed *before* entry was placed — scanning it would score
+    pre-trade price action as if it were the trade's own outcome). The
+    window is also bounded here to exactly `expire_after_bars`, regardless
+    of how many rows the caller passed in, so a delayed tracker run can
+    never evaluate a signal differently than a prompt one would have.
+    """
     direction = Direction(record.direction)
     risk = abs(record.entry - record.stop_loss)
     final_tp = record.take_profits[-1]
+    reward = abs(final_tp - record.entry)
+    candles = candles.iloc[:expire_after_bars]
 
     for candle in candles.itertuples():
         if direction == Direction.LONG:
@@ -50,7 +60,11 @@ def check_signal(
         if sl_hit:
             return Outcome("CLOSED_LOSS", -1.0, candle.timestamp)
         if tp_hit:
-            return Outcome("CLOSED_WIN", record.rr, candle.timestamp)
+            # Recomputed from geometry, not record.rr (the agent's claimed value,
+            # which validate.py only bounds to within 10% of this at creation
+            # time) — the one place the system reports its own edge back to
+            # itself must not inherit the agent's arithmetic error.
+            return Outcome("CLOSED_WIN", reward / risk, candle.timestamp)
 
     if len(candles) >= expire_after_bars:
         last_close = candles.iloc[-1].close
@@ -71,21 +85,32 @@ def run_tracker(cfg: AppConfig, store: SignalStore, exchange) -> list[int]:
     closed_ids: list[int] = []
 
     for record in store.list_open():
-        since_ms = record.candle_ts * 1000
-        candles = fetch_ohlcv(
-            exchange, record.symbol, preset.ltf,
-            limit=cfg.signals.expire_after_bars + 5, since=since_ms,
-        )
-        # fetch_ohlcv's `timestamp` column is tz-aware pandas.Timestamp; candle_ts
-        # is a plain epoch-second int — compare in the same type, or the filter
-        # below silently matches nothing (or everything).
-        candle_ts_aware = pd.Timestamp(record.candle_ts, unit="s", tz="UTC")
-        candles = candles[candles["timestamp"] >= candle_ts_aware]
+        try:
+            since_ms = record.candle_ts * 1000
+            candles = fetch_ohlcv(
+                exchange, record.symbol, preset.ltf,
+                limit=cfg.signals.expire_after_bars + 5, since=since_ms,
+            )
+            # fetch_ohlcv's `timestamp` column is tz-aware pandas.Timestamp;
+            # candle_ts is a plain epoch-second int — compare in the same
+            # type, or the filter below silently matches nothing/everything.
+            # Strictly greater-than: the candle AT candle_ts is the
+            # confirmation candle itself, which closed before entry was
+            # placed — including it would score pre-trade price action.
+            candle_ts_aware = pd.Timestamp(record.candle_ts, unit="s", tz="UTC")
+            candles = candles[candles["timestamp"] > candle_ts_aware]
 
-        outcome = check_signal(record, candles, cfg.signals.expire_after_bars)
-        if outcome is not None:
-            store.close_signal(record.id, outcome.status, outcome.outcome_rr, outcome.closed_at)
-            closed_ids.append(record.id)
+            outcome = check_signal(record, candles, cfg.signals.expire_after_bars)
+            if outcome is not None:
+                store.close_signal(record.id, outcome.status, outcome.outcome_rr, outcome.closed_at)
+                closed_ids.append(record.id)
+        except Exception:
+            # One bad symbol (delisted, renamed, exchange hiccup) must not
+            # wedge every other open signal — leave it ACTIVE and keep going.
+            logger.exception(
+                "Tracker failed to evaluate {} (id={}); leaving ACTIVE",
+                record.symbol, record.id,
+            )
 
     return closed_ids
 

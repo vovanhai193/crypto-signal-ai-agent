@@ -27,6 +27,25 @@ class SignalStore:
     def __init__(self, database_url: str):
         self._engine = create_engine(database_url)
         Base.metadata.create_all(self._engine)
+        self._ensure_columns()
+
+    def _ensure_columns(self) -> None:
+        # create_all only creates missing TABLES, never missing COLUMNS on a
+        # table that already exists — opening an existing signals.db from
+        # before closed_at/outcome_rr were added (a real VPS deploy, or any
+        # Docker volume that outlives a redeploy) would otherwise crash every
+        # read with "no such column". A poor-man's migration, proportionate
+        # to a single-table SQLite project with no Alembic.
+        with self._engine.begin() as conn:
+            existing = {
+                row[1] for row in conn.exec_driver_sql("PRAGMA table_info(signals)").fetchall()
+            }
+            for column in SignalRecord.__table__.columns:
+                if column.name not in existing:
+                    col_type = column.type.compile(conn.dialect)
+                    conn.exec_driver_sql(
+                        f"ALTER TABLE signals ADD COLUMN {column.name} {col_type}"
+                    )
 
     def save(self, payload: SignalPayload) -> SignalRecord:
         record = SignalRecord(
