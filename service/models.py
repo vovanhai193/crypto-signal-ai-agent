@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from sqlalchemy import JSON, DateTime, Float, Integer, String, UniqueConstraint
+from sqlalchemy import JSON, Boolean, DateTime, Float, Integer, String, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -44,3 +44,7 @@ class SignalRecord(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
     outcome_rr: Mapped[float | None] = mapped_column(Float, nullable=True, default=None)
+    # Whether send_telegram_message actually succeeded — previously computed
+    # in service/app.py and returned to the caller as `notified`, but never
+    # persisted, so a failed notification left no trace to audit later.
+    telegram_notified: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)

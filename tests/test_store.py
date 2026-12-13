@@ -29,6 +29,15 @@ def test_save_and_list_open(store):
     assert open_signals[0].status == "ACTIVE"
 
 
+def test_mark_notified_updates_flag(store):
+    record = store.save(_payload())
+    assert record.telegram_notified is False  # default
+
+    store.mark_notified(record.id, True)
+    [reloaded] = store.list_all()
+    assert reloaded.telegram_notified is True
+
+
 def test_find_by_candle_matches_exact_signal(store):
     saved = store.save(_payload(candle_ts=1_700_000_000))
     found = store.find_by_candle("BTC/USDT:USDT", Direction.LONG, 1_700_000_000)

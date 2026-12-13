@@ -16,6 +16,7 @@ from typing import Callable
 import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.responses import JSONResponse
+from loguru import logger
 
 from service.sizing import suggested_notional_usdt, suggested_volume
 from service.stats import compute_stats
@@ -122,6 +123,10 @@ def create_signal(
         os.environ["TELEGRAM_CHAT_ID"],
         client=telegram_client,
     )
+    try:
+        store.mark_notified(record.id, notified)
+    except Exception:
+        logger.exception("mark_notified thất bại cho signal id={}", record.id)
     return {"accepted": True, "id": record.id, "notified": notified}
 
 

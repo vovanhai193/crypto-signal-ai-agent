@@ -132,6 +132,12 @@ class SignalStore:
             record.closed_at = closed_at
             session.commit()
 
+    def mark_notified(self, signal_id: int, notified: bool) -> None:
+        with Session(self._engine) as session:
+            record = session.get(SignalRecord, signal_id)
+            record.telegram_notified = notified
+            session.commit()
+
     def list_all(self, status: str | None = None) -> list[SignalRecord]:
         with Session(self._engine) as session:
             query = session.query(SignalRecord)
