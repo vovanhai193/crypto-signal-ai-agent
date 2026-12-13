@@ -33,3 +33,16 @@ def test_send_returns_false_on_failure_without_raising():
         return_value=httpx.Response(400, json={"ok": False, "description": "bad request"})
     )
     assert send_telegram_message("hello", "token123", "chat1") is False
+
+
+@respx.mock
+def test_send_returns_false_on_connection_error_without_raising():
+    # Bug thật phát hiện khi test với Telegram token thật: một lỗi KẾT NỐI
+    # (DNS/network/timeout — không có response nào cả) văng thẳng qua hàm
+    # này thành ConnectError chưa bắt, làm POST /signals trả 500 dù signal
+    # đã lưu DB thành công trước đó. send_telegram_message phải "không bao
+    # giờ raise" cho CẢ hai loại lỗi: có response xấu, và không có response.
+    respx.post("https://api.telegram.org/bottoken123/sendMessage").mock(
+        side_effect=httpx.ConnectError("Cannot assign requested address")
+    )
+    assert send_telegram_message("hello", "token123", "chat1") is False

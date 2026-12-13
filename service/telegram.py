@@ -31,10 +31,19 @@ def send_telegram_message(
     client: httpx.Client | None = None,
 ) -> bool:
     http_client = client or httpx.Client()
-    response = http_client.post(
-        f"https://api.telegram.org/bot{bot_token}/sendMessage",
-        json={"chat_id": chat_id, "text": text},
-    )
+    try:
+        response = http_client.post(
+            f"https://api.telegram.org/bot{bot_token}/sendMessage",
+            json={"chat_id": chat_id, "text": text},
+        )
+    except httpx.HTTPError as exc:
+        # A connection-level failure (DNS, network blip, timeout) never even
+        # produces a response to check — must be caught separately from the
+        # non-200-status branch below, or it propagates straight through
+        # POST /signals as an unhandled 500, even though the signal itself
+        # was already validated and saved before this call runs.
+        logger.error("Telegram send failed: {}", exc)
+        return False
     if response.status_code == 200:
         return True
     logger.error("Telegram send failed: status={} body={}", response.status_code, response.text)
