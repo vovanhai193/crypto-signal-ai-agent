@@ -132,7 +132,10 @@ if __name__ == "__main__":
             from service.stats import compute_stats
 
             all_records = store.list_all()
-            sync_to_sheet(app_cfg.sheets.spreadsheet_id, all_records, compute_stats(all_records))
+            sync_to_sheet(
+                app_cfg.sheets.spreadsheet_id, all_records, compute_stats(all_records),
+                risk_per_trade_usd=app_cfg.risk.risk_per_trade_usd,
+            )
         except Exception as exc:
             # Sheets is a convenience mirror, not the system of record — a sync
             # failure must never roll back or mask the DB updates above.

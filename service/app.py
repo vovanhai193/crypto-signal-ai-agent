@@ -17,6 +17,7 @@ import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.responses import JSONResponse
 
+from service.sizing import suggested_volume
 from service.stats import compute_stats
 from service.store import SignalStore
 from service.telegram import format_signal_message, send_telegram_message
@@ -143,6 +144,7 @@ def list_signals(store: SignalStore = Depends(get_store)):
             "candle_ts": r.candle_ts,
             "status": r.status,
             "created_at": r.created_at.isoformat(),
+            "suggested_volume": suggested_volume(r.entry, r.stop_loss, cfg.risk.risk_per_trade_usd),
         }
         for r in store.list_open()
     ]

@@ -12,9 +12,11 @@ from __future__ import annotations
 import json
 import os
 
+from service.sizing import suggested_volume
+
 _SIGNALS_HEADER = [
     "id", "symbol", "direction", "entry", "stop_loss", "take_profits",
-    "rr", "confidence", "method", "status", "outcome_rr",
+    "rr", "confidence", "method", "status", "outcome_rr", "suggested_volume",
 ]
 
 
@@ -34,7 +36,9 @@ def _worksheet(sh, title: str):
         return sh.add_worksheet(title=title, rows=1000, cols=20)
 
 
-def sync_to_sheet(spreadsheet_id: str, records: list, stats: dict, client=None) -> None:
+def sync_to_sheet(
+    spreadsheet_id: str, records: list, stats: dict, risk_per_trade_usd: float, client=None
+) -> None:
     client = client or _get_client()
     sh = client.open_by_key(spreadsheet_id)
 
@@ -44,6 +48,7 @@ def sync_to_sheet(spreadsheet_id: str, records: list, stats: dict, client=None) 
         [
             r.id, r.symbol, r.direction, r.entry, r.stop_loss, str(r.take_profits),
             r.rr, r.confidence, r.method, r.status, r.outcome_rr,
+            suggested_volume(r.entry, r.stop_loss, risk_per_trade_usd),
         ]
         for r in records
     ]

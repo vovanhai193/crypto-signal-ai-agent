@@ -107,6 +107,19 @@ def test_get_signals_with_valid_auth_succeeds(client):
     assert response.status_code == 200
 
 
+@respx.mock
+def test_get_signals_includes_suggested_volume(client):
+    respx.post("https://api.telegram.org/bottg-token/sendMessage").mock(
+        return_value=httpx.Response(200, json={"ok": True})
+    )
+    client.post("/signals", json=GOOD, headers=AUTH)
+    response = client.get("/signals", headers=AUTH)
+    [signal] = response.json()
+    # GOOD: entry=50000.0, stop_loss=49000.0 -> risk=1000; config/config.yaml
+    # thật có risk_per_trade_usd=20 -> volume kỳ vọng 0.02.
+    assert signal["suggested_volume"] == pytest.approx(0.02)
+
+
 def test_missing_auth_short_circuits_before_body_is_parsed(client):
     # Regression (final review, Important #3): auth must be resolved before
     # the body is validated, so an unauthenticated caller never sees the
