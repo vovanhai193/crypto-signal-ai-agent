@@ -70,7 +70,14 @@ def _style_header(ws, num_cols: int) -> None:
     last_col = rowcol_to_a1(1, num_cols)
     ws.format(
         f"A1:{last_col}1",
-        {"textFormat": {"bold": True}, "backgroundColor": {"red": 0.85, "green": 0.88, "blue": 0.95}},
+        {
+            # foregroundColor set rõ ràng, không chỉ dựa vào mặc định của
+            # Sheets — một header từng bị đổi màu chữ thủ công (hoặc kế
+            # thừa format cũ, .clear() không xoá formatting) sẽ mãi trắng
+            # trên nền sáng nếu không ép lại mỗi lần sync.
+            "textFormat": {"bold": True, "foregroundColor": {"red": 0.1, "green": 0.1, "blue": 0.15}},
+            "backgroundColor": {"red": 0.85, "green": 0.88, "blue": 0.95},
+        },
     )
     ws.freeze(rows=1)
     ws.columns_auto_resize(0, num_cols)

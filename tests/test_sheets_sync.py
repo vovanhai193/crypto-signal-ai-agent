@@ -115,6 +115,10 @@ def test_sync_styles_header_row_on_both_tabs():
         cell_range, format_dict = ws.formatted_ranges[0]
         assert cell_range.startswith("A1:") and cell_range.endswith("1")
         assert format_dict["textFormat"]["bold"] is True
+        # Regression: chỉ set backgroundColor + bold, không set màu chữ ->
+        # chữ thừa hưởng foregroundColor cũ còn sót lại trên Sheet (từng bị
+        # trắng, khó đọc trên nền sáng) vì .clear() không xoá formatting.
+        assert format_dict["textFormat"]["foregroundColor"] == {"red": 0.1, "green": 0.1, "blue": 0.15}
         assert ws.auto_resized_cols == (0, len(ws.updated_rows[0]))
 
 
