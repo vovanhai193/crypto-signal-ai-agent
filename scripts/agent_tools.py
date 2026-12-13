@@ -1,0 +1,140 @@
+"""Tool wrappers exposed to the LLM in scripts/local_run.py's tool-calling
+loop — each one is a thin, pure wrapper around an already-tested toolkit/
+service call. Every tool catches its own failures and returns {"error":
+...} instead of raising: one bad tool call must never crash the loop.
+"""
+
+from __future__ import annotations
+
+import httpx
+from pydantic import ValidationError
+
+from shared.schemas import SignalPayload
+
+TOOL_SCHEMAS = [
+    {
+        "type": "function",
+        "function": {
+            "name": "get_market_snapshot",
+            "description": "Lấy snapshot thị trường (EMA, ATR, RSI, nearest support/resistance, funding, orderbook) cho cả HTF và LTF của 1 symbol.",
+            "parameters": {
+                "type": "object",
+                "properties": {"symbol": {"type": "string", "description": "vd BTC/USDT:USDT"}},
+                "required": ["symbol"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "get_recent_candles",
+            "description": "Lấy N nến đã đóng gần nhất (OHLCV) của 1 symbol/timeframe.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "symbol": {"type": "string"},
+                    "timeframe": {"type": "string", "description": "vd 1h, 4h"},
+                    "limit": {"type": "integer", "default": 10},
+                },
+                "required": ["symbol", "timeframe"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "get_setup_history",
+            "description": "Đọc GET /stats đã lọc theo method/symbol/direction — lịch sử của đúng setup đang xét.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "method": {"type": "string"},
+                    "symbol": {"type": "string"},
+                    "direction": {"type": "string", "enum": ["LONG", "SHORT"]},
+                },
+                "required": ["method", "symbol", "direction"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "emit_signal",
+            "description": "Gửi tín hiệu đề xuất để service validate. Gọi đúng 1 lần nếu có setup hợp lệ; nếu không có setup, đừng gọi tool này.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "symbol": {"type": "string"},
+                    "direction": {"type": "string", "enum": ["LONG", "SHORT"]},
+                    "entry": {"type": "number"},
+                    "stop_loss": {"type": "number"},
+                    "take_profits": {"type": "array", "items": {"type": "number"}},
+                    "rr": {"type": "number"},
+                    "confidence": {"type": "number"},
+                    "reasons": {"type": "array", "items": {"type": "string"}},
+                    "method": {"type": "string"},
+                    "htf": {"type": "string"},
+                    "ltf": {"type": "string"},
+                    "candle_ts": {"type": "integer"},
+                },
+                "required": [
+                    "symbol", "direction", "entry", "stop_loss", "take_profits", "rr",
+                    "confidence", "reasons", "method", "htf", "ltf", "candle_ts",
+                ],
+            },
+        },
+    },
+]
+
+
+def get_market_snapshot_tool(symbol: str, exchange, cfg) -> dict:
+    from toolkit.market import build_snapshot
+
+    try:
+        return build_snapshot(exchange, symbol, cfg)
+    except Exception as exc:
+        return {"error": str(exc)}
+
+
+def get_recent_candles_tool(symbol: str, timeframe: str, exchange, limit: int = 10) -> dict:
+    from toolkit.binance_client import fetch_ohlcv
+
+    try:
+        df = fetch_ohlcv(exchange, symbol, timeframe, limit)
+    except Exception as exc:
+        return {"error": str(exc)}
+    df = df.assign(timestamp=df["timestamp"].apply(lambda t: t.isoformat()))
+    return {"candles": df.to_dict(orient="records")}
+
+
+def get_setup_history_tool(
+    method: str, symbol: str, direction: str, base_url: str, token: str, client: httpx.Client | None = None
+) -> dict:
+    http_client = client or httpx.Client()
+    try:
+        response = http_client.get(
+            f"{base_url}/stats",
+            params={"method": method, "symbol": symbol, "direction": direction},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        response.raise_for_status()
+        return response.json()
+    except httpx.HTTPError as exc:
+        return {"error": str(exc)}
+
+
+def emit_signal_tool(
+    payload: dict, base_url: str, token: str, dry_run: bool, client: httpx.Client | None = None
+) -> dict:
+    try:
+        signal_payload = SignalPayload.model_validate(payload)
+    except ValidationError as exc:
+        return {"error": f"schema đầu vào sai: {exc}"}
+
+    if dry_run:
+        return {"dry_run": True, "payload": signal_payload.model_dump(mode="json")}
+
+    from toolkit.emit import emit_signal
+
+    result = emit_signal(base_url, token, signal_payload, client=client)
+    return {"accepted": result.accepted, "status_code": result.status_code, "body": result.body}
