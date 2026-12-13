@@ -77,7 +77,6 @@ class NewsConfig(BaseModel):
 
 class AgentConfig(BaseModel):
     model: str
-    effort: str
     per_session_budget_usd: float
     schedule_timezone: str
     schedule_offset_minutes: int

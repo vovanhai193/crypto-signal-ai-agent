@@ -50,7 +50,6 @@ news:
 
 agent:
   model: claude-opus-5
-  effort: high
   per_session_budget_usd: 0.40
   schedule_timezone: Asia/Ho_Chi_Minh
   schedule_offset_minutes: 2
@@ -164,3 +163,12 @@ def test_nan_risk_per_trade_usd_raises(tmp_path):
     bad.write_text(_BASE_YAML.replace("risk_per_trade_usd: 20", "risk_per_trade_usd: .nan"))
     with pytest.raises(ConfigError, match="risk_per_trade_usd"):
         load_config(bad)
+
+
+def test_agent_config_has_no_effort_field():
+    # agent.effort was Claude Managed Agents' extended-thinking-budget concept
+    # — no equivalent exists across arbitrary OpenRouter models, so the field
+    # is dropped rather than kept as dead config nothing implements.
+    from shared.config import AgentConfig
+
+    assert "effort" not in AgentConfig.model_fields
