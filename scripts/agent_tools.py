@@ -230,7 +230,8 @@ def emit_signal_tool(
 
 
 def log_no_setup_tool(
-    symbol: str, method: str, summary: str, base_url: str, token: str, client: httpx.Client | None = None
+    symbol: str, method: str, summary: str, base_url: str, token: str,
+    client: httpx.Client | None = None, model: str | None = None,
 ) -> dict:
     """Reports to the service that the agent concluded there's no setup —
     the one outcome only the agent ever sees, since nothing gets POSTed to
@@ -242,7 +243,7 @@ def log_no_setup_tool(
         http_client = client or httpx.Client(timeout=10)
         response = http_client.post(
             f"{base_url}/agent-runs",
-            json={"symbol": symbol, "method": method, "summary": summary},
+            json={"symbol": symbol, "method": method, "summary": summary, "model": model},
             headers={"Authorization": f"Bearer {token}"},
         )
         response.raise_for_status()

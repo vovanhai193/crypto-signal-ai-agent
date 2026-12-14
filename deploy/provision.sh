@@ -141,7 +141,7 @@ log "Ghi /etc/cron.d/crypto-futures-signal..."
 cat > /etc/cron.d/crypto-futures-signal <<EOF
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$DEPLOY_HOME/.local/bin
 */15 * * * * $DEPLOY_USER cd $APP_DIR && docker compose -f $APP_DIR/service/docker-compose.yml exec -T app uv run python -m service.tracker >> $APP_DIR/tracker.log 2>&1
-2 * * * * $DEPLOY_USER cd $APP_DIR && $UV_BIN run python -m scripts.local_run >> $APP_DIR/agent_run.log 2>&1
+2 * * * * $DEPLOY_USER $APP_DIR/deploy/run_agent.sh >> $APP_DIR/agent_run.log 2>&1
 EOF
 chmod 644 /etc/cron.d/crypto-futures-signal
 

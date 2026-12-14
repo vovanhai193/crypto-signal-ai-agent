@@ -56,6 +56,29 @@ def compute_stats(records: list, recent_limit: int = 5) -> dict:
         total = bucket["wins"] + bucket["losses"]
         bucket["win_rate"] = bucket["wins"] / total if total else None
 
+    # Every record (not just closed), grouped by the model that produced it —
+    # the base for comparing models. Records from before the column existed
+    # fall under "unknown".
+    by_model: dict[str, dict] = {}
+    for record in records:
+        key = getattr(record, "model", None) or "unknown"
+        bucket = by_model.setdefault(key, {"total": 0, "wins": 0, "losses": 0, "expired": 0, "sum_rr": 0.0, "resolved": 0})
+        bucket["total"] += 1
+        if record.status == "CLOSED_WIN":
+            bucket["wins"] += 1
+        elif record.status == "CLOSED_LOSS":
+            bucket["losses"] += 1
+        elif record.status == "EXPIRED":
+            bucket["expired"] += 1
+        if record.status in ("CLOSED_WIN", "CLOSED_LOSS", "EXPIRED"):
+            bucket["resolved"] += 1
+            bucket["sum_rr"] += record.outcome_rr
+    for bucket in by_model.values():
+        decided = bucket["wins"] + bucket["losses"]
+        bucket["win_rate"] = bucket["wins"] / decided if decided else None
+        bucket["overall_avg_rr"] = bucket.pop("sum_rr") / bucket["resolved"] if bucket["resolved"] else None
+        del bucket["resolved"]
+
     return {
         "total_signals": len(records),
         "active": len(active),
@@ -70,6 +93,7 @@ def compute_stats(records: list, recent_limit: int = 5) -> dict:
         "overall_avg_rr": overall_avg_rr,
         "expectancy_rr": expectancy_rr,
         "by_method": by_method,
+        "by_model": by_model,
         "recent_outcomes": recent_outcomes,
     }
 

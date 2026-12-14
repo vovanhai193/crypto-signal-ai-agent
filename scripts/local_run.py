@@ -13,6 +13,9 @@ import argparse
 import json
 import os
 import re
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -128,18 +131,47 @@ def _call_tool(name: str, raw_arguments: str, tool_fns: dict) -> dict:
         return {"error": f"sai tham số cho tool '{name}': {exc}"}
 
 
-def _log_no_setup(symbol: str, cfg, summary: str, base_url: str, token: str, dry_run: bool) -> None:
+def _log_no_setup(
+    symbol: str, cfg, summary: str, base_url: str, token: str, dry_run: bool, out=print,
+    model: str | None = None,
+) -> None:
     """Reports the NO_SETUP conclusion, unless dry_run — a dry run must not
     write to the real service journal any more than it POSTs a real signal
     (final review, Important #2). A failed report is not silent: the agent
     never retries this on its own, so a dropped row needs to be visible to
     whoever is watching the run (final review, Important #3)."""
     if dry_run:
-        print(f"(dry-run: sẽ gọi POST /agent-runs cho {symbol} — summary: {summary})")
+        out(f"(dry-run: sẽ gọi POST /agent-runs cho {symbol} [model={model}] — summary: {summary})")
         return
-    result = log_no_setup_tool(symbol, cfg.method.active, summary, base_url, token)
+    result = log_no_setup_tool(symbol, cfg.method.active, summary, base_url, token, model=model)
     if "error" in result:
-        print(f"CẢNH BÁO: không ghi được NO_SETUP cho {symbol}: {result['error']}")
+        out(f"CẢNH BÁO: không ghi được NO_SETUP cho {symbol}: {result['error']}")
+
+
+# Tools whose payload is stored per decision — the answering model is
+# stamped onto their arguments (overriding anything the LLM put there).
+_MODEL_STAMPED_TOOLS = {"emit_signal", "record_shadow_setup"}
+
+
+def _stamp_model(raw_arguments: str, model: str) -> str:
+    """Set `model` in a tool call's JSON arguments. Malformed/non-object
+    JSON is returned untouched so _call_tool reports it to the LLM."""
+    try:
+        args = json.loads(raw_arguments)
+    except json.JSONDecodeError:
+        return raw_arguments
+    if not isinstance(args, dict):
+        return raw_arguments
+    args["model"] = model
+    return json.dumps(args, ensure_ascii=False)
+
+
+def _completion_kwargs(cfg) -> dict:
+    """`model`, plus OpenRouter's `models` fallback list when configured."""
+    kwargs = {"model": cfg.agent.model}
+    if cfg.agent.fallback_models:
+        kwargs["extra_body"] = {"models": [cfg.agent.model, *cfg.agent.fallback_models]}
+    return kwargs
 
 
 def _emit_reached_journal(result: dict) -> bool:
@@ -152,7 +184,7 @@ def _emit_reached_journal(result: dict) -> bool:
     return result.get("status_code", 0) < 500
 
 
-def _warn_if_shadow_missing(symbol: str, conclusion: str, shadow_recorded: bool) -> bool:
+def _warn_if_shadow_missing(symbol: str, conclusion: str, shadow_recorded: bool, out=print) -> bool:
     """Shadow recording depends on the model remembering to call the tool. A
     NO_SETUP conclusion that quotes an RR *value* almost certainly had a
     concrete setup — flag it in the log so a dropped shadow is visible. (Not
@@ -160,36 +192,51 @@ def _warn_if_shadow_missing(symbol: str, conclusion: str, shadow_recorded: bool)
     say "didn't compute SL/TP".)"""
     if shadow_recorded or not re.search(r"\bRR\b[^0-9\n]{0,15}\d", conclusion):
         return False
-    print(f"CẢNH BÁO: {symbol} kết luận NO_SETUP có nhắc RR/SL nhưng không gọi record_shadow_setup.")
+    out(f"CẢNH BÁO: {symbol} kết luận NO_SETUP có nhắc RR/SL nhưng không gọi record_shadow_setup.")
     return True
 
 
-def _analyze_symbol(symbol: str, dry_run: bool, cfg, client, tool_fns: dict, base_url: str, token: str) -> None:
+def _analyze_symbol(
+    symbol: str, dry_run: bool, cfg, client, tool_fns: dict, base_url: str, token: str,
+    out=print, stop: threading.Event | None = None,
+) -> None:
+    """One candidate's tool-calling conversation. `out` receives every log
+    line (run() buffers them so parallel candidates don't interleave);
+    `stop` is set by run() after a 429 anywhere — checked before each LLM
+    call, since every further request would 429 too."""
     messages = [
         {"role": "system", "content": _build_system_prompt(cfg)},
         {"role": "user", "content": f"Phân tích symbol {symbol} ngay bây giờ."},
     ]
     emitted = False
     shadow_recorded = False
+    answered_by = cfg.agent.model
 
     for turn in range(MAX_TURNS):
+        if stop is not None and stop.is_set():
+            out("(dừng: lượt quét bị huỷ do 429 ở candidate khác — không ghi NO_SETUP)")
+            return
         response = client.chat.completions.create(
-            model=cfg.agent.model, messages=messages, tools=TOOL_SCHEMAS,
+            **_completion_kwargs(cfg), messages=messages, tools=TOOL_SCHEMAS,
         )
+        # The model that actually answered — differs from cfg.agent.model
+        # when OpenRouter fell back to one of agent.fallback_models.
+        answered_by = getattr(response, "model", None) or cfg.agent.model
         if response.usage:
-            print(f"usage: {response.usage.model_dump()}")
+            out(f"usage [{answered_by}]: {response.usage.model_dump()}")
 
         message = response.choices[0].message
-        print(f"--- turn {turn + 1} ---")
+        out(f"--- turn {turn + 1} ---")
         if message.content:
-            print(message.content)
+            out(message.content)
 
         if not message.tool_calls:
-            print("(agent kết luận xong, không gọi thêm tool)")
+            out("(agent kết luận xong, không gọi thêm tool)")
             if not emitted:
-                _warn_if_shadow_missing(symbol, message.content or "", shadow_recorded)
+                _warn_if_shadow_missing(symbol, message.content or "", shadow_recorded, out=out)
                 _log_no_setup(
-                    symbol, cfg, message.content or "(không có nội dung)", base_url, token, dry_run
+                    symbol, cfg, message.content or "(không có nội dung)", base_url, token, dry_run, out=out,
+                    model=answered_by,
                 )
             return
 
@@ -205,9 +252,12 @@ def _analyze_symbol(symbol: str, dry_run: bool, cfg, client, tool_fns: dict, bas
             "tool_calls": [tc.model_dump() for tc in message.tool_calls],
         })
         for call in message.tool_calls:
-            print(f"tool_call: {call.function.name}({call.function.arguments})")
-            result = _call_tool(call.function.name, call.function.arguments, tool_fns)
-            print(f"tool_result: {json.dumps(result, ensure_ascii=False, default=str)[:800]}")
+            out(f"tool_call: {call.function.name}({call.function.arguments})")
+            arguments = call.function.arguments
+            if call.function.name in _MODEL_STAMPED_TOOLS:
+                arguments = _stamp_model(arguments, answered_by)
+            result = _call_tool(call.function.name, arguments, tool_fns)
+            out(f"tool_result: {json.dumps(result, ensure_ascii=False, default=str)[:800]}")
             # True only once the POST actually reached the service — a
             # locally-rejected payload or an unreachable service both come
             # back as {"error": ...} without ever writing ACCEPTED/REJECTED
@@ -225,9 +275,10 @@ def _analyze_symbol(symbol: str, dry_run: bool, cfg, client, tool_fns: dict, bas
 
     if not emitted:
         _log_no_setup(
-            symbol, cfg, "Dừng ở giới hạn vòng lặp, chưa có kết luận rõ ràng.", base_url, token, dry_run
+            symbol, cfg, "Dừng ở giới hạn vòng lặp, chưa có kết luận rõ ràng.", base_url, token, dry_run,
+            out=out, model=answered_by,
         )
-    print(f"(dừng: đã tới giới hạn {MAX_TURNS} vòng lặp)")
+    out(f"(dừng: đã tới giới hạn {MAX_TURNS} vòng lặp)")
 
 
 def run(symbol: str | None, dry_run: bool) -> None:
@@ -282,16 +333,83 @@ def run(symbol: str | None, dry_run: bool) -> None:
             "(giới hạn method.max_candidates_per_run)."
         )
 
-    exchange = make_exchange()
     base_url = cfg.service.base_url
     token = os.environ.get("SIGNAL_API_TOKEN", "")
     if not token:
         print("CẢNH BÁO: SIGNAL_API_TOKEN rỗng — get_setup_history/emit_signal sẽ bị 401.")
 
-    # Mỗi lambda chỉ nhận đúng tên tham số mà TOOL_SCHEMAS khai báo cho tool
-    # đó — base_url/token/cfg/exchange nằm trong closure, model không có
-    # cách nào đặt tên một argument để ghi đè chúng (Important #1).
-    tool_fns = {
+    # Client OpenAI (httpx) dùng chung được giữa các thread. Timeout/retry
+    # đặt rõ: mặc định của SDK (600 s × 3 lần) cho phép 1 request treo giữ
+    # cả lượt chạy quá 1 giờ, chồng lên lượt cron kế tiếp.
+    client = OpenAI(
+        base_url="https://openrouter.ai/api/v1",
+        api_key=os.environ["OPENROUTER_API_KEY"],
+        timeout=cfg.agent.request_timeout_seconds,
+        max_retries=cfg.agent.max_retries,
+    )
+
+    stop = threading.Event()
+    rate_limited: list[str] = []
+    print_lock = threading.Lock()
+
+    def _worker(sym: str) -> None:
+        lines = [f"\n===== {sym} ====="]
+        started = time.monotonic()
+        try:
+            if stop.is_set():
+                lines.append("(bỏ qua: lượt quét đã dừng do 429)")
+                return
+            # Mỗi thread 1 instance ccxt riêng — instance ccxt (session
+            # requests, bộ đếm rate-limit) không được thiết kế để dùng chung
+            # giữa các thread.
+            tool_fns = _make_tool_fns(cfg, make_exchange(), base_url, token, dry_run)
+            _analyze_symbol(sym, dry_run, cfg, client, tool_fns, base_url, token,
+                            out=lines.append, stop=stop)
+        except RateLimitError as exc:
+            if not _is_daily_rate_limit(exc):
+                # 429 theo phút / của provider upstream (model trả phí): SDK
+                # đã retry rồi vẫn dính — chỉ bỏ candidate này, các candidate
+                # khác vẫn chạy, không báo nhầm là "hết quota ngày".
+                lines.append(f"LỖI 429 tạm thời khi phân tích {sym}: {exc} — bỏ qua candidate này.")
+                return
+            # Trần THEO NGÀY: mọi request còn lại chắc chắn cũng 429 — chặn
+            # các candidate chưa bắt đầu, và các candidate đang chạy dừng
+            # trước lượt gọi LLM kế tiếp.
+            stop.set()
+            rate_limited.append(sym)
+            lines.append(f"LỖI 429 (hết quota ngày) khi phân tích {sym}: {exc} — dừng hẳn lượt quét này.")
+        except Exception as exc:
+            # Một candidate lỗi khác (timeout, 5xx...) không làm mất các
+            # candidate còn lại (final review, Important #1).
+            lines.append(f"LỖI khi phân tích {sym}: {type(exc).__name__}: {exc} — bỏ qua candidate này.")
+        finally:
+            lines.append(f"({sym}: {time.monotonic() - started:.0f}s)")
+            with print_lock:
+                print("\n".join(lines), flush=True)
+
+    with ThreadPoolExecutor(max_workers=cfg.agent.max_parallel) as pool:
+        list(pool.map(_worker, symbols))
+
+    if rate_limited:
+        send_error_alert(
+            f"OpenRouter rate limit (429) khi phân tích {', '.join(rate_limited)} — dừng lượt quét, "
+            "các candidate chưa phân tích xong bị bỏ.",
+            bot_token, chat_id,
+        )
+
+
+def _is_daily_rate_limit(exc: Exception) -> bool:
+    """OpenRouter's daily cap (seen in production: "Rate limit exceeded:
+    free-models-per-day") vs. a transient per-minute/upstream 429 — only the
+    former justifies cancelling the rest of the run."""
+    return bool(re.search(r"per-day|per day|daily", str(exc), re.IGNORECASE))
+
+
+def _make_tool_fns(cfg, exchange, base_url: str, token: str, dry_run: bool) -> dict:
+    """Mỗi lambda chỉ nhận đúng tên tham số mà TOOL_SCHEMAS khai báo cho tool
+    đó — base_url/token/cfg/exchange nằm trong closure, model không có cách
+    nào đặt tên một argument để ghi đè chúng (Important #1)."""
+    return {
         "get_market_snapshot": lambda symbol: get_market_snapshot_tool(symbol, exchange=exchange, cfg=cfg),
         "get_recent_candles": lambda symbol, timeframe, limit=10: get_recent_candles_tool(
             symbol, timeframe, exchange=exchange, limit=limit
@@ -309,32 +427,6 @@ def run(symbol: str | None, dry_run: bool) -> None:
             payload=kwargs, base_url=base_url, token=token, dry_run=dry_run
         ),
     }
-
-    client = OpenAI(base_url="https://openrouter.ai/api/v1", api_key=os.environ["OPENROUTER_API_KEY"])
-
-    for sym in symbols:
-        print(f"\n===== {sym} =====")
-        try:
-            _analyze_symbol(sym, dry_run, cfg, client, tool_fns, base_url, token)
-        except RateLimitError as exc:
-            # Quota free-tier là trần THEO NGÀY, không phải lỗi thoáng qua
-            # — khác với except Exception bên dưới, mọi candidate còn lại
-            # CHẮC CHẮN cũng sẽ 429 (đã kiểm tra quota trước vòng lặp này
-            # rồi mà vẫn dính, nghĩa là vừa hết ngay giữa lượt quét). Dừng
-            # hẳn thay vì tốn thêm request Binance vô ích cho từng candidate.
-            print(f"LỖI 429 (rate limit) khi phân tích {sym}: {exc} — dừng hẳn lượt quét này.")
-            send_error_alert(
-                f"OpenRouter rate limit (429) khi phân tích {sym} — dừng lượt quét, "
-                "các candidate còn lại chưa được phân tích.",
-                bot_token, chat_id,
-            )
-            break
-        except Exception as exc:
-            # Một candidate lỗi khác (timeout, 5xx thoáng qua...) không
-            # được làm mất hết các candidate còn lại của cả lượt quét, vốn
-            # đã tốn công quét thị trường (final review, Important #1).
-            print(f"LỖI khi phân tích {sym}: {type(exc).__name__}: {exc} — bỏ qua, sang candidate tiếp theo.")
-
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()

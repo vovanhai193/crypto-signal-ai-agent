@@ -85,6 +85,16 @@ class AgentConfig(BaseModel):
     per_session_budget_usd: float
     schedule_timezone: str
     schedule_offset_minutes: int
+    # Candidates analyzed at once (threads). 1 = sequential (old behavior).
+    max_parallel: int = Field(default=1, ge=1)
+    # Per-request OpenRouter timeout — the SDK default (600 s × 3 attempts)
+    # lets one hung request hold a whole hourly run.
+    request_timeout_seconds: float = Field(default=300.0, gt=0)
+    max_retries: int = Field(default=1, ge=0)
+    # Tried in order by OpenRouter when `model` errors/429s/times out (its
+    # `models` request param). The model that actually answered is what gets
+    # stored on each signal/shadow/agent_run.
+    fallback_models: list[str] = Field(default_factory=list)
 
 
 class ServiceConfig(BaseModel):

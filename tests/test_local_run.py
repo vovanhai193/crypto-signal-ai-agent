@@ -168,7 +168,7 @@ def test_run_continues_to_next_symbol_after_one_analysis_fails(monkeypatch):
 
     analyzed = []
 
-    def _fake_analyze_symbol(symbol, dry_run, cfg, client, tool_fns, base_url, token):
+    def _fake_analyze_symbol(symbol, dry_run, cfg, client, tool_fns, base_url, token, **kwargs):
         analyzed.append(symbol)
         if symbol == "S1/USDT:USDT":
             raise RuntimeError("simulated OpenRouter failure")
@@ -177,7 +177,8 @@ def test_run_continues_to_next_symbol_after_one_analysis_fails(monkeypatch):
 
     local_run_module.run(None, True)
 
-    assert analyzed == ["S0/USDT:USDT", "S1/USDT:USDT", "S2/USDT:USDT"]
+    # Candidates run in parallel now — order is not guaranteed, membership is.
+    assert sorted(analyzed) == ["S0/USDT:USDT", "S1/USDT:USDT", "S2/USDT:USDT"]
 
 
 def test_run_prints_both_pre_cap_and_post_cap_candidate_counts(monkeypatch):
@@ -283,6 +284,10 @@ def test_run_breaks_loop_and_alerts_on_rate_limit_error(monkeypatch):
     monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "tg-token")
     monkeypatch.setenv("TELEGRAM_CHAT_ID", "chat1")
     monkeypatch.setattr(local_run_module, "check_openrouter_usage", lambda api_key: {"error": "skip in test"})
+    # One worker: the sequential case, where "S2 is never started" is exact.
+    cfg = load_config("config/config.yaml")
+    cfg.agent.max_parallel = 1
+    monkeypatch.setattr(local_run_module, "load_config", lambda: cfg)
 
     fake_candidates = [_FakeCandidate(f"S{i}/USDT:USDT") for i in range(3)]
     monkeypatch.setattr("toolkit.screener.run_screener", lambda cfg: fake_candidates)
@@ -291,11 +296,11 @@ def test_run_breaks_loop_and_alerts_on_rate_limit_error(monkeypatch):
 
     analyzed = []
 
-    def _fake_analyze_symbol(symbol, dry_run, cfg, client, tool_fns, base_url, token):
+    def _fake_analyze_symbol(symbol, dry_run, cfg, client, tool_fns, base_url, token, **kwargs):
         analyzed.append(symbol)
         if symbol == "S1/USDT:USDT":
             resp = httpx2.Response(429, request=httpx2.Request("POST", "https://openrouter.ai/x"))
-            raise openai.RateLimitError("rate limited", response=resp, body=None)
+            raise openai.RateLimitError("Rate limit exceeded: free-models-per-day", response=resp, body=None)
 
     monkeypatch.setattr(local_run_module, "_analyze_symbol", _fake_analyze_symbol)
 
@@ -356,7 +361,7 @@ def test_analyze_symbol_logs_no_setup_when_model_never_emits(monkeypatch):
     logged = []
     monkeypatch.setattr(
         local_run_module, "log_no_setup_tool",
-        lambda symbol, method, summary, base_url, token: logged.append((symbol, summary)) or {},
+        lambda symbol, method, summary, base_url, token, **kwargs: logged.append((symbol, summary)) or {},
     )
 
     cfg = load_config("config/config.yaml")
@@ -573,3 +578,170 @@ def test_emit_counts_as_journaled_only_when_the_service_decided():
     assert _emit_reached_journal({"dry_run": True, "payload": {}})
     assert not _emit_reached_journal({"accepted": False, "status_code": 503, "body": {}})
     assert not _emit_reached_journal({"error": "connection refused"})
+
+
+
+def _patch_run_basics(monkeypatch, local_run_module, n_candidates, max_parallel):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    monkeypatch.setenv("SIGNAL_API_TOKEN", "test-token")
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "tg-token")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "chat1")
+    monkeypatch.setattr(local_run_module, "check_openrouter_usage", lambda api_key: {"error": "skip in test"})
+    cfg = load_config("config/config.yaml")
+    cfg.agent.max_parallel = max_parallel
+    cfg.method.max_candidates_per_run = n_candidates
+    monkeypatch.setattr(local_run_module, "load_config", lambda: cfg)
+    fake_candidates = [_FakeCandidate(f"S{i}/USDT:USDT") for i in range(n_candidates)]
+    monkeypatch.setattr("toolkit.screener.run_screener", lambda cfg: fake_candidates)
+    monkeypatch.setattr("toolkit.binance_client.make_exchange", lambda: object())
+    return cfg
+
+
+def test_run_analyzes_candidates_concurrently(monkeypatch):
+    # Sequential analysis made the 5th coin's entry ~15 min stale; with
+    # agent.max_parallel workers candidates overlap in time.
+    import threading
+    import time
+
+    import scripts.local_run as local_run_module
+
+    _patch_run_basics(monkeypatch, local_run_module, n_candidates=4, max_parallel=4)
+    monkeypatch.setattr("openai.OpenAI", lambda *a, **k: object())
+    lock = threading.Lock()
+    state = {"running": 0, "peak": 0}
+
+    def _fake(symbol, *args, **kwargs):
+        with lock:
+            state["running"] += 1
+            state["peak"] = max(state["peak"], state["running"])
+        time.sleep(0.05)
+        with lock:
+            state["running"] -= 1
+
+    monkeypatch.setattr(local_run_module, "_analyze_symbol", _fake)
+    local_run_module.run(None, True)
+    assert state["peak"] >= 2
+
+
+def test_rate_limit_in_parallel_alerts_once_and_skips_unstarted_candidates(monkeypatch):
+    import httpx2
+    import openai
+
+    import scripts.local_run as local_run_module
+
+    _patch_run_basics(monkeypatch, local_run_module, n_candidates=4, max_parallel=2)
+    monkeypatch.setattr("openai.OpenAI", lambda *a, **k: object())
+    import threading
+
+    analyzed = []
+    both_started = threading.Barrier(2, timeout=5)  # S0 and S1 are both in flight before either 429s
+
+    def _fake(symbol, *args, **kwargs):
+        analyzed.append(symbol)
+        both_started.wait()
+        resp = httpx2.Response(429, request=httpx2.Request("POST", "https://openrouter.ai/x"))
+        raise openai.RateLimitError("Rate limit exceeded: free-models-per-day", response=resp, body=None)
+
+    monkeypatch.setattr(local_run_module, "_analyze_symbol", _fake)
+    alerts = []
+    monkeypatch.setattr(
+        local_run_module, "send_error_alert", lambda text, bot_token, chat_id, **k: alerts.append(text)
+    )
+    local_run_module.run(None, True)
+    assert sorted(analyzed) == ["S0/USDT:USDT", "S1/USDT:USDT"]
+    assert len(alerts) == 1
+
+
+def test_each_candidate_log_is_printed_as_one_block(monkeypatch):
+    # Interleaved lines from parallel workers would make agent_run.log
+    # unreadable; each candidate's output is buffered and printed at once.
+    import time
+
+    import scripts.local_run as local_run_module
+
+    _patch_run_basics(monkeypatch, local_run_module, n_candidates=3, max_parallel=3)
+    monkeypatch.setattr("openai.OpenAI", lambda *a, **k: object())
+
+    def _fake(symbol, *args, out, **kwargs):
+        out(f"{symbol} line 1")
+        time.sleep(0.03)
+        out(f"{symbol} line 2")
+
+    monkeypatch.setattr(local_run_module, "_analyze_symbol", _fake)
+    printed = []
+    monkeypatch.setattr("builtins.print", lambda *a, **k: printed.append(" ".join(str(x) for x in a)))
+    local_run_module.run(None, True)
+    for i in range(3):
+        sym = f"S{i}/USDT:USDT"
+        assert any(f"===== {sym}" in p and f"{sym} line 1" in p and f"{sym} line 2" in p for p in printed)
+
+
+def test_openrouter_client_gets_timeout_and_retries_from_config(monkeypatch):
+    import scripts.local_run as local_run_module
+
+    cfg = _patch_run_basics(monkeypatch, local_run_module, n_candidates=1, max_parallel=1)
+    captured = {}
+    monkeypatch.setattr("openai.OpenAI", lambda *a, **k: captured.update(k) or object())
+    monkeypatch.setattr(local_run_module, "_analyze_symbol", lambda *a, **k: None)
+    local_run_module.run(None, True)
+    assert captured["timeout"] == cfg.agent.request_timeout_seconds
+    assert captured["max_retries"] == cfg.agent.max_retries
+
+
+def test_stop_event_ends_analysis_before_the_next_llm_call():
+    # A 429 elsewhere sets the stop event: an in-flight candidate must not
+    # spend another request (each would 429 too).
+    import threading
+
+    from scripts.local_run import _analyze_symbol
+
+    class _ClientThatMustNotBeCalled:
+        class chat:
+            class completions:
+                @staticmethod
+                def create(**kwargs):
+                    raise AssertionError("LLM must not be called after stop")
+
+    stop = threading.Event()
+    stop.set()
+    lines = []
+    cfg = load_config("config/config.yaml")
+    _analyze_symbol("S0/USDT:USDT", True, cfg, _ClientThatMustNotBeCalled, {}, "http://x", "t",
+                    out=lines.append, stop=stop)
+    assert any("dừng" in line for line in lines)
+
+
+
+def test_transient_429_skips_only_that_candidate(monkeypatch):
+    # On a paid model a 429 is usually a per-minute/upstream limit, not a
+    # daily cap: it must not cancel the other candidates or alert as one.
+    import httpx2
+    import openai
+
+    import scripts.local_run as local_run_module
+
+    _patch_run_basics(monkeypatch, local_run_module, n_candidates=3, max_parallel=1)
+    monkeypatch.setattr("openai.OpenAI", lambda *a, **k: object())
+    analyzed = []
+
+    def _fake(symbol, *args, **kwargs):
+        analyzed.append(symbol)
+        if symbol == "S0/USDT:USDT":
+            resp = httpx2.Response(429, request=httpx2.Request("POST", "https://openrouter.ai/x"))
+            raise openai.RateLimitError("Provider returned error: rate limited upstream", response=resp, body=None)
+
+    monkeypatch.setattr(local_run_module, "_analyze_symbol", _fake)
+    alerts = []
+    monkeypatch.setattr(
+        local_run_module, "send_error_alert", lambda text, bot_token, chat_id, **k: alerts.append(text)
+    )
+    local_run_module.run(None, True)
+    assert analyzed == ["S0/USDT:USDT", "S1/USDT:USDT", "S2/USDT:USDT"]
+    assert alerts == []
+
+
+def test_is_daily_rate_limit_recognizes_openrouter_daily_cap():
+    from scripts.local_run import _is_daily_rate_limit
+
+    assert _is_daily_rate_limit(Exception("Error code: 429 - Rate limit exceeded: free-models-per-day. Add 10 credits"))
+    assert not _is_daily_rate_limit(Exception("Error code: 429 - Provider returned error: rate limited upstream"))

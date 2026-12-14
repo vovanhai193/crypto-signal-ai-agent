@@ -1,0 +1,174 @@
+"""Which model produced each decision — prerequisite for comparing models.
+The value is stamped by scripts/local_run.py from the API response (the
+model that actually answered, fallback included), never by the LLM."""
+
+import json
+import sqlite3
+
+import pytest
+from fastapi.testclient import TestClient
+
+from service.app import app, get_atr_fetcher, get_price_fetcher, get_store
+from service.store import SignalStore
+from shared.schemas import ShadowSetupPayload, SignalPayload
+
+AUTH = {"Authorization": "Bearer test-token"}
+GOOD = dict(
+    symbol="BTC/USDT:USDT", direction="LONG", entry=50000.0, stop_loss=49000.0,
+    take_profits=[51500.0], rr=1.5, confidence=0.7, reasons=["test"],
+    method="trend-pullback", htf="4h", ltf="1h", candle_ts=1_700_000_000,
+    model="deepseek/deepseek-v4-flash",
+)
+
+
+@pytest.fixture
+def store(tmp_path):
+    return SignalStore(f"sqlite:///{tmp_path}/test.db")
+
+
+@pytest.fixture
+def client(store, monkeypatch):
+    import respx, httpx
+    monkeypatch.setenv("SIGNAL_API_TOKEN", "test-token")
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "tg-token")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "chat1")
+    app.dependency_overrides[get_store] = lambda: store
+    app.dependency_overrides[get_price_fetcher] = lambda: (lambda symbol: 50000.0)
+    app.dependency_overrides[get_atr_fetcher] = lambda: (lambda symbol: 1000.0)
+    with respx.mock:
+        respx.post(url__regex=r"https://api\.telegram\.org/.*").mock(
+            return_value=httpx.Response(200, json={"ok": True})
+        )
+        with TestClient(app) as c:
+            yield c
+    app.dependency_overrides.clear()
+
+
+def test_model_is_optional_on_every_payload():
+    payload = {k: v for k, v in GOOD.items() if k != "model"}
+    assert SignalPayload(**payload).model is None
+
+
+def test_accepted_signal_and_its_agent_run_store_the_model(client, store):
+    assert client.post("/signals", json=GOOD, headers=AUTH).status_code == 201
+    [signal] = store.list_all()
+    assert signal.model == "deepseek/deepseek-v4-flash"
+    [run] = store.list_agent_runs()
+    assert run.model == "deepseek/deepseek-v4-flash"
+    assert client.get("/signals", headers=AUTH).json()[0]["model"] == "deepseek/deepseek-v4-flash"
+    assert client.get("/agent-runs", headers=AUTH).json()[0]["model"] == "deepseek/deepseek-v4-flash"
+
+
+def test_rejected_signal_shadow_and_run_keep_the_model(client, store):
+    client.post("/signals", json={**GOOD, "take_profits": [50500.0], "rr": 0.5}, headers=AUTH)
+    [shadow] = store.list_all_shadows()
+    assert shadow.model == "deepseek/deepseek-v4-flash"
+    [run] = store.list_agent_runs()
+    assert run.outcome == "REJECTED" and run.model == "deepseek/deepseek-v4-flash"
+
+
+def test_no_setup_run_stores_the_model(client, store):
+    client.post("/agent-runs", json={"symbol": "X/USDT:USDT", "method": "m", "summary": "s",
+                                     "model": "anthropic/claude-haiku-5.5"}, headers=AUTH)
+    [run] = store.list_agent_runs()
+    assert run.model == "anthropic/claude-haiku-5.5"
+
+
+def test_stats_break_down_by_model(store):
+    from datetime import datetime, timezone
+
+    from service.stats import compute_stats
+
+    a = store.save(SignalPayload(**GOOD))
+    b = store.save(SignalPayload(**{**GOOD, "candle_ts": 1, "model": "anthropic/claude-haiku-5.5"}))
+    store.close_signal(a.id, "CLOSED_WIN", 1.5, datetime(2026, 1, 2, tzinfo=timezone.utc))
+    store.close_signal(b.id, "CLOSED_LOSS", -1.0, datetime(2026, 1, 2, tzinfo=timezone.utc))
+    stats = compute_stats(store.list_all())
+    assert stats["by_model"]["deepseek/deepseek-v4-flash"]["wins"] == 1
+    assert stats["by_model"]["anthropic/claude-haiku-5.5"]["losses"] == 1
+
+
+def test_existing_tables_get_the_model_column_added(tmp_path):
+    # VPS already has signals/agent_runs/shadow_signals without `model`:
+    # create_all never adds columns, so opening it must ALTER all three.
+    db = tmp_path / "old.db"
+    SignalStore(f"sqlite:///{db}")  # create current schema
+    conn = sqlite3.connect(db)
+    for table in ("signals", "agent_runs", "shadow_signals"):
+        conn.execute(f"ALTER TABLE {table} DROP COLUMN model")
+    conn.commit()
+    conn.close()
+
+    store = SignalStore(f"sqlite:///{db}")
+    conn = sqlite3.connect(db)
+    for table in ("signals", "agent_runs", "shadow_signals"):
+        cols = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
+        assert "model" in cols, table
+    store.record_agent_run("X", "m", "NO_SETUP", model="z")
+
+
+# --- agent side --------------------------------------------------------------
+
+def test_stamp_model_overrides_whatever_the_llm_sent():
+    from scripts.local_run import _stamp_model
+
+    stamped = json.loads(_stamp_model('{"symbol": "X", "model": "llm-made-this-up"}', "real/model"))
+    assert stamped == {"symbol": "X", "model": "real/model"}
+    # Malformed JSON passes through untouched so _call_tool reports it.
+    assert _stamp_model("{not json", "real/model") == "{not json"
+
+
+def test_completion_request_lists_fallback_models(monkeypatch):
+    from scripts.local_run import _completion_kwargs
+    from shared.config import load_config
+
+    cfg = load_config("config/config.yaml")
+    cfg.agent.model = "deepseek/deepseek-v4-flash"
+    cfg.agent.fallback_models = ["anthropic/claude-haiku-5.5"]
+    kwargs = _completion_kwargs(cfg)
+    assert kwargs["model"] == "deepseek/deepseek-v4-flash"
+    assert kwargs["extra_body"] == {"models": ["deepseek/deepseek-v4-flash", "anthropic/claude-haiku-5.5"]}
+
+    cfg.agent.fallback_models = []
+    assert "extra_body" not in _completion_kwargs(cfg)
+
+
+def test_tool_schemas_do_not_let_the_llm_set_model():
+    from scripts.agent_tools import TOOL_SCHEMAS
+
+    for tool in TOOL_SCHEMAS:
+        assert "model" not in tool["function"]["parameters"]["properties"]
+
+
+def test_analyze_symbol_stamps_the_answering_model_on_shadow_and_no_setup(monkeypatch):
+    # End to end through the loop: OpenRouter answered with a fallback model;
+    # the shadow payload and the NO_SETUP report both carry THAT model, not
+    # cfg.agent.model, and not whatever the LLM wrote into the arguments.
+    from types import SimpleNamespace
+
+    import scripts.local_run as lr
+    from shared.config import load_config
+
+    cfg = load_config("config/config.yaml")
+    call = SimpleNamespace(
+        id="c1",
+        function=SimpleNamespace(name="record_shadow_setup", arguments=json.dumps({"symbol": "X", "model": "fake"})),
+        model_dump=lambda: {"id": "c1", "type": "function",
+                            "function": {"name": "record_shadow_setup", "arguments": "{}"}},
+    )
+    turns = iter([
+        SimpleNamespace(model="anthropic/claude-haiku-5.5", usage=None,
+                        choices=[SimpleNamespace(message=SimpleNamespace(content=None, tool_calls=[call]))]),
+        SimpleNamespace(model="anthropic/claude-haiku-5.5", usage=None,
+                        choices=[SimpleNamespace(message=SimpleNamespace(content="không có setup", tool_calls=None))]),
+    ])
+    client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=lambda **k: next(turns))))
+    shadow_args = []
+    no_setup = []
+    monkeypatch.setattr(lr, "log_no_setup_tool", lambda *a, **k: no_setup.append(k.get("model")) or {})
+    tool_fns = {"record_shadow_setup": lambda **kw: shadow_args.append(kw) or {"status_code": 201, "body": {}}}
+
+    lr._analyze_symbol("X", False, cfg, client, tool_fns, "http://x", "t", out=lambda *_: None)
+
+    assert shadow_args == [{"symbol": "X", "model": "anthropic/claude-haiku-5.5"}]
+    assert no_setup == ["anthropic/claude-haiku-5.5"]

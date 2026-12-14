@@ -44,6 +44,9 @@ class SignalRecord(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
     outcome_rr: Mapped[float | None] = mapped_column(Float, nullable=True, default=None)
+    # OpenRouter model that actually answered (fallback included) — stamped
+    # by scripts/local_run.py from the API response, never by the LLM.
+    model: Mapped[str | None] = mapped_column(String, nullable=True, default=None)
     # Whether send_telegram_message actually succeeded — previously computed
     # in service/app.py and returned to the caller as `notified`, but never
     # persisted, so a failed notification left no trace to audit later.
@@ -72,6 +75,9 @@ class AgentRunRecord(Base):
     signal_id: Mapped[int | None] = mapped_column(Integer, nullable=True, default=None)
     errors: Mapped[list | None] = mapped_column(JSON, nullable=True, default=None)
     summary: Mapped[str | None] = mapped_column(String, nullable=True, default=None)
+    # OpenRouter model that actually answered (fallback included) — stamped
+    # by scripts/local_run.py from the API response, never by the LLM.
+    model: Mapped[str | None] = mapped_column(String, nullable=True, default=None)
     ran_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
 
 
@@ -105,3 +111,6 @@ class ShadowSignalRecord(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
     outcome_rr: Mapped[float | None] = mapped_column(Float, nullable=True, default=None)
+    # OpenRouter model that actually answered (fallback included) — stamped
+    # by scripts/local_run.py from the API response, never by the LLM.
+    model: Mapped[str | None] = mapped_column(String, nullable=True, default=None)

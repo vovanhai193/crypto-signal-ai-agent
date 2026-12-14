@@ -22,7 +22,7 @@ timeframes:                    # ===== cặp khung giờ theo dõi =====
 
 method:                        # ===== phương pháp trade =====
   active: trend-pullback       # trỏ tới .claude/skills/<tên>/SKILL.md
-  max_candidates_per_run: 5    # trần chi phí: phân tích sâu tối đa N coin mỗi run
+  max_candidates_per_run: 10   # trần chi phí: phân tích sâu tối đa N coin mỗi run (~$0.002–0.005/coin)
 
 screener:                      # bộ lọc thô — quyết định một run có tốn tiền hay không
   require_htf_trend: true
@@ -54,6 +54,10 @@ agent:
   per_session_budget_usd: 0.40 # hard cap MỖI SESSION (deployment budget), không phải cap tháng
   schedule_timezone: Asia/Ho_Chi_Minh
   schedule_offset_minutes: 2   # chạy sau nhịp đóng nến (lịch vẫn có thể jitter tới 9 phút)
+  max_parallel: 5              # số candidate phân tích cùng lúc (thread) — 1 = tuần tự
+  request_timeout_seconds: 300 # timeout mỗi request OpenRouter (model suy luận dài có thể mất vài phút)
+  fallback_models: [anthropic/claude-haiku-5.5]  # OpenRouter tự chuyển sang khi model chính lỗi/429/timeout; model thực trả lời được lưu vào DB
+  max_retries: 2               # số lần retry mỗi request (SDK tự backoff cho timeout/5xx/429) — flock chặn lượt chồng nếu lâu
 
 service:
   base_url: http://localhost:8000   # service chạy chung máy với agent (xem deploy/README.md) — đổi khi có domain + TLS riêng

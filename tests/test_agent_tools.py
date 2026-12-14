@@ -34,7 +34,9 @@ def _rows(n, start_ms=0, step_ms=3_600_000):
 def test_tool_schemas_emit_signal_matches_signal_payload_fields():
     emit_schema = next(t for t in TOOL_SCHEMAS if t["function"]["name"] == "emit_signal")
     schema_fields = set(emit_schema["function"]["parameters"]["properties"])
-    payload_fields = set(SignalPayload.model_fields)
+    # `model` is stamped by scripts/local_run.py from the API response, so it
+    # is deliberately NOT something the LLM can fill in.
+    payload_fields = set(SignalPayload.model_fields) - {"model"}
     assert schema_fields == payload_fields
 
 

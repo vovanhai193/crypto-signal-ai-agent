@@ -19,12 +19,12 @@ from service.stats import compute_shadow_stats
 _SIGNALS_HEADER = [
     "id", "created_at", "symbol", "direction", "entry", "stop_loss", "take_profits",
     "rr", "confidence", "method", "status", "closed_at",
-    "outcome_rr", "suggested_volume", "suggested_volume_usdt",
+    "outcome_rr", "suggested_volume", "suggested_volume_usdt", "model",
 ]
 
 _SHADOW_HEADER = [
     "id", "created_at", "symbol", "direction", "skip_reason", "errors", "entry", "stop_loss",
-    "take_profits", "rr", "confidence", "method", "status", "closed_at", "outcome_rr",
+    "take_profits", "rr", "confidence", "method", "status", "closed_at", "outcome_rr", "model",
 ]
 
 # Scalar fields of compute_stats() shown per group on the Shadow Summary tab.
@@ -140,6 +140,7 @@ def sync_to_sheet(
             r.outcome_rr,
             suggested_volume(r.entry, r.stop_loss, risk_per_trade_usd),
             suggested_notional_usdt(r.entry, r.stop_loss, risk_per_trade_usd),
+            getattr(r, "model", None) or "",
         ]
         for r in display_records
     ]
@@ -180,6 +181,7 @@ def sync_shadow_to_sheet(spreadsheet_id: str, shadows: list, client=None, max_ro
             r.id, _format_ts(r.created_at), r.symbol, r.direction, r.skip_reason,
             ", ".join(r.errors or []), r.entry, r.stop_loss, str(r.take_profits), r.rr,
             r.confidence, r.method, r.status, _format_ts(r.closed_at), r.outcome_rr,
+            getattr(r, "model", None) or "",
         ]
         for r in display
     ]

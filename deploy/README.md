@@ -62,7 +62,7 @@ sudo /tmp/provision.sh
 ```
 Lần này sẽ clone được, chạy tiếp các bước còn lại: cài `uv`, `uv sync`,
 tạo khung `.env`, `docker compose up -d --build`, cài cron (`tracker.py`
-mỗi 15 phút, `scripts.local_run` mỗi giờ phút `:02`), cài logrotate.
+mỗi 15 phút, `deploy/run_agent.sh` (agent, có `flock`) mỗi giờ phút `:02`), cài logrotate.
 
 ## 5. Điền secret thật
 

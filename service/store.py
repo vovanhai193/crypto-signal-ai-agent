@@ -34,18 +34,21 @@ class SignalStore:
         # table that already exists — opening an existing signals.db from
         # before closed_at/outcome_rr were added (a real VPS deploy, or any
         # Docker volume that outlives a redeploy) would otherwise crash every
-        # read with "no such column". A poor-man's migration, proportionate
-        # to a single-table SQLite project with no Alembic.
+        # read with "no such column". A poor-man's migration (every table: signals,
+        # agent_runs, shadow_signals), proportionate to a SQLite project with
+        # no Alembic. Only nullable/defaulted columns can be added this way.
         with self._engine.begin() as conn:
-            existing = {
-                row[1] for row in conn.exec_driver_sql("PRAGMA table_info(signals)").fetchall()
-            }
-            for column in SignalRecord.__table__.columns:
-                if column.name not in existing:
-                    col_type = column.type.compile(conn.dialect)
-                    conn.exec_driver_sql(
-                        f"ALTER TABLE signals ADD COLUMN {column.name} {col_type}"
-                    )
+            for table in Base.metadata.sorted_tables:
+                existing = {
+                    row[1]
+                    for row in conn.exec_driver_sql(f"PRAGMA table_info({table.name})").fetchall()
+                }
+                for column in table.columns:
+                    if column.name not in existing:
+                        col_type = column.type.compile(conn.dialect)
+                        conn.exec_driver_sql(
+                            f"ALTER TABLE {table.name} ADD COLUMN {column.name} {col_type}"
+                        )
 
     def save(self, payload: SignalPayload) -> SignalRecord:
         record = SignalRecord(
@@ -61,6 +64,7 @@ class SignalStore:
             htf=payload.htf,
             ltf=payload.ltf,
             candle_ts=payload.candle_ts,
+            model=payload.model,
         )
         with Session(self._engine) as session:
             session.add(record)
@@ -146,10 +150,11 @@ class SignalStore:
         signal_id: int | None = None,
         errors: list | None = None,
         summary: str | None = None,
+        model: str | None = None,
     ) -> AgentRunRecord:
         record = AgentRunRecord(
             symbol=symbol, method=method, outcome=outcome,
-            signal_id=signal_id, errors=errors, summary=summary,
+            signal_id=signal_id, errors=errors, summary=summary, model=model,
         )
         with Session(self._engine) as session:
             session.add(record)
@@ -203,6 +208,7 @@ class SignalStore:
             candle_ts=payload.candle_ts,
             skip_reason=payload.skip_reason.value,
             errors=errors,
+            model=payload.model,
         )
         with Session(self._engine) as session:
             session.add(record)

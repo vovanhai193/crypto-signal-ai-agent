@@ -50,8 +50,11 @@ trần/chặn trùng/`GET /stats` mặc định — agent **không** đọc đư
 `GET /stats?source=shadow` (có `by_skip_reason`) để biết quy tắc nào trong SKILL.md đang quá
 chặt hay đang đúng. Mỗi (symbol, direction) chỉ có 1 shadow ACTIVE.
 
-Lỗi 1 candidate (timeout/5xx) được cô lập, sang candidate kế. Riêng `openai.RateLimitError` (429)
-thì alert + dừng hẳn lượt, vì đó là trần theo ngày.
+Các candidate được phân tích **song song** (`agent.max_parallel` thread, mỗi thread 1 instance ccxt
+riêng; log từng candidate in thành 1 khối khi xong). Mỗi request OpenRouter có timeout
+`agent.request_timeout_seconds` + `agent.max_retries`. Lỗi 1 candidate (timeout/5xx) được cô lập. Riêng `openai.RateLimitError` (429)
+thì đặt cờ dừng: candidate chưa bắt đầu bị bỏ, candidate đang chạy dừng trước lượt gọi LLM kế,
+alert đúng 1 lần — vì đó là trần theo ngày.
 
 ## Setup
 
@@ -64,7 +67,8 @@ docker compose -f service/docker-compose.yml up -d --build
 Deploy lên EC2 (service + agent loop chạy chung 1 máy, qua `localhost`): `deploy/provision.sh` +
 `deploy/README.md`. Script cài 2 cron trong `/etc/cron.d/crypto-futures-signal`:
 - tracker mỗi 15' (`*/15`), exec vào container
-- agent `uv run python -m scripts.local_run` mỗi giờ phút `:02` (khớp preset `swing`, LTF 1h) —
+- agent `deploy/run_agent.sh` (bọc `uv run python -m scripts.local_run` bằng `flock` — lượt trước
+  chưa xong thì lượt sau tự bỏ qua) mỗi giờ phút `:02` (khớp preset `swing`, LTF 1h) —
   **cố định**, đổi `timeframes.active` thì phải sửa tay dòng cron này.
 
 `service.base_url` trong `config/config.yaml` trỏ `http://localhost:8000` theo đúng kiến trúc này —
@@ -137,7 +141,8 @@ và `scripts/local_run.py`.
 | Phương pháp trade | `method.active` → trỏ tới `.claude/skills/<tên>/SKILL.md` |
 | Tỷ lệ RR và guardrail | `risk` — `min_rr`, `max_rr`, `max_price_drift_atr` (ngưỡng lệch chính, theo ATR LTF do service tự tính), `max_price_drift_pct` (trần cứng %) |
 | Độ chặt của bộ lọc / chi phí | `screener`, `method.max_candidates_per_run` |
-| Model/provider của agent | `agent.model` — chuỗi OpenRouter tự do (`vendor/model[:free]`, xem openrouter.ai/models); đổi provider (kể cả sang/từ Claude) chỉ cần đổi dòng này, không đổi code |
+| Song song / timeout của agent | `agent.max_parallel`, `agent.request_timeout_seconds`, `agent.max_retries` |
+| Model/provider của agent | `agent.model` — chuỗi OpenRouter tự do (`vendor/model[:free]`, xem openrouter.ai/models); đổi provider (kể cả sang/từ Claude) chỉ cần đổi dòng này, không đổi code. `agent.fallback_models`: OpenRouter tự chuyển sang khi model chính lỗi/429/timeout. Model **thực sự trả lời** (lấy từ response, không phải do LLM khai) được lưu ở cột `model` của `signals`/`shadow_signals`/`agent_runs`; `GET /stats` có `by_model` |
 | Độ mịn khi tracker xét chạm SL/TP | `signals.tracker_timeframe` (mặc định `15m`) — nến càng to càng dễ gặp 1 nến chạm cả SL lẫn TP (tính là thua) |
 | Trần số dòng hiển thị trên Google Sheet | `sheets.max_rows` (mặc định 500) — DB vẫn giữ full lịch sử, chỉ Sheet bị cắt để tránh phình vô hạn |
 

@@ -29,6 +29,8 @@ class SignalPayload(BaseModel):
     htf: str
     ltf: str
     candle_ts: int
+    # Stamped by scripts/local_run.py (not a tool-schema field the LLM fills).
+    model: str | None = None
 
     @field_validator("take_profits")
     @classmethod
@@ -53,6 +55,7 @@ class AgentRunPayload(BaseModel):
     symbol: str
     method: str
     summary: str
+    model: str | None = None
 
 
 class SkipReason(str, Enum):
@@ -84,6 +87,7 @@ class ShadowSetupPayload(BaseModel):
     ltf: str
     candle_ts: int
     skip_reason: SkipReason
+    model: str | None = None
 
     _non_empty_tps = field_validator("take_profits")(SignalPayload.take_profits_non_empty.__func__)
     _non_empty_reasons = field_validator("reasons")(SignalPayload.reasons_non_empty.__func__)

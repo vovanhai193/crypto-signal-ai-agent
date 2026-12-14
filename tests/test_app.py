@@ -424,3 +424,42 @@ def test_drift_is_judged_against_server_side_atr(client):
     response = client.post("/signals", json=GOOD, headers=AUTH)
     assert response.status_code == 422
     assert "price_drift_exceeded" in response.json()["errors"]
+
+
+def test_concurrent_signals_cannot_exceed_max_active_total(client, monkeypatch, tmp_path):
+    # The agent now emits from parallel threads: count-then-save must be
+    # atomic, or two requests that both read "one slot left" both get in.
+    import threading
+    import time
+
+    import service.app as app_module
+
+    monkeypatch.setattr(app_module.cfg.signals, "max_active_total", 1)
+    store = SignalStore(f"sqlite:///{tmp_path}/race.db")
+    real_list = store.list_open_info
+
+    def slow_list():
+        result = real_list()
+        time.sleep(0.2)  # widen the count -> save window
+        return result
+
+    store.list_open_info = slow_list
+    app.dependency_overrides[get_store] = lambda: store
+
+    results = []
+
+    def post(symbol):
+        results.append(client.post("/signals", json={**GOOD, "symbol": symbol}, headers=AUTH).status_code)
+
+    with respx.mock:
+        respx.post(url__regex=r"https://api\.telegram\.org/.*").mock(
+            return_value=httpx.Response(200, json={"ok": True})
+        )
+        threads = [threading.Thread(target=post, args=(s,)) for s in ("A/USDT:USDT", "B/USDT:USDT")]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+
+    assert sorted(results) == [201, 422]
+    assert len(store.list_open()) == 1

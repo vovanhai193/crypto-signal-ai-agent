@@ -11,6 +11,7 @@ sees a validation error for the body shape, let alone the store.
 from __future__ import annotations
 
 import os
+import threading
 from typing import Callable, Literal
 
 import httpx
@@ -28,6 +29,13 @@ from shared.schemas import AgentRunPayload, ShadowSetupPayload, SignalPayload, S
 
 cfg = load_config()
 app = FastAPI()
+
+# Count-then-save must be atomic: the agent emits from parallel threads, and
+# uvicorn runs these sync endpoints in a threadpool — two requests that both
+# read "one slot left" before either saves would break max_active_total /
+# dedupe. One uvicorn process (service/Dockerfile), so a process lock is
+# enough. Network calls (Binance, Telegram) stay outside it.
+_SIGNAL_WRITE_LOCK = threading.Lock()
 
 
 @app.exception_handler(Exception)
@@ -167,43 +175,48 @@ def create_signal(
             status_code=503, content={"accepted": False, "errors": ["live_atr_unavailable"]}
         )
 
-    result = validate_signal(
-        payload, cfg.risk, cfg.signals, live_price, store.list_open_info(), ltf_atr=ltf_atr,
-    )
-
-    if not result.accepted:
-        try:
-            store.record_agent_run(payload.symbol, payload.method, "REJECTED", errors=result.errors)
-        except Exception:
-            logger.exception("record_agent_run (REJECTED) thất bại cho symbol={}", payload.symbol)
-        try:
-            shadow = ShadowSetupPayload.from_signal(payload, SkipReason.REJECTED_BY_SERVICE)
-            if "price_drift_exceeded" in result.errors:
-                # The agent's entry was unreachable when sent — score the
-                # honest counterfactual (entered at market, now) instead. If
-                # live price is already past SL/TP, geometry fails and no
-                # shadow is kept.
-                shadow = shadow.model_copy(update={"entry": live_price})
-            _record_shadow(store, shadow, errors=result.errors)
-        except Exception:
-            logger.exception("record shadow (REJECTED) thất bại cho symbol={}", payload.symbol)
-        return JSONResponse(
-            status_code=422, content={"accepted": False, "errors": result.errors}
+    with _SIGNAL_WRITE_LOCK:
+        result = validate_signal(
+            payload, cfg.risk, cfg.signals, live_price, store.list_open_info(), ltf_atr=ltf_atr,
         )
 
-    try:
-        record = store.save(payload)
-    except Exception:
-        # Concurrent identical POSTs can both miss find_by_candle above; the
-        # unique constraint on (symbol, direction, candle_ts) is what actually
-        # prevents a double-fire under a race, not this check-then-insert.
-        existing = store.find_by_candle(payload.symbol, payload.direction, payload.candle_ts)
-        if existing is not None:
-            return JSONResponse(status_code=200, content={"duplicate": True, "id": existing.id})
-        raise
+        if not result.accepted:
+            try:
+                store.record_agent_run(
+                    payload.symbol, payload.method, "REJECTED", errors=result.errors, model=payload.model,
+                )
+            except Exception:
+                logger.exception("record_agent_run (REJECTED) thất bại cho symbol={}", payload.symbol)
+            try:
+                shadow = ShadowSetupPayload.from_signal(payload, SkipReason.REJECTED_BY_SERVICE)
+                if "price_drift_exceeded" in result.errors:
+                    # The agent's entry was unreachable when sent — score the
+                    # honest counterfactual (entered at market, now) instead. If
+                    # live price is already past SL/TP, geometry fails and no
+                    # shadow is kept.
+                    shadow = shadow.model_copy(update={"entry": live_price})
+                _record_shadow(store, shadow, errors=result.errors)
+            except Exception:
+                logger.exception("record shadow (REJECTED) thất bại cho symbol={}", payload.symbol)
+            return JSONResponse(
+                status_code=422, content={"accepted": False, "errors": result.errors}
+            )
+
+        try:
+            record = store.save(payload)
+        except Exception:
+            # Concurrent identical POSTs can both miss find_by_candle above; the
+            # unique constraint on (symbol, direction, candle_ts) is what actually
+            # prevents a double-fire under a race, not this check-then-insert.
+            existing = store.find_by_candle(payload.symbol, payload.direction, payload.candle_ts)
+            if existing is not None:
+                return JSONResponse(status_code=200, content={"duplicate": True, "id": existing.id})
+            raise
 
     try:
-        store.record_agent_run(payload.symbol, payload.method, "ACCEPTED", signal_id=record.id)
+        store.record_agent_run(
+            payload.symbol, payload.method, "ACCEPTED", signal_id=record.id, model=payload.model,
+        )
     except Exception:
         logger.exception("record_agent_run (ACCEPTED) thất bại cho signal id={}", record.id)
 
@@ -239,13 +252,16 @@ def create_signal(
 
 @app.post("/agent-runs", status_code=201, dependencies=[Depends(require_api_token)])
 def create_agent_run(payload: AgentRunPayload, store: SignalStore = Depends(get_store)):
-    record = store.record_agent_run(payload.symbol, payload.method, "NO_SETUP", summary=payload.summary)
+    record = store.record_agent_run(
+        payload.symbol, payload.method, "NO_SETUP", summary=payload.summary, model=payload.model,
+    )
     return {"id": record.id}
 
 
 @app.post("/shadow-setups", status_code=201, dependencies=[Depends(require_api_token)])
 def create_shadow_setup(payload: ShadowSetupPayload, store: SignalStore = Depends(get_store)):
-    status_code, body = _record_shadow(store, payload)
+    with _SIGNAL_WRITE_LOCK:
+        status_code, body = _record_shadow(store, payload)
     return JSONResponse(status_code=status_code, content=body)
 
 
@@ -268,6 +284,7 @@ def list_signals(store: SignalStore = Depends(get_store)):
             "candle_ts": r.candle_ts,
             "status": r.status,
             "created_at": r.created_at.isoformat(),
+            "model": r.model,
             "suggested_volume": suggested_volume(r.entry, r.stop_loss, cfg.risk.risk_per_trade_usd),
             "suggested_volume_usdt": suggested_notional_usdt(
                 r.entry, r.stop_loss, cfg.risk.risk_per_trade_usd
@@ -294,6 +311,7 @@ def list_agent_runs(
             "errors": r.errors,
             "summary": r.summary,
             "ran_at": r.ran_at.isoformat(),
+            "model": r.model,
         }
         for r in store.list_agent_runs(symbol=symbol, method=method, limit=limit)
     ]

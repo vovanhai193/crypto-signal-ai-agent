@@ -200,3 +200,15 @@ def test_non_positive_max_candidates_per_run_rejected():
 def test_tracker_timeframe_is_15m_in_real_config():
     cfg = load_config("config/config.yaml")
     assert cfg.signals.tracker_timeframe == "15m"
+
+
+
+def test_agent_concurrency_and_timeout_fields_have_safe_defaults(tmp_path):
+    # Older config.yaml files without these keys keep the old behavior:
+    # sequential, and an explicit (not the SDK's 600 s) request timeout.
+    from shared.config import AgentConfig
+
+    agent = AgentConfig(model="m", per_session_budget_usd=0.4, schedule_timezone="UTC",
+                        schedule_offset_minutes=2)
+    assert agent.max_parallel == 1
+    assert agent.request_timeout_seconds > 0 and agent.max_retries >= 0
