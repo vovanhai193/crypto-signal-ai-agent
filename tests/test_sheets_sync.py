@@ -282,7 +282,7 @@ def test_shadow_summary_has_one_row_per_group_with_win_rate_and_expectancy():
     by_group = {(r[0], r[1]): dict(zip(header, r)) for r in rows[1:]}
     assert by_group[("all", "")]["total_signals"] == 3
     assert by_group[("skip_reason", "rr_below_min")]["win_rate"] == 0.5
-    assert by_group[("skip_reason", "rr_below_min")]["expectancy_rr"] == 0.5 * 0.8 + 0.5 * -1.0
+    assert by_group[("skip_reason", "rr_below_min")]["expectancy_rr"] == round(0.5 * 0.8 + 0.5 * -1.0, 2)
     assert by_group[("service_error", "price_drift_exceeded")]["wins"] == 1
     for row in rows:
         assert not any(isinstance(cell, (dict, list)) for cell in row), row
@@ -325,3 +325,34 @@ def test_excursions_are_rounded_into_the_sheet():
     client = _FakeClient()
     sync_to_sheet("sheet-123", [rec], compute_stats([rec]), risk_per_trade_usd=20.0, client=client)
     assert client.opened.worksheets["Signals"].updated_rows[1][-2:] == [1.23, 0.5]
+
+
+def test_rounding_helpers():
+    from service.sheets_sync import _round_price, _round_sig, _round_stat, _tp_text
+
+    assert _round_price(0.04805029698974325) == 0.0480503
+    assert _round_price(47473.0100001) == 47473.01 and _round_price(104523.4000002) == 104523.4
+    assert _round_price(0.58706405) == 0.587064
+    assert _round_price(None) == ""
+    assert _tp_text([0.5611, 0.495300001]) == "0.5611, 0.4953"
+    assert _round_sig(28158.123, 4) == 28160 and _round_sig(0.040312, 4) == 0.04031
+    assert _round_stat("win_rate", 1 / 3) == 0.333
+    assert _round_stat("expectancy_rr", 0.69234) == 0.69
+    assert _round_stat("total_signals", 7) == 7 and _round_stat("win_rate", None) is None
+
+
+def test_signal_row_numbers_are_rounded():
+    rec = _FakeRecord()
+    rec.entry, rec.stop_loss, rec.take_profits = 0.04734, 0.04805029698974325, [0.04591000001]
+    rec.rr, rec.confidence, rec.outcome_rr = 2.0132423769906405, 0.675, 3.0932203389830404
+    client = _FakeClient()
+    sync_to_sheet("s", [rec], compute_stats([rec]), risk_per_trade_usd=20.0, client=client)
+    header, row = client.opened.worksheets["Signals"].updated_rows[:2]
+    get = lambda k: row[header.index(k)]
+    assert get("stop_loss") == 0.0480503 and get("take_profits") == "0.04591"
+    assert get("rr") == 2.01 and get("outcome_rr") == 3.09 and get("confidence") == 0.68
+    assert get("suggested_volume") == 28160 and get("suggested_volume_usdt") == 1332.96
+    summary = dict(map(tuple, client.opened.worksheets["Summary"].updated_rows[1:]))
+    for key, value in summary.items():
+        if isinstance(value, float):
+            assert value == round(value, 3), (key, value)

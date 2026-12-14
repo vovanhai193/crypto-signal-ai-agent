@@ -10,6 +10,7 @@ full rewrite is simpler and more robust than tracking partial updates.
 from __future__ import annotations
 
 import json
+import math
 import os
 from datetime import datetime, timedelta, timezone
 
@@ -115,8 +116,41 @@ def _color_rows_by_status(ws, records: list, num_cols: int) -> None:
         ws.batch_format(formats)
 
 
+# Làm tròn chỉ để người đọc Sheet — DB giữ nguyên giá trị đầy đủ (tracker
+# chấm SL/TP trên số gốc). Giá dùng chữ số có nghĩa, không dùng số chữ số
+# thập phân cố định: giá coin chênh nhau tới hàng triệu lần (BTC ~1e5,
+# 1000PEPE ~1e-2), 7 chữ số có nghĩa giữ nguyên mọi giá sàn trả về (kể cả BTC
+# > 100k, bước giá 0.1) mà vẫn cắt phần đuôi float của SL (pullback ± 0.5×ATR).
+_PRICE_SIG = 7
+_VOLUME_SIG = 4  # khối lượng gợi ý chỉ để tham khảo
+
+
+def _round_sig(value: float, sig: int) -> float:
+    if not value:
+        return value
+    decimals = sig - 1 - math.floor(math.log10(abs(value)))
+    rounded = round(value, decimals)
+    return int(rounded) if decimals <= 0 else rounded
+
+
+def _round_price(value):
+    return "" if value is None else _round_sig(float(value), _PRICE_SIG)
+
+
+def _tp_text(take_profits) -> str:
+    return ", ".join(str(_round_price(tp)) for tp in (take_profits or []))
+
+
 def _round_r(value):
+    """R multiples, RR, confidence: 2 chữ số thập phân."""
     return "" if value is None else round(value, 2)
+
+
+def _round_stat(key: str, value):
+    """Chỉ số Summary: tỉ lệ 3 chữ số thập phân, còn lại (R) 2; số nguyên giữ nguyên."""
+    if not isinstance(value, float):
+        return value
+    return round(value, 3 if "rate" in key else 2)
 
 
 def sync_to_sheet(
@@ -139,12 +173,13 @@ def sync_to_sheet(
     signals_ws.clear()
     rows = [
         [
-            r.id, _format_ts(r.created_at), r.symbol, r.direction, r.entry, r.stop_loss,
-            str(r.take_profits), r.rr, r.confidence, r.method, r.status,
+            r.id, _format_ts(r.created_at), r.symbol, r.direction,
+            _round_price(r.entry), _round_price(r.stop_loss), _tp_text(r.take_profits),
+            _round_r(r.rr), _round_r(r.confidence), r.method, r.status,
             _format_ts(r.closed_at),
-            r.outcome_rr,
-            suggested_volume(r.entry, r.stop_loss, risk_per_trade_usd),
-            suggested_notional_usdt(r.entry, r.stop_loss, risk_per_trade_usd),
+            _round_r(r.outcome_rr),
+            _round_sig(suggested_volume(r.entry, r.stop_loss, risk_per_trade_usd), _VOLUME_SIG),
+            round(suggested_notional_usdt(r.entry, r.stop_loss, risk_per_trade_usd), 2),
             getattr(r, "model", None) or "",
             _round_r(getattr(r, "mfe_r", None)),
             _round_r(getattr(r, "mae_r", None)),
@@ -163,7 +198,7 @@ def sync_to_sheet(
     # which tracker.py's catch-all then silently freezes this tab forever
     # on) or writes garbage.
     summary_rows = [["Metric", "Value"]] + [
-        [key, value] for key, value in stats.items() if not isinstance(value, (dict, list))
+        [key, _round_stat(key, value)] for key, value in stats.items() if not isinstance(value, (dict, list))
     ]
     summary_ws.update(summary_rows)
     _style_header(summary_ws, 2)
@@ -186,8 +221,9 @@ def sync_shadow_to_sheet(spreadsheet_id: str, shadows: list, client=None, max_ro
     rows = [
         [
             r.id, _format_ts(r.created_at), r.symbol, r.direction, r.skip_reason,
-            ", ".join(r.errors or []), r.entry, r.stop_loss, str(r.take_profits), r.rr,
-            r.confidence, r.method, r.status, _format_ts(r.closed_at), r.outcome_rr,
+            ", ".join(r.errors or []), _round_price(r.entry), _round_price(r.stop_loss),
+            _tp_text(r.take_profits), _round_r(r.rr), _round_r(r.confidence), r.method,
+            r.status, _format_ts(r.closed_at), _round_r(r.outcome_rr),
             getattr(r, "model", None) or "",
             _round_r(getattr(r, "mfe_r", None)),
             _round_r(getattr(r, "mae_r", None)),
@@ -204,7 +240,7 @@ def sync_shadow_to_sheet(spreadsheet_id: str, shadows: list, client=None, max_ro
     groups += [("service_error", k, v) for k, v in stats["by_service_error"].items()]
     summary_header = ["group", "value"] + _SHADOW_SUMMARY_METRICS
     summary_rows = [summary_header] + [
-        [group, value] + [g[m] for m in _SHADOW_SUMMARY_METRICS] for group, value, g in groups
+        [group, value] + [_round_stat(m, g[m]) for m in _SHADOW_SUMMARY_METRICS] for group, value, g in groups
     ]
     summary_ws = _worksheet(sh, "Shadow Summary")
     summary_ws.clear()
