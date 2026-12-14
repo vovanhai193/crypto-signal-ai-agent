@@ -23,9 +23,8 @@ def test_system_prompt_includes_skill_content_and_timeframes():
 
 def test_system_prompt_maps_skill_md_tool_names_to_real_tools():
     # Final review, Important #4: SKILL.md's prose names toolkit functions
-    # (fetch_ohlcv, snapshot <symbol>) and web_search — none of which are
-    # the actual registered tool names (get_recent_candles,
-    # get_market_snapshot), and web_search doesn't exist at all in v1. A
+    # (fetch_ohlcv, snapshot <symbol>) — not the actual registered tool names
+    # (get_recent_candles, get_market_snapshot). A
     # model obeying SKILL.md literally would call a tool that isn't there
     # (Critical #2) unless the prompt bridges the names explicitly.
     cfg = load_config("config/config.yaml")
@@ -34,7 +33,6 @@ def test_system_prompt_maps_skill_md_tool_names_to_real_tools():
     assert "get_recent_candles" in prompt
     assert "get_setup_history" in prompt
     assert "get_agent_run_history" in prompt
-    assert "web_search" in prompt  # phải nói rõ KHÔNG có, không phải im lặng thiếu
 
 
 def test_call_tool_returns_error_for_unknown_tool_name_without_raising():

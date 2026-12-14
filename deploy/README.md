@@ -62,7 +62,7 @@ sudo /tmp/provision.sh
 ```
 Lần này sẽ clone được, chạy tiếp các bước còn lại: cài `uv`, `uv sync`,
 tạo khung `.env`, `docker compose up -d --build`, cài cron (`tracker.py`
-mỗi 5 phút, `scripts.local_run` mỗi giờ phút `:02`), cài logrotate.
+mỗi 15 phút, `scripts.local_run` mỗi giờ phút `:02`), cài logrotate.
 
 ## 5. Điền secret thật
 
@@ -98,7 +98,7 @@ curl -XPOST localhost:8000/signals \
   -H "Authorization: Bearer $SIGNAL_API_TOKEN" -H "Content-Type: application/json" \
   -d '{...}'                                        # xem docs/api.md để lấy payload mẫu
 
-tail -f /opt/crypto-futures-signal/tracker.log       # chờ tới mốc :00/:05/:10...
+tail -f /opt/crypto-futures-signal/tracker.log       # chờ tới mốc :00/:15/:30/:45
 tail -f /opt/crypto-futures-signal/agent_run.log     # chờ tới mốc :02 hàng giờ
 ```
 
@@ -109,8 +109,7 @@ tail -f /opt/crypto-futures-signal/agent_run.log     # chờ tới mốc :02 hà
 - **Đổi `timeframes.active`** trong `config.yaml`: dòng cron thứ 2 trong
   `/etc/cron.d/crypto-futures-signal` cố định theo `ltf=1h` (preset
   `swing` hiện tại) — đổi preset thì phải **sửa tay** dòng cron đó (chưa
-  có tự động render lại cron từ config, không như `scripts/setup_agent.py`
-  dự tính ban đầu cho Claude Managed Agents — hướng đó chưa từng được xây).
+  có tự động render lại cron từ config).
 - **Tắt tạm agent/tracker:** `sudo rm /etc/cron.d/crypto-futures-signal`
   (service vẫn chạy bình thường, chỉ dừng 2 cron job).
 - **Xem log đã xoay vòng:** `/etc/logrotate.d/crypto-futures-signal`, giữ

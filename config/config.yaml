@@ -1,19 +1,19 @@
 # Nguồn sự thật DUY NHẤT cho mọi tham số của hệ thống.
-# Dùng bởi: toolkit/ (trong sandbox agent), service/ (validate trên VPS),
-#           scripts/setup_agent.py (render manifest agent + cron + allowlist).
-# Secret KHÔNG nằm ở đây — xem .env (VPS) và vault (cloud).
+# Dùng bởi: toolkit/ (data + screener), service/ (validate, tracker, Sheet),
+#           scripts/local_run.py (agent loop qua OpenRouter).
+# Secret KHÔNG nằm ở đây — xem .env.
 
 universe:                      # ===== cặp trade =====
   mode: top_volume             # top_volume | static | hybrid
   limit: 30
   quote: USDT
   min_quote_volume_24h: 50_000_000
-  include: [BTC/USDT:USDT, ETH/USDT:USDT]   # luôn quét, kể cả ngoài top
+  include: [BTC/USDT:USDT, ETH/USDT:USDT, PUMP/USDT:USDT, HYPE/USDT:USDT, ENA/USDT:USDT]   # luôn quét, kể cả ngoài top
   exclude: []                               # blacklist, thắng mọi rule khác
   static: []                                # dùng khi mode = static
 
 timeframes:                    # ===== cặp khung giờ theo dõi =====
-  active: swing                # đổi 1 dòng là đổi cả playbook lẫn cron của deployment
+  active: swing                # đổi preset thì phải sửa tay cron agent trong /etc/cron.d (xem deploy/README.md)
   presets:
     swing:    { htf: 4h,  ltf: 1h,  htf_bars: 400, ltf_bars: 500 }
     intraday: { htf: 1h,  ltf: 15m, htf_bars: 500, ltf_bars: 600 }
@@ -45,16 +45,6 @@ signals:
   max_active_per_symbol: 2
   max_active_total: 20
   expire_after_bars: 24        # entry chưa khớp sau N nến → EXPIRED (24 bars × ltf 1h = 24h, khớp nhịp swing)
-
-news:                          # ===== web_search allowlist (chạy trên server Anthropic) =====
-  enabled: true
-  only_for_candidates: true    # chỉ search khi đã có setup tiềm năng → tiết kiệm
-  allowed_domains:
-    - coindesk.com
-    - cointelegraph.com
-    - theblock.co
-    - reuters.com
-    - binance.com
 
 agent:
   model: deepseek/deepseek-v4-flash  # chuỗi model OpenRouter (vendor/model[:free]) — xem openrouter.ai/models; đổi provider (kể cả Claude) chỉ cần đổi dòng này; trả phí, trừ vào credit OpenRouter, không còn trần free_model_daily_requests

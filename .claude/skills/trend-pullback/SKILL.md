@@ -30,7 +30,7 @@ print(df.to_json(orient='records'))
 
 Cả hai lần gọi đều rẻ và tất định; đổi lại, phương pháp tránh được việc vào lệnh khi giá đã
 chạy quá xa (xem phần dưới). Mọi chỗ cần nhiều hơn 2 lần gọi thị trường này (ví dụ xem thêm
-nến HTF để tìm swing TP2, kiểm tra tương quan BTC, hoặc đọc tin tức) đều được nói rõ là
+nến HTF để tìm swing TP2, hoặc kiểm tra tương quan BTC) đều được nói rõ là
 **tùy chọn**.
 
 ## Khi nào phương pháp này KHÔNG dùng được
@@ -45,9 +45,7 @@ nến HTF để tìm swing TP2, kiểm tra tương quan BTC, hoặc đọc tin t
 4. SL (theo đáy/đỉnh nhịp hồi) rơi ra ngoài khoảng cho phép, hoặc RR tính được nằm ngoài
    `[risk.min_rr, risk.max_rr]` của `config/config.yaml` dù đã thử bỏ TP2 không cần thiết
    (xem "Đặt SL"/"Đặt TP") — hệ thống sẽ từ chối, đừng gửi biết trước sẽ bị từ chối.
-5. Sắp hoặc đang có sự kiện tin tức lớn ảnh hưởng tới symbol (funding rate cực đoan là một
-   tín hiệu, `web_search` cho biết thêm) — chờ qua sự kiện rồi đánh giá lại.
-6. `confidence` tính ra dưới 0.5 (xem "Bắt buộc trong mỗi tín hiệu") — chờ setup khác thay
+5. `confidence` tính ra dưới 0.5 (xem "Bắt buộc trong mỗi tín hiệu") — chờ setup khác thay
    vì gửi một tín hiệu yếu.
 
 ## Đọc xu hướng (HTF)
@@ -157,8 +155,6 @@ thuộc cảm giác "cực đoan"/"bất thường" là bao nhiêu:
   BTC (hoặc ngược lại, LONG altcoin khi BTC đang **GIẢM**) — rủi ro tương quan: altcoin hiếm
   khi đi ngược BTC bền, kể cả khi BTC chưa có nến xác nhận riêng của nó. Gọi thêm 1 lần
   `snapshot BTC/USDT:USDT` nếu muốn kiểm tra; không bắt buộc.
-- **Tin tức** từ `web_search` thuận chiều hoặc trung lập với hướng lệnh dự kiến — không
-  có rủi ro tin tức lớn ngược chiều đang treo lơ lửng.
 
 ## Đọc lại lịch sử của đúng setup này
 

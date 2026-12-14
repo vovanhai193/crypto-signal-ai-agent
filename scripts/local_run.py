@@ -1,6 +1,6 @@
 """Local tool-calling loop against an OpenRouter model (any provider, Claude
 included — provider is just a config string) — the cheap way to iterate on
-SKILL.md/prompts before any cloud agent infrastructure exists. run() itself
+SKILL.md/prompts; this is also the production agent loop (cron on the VPS). run() itself
 is not unit tested: it makes a real network call to a real LLM. Verify it
 by actually running it; see CLAUDE.md. _build_system_prompt and _call_tool
 are pure and tested — _call_tool in particular is what keeps a
@@ -54,9 +54,7 @@ def _build_system_prompt(cfg) -> str:
         "  - `snapshot <symbol>` / `python -m toolkit.market snapshot` → tool `get_market_snapshot`\n"
         "  - `fetch_ohlcv` → tool `get_recent_candles`\n"
         "  - `GET /stats?...` → tool `get_setup_history` (winrate/RR tổng hợp của setup này)\n"
-        "  - `POST /signals` → tool `emit_signal`\n"
-        "  - `web_search` (đọc tin tức): KHÔNG có trong bản này — bỏ qua hoàn toàn yếu tố tin "
-        "tức, đừng cố gọi hay giả định có tool này.\n\n"
+        "  - `POST /signals` → tool `emit_signal`\n\n"
         "Ngoài ra có tool `get_agent_run_history` — đọc các lần agent từng kết luận về đúng "
         "symbol+method này gần đây (ACCEPTED/REJECTED kèm lý do, hoặc NO_SETUP), mới nhất "
         "trước. Gọi tool này trước khi kết luận: nếu setup đang xét vừa bị REJECTED gần đây "

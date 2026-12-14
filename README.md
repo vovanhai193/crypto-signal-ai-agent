@@ -12,8 +12,8 @@ không có API key sàn, không có code đặt order. Chi tiết đầy đủ v
 
 | | Chạy ở đâu | Việc của nó |
 |---|---|---|
-| **Agent** | Local (`scripts/local_run.py`, qua OpenRouter) — cloud thật để sau | Đọc thị trường, suy luận theo phương pháp, đề xuất tín hiệu |
-| **Service** | VPS của bạn | Validate, lưu DB, gửi Telegram, theo dõi TP/SL, đồng bộ Google Sheet |
+| **Agent** | `scripts/local_run.py` qua OpenRouter, cron mỗi giờ trên VPS | Đọc thị trường, suy luận theo phương pháp, đề xuất tín hiệu |
+| **Service** | Docker trên cùng VPS (`localhost:8000`) | Validate, lưu DB, gửi Telegram, theo dõi TP/SL, đồng bộ Google Sheet |
 
 Agent đề xuất — service phán quyết. Mọi ràng buộc kiểm chứng được (RR, phía SL, độ trôi
 giá, dedupe, trần số lệnh) được enforce ở `service/validate.py`, không nằm trong prompt.
@@ -32,6 +32,7 @@ SIGNAL_API_TOKEN=bất-kỳ-chuỗi-nào-bạn-tự-đặt
 TELEGRAM_BOT_TOKEN=            # để trống vẫn chạy được, chỉ không gửi được tin thật
 TELEGRAM_CHAT_ID=
 DATABASE_URL=sqlite:///signals.db
+OPENROUTER_API_KEY=            # cần cho scripts/local_run.py (agent)
 GOOGLE_SERVICE_ACCOUNT_JSON=   # để trống nếu chưa dùng Google Sheet
 ```
 
@@ -71,6 +72,14 @@ docker compose -f service/docker-compose.yml down   # thêm -v để xoá luôn 
 Chi tiết đầy đủ request/response của từng endpoint, mã lỗi guardrail, và status code: xem
 [`docs/api.md`](./docs/api.md).
 
+**Chạy agent** (gọi LLM thật qua OpenRouter, tốn credit):
+
+```bash
+uv run python -m scripts.local_run BTC/USDT:USDT --dry-run   # 1 symbol, không POST lên service
+uv run python -m scripts.local_run --dry-run                 # tự chạy screener
+uv run python -m scripts.local_run                           # POST thật — đúng lệnh cron trên VPS
+```
+
 **Chạy tracker** (đóng signal đã chạm SL/TP/hết hạn) — phải chạy **bên trong container**, vì
 container dùng DB trong volume riêng, không phải file mà `.env` ở host trỏ tới:
 
@@ -78,7 +87,7 @@ container dùng DB trong volume riêng, không phải file mà `.env` ở host t
 docker compose -f service/docker-compose.yml exec -T app uv run python -m service.tracker
 ```
 
-Trên VPS thật, đặt lệnh này chạy bằng cron (chi tiết + lý do không chạy trần ngoài container:
+Trên VPS thật, lệnh này chạy bằng cron mỗi 15' (chi tiết + lý do không chạy trần ngoài container:
 xem mục "Commands" trong `CLAUDE.md`).
 
 **Deploy lên EC2** (service + agent loop chạy chung 1 máy, cron thay cho chạy tay): xem
@@ -97,8 +106,7 @@ shared/                 # config schema + wire-format signal, dùng chung toolki
 toolkit/                # chạy trong sandbox của agent — chỉ trả fact, không ra quyết định
 service/                # chạy trên VPS — validate, lưu DB, Telegram, tracker, Google Sheet
 .claude/skills/         # phương pháp trading, viết dạng playbook (không phải code)
-agent/                  # trống — kiến trúc ban đầu (Claude Managed Agents) đã đổi hướng, xem scripts/
-scripts/                # agent loop THẬT (local_run.py qua OpenRouter) + tool wrappers — đang chạy cron trên EC2
+scripts/                # agent loop (local_run.py qua OpenRouter) + tool wrappers + check quota — chạy cron trên EC2
 deploy/                 # provision.sh + runbook để dựng lại service/agent trên 1 EC2 instance mới
 tests/                  # pytest, 1 file test cho mỗi module tương ứng
 docs/superpowers/plans/ # plan triển khai từng phase, có ledger quyết định đi kèm
@@ -112,13 +120,14 @@ docs/superpowers/plans/ # plan triển khai từng phase, có ledger quyết đ�
 - ✅ Agent loop local qua OpenRouter (`scripts/local_run.py`) — đa provider (kể cả Claude), verify thật với model free
 - ✅ Error handler toàn cục + alert Telegram khi service lỗi hoặc tự nó gửi Telegram thất bại
 - ✅ Deploy thật lên EC2 (`t3.small`, Ubuntu) — service + cron chạy production, verify end-to-end
-- ✅ Agent chạy theo lịch (cron, mỗi giờ) + tracker (cron, mỗi 5') — không qua Claude Managed Agents
-  (hướng đó bị bỏ, xem `agent/` trống) mà qua OpenRouter + cron thường trên VPS tự host
-- ⬜ Agent đọc tin tức (`web_search` — hosted tool riêng của Claude API, OpenRouter không có)
+- ✅ Agent chạy theo lịch (cron, mỗi giờ phút `:02`) + tracker (cron, mỗi 15') — qua OpenRouter +
+  cron thường trên VPS tự host (hướng Claude Managed Agents trong spec gốc đã bỏ, chưa từng xây)
+- 🚫 Agent đọc tin tức — đã bỏ khỏi phạm vi; phương pháp chỉ dựa trên fact thị trường
 - ✅ Memory feedback loop (giai đoạn 1): `GET /agent-runs` + tool `get_agent_run_history` — agent
   đọc lại lịch sử kết luận gần đây (kể cả lý do bị từ chối) cho đúng symbol+method trước khi
   quyết định, không chỉ ghi một chiều như trước. Còn thiếu: nhật ký định tính ("bài học rút ra"
   dạng text) — mới có lịch sử có cấu trúc (outcome/errors/summary)
+- 🔄 Đang forward paper test — đọc winrate sau vài tuần, chỉnh `SKILL.md` chứ không nới guardrail
 - ⬜ Backup định kỳ cho `signals.db` (hiện chỉ nằm trong 1 Docker volume, 1 EBS duy nhất)
 - ⬜ Thêm phương pháp trading thứ hai (ví dụ breakout-retest)
 - ⬜ Dashboard public (cần domain + Caddy + TLS, chưa xây)

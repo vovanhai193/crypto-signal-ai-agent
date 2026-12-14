@@ -1,7 +1,7 @@
 """Shared config schema — the single source of truth for every tunable parameter.
 
-Loaded from config/config.yaml by both toolkit/ (runs in the agent's future cloud
-sandbox) and service/ (runs on the VPS), so neither directory needs to depend on
+Loaded from config/config.yaml by toolkit/, scripts/ (agent loop) and service/
+(all on the same VPS), so neither directory needs to depend on
 the other's code.
 """
 
@@ -73,12 +73,6 @@ class SignalsConfig(BaseModel):
     expire_after_bars: int
 
 
-class NewsConfig(BaseModel):
-    enabled: bool
-    only_for_candidates: bool
-    allowed_domains: list[str] = []
-
-
 class AgentConfig(BaseModel):
     model: str
     per_session_budget_usd: float
@@ -106,7 +100,6 @@ class AppConfig(BaseModel):
     screener: ScreenerConfig
     risk: RiskConfig
     signals: SignalsConfig
-    news: NewsConfig
     agent: AgentConfig
     service: ServiceConfig
     sheets: SheetsConfig

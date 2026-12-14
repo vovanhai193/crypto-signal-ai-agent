@@ -43,11 +43,6 @@ signals:
   max_active_total: 10
   expire_after_bars: 5
 
-news:
-  enabled: true
-  only_for_candidates: true
-  allowed_domains: [coindesk.com]
-
 agent:
   model: claude-opus-5
   per_session_budget_usd: 0.40

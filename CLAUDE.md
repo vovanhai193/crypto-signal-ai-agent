@@ -5,7 +5,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Dự án này là gì
 
 Hệ thống **phát hiện tín hiệu** trading crypto futures (entry / SL / TP kèm lý do), với bộ não là
-một **AI agent chạy trên Claude Managed Agents**, tự thức giấc theo lịch mỗi nhịp đóng nến.
+một **AI agent** (vòng lặp tool-calling `scripts/local_run.py`, gọi model qua OpenRouter), chạy
+theo cron mỗi nhịp đóng nến LTF trên VPS.
+
+Hiện đang ở giai đoạn **forward paper test** trên EC2 (chạy live, ghi tín hiệu, không bỏ tiền).
 
 **KHÔNG phải trading bot — không bao giờ đặt lệnh.** Ràng buộc kiến trúc, không phải feature chưa
 làm: chỉ dùng public market data của Binance, không có API key sàn, không có code đặt order. Khi
@@ -15,33 +18,49 @@ thêm tính năng, không được mở đường nào dẫn tới việc gửi 
 
 | | Chạy ở đâu | Việc của nó |
 |---|---|---|
-| **Agent** | Cloud của Anthropic (Managed Agents) | Đọc thị trường, suy luận theo phương pháp, đề xuất tín hiệu |
-| **Service** | VPS của chúng ta | Validate, lưu DB, gửi Telegram, theo dõi TP/SL, đồng bộ Google Sheet |
+| **Agent** | `scripts/local_run.py` trên VPS (cron), model qua OpenRouter | Đọc thị trường, suy luận theo phương pháp, đề xuất tín hiệu |
+| **Service** | Docker trên cùng VPS (`localhost:8000`) | Validate, lưu DB, gửi Telegram, theo dõi TP/SL, đồng bộ Google Sheet |
 
 Agent đề xuất — service phán quyết. Agent **không** được tin về mặt số học.
 
-Mỗi run, agent đi theo `agent/prompts/run_playbook.md`:
+Hướng ban đầu (Claude Managed Agents: `agents.create`, deployment theo cron, vault, memory store,
+`scripts/setup_agent.py`/`watchdog.py`/`replay.py`, `agent/prompts/`) **đã bị bỏ, chưa từng được
+xây** — đừng tìm các file đó. Spec gốc còn ở `~/.claude/plans/init-d-n-crypto-imperative-micali.md`
+chỉ để tham khảo lịch sử.
 
-1. `python -m toolkit.screener` → candidates. **Rỗng → ghi 1 dòng, kết thúc session** (run rẻ nhất).
-2. Mỗi candidate: `python -m toolkit.market snapshot <symbol>` → JSON fact (nến, chỉ báo, S/R, funding).
-3. Đọc `SKILL.md` của phương pháp đang bật → áp dụng rule, chấm confluence.
-4. Setup đạt → `web_search` trong allowlist → rủi ro tin tức lớn thì veto.
-5. Đọc memory store: setup tương tự trước đây thắng/thua ra sao.
-6. `python -m toolkit.emit` → POST lên service → service validate → lưu → Telegram.
-7. Ghi nhật ký run vào memory store (quyết định gì, vì sao, lệnh nào bị từ chối và tại sao).
+Mỗi lượt chạy (`run()` trong `scripts/local_run.py`):
+
+1. Kiểm tra quota OpenRouter (`scripts/openrouter_usage.py`) — hết hẳn thì alert Telegram và bỏ lượt.
+2. `toolkit.screener` → candidates, cắt còn `method.max_candidates_per_run`. Rỗng → kết thúc
+   (lượt rẻ nhất). Truyền `<symbol>` trên CLI thì bỏ qua screener.
+3. Mỗi candidate (`_analyze_symbol`): system prompt = `SKILL.md` của `method.active` + bảng map tên
+   tool. Agent gọi tool:
+   - `get_market_snapshot` — fact JSON (nến, chỉ báo, S/R, funding, orderbook) cho HTF/LTF
+   - `get_recent_candles` — vài nến gần nhất để kiểm nến xác nhận
+   - `get_setup_history` — `GET /stats` lọc theo method/symbol/direction
+   - `get_agent_run_history` — `GET /agent-runs`, để không đề xuất lại setup vừa bị `REJECTED`
+   - `emit_signal` — `POST /signals` → service validate → lưu → Telegram
+4. Không gọi `emit_signal` → script tự báo `NO_SETUP` qua `POST /agent-runs`.
+
+Lỗi 1 candidate (timeout/5xx) được cô lập, sang candidate kế. Riêng `openai.RateLimitError` (429)
+thì alert + dừng hẳn lượt, vì đó là trần theo ngày.
 
 ## Setup
 
 ```bash
 uv venv --python 3.12 && uv sync
-cp .env.example .env                     # secret: TELEGRAM_*, SIGNAL_API_TOKEN, DATABASE_URL
-ant auth status                          # hoặc: ant auth login
-docker compose -f service/docker-compose.yml up -d
+cp .env.example .env    # secret: TELEGRAM_*, SIGNAL_API_TOKEN, DATABASE_URL, OPENROUTER_API_KEY, GOOGLE_SERVICE_ACCOUNT_JSON
+docker compose -f service/docker-compose.yml up -d --build
 ```
 
 Deploy lên EC2 (service + agent loop chạy chung 1 máy, qua `localhost`): `deploy/provision.sh` +
-`deploy/README.md`. `service.base_url` trong `config/config.yaml` đang trỏ `http://localhost:8000`
-theo đúng kiến trúc này — chỉ đổi sang domain thật khi làm dashboard public (Caddy + TLS, chưa xây).
+`deploy/README.md`. Script cài 2 cron trong `/etc/cron.d/crypto-futures-signal`:
+- tracker mỗi 15' (`*/15`), exec vào container
+- agent `uv run python -m scripts.local_run` mỗi giờ phút `:02` (khớp preset `swing`, LTF 1h) —
+  **cố định**, đổi `timeframes.active` thì phải sửa tay dòng cron này.
+
+`service.base_url` trong `config/config.yaml` trỏ `http://localhost:8000` theo đúng kiến trúc này —
+chỉ đổi sang domain thật khi làm dashboard public (Caddy + TLS, chưa xây).
 
 ## Commands
 
@@ -50,28 +69,24 @@ theo đúng kiến trúc này — chỉ đổi sang domain thật khi làm dashb
 uv run pytest
 uv run python -m toolkit.screener                       # candidates hiện tại
 uv run python -m toolkit.market snapshot BTC/USDT:USDT  # fact dạng JSON
-uv run python -m service.tracker     # chạy 1 lần (local, đọc DATABASE_URL trực tiếp từ shell/.env tự export)
+uv run python -m service.tracker     # chạy 1 lần (local, cần DATABASE_URL đã export trong shell)
 # Trên VPS thật: KHÔNG chạy `uv run` trần ngoài container — service/app.py và
 # docker-compose.yml trỏ DATABASE_URL vào /app/data/signals.db bên trong volume,
 # còn .env không tự được load bởi tracker/service (không gọi load_dotenv() —
 # khác với scripts/local_run.py, vốn là script local nên có gọi) —
 # chạy trần sẽ KeyError hoặc mở nhầm 1 DB rỗng khác, nhìn như chạy ổn nhưng không
 # đóng signal nào. Phải exec vào đúng container đang chạy, để kế thừa đúng env:
-#   */5 * * * * docker compose -f /path/to/repo/service/docker-compose.yml \
+#   */15 * * * * docker compose -f /path/to/repo/service/docker-compose.yml \
 #     exec -T app uv run python -m service.tracker >> /path/to/repo/tracker.log 2>&1
 
-# Agent
-uv run python -m scripts.local_run <symbol> --dry-run   # chạy agent local qua OpenRouter (đa provider, kể cả Claude) — không POST thật
-uv run python -m scripts.local_run <symbol>              # như trên, nhưng POST thật lên service
-uv run python -m scripts.local_run --dry-run             # bỏ trống symbol -> tự chạy toolkit.screener, tối đa method.max_candidates_per_run candidate
-uv run python -m scripts.local_run                        # như trên, nhưng POST thật lên service
-uv run python scripts/setup_agent.py --apply            # tạo/cập nhật env + vault + agent
-uv run python scripts/setup_agent.py --session          # 1 session thủ công, stream event
-uv run python scripts/setup_agent.py --deploy           # tạo/cập nhật deployment theo cron
-uv run python scripts/watchdog.py                       # run lỗi + chi phí cộng dồn
+# Agent (gọi LLM thật qua OpenRouter — tốn credit)
+uv run python -m scripts.local_run <symbol> --dry-run   # 1 symbol, không POST thật
+uv run python -m scripts.local_run <symbol>              # 1 symbol, POST thật lên service
+uv run python -m scripts.local_run --dry-run             # bỏ trống symbol -> chạy toolkit.screener
+uv run python -m scripts.local_run                        # đúng lệnh cron chạy trên VPS
 
-ant beta:deployments run <depl_id>                      # fire 1 lần, không chờ lịch
-ant beta:deployments pause <depl_id>                    # TẮT AGENT (dùng cái này, đừng archive)
+# Tắt tạm agent + tracker trên VPS (service vẫn chạy)
+sudo rm /etc/cron.d/crypto-futures-signal               # bật lại: chạy lại deploy/provision.sh
 ```
 
 Endpoint của service (đều yêu cầu `Authorization: Bearer <SIGNAL_API_TOKEN>` trừ `/health`):
@@ -103,34 +118,31 @@ không đề xuất lại một setup vừa bị `REJECTED` vì lý do chưa kh�
 
 ## Mọi thứ đều config — không hardcode
 
-`config/config.yaml` là nguồn sự thật cho **mọi** tham số, dùng chung bởi toolkit (trong sandbox),
-service (validate trên VPS) và `scripts/setup_agent.py` (render manifest cho agent).
+`config/config.yaml` là nguồn sự thật cho **mọi** tham số, dùng chung bởi `toolkit/`, `service/`
+và `scripts/local_run.py`.
 
 | Muốn đổi | Sửa ở |
 |---|---|
 | Danh sách cặp trade | `universe` — `mode`, `limit`, `include`, `exclude` |
-| Cặp khung giờ | `timeframes.active` → preset (`swing` H4–H1, `intraday` H1–M15, `position` D1–H4). Đổi cái này thì cron của deployment cũng tự đổi theo. |
+| Cặp khung giờ | `timeframes.active` → preset (`swing` H4–H1, `intraday` H1–M15, `scalp` M15–M5, `position` D1–H4). Cron agent trên VPS **không** tự đổi theo — sửa tay `/etc/cron.d/crypto-futures-signal`, và cân nhắc `signals.expire_after_bars` (tính theo số nến LTF). |
 | Phương pháp trade | `method.active` → trỏ tới `.claude/skills/<tên>/SKILL.md` |
 | Tỷ lệ RR và guardrail | `risk` — `min_rr`, `max_rr`, `max_price_drift_pct` |
 | Độ chặt của bộ lọc / chi phí | `screener`, `method.max_candidates_per_run` |
 | Model/provider của agent | `agent.model` — chuỗi OpenRouter tự do (`vendor/model[:free]`, xem openrouter.ai/models); đổi provider (kể cả sang/từ Claude) chỉ cần đổi dòng này, không đổi code |
-| Nguồn tin agent được đọc | `news.allowed_domains` |
 | Trần số dòng hiển thị trên Google Sheet | `sheets.max_rows` (mặc định 500) — DB vẫn giữ full lịch sử, chỉ Sheet bị cắt để tránh phình vô hạn |
 
-Secret **không bao giờ** nằm trong YAML: trên VPS dùng `.env`, trên cloud dùng vault. Không đặt key
-vào system prompt hay user message — chúng nằm lại vĩnh viễn trong event history của session.
+Secret **không bao giờ** nằm trong YAML, chỉ nằm trong `.env`. Không đặt key vào system prompt hay
+message gửi model — nó sẽ rời khỏi máy và nằm trong log của provider.
 `scripts/local_run.py` cần `OPENROUTER_API_KEY` trong `.env` (tự load qua `python-dotenv`, không
 cần `export` tay).
 
-**Phạm vi v1 của `scripts/local_run.py`** (chủ ý, không phải thiếu sót): chạy được Bước 1-3, 5, 6
-của playbook gốc ở trên, nhưng **chưa** đọc tin tức (Bước 4 — `web_search` là hosted tool riêng
-của Claude API, OpenRouter không có). Bước 5 (đọc lại kết quả quá khứ) nay có 2 nguồn: winrate/RR
-tổng hợp qua `get_setup_history` (`GET /stats`), và lịch sử kết luận gần đây (kể cả lý do bị từ
-chối) qua `get_agent_run_history` (`GET /agent-runs`) — xem đoạn `agent_runs` ở trên. Bước 7 (ghi
-nhật ký định tính, kiểu "bài học rút ra") vẫn **chưa** làm — memory store dạng journal tự do thật
-chưa tồn tại, mới chỉ có lịch sử có cấu trúc (outcome/errors/summary) qua `agent_runs`. Agent có 5
-tool: `get_market_snapshot`, `get_recent_candles`, `get_setup_history` (đọc `GET /stats`),
-`get_agent_run_history` (đọc `GET /agent-runs`), `emit_signal` (`POST /signals`).
+**Agent không đọc tin tức** — đã chủ động bỏ (không có `web_search`, không có config `news`).
+Phương pháp chỉ dựa trên fact thị trường từ toolkit. Memory hiện chỉ là lịch sử có cấu trúc
+(`/stats` + `agent_runs`: outcome/errors/summary); **chưa** có nhật ký định tính kiểu "bài học rút ra".
+
+`agent.per_session_budget_usd`/`schedule_timezone`/`schedule_offset_minutes` là field còn sót từ
+hướng Managed Agents, **không code nào đọc** — `schedule_offset_minutes: 2` chỉ khớp tay với phút
+`:02` của cron agent.
 
 **Free-tier OpenRouter dễ dính `429 free-models-per-day`** (gặp thật trong production — giới hạn
 request/ngày cho model `:free`, không phải lỗi thoáng qua). `run()` tự kiểm tra quota qua
@@ -144,34 +156,32 @@ alert + `break` hẳn (không `continue` sang candidate kế — khác hẳn l�
 ## Phương pháp trading là Skill, không phải code
 
 Phương pháp sống trong `.claude/skills/<tên>/SKILL.md`, **viết bằng lời như dạy cho một trader**,
-không dịch thành `if ema50 > ema200`. Agent đọc file này mỗi session (repo được mount qua
-`github_repository`, Managed Agents quét `.claude/skills/` lúc session khởi động).
+không dịch thành `if ema50 > ema200`. `scripts/local_run.py::_build_system_prompt` đọc nguyên văn
+file này vào system prompt mỗi lần phân tích 1 symbol. SKILL.md gọi hành động bằng tên chung
+(`snapshot <symbol>`, `fetch_ohlcv`, `GET /stats`...) — prompt có bảng map sang tool thật; thêm
+tool mới thì nhớ cập nhật bảng đó.
 
 Thêm phương pháp mới = thêm thư mục skill + đổi `method.active`. Mỗi skill phải nêu rõ:
 **khi nào KHÔNG dùng được**, cách đọc HTF, vùng entry, cách chấm confluence, cách đặt SL/TP, và
 danh sách thông tin bắt buộc phải có trong tín hiệu.
 
-Vì commit được vào repo là sửa được hành vi agent (agent có `bash` và `web_search`), repo này
-**để private và không merge PR từ ngoài**.
+Vì commit được vào repo là sửa được hành vi agent (VPS `git pull` rồi chạy), repo này **để
+private và không merge PR từ ngoài**.
 
 ## Quy tắc không được vi phạm
 
 1. **Guardrail nằm ở `service/validate.py`, không nằm trong prompt.** Mọi ràng buộc kiểm chứng được
    (RR, phía của SL, độ lệch giá, dedupe, trần số lệnh) phải được enforce server-side. Prompt có thể
-   bị hallucinate hoặc bị injection từ một trang tin agent đọc; `validate.py` thì không.
+   bị hallucinate; `validate.py` thì không.
 2. **Telegram chỉ bắn sau khi validate pass.** Không có đường tắt nào từ agent thẳng tới Telegram.
 3. **`toolkit/` chỉ trả fact, không ra quyết định.** Nếu đang viết `if` để quyết định có vào lệnh
    hay không trong `toolkit/`, nghĩa là logic đó thuộc về `SKILL.md`. Ngoại lệ duy nhất là
    `screener.py` — bộ lọc thô để tiết kiệm tiền, và nó chỉ được loại bỏ, không được kết luận.
-4. **Luôn dùng "nến đã đóng gần nhất" theo timestamp.** Lịch chạy bị jitter tới 9 phút, không bao
-   giờ giả định "bây giờ là đúng lúc nến đóng".
-5. **Agent tạo 1 lần, không tạo lại.** `agents.create()` nằm trong `scripts/setup_agent.py`, không
-   bao giờ nằm trong đường chạy nóng. Sửa hành vi = update agent (tăng version), không tạo agent mới.
-6. **Đừng archive** agent / environment / deployment / memory store để dọn dẹp — archive là **vĩnh
-   viễn, không undo được**. Tắt agent thì dùng `deployments pause`.
-7. **Indicator tự implement** trong `toolkit/indicators.py`; không thêm `pandas-ta` (0.3.14b vỡ với
+4. **Luôn dùng "nến đã đóng gần nhất" theo timestamp.** Cron có thể trễ, không bao giờ giả định
+   "bây giờ là đúng lúc nến đóng".
+5. **Indicator tự implement** trong `toolkit/indicators.py`; không thêm `pandas-ta` (0.3.14b vỡ với
    numpy≥2). Mỗi hàm có test với chuỗi giá biết trước.
-8. **Không thêm code đặt order**, không thêm API key có quyền trade.
+6. **Không thêm code đặt order**, không thêm API key có quyền trade.
 
 ## Config field chưa triển khai (đọc trước khi đổi các giá trị này)
 
@@ -199,9 +209,9 @@ credential này.
 
 ## Về backtest
 
-`scripts/replay.py` chạy agent trên snapshot lịch sử, nhưng **kết quả của nó không chứng minh được
-phương pháp có lãi**: model đã đọc lịch sử crypto tới cutoff của nó, nên nó có thể đã biết giá chạy
-đi đâu. Replay chỉ để kiểm tra agent có chạy đúng quy trình. Thước đo thật là **forward paper test** —
+Chưa có công cụ replay. Nếu có làm, nhớ rằng **replay không chứng minh được phương pháp có lãi**:
+model đã đọc lịch sử crypto tới cutoff của nó, nên nó có thể đã biết giá chạy đi đâu — replay chỉ
+dùng để kiểm tra agent có chạy đúng quy trình. Thước đo thật là **forward paper test** —
 cho chạy live, ghi tín hiệu, không bỏ tiền, đọc winrate sau vài tuần. Khi số liệu xấu, sửa `SKILL.md`,
 đừng nới `risk` guardrail.
 

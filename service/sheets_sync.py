@@ -85,7 +85,7 @@ def _style_header(ws, num_cols: int) -> None:
 
 def _color_rows_by_status(ws, records: list, num_cols: int) -> None:
     """Tô nền từng dòng theo status, một batch_format duy nhất (không phải
-    N lệnh format() riêng lẻ) — cron gọi sync_to_sheet mỗi 5 phút, số lệnh
+    N lệnh format() riêng lẻ) — cron gọi sync_to_sheet mỗi 15 phút, số lệnh
     gọi Sheets API càng ít càng tránh được rate limit khi signal tích lũy
     nhiều."""
     from gspread.utils import rowcol_to_a1
