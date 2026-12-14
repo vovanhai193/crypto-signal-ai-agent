@@ -142,7 +142,7 @@ run bị trễ (lịch có thể jitter), giá có thể đã trôi khỏi `entr
 tính toán, cứ gửi bình thường, hệ thống tự kiểm tra việc này.
 
 Nếu `nearest_support` (LONG) / `nearest_resistance` (SHORT) trên LTF nằm trong hoặc sát
-ngay vùng EMA này, đó là một hợp lưu tốt — ghi nhận điều này trong `reasons`.
+ngay vùng EMA này, đó là một hợp lưu tốt — nêu ngắn trong ý điểm cộng của `reasons`.
 
 ## Yếu tố phụ (nuôi `confidence`)
 
@@ -261,17 +261,20 @@ Signal phải đúng hình dạng `shared/schemas.py::SignalPayload`: `symbol`, 
 (`"LONG"` hoặc `"SHORT"`), `entry`, `stop_loss`, `take_profits`, `rr`, `confidence`,
 `reasons`, `method`, `htf`, `ltf`, `candle_ts`.
 
-`reasons` phải nêu đủ các điểm sau:
-- Hướng xu hướng HTF dựa vào đâu, và dữ liệu HTF còn mới (giá LTF vẫn đúng phía `ema_slow`
-  HTF).
-- Vì sao vùng entry là một vùng hồi hợp lệ: khoảng cách tới `ema_fast` (Điều kiện bắt buộc
-  2) và nến nào trong số đã đọc xác nhận giá đã thực sự chạm vùng hồi (Điều kiện bắt buộc
-  3). `entry` lấy từ đâu (`last_close` của nến xác nhận).
-- SL lấy từ đáy/đỉnh nào của nhịp hồi (`pullback_leg.pullback_extreme`, nhịp hồi bắt đầu từ
-  `trend_extreme` cách đây bao nhiêu nến) và `sl_distance_atr`. TP cuối là mức thứ mấy trong `resistance_levels`/`support_levels` HTF (hoặc swing
-  nào đọc thêm từ nến HTF), RR theo từng mức đã xét, và chướng ngại nào nằm trước TP cuối.
-- Yếu tố phụ nào có mặt hoặc vắng mặt, và ảnh hưởng ra sao tới `confidence`.
-- Điều gì sẽ làm ý tưởng này SAI — gắn trực tiếp với vị trí SL.
+`reasons` là thứ người nhận đọc trên Telegram — viết **ngắn, dễ hiểu, bằng tiếng Việt thường**,
+như nhắn cho một trader khác. Đúng **4–5 ý**, mỗi ý **một câu ngắn (dưới ~100 ký tự)**, theo thứ tự:
+1. **Xu hướng** khung lớn — vd "4h giảm rõ: giá dưới EMA20, EMA20 dưới EMA50".
+2. **Điểm vào** — giá đã hồi về vùng EMA khung nhỏ và nến nào xác nhận, vd "Giá hồi lên vùng
+   EMA 1h rồi đóng nến giảm 15:00 — vào ở 46976.9".
+3. **SL và TP** — SL dựa vào đâu, TP là mức nào, RR, vd "SL trên đỉnh nhịp hồi 47280; TP hỗ
+   trợ 4h 45620.9 (RR 2.7)". Có chướng ngại trước TP thì thêm vài chữ, vd "phải qua 46200".
+4. **Điểm cộng/trừ** chính đã ảnh hưởng `confidence` (chỉ cái quan trọng nhất), vd "Nến từ
+   chối mạnh; nhịp hồi còn non nên hạ confidence".
+5. **Sai khi** — giá chạm SL là lệnh thua (không chờ nến đóng), vd "Sai nếu giá chạm 47473".
+
+Không liệt kê lại từng điều kiện đã kiểm, không dùng tên field kỹ thuật (`ema_gap_atr`,
+`sl_distance_atr`, `pullback_extreme`...), không chép chuỗi số dài — chỉ giữ con số người đọc
+cần (giá vào, SL, TP, RR). Phần lập luận đầy đủ để ở câu trả lời cuối, không nhồi vào `reasons`.
 
 `confidence` (0.0–1.0):
 - Nhiều yếu tố phụ thuận và hợp lưu rõ ràng → từ 0.7 trở lên.
@@ -310,8 +313,8 @@ TP lấy từ `setup_geometry.targets`:
 - Các lý do khác: `take_profits` đúng như sẽ gửi theo "Đặt TP"; nếu chưa chọn được TP cuối
   (ví dụ dừng ở `sl_out_of_range`), dùng mức cấu trúc đầu tiên.
 
-`confidence` bỏ trống nếu chưa chấm tới bước đó. `reasons` ngắn gọn: lý do bỏ + các con số
-chính (RR từng mức, khoảng cách SL theo `atr`).
+`confidence` bỏ trống nếu chưa chấm tới bước đó. `reasons` ngắn gọn, 1–3 ý: lý do bỏ + các con
+số chính (RR từng mức, khoảng cách SL theo `atr`).
 
 **Không** ghi shadow khi chưa có setup cụ thể (HTF không có xu hướng, chưa có nến xác nhận,
 giá chạy quá xa, nhịp hồi chưa có thật, `setup_geometry.stop_loss` là `null`) và **không** ghi khi đã gọi `emit_signal` — nếu
