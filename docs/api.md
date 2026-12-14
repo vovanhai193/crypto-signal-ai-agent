@@ -73,6 +73,10 @@ Body sai kiểu/thiếu field (lỗi schema pydantic) trả **422** theo format 
 loại 422 khác nhau, phân biệt bằng field `detail` so với `accepted`/`errors`.
 
 
+`GET /signals` trả thêm `mfe_r`/`mae_r` — giá đi thuận/nghịch xa nhất tính bằng R
+(`|entry − stop_loss|`), do tracker cập nhật mỗi lần chạy (`null` khi tracker chưa chạy tới).
+Cũng có trên `shadow_signals` và các tab Sheet `Signals`/`Shadow`.
+
 `model` (tùy chọn, string): model OpenRouter **thực sự** sinh ra tín hiệu — `scripts/local_run.py`
 lấy từ response (kể cả khi OpenRouter chuyển sang `agent.fallback_models`) và tự gắn vào; không
 có trong tool schema nên LLM không khai được. Lưu vào `signals.model` và dòng `agent_runs`

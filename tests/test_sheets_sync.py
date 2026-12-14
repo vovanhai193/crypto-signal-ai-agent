@@ -177,8 +177,8 @@ def test_sync_colors_each_row_background_by_status():
     ws = client.opened.worksheets["Signals"]
     formats = dict(ws.formatted_ranges)  # range -> format dict
     # win là dòng 2 (dòng 1 là header), loss là dòng 3.
-    assert formats["A2:P2"]["backgroundColor"] == {"red": 0.85, "green": 0.94, "blue": 0.85}
-    assert formats["A3:P3"]["backgroundColor"] == {"red": 0.97, "green": 0.85, "blue": 0.85}
+    assert formats["A2:R2"]["backgroundColor"] == {"red": 0.85, "green": 0.94, "blue": 0.85}
+    assert formats["A3:R3"]["backgroundColor"] == {"red": 0.97, "green": 0.85, "blue": 0.85}
 
 
 def test_sync_skips_coloring_rows_with_unknown_status():
@@ -309,8 +309,19 @@ def test_signals_and_shadow_tabs_end_with_the_model_column():
     rec.model = "deepseek/deepseek-v4-flash"
     sync_to_sheet("sheet-123", [rec], compute_stats([rec]), risk_per_trade_usd=20.0, client=client)
     rows = client.opened.worksheets["Signals"].updated_rows
-    assert rows[0][-1] == "model" and rows[1][-1] == "deepseek/deepseek-v4-flash"
+    assert rows[0][-3:] == ["model", "mfe_r", "mae_r"]
+    assert rows[1][-3] == "deepseek/deepseek-v4-flash"
 
     sync_shadow_to_sheet("sheet-123", [_FakeShadow()], client=client)  # no model attr set -> ""
     shadow_rows = client.opened.worksheets["Shadow"].updated_rows
-    assert shadow_rows[0][-1] == "model" and shadow_rows[1][-1] == ""
+    assert shadow_rows[0][-3:] == ["model", "mfe_r", "mae_r"]
+    assert shadow_rows[1][-3:] == ["", "", ""]
+
+
+
+def test_excursions_are_rounded_into_the_sheet():
+    rec = _FakeRecord()
+    rec.mfe_r, rec.mae_r = 1.23456, 0.5
+    client = _FakeClient()
+    sync_to_sheet("sheet-123", [rec], compute_stats([rec]), risk_per_trade_usd=20.0, client=client)
+    assert client.opened.worksheets["Signals"].updated_rows[1][-2:] == [1.23, 0.5]

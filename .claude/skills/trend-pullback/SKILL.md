@@ -15,14 +15,29 @@ hướng rõ để theo, phương pháp này không có gì để làm.
   `(last_close − ema_fast) / atr` — đã tính sẵn, **có dấu** (dương = phía trên). Dùng
   thẳng các số này, đừng tự tính lại.
 - `recent_range` = `{bars, high, low}` — high cao nhất / low thấp nhất của 10 nến đã đóng gần
-  nhất (cùng 10 nến mà `fetch_ohlcv` trả về khi `last_closed_ts` khớp).
+  nhất. Chỉ để tham khảo, **không** dùng cho SL nữa (xem "Đặt SL").
 - `resistance_levels` / `support_levels` — tối đa 3 đỉnh/đáy swing **theo râu nến**
   (high/low) phía trên / phía dưới giá, **xếp từ gần tới xa**. Đây là nguồn TP (xem "Đặt TP").
   Của **HTF** thì đã chia phía theo `last_close` **LTF** (giá mới nhất), không theo nến HTF.
 - `nearest_resistance` / `nearest_support` — mức swing gần nhất theo **giá đóng cửa**; chỉ
   dùng để chấm hợp lưu ở LTF, **không** dùng làm TP.
 
-cộng `funding_rate` và `orderbook.{best_bid,best_ask}` ở cấp cao nhất. Tên khung `htf`/`ltf`
+cộng `funding_rate` và `orderbook.{best_bid,best_ask}` ở cấp cao nhất, và **`setup_geometry`** —
+hình học SL/RR **đã tính sẵn bằng code** theo đúng công thức ở "Đặt SL"/"Đặt TP", cho hướng mà
+thứ tự EMA HTF đang chỉ (`null` nếu thứ tự EMA HTF không rõ):
+
+- `direction`, `entry_reference` (= `last_close` LTF, chính là `entry`), `atr` (LTF)
+- `pullback_leg` = `{trend_extreme, trend_extreme_ts, pullback_extreme, bars_since_trend_extreme}`
+  — đỉnh (LONG) / đáy (SHORT) xu hướng trong `params.leg_lookback_bars` nến LTF gần nhất, và
+  đáy (LONG) / đỉnh (SHORT) của nhịp hồi tính từ đó tới nay. `null` = nến mới nhất chính là
+  đỉnh/đáy đó, tức **chưa có nhịp hồi nào**.
+- `stop_loss`, `sl_distance_atr` = `|entry − stop_loss| / atr`. `null` nếu không có nhịp hồi,
+  hoặc SL theo công thức rơi sai phía `entry`.
+- `targets` = `[{level, rr}]` — các mức `resistance_levels` (LONG) / `support_levels` (SHORT)
+  HTF nằm **đúng phía** `entry`, gần → xa, kèm RR theo `stop_loss` ở trên.
+
+**Dùng thẳng các số trong `setup_geometry`, không tự tính lại SL hay RR** — đây là phép tính
+tất định; tự làm lại bằng tay chỉ thêm sai số. Tên khung `htf`/`ltf`
 và các ngưỡng `risk.*` (`min_rr`, `max_rr`, `max_price_drift_atr`, `max_price_drift_pct`) có sẵn trong phần "Giá
 trị cấu hình đang chạy" của prompt — dùng đúng các số đó, không đoán.
 
@@ -99,8 +114,8 @@ thời điểm vào lệnh hợp lệ nữa. Vượt ngưỡng này → bỏ set
 **Điều kiện bắt buộc 3 — nhịp hồi có thật**: gọi `fetch_ohlcv` lấy **10 nến LTF gần nhất**
 (ví dụ lệnh ở phần "Dữ liệu có sẵn" bên trên) — nến cuối cùng trong kết quả chính là nến xác
 nhận đang xét, 9 nến còn lại là các nến trước đó. Dùng chung đúng 10 nến này cho cả điều
-kiện dưới đây, cho SL ("Đặt SL"), và cho yếu tố phụ "Độ mạnh của nến xác nhận" — không có
-tập nến nào khác, không gọi thêm lần nào nữa.
+kiện dưới đây và cho yếu tố phụ "Độ mạnh của nến xác nhận" — không gọi thêm lần nào nữa. (SL
+không lấy từ 10 nến này mà từ `setup_geometry`, xem "Đặt SL".)
 
 Trong số 10 nến đó, phải có **ít nhất một nến** mà khoảng `[low, high]` của nó giao với vùng
 hồi (giữa `ema_fast` và `ema_slow`), hoặc nằm trong `0.25× atr` quanh `ema_fast`. Nếu không
@@ -180,30 +195,27 @@ không được chặn việc ra tín hiệu.
 
 ## Đặt SL
 
-SL = điểm cực trị của **chính nhịp hồi đang xét** trong đúng 10 nến đã đọc ở "Điều kiện bắt
-buộc 3", cộng thêm buffer **cố định 0.4× `atr`** (LTF, không phải một khoảng để tự chọn) để
-tránh bị quét bởi nhiễu giá ngay sát mức. Công thức theo từng hướng — dùng đúng dòng của
-hướng đang xét:
+SL = điểm cực trị của **chính nhịp hồi đang xét**, cộng thêm buffer cố định để tránh bị quét
+bởi nhiễu giá ngay sát mức. Code đã tính sẵn: **`stop_loss = setup_geometry.stop_loss`**.
 
-- **LONG**: `stop_loss = recent_range.low − 0.4 × atr` (LTF) → SL nằm **DƯỚI** `entry`.
-- **SHORT**: `stop_loss = recent_range.high + 0.4 × atr` (LTF) → SL nằm **TRÊN** `entry`.
+- Nhịp hồi = đoạn giá từ `pullback_leg.trend_extreme` (đỉnh xu hướng gần nhất với LONG, đáy với
+  SHORT, trong `params.leg_lookback_bars` nến LTF) tới nến hiện tại.
+- **LONG**: `stop_loss = pullback_leg.pullback_extreme − params.sl_buffer_atr × atr` → **DƯỚI** `entry`.
+- **SHORT**: `stop_loss = pullback_leg.pullback_extreme + params.sl_buffer_atr × atr` → **TRÊN** `entry`.
 
-(`recent_range` của snapshot LTF chính là low thấp nhất / high cao nhất của 10 nến đó khi
-`last_closed_ts` khớp.) **Tự kiểm tra trước khi đi tiếp**: LONG mà SL ≥ entry, hoặc SHORT mà
-SL ≤ entry, là đã lấy nhầm cực trị — làm lại, hệ thống sẽ từ chối với `invalid_sl_side`. **Không dùng `nearest_support`/`nearest_resistance` cho SL
-nữa** — đó là mức *gần giá hiện tại nhất*, không nhất thiết là đáy/đỉnh của chính nhịp hồi
-này, nên SL theo nó có thể quá xa hoặc rơi vào vùng nhiễu ngay sát entry.
+Vì sao không lấy cực trị của 10 nến cố định như trước: cửa sổ cố định hay kéo cả đoạn giá
+**trước** khi nhịp hồi bắt đầu, làm SL xa hơn cần thiết. Replay cơ học trên dữ liệu thật
+(`docs/research/sl-geometry.md`) cho thấy SL theo đáy/đỉnh của chính nhịp hồi tốt hơn rõ.
 
-**Chặn khoảng cách**: SL (sau buffer) phải cách `entry` trong khoảng `0.5×–2.5× atr` (LTF).
-Ngoài khoảng này — quá gần (nằm trong vùng nhiễu bình thường) hoặc quá xa (nhịp hồi không
-còn gọn) — **bỏ hẳn setup**, đừng nắn buffer hay SL cho vừa khoảng; làm vậy vi phạm đúng
-nguyên tắc dưới đây. (Sàn đặt ở 0.5×, không phải 1×: Điều kiện bắt buộc 2 đã giới hạn `entry`
-không cách `ema_fast` quá 1 ATR, nên với một nhịp hồi nông — đáy/đỉnh nhịp hồi nằm gần
-`ema_fast` — khoảng cách `entry`-tới-đáy/đỉnh tự nhiên đã nhỏ; sàn 1× sẽ loại bỏ chính những
-entry đẹp nhất, sát vùng EMA nhất, của phương pháp.)
+**Không có SL hợp lệ → không có setup**: `setup_geometry` là `null`, `pullback_leg` là `null`
+(chưa có nhịp hồi nào), hoặc `stop_loss` là `null` (giá đã vượt qua đáy/đỉnh nhịp hồi — giả
+thuyết đã sai). Dừng, không ghi shadow.
 
-**Nếu không đọc được đáy/đỉnh rõ ràng** từ 10 nến đã lấy (hiếm — ví dụ giá đi ngang sát nhau
-suốt): dùng `ema_slow` ∓ 1× `atr` (LTF) làm SL dự phòng, và nêu rõ trong `reasons`.
+**Chặn khoảng cách**: `sl_distance_atr` phải nằm trong `0.5–2.5`. Ngoài khoảng này — quá gần
+(nằm trong vùng nhiễu bình thường) hoặc quá xa (nhịp hồi không còn gọn) — **bỏ hẳn setup**,
+đừng nắn buffer hay SL cho vừa khoảng. (Sàn 0.5×, không phải 1×: Điều kiện bắt buộc 2 đã giới
+hạn `entry` không cách `ema_fast` quá 1 ATR, nên với một nhịp hồi nông khoảng cách tự nhiên đã
+nhỏ; sàn 1× sẽ loại chính những entry đẹp nhất của phương pháp.)
 
 Nhắc lại nguyên tắc cốt lõi: SL phải nằm ở nơi mà nếu giá chạm tới, giả thuyết trend-pullback
 đã sai — không đặt SL "cho đẹp RR".
@@ -221,10 +233,9 @@ tính **thắng** khi giá chạm TP cuối đó — chạm SL trước là thua
 vậy TP cuối là mục tiêu thật của lệnh; TP1 (nếu khác TP cuối) chỉ là mốc tham khảo cho người
 đọc tín hiệu (chốt một phần).
 
-**Chọn TP cuối** — duyệt các mức trong danh sách theo thứ tự gần → xa (**tối đa 3 mức đầu**),
-tính RR = `|mức − entry| / |entry − SL|` cho từng mức. **Bỏ qua mọi mức nằm sai phía
-`entry`** (LONG: mức ≤ entry; SHORT: mức ≥ entry) — đó không phải mục tiêu, và hệ thống sẽ từ
-chối với `invalid_take_profit_side`:
+**Chọn TP cuối** — duyệt `setup_geometry.targets` theo thứ tự (gần → xa, **tối đa 3 mức**), RR
+của từng mức đã có sẵn trong `rr`. `targets` đã bỏ sẵn mọi mức nằm sai phía `entry` (hệ thống
+sẽ từ chối những mức đó với `invalid_take_profit_side`):
 
 1. TP cuối = **mức gần nhất cho RR ≥ `risk.min_rr`**. Không nhảy qua mức đó để với tới một
    mức xa hơn cho "đẹp" RR.
@@ -241,7 +252,8 @@ chối với `invalid_take_profit_side`:
   tiên là một **chướng ngại**: giá phải phá qua nó mới tới đích — ghi rõ trong `reasons` và
   tính vào `confidence` (xem "Yếu tố phụ").
 
-Tự tính lại RR theo TP cuối và điền vào `rr`; hệ thống sẽ tính lại và đối chiếu.
+`rr` = đúng giá trị `rr` của TP cuối trong `setup_geometry.targets`; hệ thống sẽ tính lại và đối
+chiếu.
 
 ## Bắt buộc trong mỗi tín hiệu
 
@@ -255,8 +267,8 @@ Signal phải đúng hình dạng `shared/schemas.py::SignalPayload`: `symbol`, 
 - Vì sao vùng entry là một vùng hồi hợp lệ: khoảng cách tới `ema_fast` (Điều kiện bắt buộc
   2) và nến nào trong số đã đọc xác nhận giá đã thực sự chạm vùng hồi (Điều kiện bắt buộc
   3). `entry` lấy từ đâu (`last_close` của nến xác nhận).
-- SL lấy từ đáy/đỉnh nào của nhịp hồi (hay đang dùng mức dự phòng `ema_slow∓1×atr`, nêu rõ
-  nếu vậy). TP cuối là mức thứ mấy trong `resistance_levels`/`support_levels` HTF (hoặc swing
+- SL lấy từ đáy/đỉnh nào của nhịp hồi (`pullback_leg.pullback_extreme`, nhịp hồi bắt đầu từ
+  `trend_extreme` cách đây bao nhiêu nến) và `sl_distance_atr`. TP cuối là mức thứ mấy trong `resistance_levels`/`support_levels` HTF (hoặc swing
   nào đọc thêm từ nến HTF), RR theo từng mức đã xét, và chướng ngại nào nằm trước TP cuối.
 - Yếu tố phụ nào có mặt hoặc vắng mặt, và ảnh hưởng ra sao tới `confidence`.
 - Điều gì sẽ làm ý tưởng này SAI — gắn trực tiếp với vị trí SL.
@@ -267,10 +279,10 @@ Signal phải đúng hình dạng `shared/schemas.py::SignalPayload`: `symbol`, 
 - **Dưới 0.5, không gửi signal** — áp dụng khi điều kiện bắt buộc tuy đủ nhưng xảy ra ít
   nhất một trong các trường hợp: (a) từ hai yếu tố phụ trở lên nghịch chiều rõ ràng theo
   đúng ngưỡng đã nêu (ví dụ `rsi` qua ngưỡng cực đoan cùng lúc `funding_rate` qua ngưỡng
-  cực đoan ngược hướng); (b) SL đang dùng mức dự phòng (`ema_slow∓1×atr`, vì không đọc được
-  đáy/đỉnh nhịp hồi rõ ràng từ 10 nến đã lấy) **và** không có hợp lưu nào khác bù lại (không
-  có `nearest_support`/`nearest_resistance` LTF nằm gần vùng EMA, không yếu tố phụ nào
-  thuận). Gặp một trong hai, chờ setup khác.
+  cực đoan ngược hướng); (b) nhịp hồi quá nông hoặc quá cũ để tin là một nhịp hồi thật
+  (`pullback_leg.bars_since_trend_extreme` chỉ 1–2 nến, hoặc gần chạm `params.leg_lookback_bars`)
+  **và** không có hợp lưu nào khác bù lại (không có `nearest_support`/`nearest_resistance` LTF
+  nằm gần vùng EMA, không yếu tố phụ nào thuận). Gặp một trong hai, chờ setup khác.
 
 `method` = `"trend-pullback"`. `htf`/`ltf` lấy theo preset đang chạy — dùng đúng vai trò,
 không hardcode tên khung giờ cụ thể. `candle_ts` = `last_closed_ts` của nến LTF xác nhận,
@@ -291,7 +303,8 @@ thì lệnh đó thắng hay thua, để biết quy tắc vừa loại nó có �
 - `other` — lý do khác, giải thích trong `reasons`.
 
 Số liệu ghi đúng như setup đã tính, **không sửa cho đẹp**: `entry` = `last_close` nến xác nhận,
-SL theo đúng công thức ở "Đặt SL" (kể cả khi chính nó nằm ngoài khoảng cho phép). TP:
+`stop_loss` = `setup_geometry.stop_loss` (kể cả khi `sl_distance_atr` nằm ngoài khoảng cho phép).
+TP lấy từ `setup_geometry.targets`:
 - `rr_below_min`: `take_profits` = [mức cấu trúc đầu tiên, mức có RR cao nhất trong các mức
   đã xét] (gộp còn 1 phần tử nếu trùng).
 - Các lý do khác: `take_profits` đúng như sẽ gửi theo "Đặt TP"; nếu chưa chọn được TP cuối
@@ -301,5 +314,5 @@ SL theo đúng công thức ở "Đặt SL" (kể cả khi chính nó nằm ngo�
 chính (RR từng mức, khoảng cách SL theo `atr`).
 
 **Không** ghi shadow khi chưa có setup cụ thể (HTF không có xu hướng, chưa có nến xác nhận,
-giá chạy quá xa, nhịp hồi chưa có thật) và **không** ghi khi đã gọi `emit_signal` — nếu
+giá chạy quá xa, nhịp hồi chưa có thật, `setup_geometry.stop_loss` là `null`) và **không** ghi khi đã gọi `emit_signal` — nếu
 service từ chối tín hiệu, service tự lưu nó thành shadow.

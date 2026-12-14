@@ -285,6 +285,8 @@ def list_signals(store: SignalStore = Depends(get_store)):
             "status": r.status,
             "created_at": r.created_at.isoformat(),
             "model": r.model,
+            "mfe_r": r.mfe_r,
+            "mae_r": r.mae_r,
             "suggested_volume": suggested_volume(r.entry, r.stop_loss, cfg.risk.risk_per_trade_usd),
             "suggested_volume_usdt": suggested_notional_usdt(
                 r.entry, r.stop_loss, cfg.risk.risk_per_trade_usd

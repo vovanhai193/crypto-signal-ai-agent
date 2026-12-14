@@ -35,13 +35,22 @@ Mỗi lượt chạy (`run()` trong `scripts/local_run.py`):
    (lượt rẻ nhất). Truyền `<symbol>` trên CLI thì bỏ qua screener.
 3. Mỗi candidate (`_analyze_symbol`): system prompt = `SKILL.md` của `method.active` + bảng map tên
    tool. Agent gọi tool:
-   - `get_market_snapshot` — fact JSON (nến, chỉ báo, S/R, funding, orderbook) cho HTF/LTF
+   - `get_market_snapshot` — fact JSON (nến, chỉ báo, S/R, funding, orderbook) cho HTF/LTF, kèm
+     `setup_geometry`: nhịp hồi, SL, RR tới từng mức S/R HTF — **code tính, agent dùng thẳng**
+     (LLM tự tính số học thì kết quả lệch giữa các lần chạy)
    - `get_recent_candles` — vài nến gần nhất để kiểm nến xác nhận
    - `get_setup_history` — `GET /stats` lọc theo method/symbol/direction
    - `get_agent_run_history` — `GET /agent-runs`, để không đề xuất lại setup vừa bị `REJECTED`
    - `emit_signal` — `POST /signals` → service validate → lưu → Telegram
    - `record_shadow_setup` — `POST /shadow-setups`: setup đã tính entry/SL/TP nhưng tự bỏ
-4. Không gọi `emit_signal` → script tự báo `NO_SETUP` qua `POST /agent-runs`.
+4. Không gọi `emit_signal` → script tự báo `NO_SETUP` qua `POST /agent-runs`. Câu trả lời cuối
+   phải có dòng `KẾT LUẬN: ...` (nhận cả dạng markdown); thiếu dòng đó và chưa emit/ghi shadow
+   thì agent được nhắc tiếp tối đa `MAX_CONCLUSION_NUDGES` lần (chặn câu trả lời rỗng/cụt).
+
+**MFE/MAE**: `service/tracker.py` ghi `mfe_r`/`mae_r` (giá đi thuận/nghịch xa nhất, tính bằng R)
+cho mọi signal và shadow ở mỗi lần chạy — kể cả đang mở — trên đúng các nến dùng để chấm kết
+quả. Nến chạm SL không tính phía thuận (giống luật SL-trước). Đây là dữ liệu để chỉnh TP/SL
+(TP gần hơn có chạm không? lệnh thắng lùi sâu tới đâu?). Có trong `GET /signals` và Sheet.
 
 **Shadow setups** (bảng `shadow_signals`, tách hẳn khỏi `signals`): setup agent tự bỏ, hoặc signal
 bị `validate.py` từ chối (service tự lưu, `skip_reason=rejected_by_service`). `service/tracker.py`
@@ -136,7 +145,8 @@ và `scripts/local_run.py`.
 
 | Muốn đổi | Sửa ở |
 |---|---|
-| Danh sách cặp trade | `universe` — `mode`, `limit`, `include`, `exclude` |
+| Danh sách cặp trade | `universe` — `mode`, `limit`, `include`, `exclude`, `underlying_types` (`[COIN]`: loại perp cổ phiếu/hàng hoá/FX của Binance theo `underlyingType`; `include` không bị lọc) |
+| Công thức SL/RR tính sẵn | `setup_geometry` — `leg_lookback_bars`, `sl_buffer_atr`, `htf_level_swing_lookback`. Chọn bằng replay cơ học: [`docs/research/sl-geometry.md`](./docs/research/sl-geometry.md) (script `scripts/research/sl_geometry.py`) |
 | Cặp khung giờ | `timeframes.active` → preset (`swing` H4–H1, `intraday` H1–M15, `scalp` M15–M5, `position` D1–H4). Cron agent trên VPS **không** tự đổi theo — sửa tay `/etc/cron.d/crypto-futures-signal`, và cân nhắc `signals.expire_after_bars` (tính theo số nến LTF). |
 | Phương pháp trade | `method.active` → trỏ tới `.claude/skills/<tên>/SKILL.md` |
 | Tỷ lệ RR và guardrail | `risk` — `min_rr`, `max_rr`, `max_price_drift_atr` (ngưỡng lệch chính, theo ATR LTF do service tự tính), `max_price_drift_pct` (trần cứng %) |

@@ -64,9 +64,20 @@ def fetch_ohlcv(
 
 
 def fetch_top_symbols(exchange, universe_cfg: UniverseConfig) -> list[str]:
-    """Resolve the universe: top-N by 24h quote volume, plus always-include."""
+    """Resolve the universe: top-N by 24h quote volume, plus always-include.
+    With `underlying_types` set, only symbols whose Binance market info
+    carries one of those `underlyingType`s qualify for the top-N (unknown
+    type = excluded); `include` is an explicit choice and bypasses it."""
     tickers = exchange.fetch_tickers()
     suffix = f"/{universe_cfg.quote}:{universe_cfg.quote}"
+    allowed_types = set(universe_cfg.underlying_types)
+    markets = getattr(exchange, "markets", None) or {}
+
+    def _type_ok(symbol: str) -> bool:
+        if not allowed_types:
+            return True
+        info = (markets.get(symbol) or {}).get("info") or {}
+        return info.get("underlyingType") in allowed_types
 
     candidates = [
         (symbol, data.get("quoteVolume", 0.0))
@@ -74,6 +85,7 @@ def fetch_top_symbols(exchange, universe_cfg: UniverseConfig) -> list[str]:
         if symbol.endswith(suffix)
         and symbol not in universe_cfg.exclude
         and data.get("quoteVolume", 0.0) >= universe_cfg.min_quote_volume_24h
+        and _type_ok(symbol)
     ]
     candidates.sort(key=lambda pair: pair[1], reverse=True)
     top = [symbol for symbol, _ in candidates[: universe_cfg.limit]]

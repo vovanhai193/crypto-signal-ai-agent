@@ -147,6 +147,14 @@ class SignalStore:
             record.closed_at = closed_at
             session.commit()
 
+    def set_excursions(self, record_id: int, mfe_r: float, mae_r: float, shadow: bool = False) -> None:
+        model = ShadowSignalRecord if shadow else SignalRecord
+        with Session(self._engine) as session:
+            record = session.get(model, record_id)
+            record.mfe_r = mfe_r
+            record.mae_r = mae_r
+            session.commit()
+
     def mark_notified(self, signal_id: int, notified: bool) -> None:
         with Session(self._engine) as session:
             record = session.get(SignalRecord, signal_id)

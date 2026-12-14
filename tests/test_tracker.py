@@ -273,3 +273,90 @@ def test_run_tracker_uses_forming_tracker_timeframe_candle_since_created_at(stor
     assert closed_ids == [record.id]
     [updated] = store.list_all()
     assert updated.status == "CLOSED_WIN"
+
+
+# --- MFE / MAE ---------------------------------------------------------------
+# Max favorable / adverse excursion in R, over the same candles the outcome is
+# scored on. Recorded so TP/SL placement can be tuned from real data (would a
+# closer TP have been hit? how deep do winners dip?).
+
+def test_excursions_on_a_win(store):
+    from service.tracker import excursions
+
+    record = _record(store, entry=100.0, stop_loss=95.0, take_profits=[110.0])  # 1R = 5
+    candles = _candles([(1, 104.0, 98.0, 103.0), (2, 111.0, 101.0, 110.0)])
+    assert excursions(record, candles) == (pytest.approx(11 / 5), pytest.approx(2 / 5))
+
+
+def test_excursions_stop_at_the_closing_candle_and_skip_its_favorable_side_on_a_loss(store):
+    from service.tracker import excursions
+
+    record = _record(store, entry=100.0, stop_loss=95.0, take_profits=[110.0])
+    # Bar 2 touches both 108 and the SL: ordering unknown -> scored as loss,
+    # so its 108 high must not count as favorable excursion. Bar 3 is after
+    # the close and must be ignored entirely.
+    candles = _candles([(1, 103.0, 99.0, 101.0), (2, 108.0, 94.0, 95.0), (3, 130.0, 90.0, 120.0)])
+    mfe, mae = excursions(record, candles)
+    assert mfe == pytest.approx(3 / 5)
+    assert mae == pytest.approx(6 / 5)
+
+
+def test_excursions_for_a_short(store):
+    from service.tracker import excursions
+
+    record = _record(store, direction=Direction.SHORT, entry=100.0, stop_loss=105.0, take_profits=[90.0])
+    candles = _candles([(1, 102.0, 96.0, 97.0)])
+    assert excursions(record, candles) == (pytest.approx(4 / 5), pytest.approx(2 / 5))
+
+
+def test_run_tracker_records_excursions_on_open_and_closed_signals(store):
+    from service.tracker import run_tracker
+    from shared.config import load_config
+    from toolkit.binance_client import _timeframe_to_ms
+
+    cfg = load_config("config/config.yaml")
+    tf = cfg.signals.tracker_timeframe
+    tf_ms = _timeframe_to_ms(tf)
+    candle_ts = _recent_candle_ts(cfg)
+    open_rec = _record(store, symbol="OPEN/USDT:USDT", candle_ts=candle_ts)
+    win_rec = _record(store, symbol="WIN/USDT:USDT", candle_ts=candle_ts)
+    created_floor_ms = (int(store.list_open()[0].created_at.timestamp() * 1000) // tf_ms) * tf_ms
+
+    class Exchange:
+        def fetch_ohlcv(self, symbol, timeframe, since=None, limit=None):
+            if timeframe != tf:
+                return []
+            if symbol == "OPEN/USDT:USDT":   # still open: +0.6R / −0.4R so far
+                return [[created_floor_ms, 100.0, 103.0, 98.0, 101.0, 1.0]]
+            return [[created_floor_ms, 100.0, 111.0, 99.0, 110.5, 1.0]]
+
+    assert run_tracker(cfg, store, Exchange()) == [win_rec.id]
+    rows = {r.id: r for r in store.list_all()}
+    assert rows[open_rec.id].status == "ACTIVE"
+    assert (rows[open_rec.id].mfe_r, rows[open_rec.id].mae_r) == (pytest.approx(0.6), pytest.approx(0.4))
+    assert (rows[win_rec.id].mfe_r, rows[win_rec.id].mae_r) == (pytest.approx(2.2), pytest.approx(0.2))
+
+
+def test_shadow_tracker_records_excursions(store):
+    from service.tracker import run_shadow_tracker
+    from shared.config import load_config
+    from shared.schemas import ShadowSetupPayload, SkipReason
+    from toolkit.binance_client import _timeframe_to_ms
+
+    cfg = load_config("config/config.yaml")
+    tf = cfg.signals.tracker_timeframe
+    tf_ms = _timeframe_to_ms(tf)
+    shadow = store.save_shadow(ShadowSetupPayload(
+        symbol="S/USDT:USDT", direction=Direction.LONG, entry=100.0, stop_loss=95.0,
+        take_profits=[110.0], confidence=None, reasons=["x"], method="trend-pullback",
+        htf="4h", ltf="1h", candle_ts=_recent_candle_ts(cfg), skip_reason=SkipReason.RR_BELOW_MIN,
+    ), rr=2.0)
+    floor_ms = (int(store.list_open_shadows()[0].created_at.timestamp() * 1000) // tf_ms) * tf_ms
+
+    class Exchange:
+        def fetch_ohlcv(self, symbol, timeframe, since=None, limit=None):
+            return [[floor_ms, 100.0, 105.0, 99.0, 104.0, 1.0]] if timeframe == tf else []
+
+    run_shadow_tracker(cfg, store, Exchange())
+    [row] = store.list_all_shadows()
+    assert row.id == shadow.id and (row.mfe_r, row.mae_r) == (pytest.approx(1.0), pytest.approx(0.2))

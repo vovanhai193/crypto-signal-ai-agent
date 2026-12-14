@@ -19,12 +19,13 @@ from service.stats import compute_shadow_stats
 _SIGNALS_HEADER = [
     "id", "created_at", "symbol", "direction", "entry", "stop_loss", "take_profits",
     "rr", "confidence", "method", "status", "closed_at",
-    "outcome_rr", "suggested_volume", "suggested_volume_usdt", "model",
+    "outcome_rr", "suggested_volume", "suggested_volume_usdt", "model", "mfe_r", "mae_r",
 ]
 
 _SHADOW_HEADER = [
     "id", "created_at", "symbol", "direction", "skip_reason", "errors", "entry", "stop_loss",
     "take_profits", "rr", "confidence", "method", "status", "closed_at", "outcome_rr", "model",
+    "mfe_r", "mae_r",
 ]
 
 # Scalar fields of compute_stats() shown per group on the Shadow Summary tab.
@@ -114,6 +115,10 @@ def _color_rows_by_status(ws, records: list, num_cols: int) -> None:
         ws.batch_format(formats)
 
 
+def _round_r(value):
+    return "" if value is None else round(value, 2)
+
+
 def sync_to_sheet(
     spreadsheet_id: str, records: list, stats: dict, risk_per_trade_usd: float,
     client=None, max_rows: int = 500,
@@ -141,6 +146,8 @@ def sync_to_sheet(
             suggested_volume(r.entry, r.stop_loss, risk_per_trade_usd),
             suggested_notional_usdt(r.entry, r.stop_loss, risk_per_trade_usd),
             getattr(r, "model", None) or "",
+            _round_r(getattr(r, "mfe_r", None)),
+            _round_r(getattr(r, "mae_r", None)),
         ]
         for r in display_records
     ]
@@ -182,6 +189,8 @@ def sync_shadow_to_sheet(spreadsheet_id: str, shadows: list, client=None, max_ro
             ", ".join(r.errors or []), r.entry, r.stop_loss, str(r.take_profits), r.rr,
             r.confidence, r.method, r.status, _format_ts(r.closed_at), r.outcome_rr,
             getattr(r, "model", None) or "",
+            _round_r(getattr(r, "mfe_r", None)),
+            _round_r(getattr(r, "mae_r", None)),
         ]
         for r in display
     ]

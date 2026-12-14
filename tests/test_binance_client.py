@@ -83,3 +83,32 @@ def test_fetch_ohlcv_include_open_keeps_still_forming_candle():
     df = fetch_ohlcv(FakeExchange(rows), "BTC/USDT:USDT", "1h", limit=2, now=now, include_open=True)
     assert len(df) == 2
     assert df.iloc[-1]["low"] == 1.0
+
+
+def test_fetch_top_symbols_keeps_only_configured_underlying_types():
+    # Binance lists tokenized stocks/commodities (TRADIFI_PERPETUAL, e.g.
+    # MU, SOXL, SKHYNIX) as USDT perps; the method is written for 24/7 crypto.
+    tickers = {
+        "BTC/USDT:USDT": {"quoteVolume": 900e6},
+        "MU/USDT:USDT": {"quoteVolume": 800e6},
+        "XAU/USDT:USDT": {"quoteVolume": 700e6},
+        "ETH/USDT:USDT": {"quoteVolume": 600e6},
+        "NEW/USDT:USDT": {"quoteVolume": 500e6},   # no market info -> unknown type
+    }
+    ex = FakeExchange([], tickers)
+    ex.markets = {
+        "BTC/USDT:USDT": {"info": {"underlyingType": "COIN"}},
+        "MU/USDT:USDT": {"info": {"underlyingType": "EQUITY"}},
+        "XAU/USDT:USDT": {"info": {"underlyingType": "COMMODITY"}},
+        "ETH/USDT:USDT": {"info": {"underlyingType": "COIN"}},
+    }
+    cfg = UniverseConfig(mode="top_volume", limit=10, quote="USDT", min_quote_volume_24h=1,
+                         underlying_types=["COIN"], include=["MU/USDT:USDT"])
+    # include is an explicit operator choice: kept even though it's EQUITY.
+    assert fetch_top_symbols(ex, cfg) == ["BTC/USDT:USDT", "ETH/USDT:USDT", "MU/USDT:USDT"]
+
+
+def test_fetch_top_symbols_without_underlying_filter_keeps_everything():
+    tickers = {"BTC/USDT:USDT": {"quoteVolume": 900e6}, "MU/USDT:USDT": {"quoteVolume": 800e6}}
+    cfg = UniverseConfig(mode="top_volume", limit=10, quote="USDT", min_quote_volume_24h=1)
+    assert fetch_top_symbols(FakeExchange([], tickers), cfg) == ["BTC/USDT:USDT", "MU/USDT:USDT"]

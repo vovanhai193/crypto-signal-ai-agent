@@ -10,6 +10,7 @@ universe:                      # ===== cặp trade =====
   min_quote_volume_24h: 50_000_000
   include: [BTC/USDT:USDT, ETH/USDT:USDT, PUMP/USDT:USDT, HYPE/USDT:USDT, ENA/USDT:USDT]   # luôn quét, kể cả ngoài top
   exclude: []                               # blacklist, thắng mọi rule khác
+  underlying_types: [COIN]                  # chỉ crypto thật; loại perp cổ phiếu/hàng hoá/FX của Binance (EQUITY, COMMODITY...). include vẫn được giữ
   static: []                                # dùng khi mode = static
 
 timeframes:                    # ===== cặp khung giờ theo dõi =====
@@ -23,6 +24,11 @@ timeframes:                    # ===== cặp khung giờ theo dõi =====
 method:                        # ===== phương pháp trade =====
   active: trend-pullback       # trỏ tới .claude/skills/<tên>/SKILL.md
   max_candidates_per_run: 10   # trần chi phí: phân tích sâu tối đa N coin mỗi run (~$0.002–0.005/coin)
+
+setup_geometry:                # ===== SL/RR tính sẵn trong snapshot (fact, agent vẫn tự quyết) — xem docs/research/sl-geometry.md =====
+  leg_lookback_bars: 30        # số nến LTF tìm ngược đỉnh/đáy xu hướng mà nhịp hồi bắt đầu từ đó
+  sl_buffer_atr: 0.5           # SL = đáy (LONG) / đỉnh (SHORT) của nhịp hồi ∓ N × ATR LTF
+  htf_level_swing_lookback: 8  # ±N nến HTF để 1 đỉnh/đáy được tính là swing (mức TP)
 
 screener:                      # bộ lọc thô — quyết định một run có tốn tiền hay không
   require_htf_trend: true

@@ -35,6 +35,25 @@ from service.telegram import send_error_alert
 from shared.config import load_config
 
 MAX_TURNS = 10
+# A text-only answer without a conclusion line (and no emit/shadow call) is
+# treated as the model stopping mid-analysis: it is asked to continue, at most
+# this many times. Seen live with deepseek: "Đã có dữ liệu snapshot. Hãy phân
+# tích từng bước." returned as the final answer.
+MAX_CONCLUSION_NUDGES = 2
+CONCLUSION_MARKER = "KẾT LUẬN:"
+# Markdown-tolerant: models write "**KẾT LUẬN**:", "## Kết luận:", ...
+_CONCLUSION_RE = re.compile(r"k[ếe]t\s*lu[ậa]n\W{0,4}:", re.IGNORECASE)
+
+
+def _has_conclusion(text: str) -> bool:
+    return bool(_CONCLUSION_RE.search(text or ""))
+
+
+_NUDGE = (
+    f"Bạn chưa kết luận. Tiếp tục phân tích theo đúng phương pháp tới cùng: gọi emit_signal "
+    f"hoặc record_shadow_setup nếu phương pháp yêu cầu, hoặc trả lời bằng text kết thúc bằng "
+    f"một dòng bắt đầu bằng `{CONCLUSION_MARKER}`."
+)
 # Ngưỡng cảnh báo sớm — không phải ngưỡng chặn (đó là remaining <= 0, xem
 # run()). Chọn 5 vì method.max_candidates_per_run mặc định cũng là 5: còn
 # đúng 1 lượt quét nữa là hết quota free-tier trong ngày.
@@ -79,7 +98,9 @@ def _build_system_prompt(cfg) -> str:
         "ra là phương pháp hoặc dữ liệu hiện tại chưa cho ra setup tốt hơn.\n\n"
         "Nếu có setup hợp lệ theo đúng phương pháp trên, gọi tool emit_signal đúng 1 lần với đầy "
         "đủ field. Nếu không có setup, đừng gọi tool nào nữa — chỉ trả lời bằng text giải thích "
-        "rõ vì sao không có setup."
+        "rõ vì sao không có setup. Câu trả lời cuối cùng (không gọi tool) phải kết thúc bằng "
+        f"một dòng `{CONCLUSION_MARKER} <tóm tắt 1 câu>`; chỉ trả lời không gọi tool khi đã "
+        "phân tích xong — đừng dừng giữa chừng."
     )
 
 
@@ -211,6 +232,7 @@ def _analyze_symbol(
     emitted = False
     shadow_recorded = False
     answered_by = cfg.agent.model
+    nudges = 0
 
     for turn in range(MAX_TURNS):
         if stop is not None and stop.is_set():
@@ -231,6 +253,17 @@ def _analyze_symbol(
             out(message.content)
 
         if not message.tool_calls:
+            content = message.content or ""
+            if (
+                not emitted and not shadow_recorded
+                and not _has_conclusion(content)
+                and nudges < MAX_CONCLUSION_NUDGES and turn + 1 < MAX_TURNS
+            ):
+                nudges += 1
+                out(f"(agent dừng khi chưa kết luận — nhắc tiếp lần {nudges})")
+                messages.append({"role": "assistant", "content": content})
+                messages.append({"role": "user", "content": _NUDGE})
+                continue
             out("(agent kết luận xong, không gọi thêm tool)")
             if not emitted:
                 _warn_if_shadow_missing(symbol, message.content or "", shadow_recorded, out=out)

@@ -89,7 +89,30 @@ def check_signal(
     return None
 
 
-def _evaluate(record, cfg: AppConfig, exchange) -> Outcome | None:
+def excursions(record, candles: pd.DataFrame) -> tuple[float, float]:
+    """Pure: (max favorable, max adverse) excursion in R over `candles`, up
+    to and including the candle the trade closed on. Mirrors check_signal's
+    conservative SL-first rule: on the candle that hits the SL the favorable
+    side is not counted (which came first is unknown)."""
+    long = Direction(record.direction) == Direction.LONG
+    risk = abs(record.entry - record.stop_loss)
+    final_tp = record.take_profits[-1]
+    mfe = mae = 0.0
+    for candle in candles.itertuples():
+        fav = (candle.high - record.entry if long else record.entry - candle.low) / risk
+        adv = (record.entry - candle.low if long else candle.high - record.entry) / risk
+        mae = max(mae, adv)
+        sl_hit = candle.low <= record.stop_loss if long else candle.high >= record.stop_loss
+        if sl_hit:
+            break
+        mfe = max(mfe, fav)
+        tp_hit = candle.high >= final_tp if long else candle.low <= final_tp
+        if tp_hit:
+            break
+    return mfe, mae
+
+
+def _evaluate(record, cfg: AppConfig, exchange) -> tuple[Outcome | None, tuple[float, float]]:
     """Fetch the candles one open record needs and score it. Works on live
     signals and shadow setups alike (same fields, same rules)."""
     from toolkit.binance_client import _timeframe_to_ms, fetch_ohlcv
@@ -127,11 +150,13 @@ def _evaluate(record, cfg: AppConfig, exchange) -> Outcome | None:
     candle_ts_aware = pd.Timestamp(record.candle_ts, unit="s", tz="UTC")
     candles = candles[candles["timestamp"] > candle_ts_aware]
 
-    return check_signal(
+    window_end = pd.Timestamp(window_end_ms, unit="ms", tz="UTC")
+    outcome = check_signal(
         record, candles, cfg.signals.expire_after_bars,
-        hit_candles=hit_candles,
-        window_end=pd.Timestamp(window_end_ms, unit="ms", tz="UTC"),
+        hit_candles=hit_candles, window_end=window_end,
     )
+    scanned = hit_candles[hit_candles["timestamp"] < window_end] if len(hit_candles) else hit_candles
+    return outcome, excursions(record, scanned)
 
 
 def run_tracker(cfg: AppConfig, store: SignalStore, exchange) -> list[int]:
@@ -140,7 +165,8 @@ def run_tracker(cfg: AppConfig, store: SignalStore, exchange) -> list[int]:
 
     for record in store.list_open():
         try:
-            outcome = _evaluate(record, cfg, exchange)
+            outcome, (mfe, mae) = _evaluate(record, cfg, exchange)
+            store.set_excursions(record.id, mfe, mae)
             if outcome is not None:
                 store.close_signal(record.id, outcome.status, outcome.outcome_rr, outcome.closed_at)
                 closed_ids.append(record.id)
@@ -161,7 +187,8 @@ def run_shadow_tracker(cfg: AppConfig, store: SignalStore, exchange) -> list[int
     closed_ids: list[int] = []
     for record in store.list_open_shadows():
         try:
-            outcome = _evaluate(record, cfg, exchange)
+            outcome, (mfe, mae) = _evaluate(record, cfg, exchange)
+            store.set_excursions(record.id, mfe, mae, shadow=True)
             if outcome is not None:
                 store.close_shadow(record.id, outcome.status, outcome.outcome_rr, outcome.closed_at)
                 closed_ids.append(record.id)

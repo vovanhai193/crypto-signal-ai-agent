@@ -25,6 +25,9 @@ class UniverseConfig(BaseModel):
     include: list[str] = []
     exclude: list[str] = []
     static: list[str] = []
+    # Binance `underlyingType` allowlist (COIN = crypto; EQUITY/COMMODITY/FX...
+    # are TradFi perps). Empty = no filter. `include` bypasses it.
+    underlying_types: list[str] = []
 
 
 class TimeframePreset(BaseModel):
@@ -110,6 +113,19 @@ class SheetsConfig(BaseModel):
     max_rows: int = 500
 
 
+class SetupGeometryConfig(BaseModel):
+    """Parameters of the deterministic SL/RR facts in the snapshot
+    (toolkit/market.py::setup_geometry). Defaults come from the mechanical
+    replay in docs/research/sl-geometry.md."""
+
+    # LTF bars searched back for the trend extreme the pullback started from.
+    leg_lookback_bars: int = Field(default=30, ge=3)
+    # SL = pullback-leg extreme ∓ this × ATR(LTF).
+    sl_buffer_atr: float = Field(default=0.5, ge=0)
+    # ±bars that define a swing for resistance_levels/support_levels (TP).
+    htf_level_swing_lookback: int = Field(default=8, ge=1)
+
+
 class AppConfig(BaseModel):
     universe: UniverseConfig
     timeframes: TimeframesConfig
@@ -120,6 +136,7 @@ class AppConfig(BaseModel):
     agent: AgentConfig
     service: ServiceConfig
     sheets: SheetsConfig
+    setup_geometry: SetupGeometryConfig = Field(default_factory=SetupGeometryConfig)
 
 
 def load_config(path: str | Path = "config/config.yaml") -> AppConfig:

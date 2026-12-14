@@ -51,11 +51,15 @@ def _swing_levels(df, last_close: float, side: str, count: int, lookback: int = 
     return levels[:count]
 
 
-def _summarize_timeframe(df, cfg: AppConfig, level_reference: float | None = None) -> dict:
+def _summarize_timeframe(
+    df, cfg: AppConfig, level_reference: float | None = None, level_lookback: int = _SWING_LOOKBACK,
+) -> dict:
     """`level_reference`: price that resistance_levels/support_levels are
     split around (default: this timeframe's own last close). The HTF summary
     passes the LTF close — entry is taken there, and the last HTF close can
-    be hours stale, so a swing between the two would land on the wrong side."""
+    be hours stale, so a swing between the two would land on the wrong side.
+    `level_lookback`: ±bars defining a swing for those levels (the HTF passes
+    setup_geometry.htf_level_swing_lookback — they are the TP candidates)."""
     close = df["close"]
     last_close = float(close.iloc[-1])
     ema_fast = float(ema(close, cfg.screener.ema_fast).iloc[-1])
@@ -85,8 +89,8 @@ def _summarize_timeframe(df, cfg: AppConfig, level_reference: float | None = Non
         "nearest_resistance": nearest_resistance,
         "nearest_support": nearest_support,
         # Wick-based (high/low), several per side — candidates for TP1/TP2.
-        "resistance_levels": _swing_levels(df, reference, "above", _LEVELS_PER_SIDE),
-        "support_levels": _swing_levels(df, reference, "below", _LEVELS_PER_SIDE),
+        "resistance_levels": _swing_levels(df, reference, "above", _LEVELS_PER_SIDE, level_lookback),
+        "support_levels": _swing_levels(df, reference, "below", _LEVELS_PER_SIDE, level_lookback),
         # Signed, in ATR units of this timeframe — precomputed so the model
         # doesn't do this arithmetic itself.
         "ema_gap_atr": (ema_fast - ema_slow) / atr_value,
@@ -98,6 +102,74 @@ def _summarize_timeframe(df, cfg: AppConfig, level_reference: float | None = Non
         },
         "last_closed_ts": last_closed_ts,
     }
+
+
+def pullback_leg(df, direction: str, window: int) -> dict | None:
+    """The pullback the latest bar sits in: the trend extreme of the last
+    `window` bars (highest high for LONG, lowest low for SHORT) and the
+    opposite extreme from that bar to now — the pullback's low (LONG) / high
+    (SHORT). None when the latest bar IS the window extreme: nothing has
+    pulled back yet."""
+    recent = df.iloc[-window:].reset_index(drop=True)
+    long = direction == "LONG"
+    peak = int(recent["high"].idxmax() if long else recent["low"].idxmin())
+    if peak == len(recent) - 1:
+        return None
+    since_peak = recent.iloc[peak:]
+    return {
+        "trend_extreme": float(recent["high"].iloc[peak] if long else recent["low"].iloc[peak]),
+        "trend_extreme_ts": int(recent["timestamp"].iloc[peak].timestamp()),
+        "pullback_extreme": float(since_peak["low"].min() if long else since_peak["high"].max()),
+        "bars_since_trend_extreme": len(recent) - 1 - peak,
+    }
+
+
+def setup_geometry(
+    direction: str, entry: float, atr: float, leg: dict | None, htf_levels: list[float], buffer_atr: float,
+) -> dict:
+    """Facts only — SL by the configured formula and the RR each HTF level
+    would give. Whether those numbers make a setup is SKILL.md's call."""
+    long = direction == "LONG"
+    stop_loss = None
+    if leg is not None:
+        candidate = leg["pullback_extreme"] - buffer_atr * atr if long else leg["pullback_extreme"] + buffer_atr * atr
+        if (long and candidate < entry) or (not long and candidate > entry):
+            stop_loss = candidate
+    risk = abs(entry - stop_loss) if stop_loss is not None else None
+    targets = [
+        {"level": level, "rr": abs(level - entry) / risk if risk else None}
+        for level in htf_levels
+        if (level > entry if long else level < entry)
+    ]
+    return {
+        "direction": direction,
+        "entry_reference": entry,
+        "atr": atr,
+        "pullback_leg": leg,
+        "stop_loss": stop_loss,
+        "sl_distance_atr": risk / atr if risk and atr else None,
+        "targets": targets,
+    }
+
+
+def _snapshot_geometry(htf: dict, ltf: dict, ltf_df, cfg: AppConfig) -> dict | None:
+    """Geometry for the direction the HTF EMA order points to (null when it
+    points nowhere — no trend, nothing to compute)."""
+    if htf["last_close"] > htf["ema_fast"] > htf["ema_slow"]:
+        direction = "LONG"
+    elif htf["last_close"] < htf["ema_fast"] < htf["ema_slow"]:
+        direction = "SHORT"
+    else:
+        return None
+    params = cfg.setup_geometry
+    leg = pullback_leg(ltf_df, direction, params.leg_lookback_bars)
+    levels = htf["resistance_levels"] if direction == "LONG" else htf["support_levels"]
+    geometry = setup_geometry(direction, ltf["last_close"], ltf["atr"], leg, levels, params.sl_buffer_atr)
+    geometry["params"] = {
+        "leg_lookback_bars": params.leg_lookback_bars,
+        "sl_buffer_atr": params.sl_buffer_atr,
+    }
+    return geometry
 
 
 def build_snapshot(
@@ -115,14 +187,15 @@ def build_snapshot(
     funding_rate = exchange.fetch_funding_rate(symbol)["fundingRate"]
     order_book = exchange.fetch_order_book(symbol, limit=5)
 
+    htf = _summarize_timeframe(
+        htf_df, cfg, level_reference=float(ltf_df["close"].iloc[-1]),
+        level_lookback=cfg.setup_geometry.htf_level_swing_lookback,
+    )
+    ltf = _summarize_timeframe(ltf_df, cfg)
     return {
         "symbol": symbol,
-        "timeframes": {
-            "htf": _summarize_timeframe(
-                htf_df, cfg, level_reference=float(ltf_df["close"].iloc[-1])
-            ),
-            "ltf": _summarize_timeframe(ltf_df, cfg),
-        },
+        "timeframes": {"htf": htf, "ltf": ltf},
+        "setup_geometry": _snapshot_geometry(htf, ltf, ltf_df, cfg),
         "funding_rate": funding_rate,
         "orderbook": {
             "best_bid": float(order_book["bids"][0][0]),

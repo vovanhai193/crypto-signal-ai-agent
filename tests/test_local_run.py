@@ -511,7 +511,7 @@ def test_analyze_symbol_logs_no_setup_when_emit_signal_call_itself_errors(monkey
             return {"content": None, "tool_calls": []}
 
     class _FakeMessageNoTool:
-        content = "Dừng sau khi emit_signal báo lỗi."
+        content = "Dừng sau khi emit_signal báo lỗi.\nKẾT LUẬN: không gửi được tín hiệu."
         tool_calls = None
 
     responses = iter([_FakeMessageWithTool(), _FakeMessageNoTool()])
@@ -787,3 +787,75 @@ def test_429_counts_as_daily_cap_when_the_quota_check_says_so(monkeypatch):
 
     monkeypatch.setattr(local_run_module, "check_openrouter_usage", lambda api_key: {"error": "down"})
     assert not local_run_module._is_daily_rate_limit(Exception("429 upstream busy"), api_key="k")
+
+
+def _scripted_client(contents, calls=None):
+    """Fake OpenAI client returning text-only messages in order (last one repeats)."""
+    from types import SimpleNamespace
+
+    seen = calls if calls is not None else []
+
+    def create(**kwargs):
+        seen.append([dict(m) for m in kwargs["messages"]])
+        text = contents[min(len(seen) - 1, len(contents) - 1)]
+        return SimpleNamespace(model="m", usage=None, choices=[
+            SimpleNamespace(message=SimpleNamespace(content=text, tool_calls=None))])
+
+    return SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
+
+
+def test_agent_stopping_mid_analysis_is_nudged_to_finish(monkeypatch):
+    # Seen live: the model answered "Đã có dữ liệu snapshot. Hãy phân tích
+    # từng bước." with no tool call and the loop took it as the conclusion.
+    import scripts.local_run as local_run_module
+
+    logged = []
+    monkeypatch.setattr(local_run_module, "log_no_setup_tool",
+                        lambda symbol, method, summary, *a, **k: logged.append(summary) or {})
+    calls = []
+    client = _scripted_client(
+        ["Đã có dữ liệu snapshot. Hãy phân tích từng bước.", "Phân tích...\nKẾT LUẬN: không có setup vì RR 0.8"],
+        calls,
+    )
+    local_run_module._analyze_symbol("X/USDT:USDT", False, load_config("config/config.yaml"),
+                                     client, {}, "x", "y", out=lambda *_: None)
+    assert len(calls) == 2
+    assert calls[1][-1]["role"] == "user" and "KẾT LUẬN" in calls[1][-1]["content"]
+    assert logged == ["Phân tích...\nKẾT LUẬN: không có setup vì RR 0.8"]
+
+
+def test_nudges_are_capped(monkeypatch):
+    import scripts.local_run as local_run_module
+
+    logged = []
+    monkeypatch.setattr(local_run_module, "log_no_setup_tool",
+                        lambda symbol, method, summary, *a, **k: logged.append(summary) or {})
+    calls = []
+    local_run_module._analyze_symbol("X/USDT:USDT", False, load_config("config/config.yaml"),
+                                     _scripted_client(["hmm"], calls), {}, "x", "y", out=lambda *_: None)
+    assert len(calls) == 1 + local_run_module.MAX_CONCLUSION_NUDGES
+    assert logged == ["hmm"]
+
+
+def test_prompt_asks_for_the_conclusion_marker():
+    from scripts.local_run import _build_system_prompt
+
+    assert "KẾT LUẬN:" in _build_system_prompt(load_config("config/config.yaml"))
+
+
+@pytest.mark.parametrize("text", [
+    "KẾT LUẬN: không có setup",
+    "**KẾT LUẬN**: không có setup",       # seen live: bold marker was missed
+    "## Kết luận: không có setup",
+    "**Kết luận:** không có setup",
+])
+def test_conclusion_marker_tolerates_markdown_and_case(text):
+    from scripts.local_run import _has_conclusion
+
+    assert _has_conclusion("phân tích...\n" + text)
+
+
+def test_text_without_a_conclusion_is_not_one():
+    from scripts.local_run import _has_conclusion
+
+    assert not _has_conclusion("Đã có dữ liệu snapshot. Hãy phân tích từng bước.")

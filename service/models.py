@@ -47,6 +47,10 @@ class SignalRecord(Base):
     # OpenRouter model that actually answered (fallback included) — stamped
     # by scripts/local_run.py from the API response, never by the LLM.
     model: Mapped[str | None] = mapped_column(String, nullable=True, default=None)
+    # Max favorable / adverse excursion in R (|entry−SL|) on the scored
+    # candles — updated by the tracker every run, final at close.
+    mfe_r: Mapped[float | None] = mapped_column(Float, nullable=True, default=None)
+    mae_r: Mapped[float | None] = mapped_column(Float, nullable=True, default=None)
     # Whether send_telegram_message actually succeeded — previously computed
     # in service/app.py and returned to the caller as `notified`, but never
     # persisted, so a failed notification left no trace to audit later.
@@ -114,3 +118,7 @@ class ShadowSignalRecord(Base):
     # OpenRouter model that actually answered (fallback included) — stamped
     # by scripts/local_run.py from the API response, never by the LLM.
     model: Mapped[str | None] = mapped_column(String, nullable=True, default=None)
+    # Max favorable / adverse excursion in R (|entry−SL|) on the scored
+    # candles — updated by the tracker every run, final at close.
+    mfe_r: Mapped[float | None] = mapped_column(Float, nullable=True, default=None)
+    mae_r: Mapped[float | None] = mapped_column(Float, nullable=True, default=None)
