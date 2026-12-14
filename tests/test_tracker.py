@@ -23,6 +23,32 @@ def _candles(rows):
     return pd.DataFrame(rows, columns=["timestamp", "high", "low", "close"])
 
 
+def _recent_candle_ts(cfg):
+    # Nến LTF vừa đóng gần nhất (epoch giây) — như candle_ts thật lúc agent ra
+    # signal, để cửa sổ expire_after_bars còn mở so với created_at = bây giờ.
+    from toolkit.binance_client import _timeframe_to_ms
+    ltf_ms = _timeframe_to_ms(cfg.timeframes.presets[cfg.timeframes.active].ltf)
+    now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+    return ((now_ms // ltf_ms) * ltf_ms - ltf_ms) // 1000
+
+
+def _sl_hit_on_tracker_tf(cfg, ltf_rows=None):
+    # Exchange giả: nến tracker_timeframe (đang chạy) chạm SL; nến LTF trả ltf_rows.
+    tf = cfg.signals.tracker_timeframe
+
+    class Exchange:
+        def __init__(self):
+            self.calls = {}
+
+        def fetch_ohlcv(self, symbol, timeframe, since=None, limit=None):
+            self.calls[timeframe] = since
+            if timeframe == tf:
+                return [[since, 101.0, 101.0, 94.0, 96.0, 10.0]]
+            return ltf_rows(since) if ltf_rows else []
+
+    return Exchange()
+
+
 @pytest.fixture
 def store(tmp_path):
     return SignalStore(f"sqlite:///{tmp_path}/test.db")
@@ -84,23 +110,15 @@ def test_run_tracker_fetches_since_candle_ts_and_closes_in_store(store):
     from service.tracker import run_tracker
     from shared.config import load_config
 
-    record = _record(store, candle_ts=1_700_000_000, stop_loss=95.0, take_profits=[110.0])
-
-    class RecordingExchange:
-        def __init__(self):
-            self.last_call = None
-
-        def fetch_ohlcv(self, symbol, timeframe, since=None, limit=None):
-            self.last_call = {"symbol": symbol, "timeframe": timeframe, "since": since, "limit": limit}
-            # Một nến chạm SL (low=94 <= stop_loss=95), timestamp (ms) >= since.
-            # Cột đúng thứ tự [timestamp, open, high, low, close, volume].
-            return [[since + 3_600_000, 101.0, 101.0, 94.0, 96.0, 10.0]]
-
-    exchange = RecordingExchange()
     cfg = load_config("config/config.yaml")
+    candle_ts = _recent_candle_ts(cfg)
+    record = _record(store, candle_ts=candle_ts, stop_loss=95.0, take_profits=[110.0])
+
+    exchange = _sl_hit_on_tracker_tf(cfg)
     closed_ids = run_tracker(cfg, store, exchange)
 
-    assert exchange.last_call["since"] == 1_700_000_000 * 1000
+    ltf = cfg.timeframes.presets[cfg.timeframes.active].ltf
+    assert exchange.calls[ltf] == candle_ts * 1000
     assert closed_ids == [record.id]
     [updated] = store.list_all()
     assert updated.status == "CLOSED_LOSS"
@@ -117,13 +135,17 @@ def test_candle_at_candle_ts_itself_is_not_scanned(store):
 
     record = _record(store, candle_ts=1_700_000_000, stop_loss=95.0, take_profits=[110.0])
 
+    cfg = load_config("config/config.yaml")
+
     class RecordingExchange:
         def fetch_ohlcv(self, symbol, timeframe, since=None, limit=None):
-            # Nến đúng tại candle_ts (timestamp == since) chạm SL — phải bị
-            # loại trừ khỏi vùng quét. Không có nến nào khác sau đó.
+            # Nến LTF đúng tại candle_ts (timestamp == since) chạm SL — phải bị
+            # loại trừ khỏi vùng quét. Nến tracker_timeframe (từ created_at)
+            # không chạm gì.
+            if timeframe == cfg.signals.tracker_timeframe:
+                return []
             return [[since, 101.0, 101.0, 94.0, 96.0, 10.0]]
 
-    cfg = load_config("config/config.yaml")
     closed_ids = run_tracker(cfg, store, RecordingExchange())
 
     assert closed_ids == []
@@ -167,19 +189,87 @@ def test_run_tracker_continues_after_one_symbol_fails(store):
     from service.tracker import run_tracker
     from shared.config import load_config
 
-    bad = _record(store, symbol="DOGE/USDT:USDT", candle_ts=1)
-    good = _record(store, symbol="BTC/USDT:USDT", candle_ts=1)
+    cfg = load_config("config/config.yaml")
+    bad = _record(store, symbol="DOGE/USDT:USDT", candle_ts=_recent_candle_ts(cfg))
+    good = _record(store, symbol="BTC/USDT:USDT", candle_ts=_recent_candle_ts(cfg))
+    inner = _sl_hit_on_tracker_tf(cfg)
 
     class FlakyExchange:
         def fetch_ohlcv(self, symbol, timeframe, since=None, limit=None):
             if symbol == "DOGE/USDT:USDT":
                 raise RuntimeError("ccxt BadSymbol: delisted")
-            return [[since + 3_600_000, 101.0, 101.0, 94.0, 96.0, 10.0]]
+            return inner.fetch_ohlcv(symbol, timeframe, since, limit)
 
-    cfg = load_config("config/config.yaml")
     closed_ids = run_tracker(cfg, store, FlakyExchange())
 
     assert closed_ids == [good.id]
     statuses = {r.id: r.status for r in store.list_all()}
     assert statuses[bad.id] == "ACTIVE"
     assert statuses[good.id] == "CLOSED_LOSS"
+
+
+# ---------------------------------------------------------------------------
+# Xét chạm SL/TP bằng nến nhỏ (signals.tracker_timeframe, có cả nến đang chạy),
+# còn EXPIRED vẫn đếm theo nến LTF đã đóng.
+# ---------------------------------------------------------------------------
+
+def test_tp_hit_on_fine_candles_closes_as_win_before_ltf_candle_closes(store):
+    # Ca EVAA thật: giá chạm TP trong nến 1h chưa đóng. Nến LTF đã đóng không
+    # chạm gì, nhưng nến 15m (kể cả nến đang chạy) đã chạm TP -> phải WIN ngay.
+    record = _record(store)  # LONG entry=100, SL=95, TP=110
+    ltf = _candles([(1, 105.0, 99.0, 104.0)])
+    fine = _candles([(5, 104.0, 101.0, 103.0), (6, 111.0, 102.0, 110.5)])
+    outcome = check_signal(record, ltf, expire_after_bars=5, hit_candles=fine, window_end=100)
+    assert outcome.status == "CLOSED_WIN"
+    assert outcome.closed_at == 6
+
+
+def test_fine_candle_at_or_after_window_end_is_ignored(store):
+    # Nến 15m nằm sau khi cửa sổ expire_after_bars nến LTF đã kết thúc không
+    # được tính — nếu không, cron chạy trễ sẽ đổi EXPIRED thành WIN/LOSS.
+    record = _record(store)
+    ltf = _candles([(i, 102.0, 98.0, 100.0) for i in range(1, 6)])  # đủ 5 nến -> hết hạn
+    fine = _candles([(10, 102.0, 98.0, 100.0), (50, 112.0, 99.0, 111.0)])
+    outcome = check_signal(record, ltf, expire_after_bars=5, hit_candles=fine, window_end=50)
+    assert outcome.status == "EXPIRED"
+
+
+def test_run_tracker_uses_forming_tracker_timeframe_candle_since_created_at(store):
+    # run_tracker phải lấy nến signals.tracker_timeframe từ cây chứa created_at
+    # (không phải từ candle_ts — nến đầu tiên sau candle_ts có cả phần giá
+    # trước lúc signal được tạo), KHÔNG bỏ nến đang chạy.
+    from service.tracker import run_tracker
+    from shared.config import load_config
+    from toolkit.binance_client import _timeframe_to_ms
+
+    cfg = load_config("config/config.yaml")
+    tf = cfg.signals.tracker_timeframe
+    tf_ms = _timeframe_to_ms(tf)
+    now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+    # candle_ts = nến LTF vừa đóng (giống production): không có nến LTF đóng nào sau nó.
+    ltf_ms = _timeframe_to_ms(cfg.timeframes.presets[cfg.timeframes.active].ltf)
+    candle_ts = (now_ms // ltf_ms) * ltf_ms // 1000 - ltf_ms // 1000
+    record = _record(store, candle_ts=candle_ts, stop_loss=95.0, take_profits=[110.0])
+    # Đọc lại qua list_open() như run_tracker — store.save() trả created_at
+    # naive (UTC), .timestamp() trên đó sẽ hiểu nhầm là giờ máy.
+    [stored] = store.list_open()
+    created_floor_ms = (int(stored.created_at.timestamp() * 1000) // tf_ms) * tf_ms
+
+    class Exchange:
+        def __init__(self):
+            self.calls = {}
+
+        def fetch_ohlcv(self, symbol, timeframe, since=None, limit=None):
+            self.calls[timeframe] = since
+            if timeframe == tf:
+                # Nến đang chạy (chưa đóng) chạm TP.
+                return [[created_floor_ms, 101.0, 111.0, 100.0, 110.5, 10.0]]
+            return []
+
+    exchange = Exchange()
+    closed_ids = run_tracker(cfg, store, exchange)
+
+    assert exchange.calls[tf] == created_floor_ms
+    assert closed_ids == [record.id]
+    [updated] = store.list_all()
+    assert updated.status == "CLOSED_WIN"

@@ -1,5 +1,7 @@
 """Outcome tracker — closes ACTIVE signals once they hit SL, hit the final
-take-profit, or expire without hitting either.
+take-profit, or expire without hitting either. SL/TP touches are scanned on
+signals.tracker_timeframe candles including the still-forming one (a touch
+that happened is final); expiry counts closed LTF candles.
 
 check_signal is a pure function (no network, no DB) so the outcome logic is
 fully unit-tested; run_tracker is the thin glue that fetches candles and
@@ -32,6 +34,8 @@ def check_signal(
     record: SignalRecord,
     candles: pd.DataFrame,
     expire_after_bars: int,
+    hit_candles: pd.DataFrame | None = None,
+    window_end=None,
 ) -> Outcome | None:
     """Pure: determine if/how a signal closed. None means still ACTIVE.
 
@@ -41,14 +45,22 @@ def check_signal(
     window is also bounded here to exactly `expire_after_bars`, regardless
     of how many rows the caller passed in, so a delayed tracker run can
     never evaluate a signal differently than a prompt one would have.
+
+    `hit_candles` (finer timeframe, may include the still-forming candle) is
+    what SL/TP touches are scanned on when given; `candles` (closed LTF bars)
+    then only drives EXPIRED. `window_end` (same type as the timestamps) bounds
+    the hit scan to the expire_after_bars window, for the same reason.
     """
     direction = Direction(record.direction)
     risk = abs(record.entry - record.stop_loss)
     final_tp = record.take_profits[-1]
     reward = abs(final_tp - record.entry)
     candles = candles.iloc[:expire_after_bars]
+    scan = candles if hit_candles is None else hit_candles
+    if window_end is not None:
+        scan = scan[scan["timestamp"] < window_end]
 
-    for candle in candles.itertuples():
+    for candle in scan.itertuples():
         if direction == Direction.LONG:
             sl_hit = candle.low <= record.stop_loss
             tp_hit = candle.high >= final_tp
@@ -79,13 +91,30 @@ def check_signal(
 
 def run_tracker(cfg: AppConfig, store: SignalStore, exchange) -> list[int]:
     """Check every open signal, close the ones that resolved. Returns closed IDs."""
-    from toolkit.binance_client import fetch_ohlcv
+    from toolkit.binance_client import _timeframe_to_ms, fetch_ohlcv
 
     preset = cfg.timeframes.presets[cfg.timeframes.active]
+    ltf_ms = _timeframe_to_ms(preset.ltf)
+    hit_tf = cfg.signals.tracker_timeframe
+    hit_tf_ms = _timeframe_to_ms(hit_tf)
     closed_ids: list[int] = []
 
     for record in store.list_open():
         try:
+            # Window = expire_after_bars LTF candles after the confirmation
+            # candle at candle_ts; it ends when the Nth one closes.
+            window_end_ms = record.candle_ts * 1000 + (cfg.signals.expire_after_bars + 1) * ltf_ms
+            # SL/TP touches: finer candles from the one containing created_at
+            # (not from candle_ts — the first LTF bar after it also holds
+            # price action from before the signal existed), forming one included.
+            created_ms = int(record.created_at.timestamp() * 1000)
+            hit_since_ms = (created_ms // hit_tf_ms) * hit_tf_ms
+            hit_limit = min(1500, max(1, (window_end_ms - hit_since_ms) // hit_tf_ms + 2))
+            hit_candles = fetch_ohlcv(
+                exchange, record.symbol, hit_tf,
+                limit=hit_limit, since=hit_since_ms, include_open=True,
+            )
+
             since_ms = record.candle_ts * 1000
             candles = fetch_ohlcv(
                 exchange, record.symbol, preset.ltf,
@@ -100,7 +129,11 @@ def run_tracker(cfg: AppConfig, store: SignalStore, exchange) -> list[int]:
             candle_ts_aware = pd.Timestamp(record.candle_ts, unit="s", tz="UTC")
             candles = candles[candles["timestamp"] > candle_ts_aware]
 
-            outcome = check_signal(record, candles, cfg.signals.expire_after_bars)
+            outcome = check_signal(
+                record, candles, cfg.signals.expire_after_bars,
+                hit_candles=hit_candles,
+                window_end=pd.Timestamp(window_end_ms, unit="ms", tz="UTC"),
+            )
             if outcome is not None:
                 store.close_signal(record.id, outcome.status, outcome.outcome_rr, outcome.closed_at)
                 closed_ids.append(record.id)

@@ -129,6 +129,7 @@ và `scripts/local_run.py`.
 | Tỷ lệ RR và guardrail | `risk` — `min_rr`, `max_rr`, `max_price_drift_pct` |
 | Độ chặt của bộ lọc / chi phí | `screener`, `method.max_candidates_per_run` |
 | Model/provider của agent | `agent.model` — chuỗi OpenRouter tự do (`vendor/model[:free]`, xem openrouter.ai/models); đổi provider (kể cả sang/từ Claude) chỉ cần đổi dòng này, không đổi code |
+| Độ mịn khi tracker xét chạm SL/TP | `signals.tracker_timeframe` (mặc định `15m`) — nến càng to càng dễ gặp 1 nến chạm cả SL lẫn TP (tính là thua) |
 | Trần số dòng hiển thị trên Google Sheet | `sheets.max_rows` (mặc định 500) — DB vẫn giữ full lịch sử, chỉ Sheet bị cắt để tránh phình vô hạn |
 
 Secret **không bao giờ** nằm trong YAML, chỉ nằm trong `.env`. Không đặt key vào system prompt hay
@@ -177,8 +178,11 @@ private và không merge PR từ ngoài**.
 3. **`toolkit/` chỉ trả fact, không ra quyết định.** Nếu đang viết `if` để quyết định có vào lệnh
    hay không trong `toolkit/`, nghĩa là logic đó thuộc về `SKILL.md`. Ngoại lệ duy nhất là
    `screener.py` — bộ lọc thô để tiết kiệm tiền, và nó chỉ được loại bỏ, không được kết luận.
-4. **Luôn dùng "nến đã đóng gần nhất" theo timestamp.** Cron có thể trễ, không bao giờ giả định
-   "bây giờ là đúng lúc nến đóng".
+4. **Luôn dùng "nến đã đóng gần nhất" theo timestamp** cho mọi thứ **ra quyết định** (screener,
+   snapshot, agent). Cron có thể trễ, không bao giờ giả định "bây giờ là đúng lúc nến đóng".
+   Ngoại lệ duy nhất: `service/tracker.py` xét chạm SL/TP trên nến `signals.tracker_timeframe`
+   **kể cả nến đang chạy** (`fetch_ohlcv(..., include_open=True)`) — nó chỉ ghi nhận một lần chạm
+   đã xảy ra (high/low chỉ nới ra, không co lại), không quyết định gì. EXPIRED vẫn đếm nến LTF đã đóng.
 5. **Indicator tự implement** trong `toolkit/indicators.py`; không thêm `pandas-ta` (0.3.14b vỡ với
    numpy≥2). Mỗi hàm có test với chuỗi giá biết trước.
 6. **Không thêm code đặt order**, không thêm API key có quyền trade.

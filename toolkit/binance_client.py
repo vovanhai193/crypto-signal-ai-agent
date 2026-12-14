@@ -37,8 +37,14 @@ def fetch_ohlcv(
     limit: int,
     since: int | None = None,
     now: datetime | None = None,
+    include_open: bool = False,
 ) -> pd.DataFrame:
     """Fetch OHLCV and drop any candle that has not closed yet by `now`.
+
+    `include_open=True` keeps the still-forming candle — only for the tracker,
+    which records a TP/SL touch that already happened (a candle's high/low can
+    only widen, never shrink back). Anything that *decides* must keep the
+    default: indicators on a forming candle are still changing.
 
     `since` (epoch milliseconds) is passed straight through to the exchange —
     used by the tracker to fetch every candle since a signal's candle_ts,
@@ -50,7 +56,8 @@ def fetch_ohlcv(
     reference_now = now or datetime.now(timezone.utc)
     now_ms = int(reference_now.timestamp() * 1000)
     close_time_ms = df["timestamp"] + _timeframe_to_ms(timeframe)
-    df = df[close_time_ms < now_ms].reset_index(drop=True)
+    if not include_open:
+        df = df[close_time_ms < now_ms].reset_index(drop=True)
 
     df["timestamp"] = pd.to_datetime(df["timestamp"], unit="ms", utc=True)
     return df

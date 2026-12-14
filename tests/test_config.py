@@ -194,3 +194,8 @@ def test_non_positive_max_candidates_per_run_rejected():
         MethodConfig(active="trend-pullback", max_candidates_per_run=0)
     with pytest.raises(ValidationError):
         MethodConfig(active="trend-pullback", max_candidates_per_run=-1)
+
+
+def test_tracker_timeframe_is_15m_in_real_config():
+    cfg = load_config("config/config.yaml")
+    assert cfg.signals.tracker_timeframe == "15m"

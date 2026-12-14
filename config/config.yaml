@@ -45,6 +45,7 @@ signals:
   max_active_per_symbol: 2
   max_active_total: 20
   expire_after_bars: 24        # entry chưa khớp sau N nến → EXPIRED (24 bars × ltf 1h = 24h, khớp nhịp swing)
+  tracker_timeframe: 15m       # nến dùng để xét chạm SL/TP, KỂ CẢ nến đang chạy (5m | 15m | 1h...) — EXPIRED vẫn đếm theo ltf
 
 agent:
   model: deepseek/deepseek-v4-flash  # chuỗi model OpenRouter (vendor/model[:free]) — xem openrouter.ai/models; đổi provider (kể cả Claude) chỉ cần đổi dòng này; trả phí, trừ vào credit OpenRouter, không còn trần free_model_daily_requests

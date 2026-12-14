@@ -68,3 +68,18 @@ def test_fetch_ohlcv_passes_since_through_to_exchange():
     exchange = RecordingExchange()
     fetch_ohlcv(exchange, "BTC/USDT:USDT", "1h", limit=10, since=1_700_000_000_000)
     assert exchange.last_call["since"] == 1_700_000_000_000
+
+
+def test_fetch_ohlcv_include_open_keeps_still_forming_candle():
+    # Tracker cần high/low của nến ĐANG chạy: một lần chạm TP/SL đã xảy ra
+    # là sự thật không đổi được, chờ nến đóng chỉ làm chậm việc ghi nhận.
+    now = datetime(2026, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
+    closed_open_ms = int(datetime(2026, 1, 1, 10, 0, tzinfo=timezone.utc).timestamp() * 1000)
+    forming_open_ms = int(datetime(2026, 1, 1, 11, 0, tzinfo=timezone.utc).timestamp() * 1000)
+    rows = [
+        [closed_open_ms, 1, 2, 0.5, 1.5, 100],
+        [forming_open_ms, 1.5, 2.5, 1.0, 2.0, 50],
+    ]
+    df = fetch_ohlcv(FakeExchange(rows), "BTC/USDT:USDT", "1h", limit=2, now=now, include_open=True)
+    assert len(df) == 2
+    assert df.iloc[-1]["low"] == 1.0

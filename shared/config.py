@@ -71,6 +71,9 @@ class SignalsConfig(BaseModel):
     max_active_per_symbol: int
     max_active_total: int
     expire_after_bars: int
+    # Khung nến tracker dùng để xét chạm SL/TP (kể cả nến đang chạy) — nhỏ hơn
+    # LTF để ít gặp cảnh 1 nến chạm cả SL lẫn TP. EXPIRED vẫn đếm theo LTF.
+    tracker_timeframe: str = "15m"
 
 
 class AgentConfig(BaseModel):
