@@ -11,7 +11,7 @@ sees a validation error for the body shape, let alone the store.
 from __future__ import annotations
 
 import os
-from typing import Callable
+from typing import Callable, Literal
 
 import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
@@ -19,12 +19,12 @@ from fastapi.responses import JSONResponse
 from loguru import logger
 
 from service.sizing import suggested_notional_usdt, suggested_volume
-from service.stats import compute_stats
+from service.stats import compute_shadow_stats, compute_stats
 from service.store import SignalStore
 from service.telegram import format_signal_message, send_error_alert, send_telegram_message
-from service.validate import validate_signal
+from service.validate import geometry_errors, geometry_rr, validate_signal
 from shared.config import load_config
-from shared.schemas import AgentRunPayload, SignalPayload
+from shared.schemas import AgentRunPayload, ShadowSetupPayload, SignalPayload, SkipReason
 
 cfg = load_config()
 app = FastAPI()
@@ -71,6 +71,27 @@ def get_price_fetcher() -> Callable[[str], float]:
     return get_live_price
 
 
+def get_ltf_atr(symbol: str) -> float:
+    """Real implementation: ATR(risk.atr_period) of the active preset's LTF,
+    on closed candles, from Binance public data — computed here, never taken
+    from the agent's payload."""
+    from toolkit.binance_client import fetch_ohlcv, make_exchange
+    from toolkit.indicators import atr
+
+    preset = cfg.timeframes.presets[cfg.timeframes.active]
+    candles = fetch_ohlcv(make_exchange(), symbol, preset.ltf, cfg.risk.atr_period * 10)
+    return float(atr(candles, cfg.risk.atr_period).iloc[-1])
+
+
+def get_atr_fetcher() -> Callable[[str], float]:
+    """Same indirection as get_price_fetcher, for the same reason."""
+    return get_ltf_atr
+
+
+def _usable(value: float) -> bool:
+    return value > 0 and value != float("inf")  # also False for NaN
+
+
 def get_telegram_client() -> httpx.Client:
     return httpx.Client()
 
@@ -89,6 +110,27 @@ def require_api_token(authorization: str = Header(None)) -> None:
         raise HTTPException(status_code=401, detail="invalid or missing token")
 
 
+def _record_shadow(
+    store: SignalStore, payload: ShadowSetupPayload, errors: list | None = None
+) -> tuple[int, dict]:
+    """Shared by POST /shadow-setups and the REJECTED branch of POST /signals.
+    Never notifies anyone. One ACTIVE shadow per (symbol, direction), and none
+    while a live signal on it is ACTIVE — a setup re-found hour after hour is
+    one trade, not many, and counting each would inflate the sample."""
+    geometry = geometry_errors(payload.direction, payload.entry, payload.stop_loss, payload.take_profits)
+    if geometry:
+        return 422, {"recorded": False, "errors": geometry}
+    live_active = any(
+        r.symbol == payload.symbol and r.direction == payload.direction
+        for r in store.list_open_info()
+    )
+    if live_active or store.has_active_shadow(payload.symbol, payload.direction):
+        return 200, {"duplicate": True}
+    rr = geometry_rr(payload.entry, payload.stop_loss, payload.take_profits)
+    record = store.save_shadow(payload, rr=rr, errors=errors)
+    return 201, {"id": record.id}
+
+
 @app.get("/health")
 def health() -> dict:
     return {"status": "ok"}
@@ -99,6 +141,7 @@ def create_signal(
     payload: SignalPayload,
     store: SignalStore = Depends(get_store),
     price_fetcher: Callable[[str], float] = Depends(get_price_fetcher),
+    atr_fetcher: Callable[[str], float] = Depends(get_atr_fetcher),
 ):
     existing = store.find_by_candle(payload.symbol, payload.direction, payload.candle_ts)
     if existing is not None:
@@ -115,13 +158,35 @@ def create_signal(
             status_code=503, content={"accepted": False, "errors": ["live_price_unavailable"]}
         )
 
-    result = validate_signal(payload, cfg.risk, cfg.signals, live_price, store.list_open_info())
+    try:
+        ltf_atr = atr_fetcher(payload.symbol)
+    except Exception:
+        ltf_atr = float("nan")
+    if not _usable(ltf_atr):
+        return JSONResponse(
+            status_code=503, content={"accepted": False, "errors": ["live_atr_unavailable"]}
+        )
+
+    result = validate_signal(
+        payload, cfg.risk, cfg.signals, live_price, store.list_open_info(), ltf_atr=ltf_atr,
+    )
 
     if not result.accepted:
         try:
             store.record_agent_run(payload.symbol, payload.method, "REJECTED", errors=result.errors)
         except Exception:
             logger.exception("record_agent_run (REJECTED) thất bại cho symbol={}", payload.symbol)
+        try:
+            shadow = ShadowSetupPayload.from_signal(payload, SkipReason.REJECTED_BY_SERVICE)
+            if "price_drift_exceeded" in result.errors:
+                # The agent's entry was unreachable when sent — score the
+                # honest counterfactual (entered at market, now) instead. If
+                # live price is already past SL/TP, geometry fails and no
+                # shadow is kept.
+                shadow = shadow.model_copy(update={"entry": live_price})
+            _record_shadow(store, shadow, errors=result.errors)
+        except Exception:
+            logger.exception("record shadow (REJECTED) thất bại cho symbol={}", payload.symbol)
         return JSONResponse(
             status_code=422, content={"accepted": False, "errors": result.errors}
         )
@@ -176,6 +241,12 @@ def create_signal(
 def create_agent_run(payload: AgentRunPayload, store: SignalStore = Depends(get_store)):
     record = store.record_agent_run(payload.symbol, payload.method, "NO_SETUP", summary=payload.summary)
     return {"id": record.id}
+
+
+@app.post("/shadow-setups", status_code=201, dependencies=[Depends(require_api_token)])
+def create_shadow_setup(payload: ShadowSetupPayload, store: SignalStore = Depends(get_store)):
+    status_code, body = _record_shadow(store, payload)
+    return JSONResponse(status_code=status_code, content=body)
 
 
 @app.get("/signals", dependencies=[Depends(require_api_token)])
@@ -233,13 +304,17 @@ def get_stats(
     method: str | None = None,
     symbol: str | None = None,
     direction: str | None = None,
+    source: Literal["live", "shadow"] = "live",
     store: SignalStore = Depends(get_store),
 ):
-    records = store.list_all()
+    # Default is live: the agent's get_setup_history never passes `source`,
+    # so shadow outcomes stay a tool for the human tuning SKILL.md.
+    records = store.list_all() if source == "live" else store.list_all_shadows()
     if method is not None:
         records = [r for r in records if r.method == method]
     if symbol is not None:
         records = [r for r in records if r.symbol == symbol]
     if direction is not None:
         records = [r for r in records if r.direction == direction]
-    return compute_stats(records)
+    stats = compute_shadow_stats(records) if source == "shadow" else compute_stats(records)
+    return stats

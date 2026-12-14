@@ -14,11 +14,23 @@ import os
 from datetime import datetime, timedelta, timezone
 
 from service.sizing import suggested_notional_usdt, suggested_volume
+from service.stats import compute_shadow_stats
 
 _SIGNALS_HEADER = [
     "id", "created_at", "symbol", "direction", "entry", "stop_loss", "take_profits",
     "rr", "confidence", "method", "status", "closed_at",
     "outcome_rr", "suggested_volume", "suggested_volume_usdt",
+]
+
+_SHADOW_HEADER = [
+    "id", "created_at", "symbol", "direction", "skip_reason", "errors", "entry", "stop_loss",
+    "take_profits", "rr", "confidence", "method", "status", "closed_at", "outcome_rr",
+]
+
+# Scalar fields of compute_stats() shown per group on the Shadow Summary tab.
+_SHADOW_SUMMARY_METRICS = [
+    "total_signals", "active", "closed", "wins", "losses", "expired", "win_rate",
+    "avg_win_rr", "avg_loss_rr", "expectancy_rr", "overall_avg_rr",
 ]
 
 # Giờ Việt Nam cho người đọc Sheet — khác GET /signals (service/app.py),
@@ -147,3 +159,43 @@ def sync_to_sheet(
     ]
     summary_ws.update(summary_rows)
     _style_header(summary_ws, 2)
+
+
+def sync_shadow_to_sheet(spreadsheet_id: str, shadows: list, client=None, max_rows: int = 500) -> None:
+    """Mirror shadow setups (service/models.py::ShadowSignalRecord) to two
+    tabs of the same spreadsheet: "Shadow" (one row each) and "Shadow
+    Summary" (one row per group: all / each skip_reason / each guardrail
+    error) — the table to read when deciding whether a SKILL.md rule or a
+    guardrail is too strict. Kept apart from the Signals/Summary tabs so a
+    shadow is never mistaken for a sent signal. Summary is computed over
+    ALL shadows; only the row list is capped at max_rows."""
+    client = client or _get_client()
+    sh = client.open_by_key(spreadsheet_id)
+
+    display = shadows[-max_rows:] if len(shadows) > max_rows else shadows
+    shadow_ws = _worksheet(sh, "Shadow")
+    shadow_ws.clear()
+    rows = [
+        [
+            r.id, _format_ts(r.created_at), r.symbol, r.direction, r.skip_reason,
+            ", ".join(r.errors or []), r.entry, r.stop_loss, str(r.take_profits), r.rr,
+            r.confidence, r.method, r.status, _format_ts(r.closed_at), r.outcome_rr,
+        ]
+        for r in display
+    ]
+    shadow_ws.update([_SHADOW_HEADER] + rows)
+    _style_header(shadow_ws, len(_SHADOW_HEADER))
+    _color_rows_by_status(shadow_ws, display, len(_SHADOW_HEADER))
+
+    stats = compute_shadow_stats(shadows)
+    groups = [("all", "", stats)]
+    groups += [("skip_reason", k, v) for k, v in stats["by_skip_reason"].items()]
+    groups += [("service_error", k, v) for k, v in stats["by_service_error"].items()]
+    summary_header = ["group", "value"] + _SHADOW_SUMMARY_METRICS
+    summary_rows = [summary_header] + [
+        [group, value] + [g[m] for m in _SHADOW_SUMMARY_METRICS] for group, value, g in groups
+    ]
+    summary_ws = _worksheet(sh, "Shadow Summary")
+    summary_ws.clear()
+    summary_ws.update(summary_rows)
+    _style_header(summary_ws, len(summary_header))

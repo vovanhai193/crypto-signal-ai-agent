@@ -55,12 +55,16 @@ class ScreenerConfig(BaseModel):
     max_distance_to_ema_atr: float
     ema_fast: int
     ema_slow: int
+    # LTF EMA order must agree with the HTF direction (close > fast > slow for
+    # LONG). Default False keeps older configs' behavior; config.yaml sets it.
+    require_ltf_alignment: bool = False
 
 
 class RiskConfig(BaseModel):
     min_rr: float
     max_rr: float
-    max_price_drift_pct: float
+    max_price_drift_pct: float      # hard ceiling, % of live price
+    max_price_drift_atr: float      # main drift limit, in LTF ATR units (service-computed ATR)
     require_sl_side_check: bool
     atr_period: int
     risk_per_trade_usd: float

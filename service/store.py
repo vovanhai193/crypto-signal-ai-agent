@@ -12,8 +12,8 @@ from datetime import datetime, timezone
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
-from service.models import AgentRunRecord, Base, SignalRecord
-from shared.schemas import Direction, SignalPayload
+from service.models import AgentRunRecord, Base, ShadowSignalRecord, SignalRecord
+from shared.schemas import Direction, ShadowSetupPayload, SignalPayload
 
 
 @dataclass(frozen=True)
@@ -70,7 +70,7 @@ class SignalStore:
         return record
 
     @staticmethod
-    def _normalize_datetimes(record: SignalRecord) -> SignalRecord:
+    def _normalize_datetimes(record):
         # SQLite drops tzinfo through DateTime(timezone=True) — every
         # datetime round-tripped through it comes back naive, even though
         # it was stored as an aware UTC datetime. Re-attach UTC rather than
@@ -182,3 +182,59 @@ class SignalStore:
             records = query.all()
             session.expunge_all()
         return [self._normalize_datetimes(record) for record in records]
+
+    # --- shadow setups (own table; see ShadowSignalRecord) ------------------
+
+    def save_shadow(
+        self, payload: ShadowSetupPayload, rr: float, errors: list | None = None
+    ) -> ShadowSignalRecord:
+        record = ShadowSignalRecord(
+            symbol=payload.symbol,
+            direction=payload.direction.value,
+            entry=payload.entry,
+            stop_loss=payload.stop_loss,
+            take_profits=payload.take_profits,
+            rr=rr,
+            confidence=payload.confidence,
+            reasons=payload.reasons,
+            method=payload.method,
+            htf=payload.htf,
+            ltf=payload.ltf,
+            candle_ts=payload.candle_ts,
+            skip_reason=payload.skip_reason.value,
+            errors=errors,
+        )
+        with Session(self._engine) as session:
+            session.add(record)
+            session.commit()
+            session.refresh(record)
+            session.expunge(record)
+        return self._normalize_datetimes(record)
+
+    def _query_shadows(self, status: str | None) -> list[ShadowSignalRecord]:
+        with Session(self._engine) as session:
+            query = session.query(ShadowSignalRecord)
+            if status is not None:
+                query = query.filter(ShadowSignalRecord.status == status)
+            records = query.all()
+            session.expunge_all()
+        return [self._normalize_datetimes(record) for record in records]
+
+    def list_open_shadows(self) -> list[ShadowSignalRecord]:
+        return self._query_shadows("ACTIVE")
+
+    def list_all_shadows(self) -> list[ShadowSignalRecord]:
+        return self._query_shadows(None)
+
+    def has_active_shadow(self, symbol: str, direction: Direction) -> bool:
+        return any(
+            r.symbol == symbol and r.direction == direction.value for r in self.list_open_shadows()
+        )
+
+    def close_shadow(self, shadow_id: int, status: str, outcome_rr: float, closed_at: datetime) -> None:
+        with Session(self._engine) as session:
+            record = session.get(ShadowSignalRecord, shadow_id)
+            record.status = status
+            record.outcome_rr = outcome_rr
+            record.closed_at = closed_at
+            session.commit()

@@ -29,13 +29,15 @@ screener:                      # bộ lọc thô — quyết định một run c
   min_atr_pct: 0.8             # loại coin chết
   max_atr_pct: 8.0             # loại coin điên
   max_distance_to_ema_atr: 1.5 # giá phải đang ở gần vùng hồi, tính theo bội số ATR
+  require_ltf_alignment: true  # thứ tự EMA LTF phải cùng hướng HTF (close>fast>slow cho LONG) — loại sớm ca "chưa có nến xác nhận"
   ema_fast: 20                 # generic HTF/LTF trend gate — NOT the active method's own EMA periods
   ema_slow: 50
 
 risk:                          # ===== RR và guardrail (service enforce, không phải prompt) =====
   min_rr: 1.5
   max_rr: 10.0                 # RR đẹp bất thường = agent tính sai → chặn
-  max_price_drift_pct: 0.5     # entry lệch quá mức so với giá live → từ chối
+  max_price_drift_pct: 1.5     # TRẦN CỨNG theo % giá live — lưới an toàn khi ATR phình to bất thường
+  max_price_drift_atr: 0.25    # ngưỡng chính: |entry − giá live| tối đa, tính theo ATR LTF (service tự tính ATR từ Binance)
   require_sl_side_check: true  # SL phải nằm đúng phía so với entry theo hướng lệnh
   atr_period: 14
   risk_per_trade_usd: 20       # 1R = số tiền này (USD) — chỉ để gợi ý volume, hệ thống không vào lệnh

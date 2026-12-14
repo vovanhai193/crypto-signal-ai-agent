@@ -102,6 +102,8 @@ này luôn trả về một mình vì các check sau đó giả định hình h�
 ```json
 {"accepted": false, "errors": ["live_price_unavailable"]}
 ```
+Tương tự với `["live_atr_unavailable"]` khi không tính được ATR LTF từ nến Binance (cần cho
+check `price_drift_exceeded`) — fail closed, không bỏ qua check.
 Không phải lỗi của signal — agent nên thử lại ở run sau, không phải sửa payload.
 
 **`401` — thiếu/sai token.**
@@ -115,12 +117,12 @@ Không phải lỗi của signal — agent nên thử lại ở run sau, không 
 | `rr_mismatch` | RR agent khai lệch > 10% so với RR tính lại từ `entry`/`stop_loss`/TP cuối | |
 | `rr_below_min` | RR tính lại < `risk.min_rr` (config) | |
 | `rr_above_max` | RR tính lại > `risk.max_rr` — RR đẹp bất thường thường là agent tính sai | |
-| `price_drift_exceeded` | `entry` lệch so với giá live Binance quá `risk.max_price_drift_pct` (%) | |
+| `price_drift_exceeded` | `|entry − giá live|` vượt `risk.max_price_drift_atr` lần ATR LTF (**service tự tính** từ nến Binance, không lấy từ payload) **hoặc** vượt trần cứng `risk.max_price_drift_pct` (% giá live) | |
 | `duplicate_recent_signal` | Đã có signal cùng `symbol` + `direction` mở trong vòng `signals.dedupe_hours` giờ qua | |
 | `max_active_per_symbol_exceeded` | Symbol này đã có ≥ `signals.max_active_per_symbol` signal đang mở | |
 | `max_active_total_exceeded` | Toàn hệ thống đã có ≥ `signals.max_active_total` signal đang mở | |
 
-Tất cả ngưỡng (`min_rr`, `max_rr`, `max_price_drift_pct`, `dedupe_hours`, `max_active_per_symbol`,
+Tất cả ngưỡng (`min_rr`, `max_rr`, `max_price_drift_atr`, `max_price_drift_pct`, `dedupe_hours`, `max_active_per_symbol`,
 `max_active_total`) đọc từ `config/config.yaml`, không hardcode — xem giá trị hiện tại trong
 `CLAUDE.md`. Các cap `max_active_*` tự giải phóng theo thời gian nhờ `service/tracker.py` (đóng
 signal khi chạm SL/TP hoặc hết hạn), không cần xóa tay trong DB.
@@ -200,6 +202,30 @@ curl -s "localhost:8000/agent-runs?method=trend-pullback&symbol=BTC/USDT:USDT&li
   -H "Authorization: Bearer $SIGNAL_API_TOKEN"
 ```
 
+## `POST /shadow-setups`
+
+Ghi một **shadow setup**: setup agent đã tính ra `entry`/SL/TP nhưng tự bỏ (RR, SL ngoài khoảng,
+confidence thấp...). Service theo dõi nó bằng đúng luật của tracker (chạm SL/TP cuối, hết hạn sau
+`expire_after_bars`) để đánh giá quy tắc đã loại nó. **Không** gửi Telegram, **không** nằm trong
+`GET /signals`, trần số lệnh, chặn trùng hay `GET /stats` mặc định — lưu ở bảng riêng
+`shadow_signals`. Đọc kết quả qua `GET /stats?source=shadow`.
+
+Body giống `SignalPayload` nhưng **không có `rr`** (service tự tính từ hình học, theo TP cuối),
+`confidence` tùy chọn, thêm `skip_reason`: `rr_below_min` | `rr_above_max` | `sl_out_of_range` |
+`low_confidence` | `rejected_by_service` | `other`.
+
+Signal bị `POST /signals` từ chối (`422`) cũng được service **tự** lưu thành shadow với
+`skip_reason: rejected_by_service` và `errors` của guardrail — trừ khi sai hình học
+(`invalid_sl_side`/`invalid_take_profit_side`). Riêng lỗi `price_drift_exceeded`: `entry` của
+shadow được **thay bằng giá live** lúc từ chối (entry của agent khi đó không khớp được nữa);
+nếu giá live đã vượt SL/TP thì không lưu. Response `503` không sinh shadow.
+
+| Code | Body | Khi nào |
+|---|---|---|
+| `201` | `{"id": 7}` | Đã lưu |
+| `200` | `{"duplicate": true}` | Đã có shadow ACTIVE, hoặc signal thật ACTIVE, cùng `symbol`+`direction` — một setup lặp lại mỗi giờ chỉ tính 1 lần |
+| `422` | `{"recorded": false, "errors": ["invalid_sl_side"]}` | Sai hình học — không theo dõi được |
+
 ## `GET /signals`
 
 Danh sách signal đang `ACTIVE` (chưa đóng). Dùng để kiểm tra nhanh, không phải nơi agent đọc lại
@@ -252,6 +278,7 @@ trước khi ra tín hiệu mới, không phải qua Google Sheet.
 | `method` | Chỉ tính trên signal có `method` khớp đúng chuỗi này |
 | `symbol` | Chỉ tính trên signal có `symbol` khớp đúng chuỗi này (ví dụ `BTC/USDT:USDT`) |
 | `direction` | Chỉ tính trên signal có `direction` khớp đúng chuỗi này (`LONG`/`SHORT`) |
+| `source` | `live` (mặc định) hoặc `shadow` — xem `POST /shadow-setups`. Với `shadow`, response có thêm `by_skip_reason` và `by_service_error` (theo từng mã lỗi guardrail; một shadow có nhiều lỗi được đếm ở mỗi mã), cùng shape stats. Giá trị khác → `422` |
 
 Không truyền param nào → tính trên **toàn bộ** lịch sử, y hệt hành vi trước khi có filter. Giá
 trị không khớp signal nào (symbol lạ, gõ sai) → trả về `200` với stats rỗng hợp lệ (`closed: 0`,
@@ -309,4 +336,4 @@ Mọi field RR/win_rate có thể là `null` nếu chưa có dữ liệu thuộc
 | `201` | POST signal mới, được guardrail chấp nhận |
 | `401` | Thiếu/sai `Authorization` |
 | `422` | Body sai schema (lỗi pydantic, format `{"detail": [...]}`) **hoặc** bị guardrail từ chối (format `{"accepted": false, "errors": [...]}`) — phân biệt bằng key `detail` vs `accepted` |
-| `503` | Không lấy được giá live từ Binance — thử lại sau, không phải lỗi payload |
+| `503` | Không lấy được giá live hoặc ATR LTF từ Binance — thử lại sau, không phải lỗi payload |

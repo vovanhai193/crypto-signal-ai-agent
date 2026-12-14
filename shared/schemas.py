@@ -53,3 +53,41 @@ class AgentRunPayload(BaseModel):
     symbol: str
     method: str
     summary: str
+
+
+class SkipReason(str, Enum):
+    """Why a computed setup was not sent as a live signal. A closed set, so
+    shadow outcomes can be grouped and judged per rule."""
+
+    RR_BELOW_MIN = "rr_below_min"
+    RR_ABOVE_MAX = "rr_above_max"
+    SL_OUT_OF_RANGE = "sl_out_of_range"
+    LOW_CONFIDENCE = "low_confidence"
+    REJECTED_BY_SERVICE = "rejected_by_service"
+    OTHER = "other"
+
+
+class ShadowSetupPayload(BaseModel):
+    """A setup with concrete entry/SL/TP that was dropped — tracked like a
+    signal (never notified) so the rule that dropped it can be judged on
+    outcomes. No `rr`: the service recomputes it from geometry."""
+
+    symbol: str
+    direction: Direction
+    entry: float
+    stop_loss: float
+    take_profits: list[float]
+    confidence: float | None = Field(default=None, ge=0.0, le=1.0)
+    reasons: list[str]
+    method: str
+    htf: str
+    ltf: str
+    candle_ts: int
+    skip_reason: SkipReason
+
+    _non_empty_tps = field_validator("take_profits")(SignalPayload.take_profits_non_empty.__func__)
+    _non_empty_reasons = field_validator("reasons")(SignalPayload.reasons_non_empty.__func__)
+
+    @classmethod
+    def from_signal(cls, signal: SignalPayload, skip_reason: SkipReason | str) -> "ShadowSetupPayload":
+        return cls(**signal.model_dump(exclude={"rr"}), skip_reason=skip_reason)

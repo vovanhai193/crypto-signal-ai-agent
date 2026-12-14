@@ -5,7 +5,7 @@ from shared.schemas import Direction, SignalPayload
 from service.store import OpenSignalInfo
 from service.validate import validate_signal
 
-RISK = RiskConfig(min_rr=1.5, max_rr=10.0, max_price_drift_pct=0.5,
+RISK = RiskConfig(min_rr=1.5, max_rr=10.0, max_price_drift_pct=0.5, max_price_drift_atr=0.25,
                    require_sl_side_check=True, atr_period=14,
                    risk_per_trade_usd=20.0)
 SIGNALS = SignalsConfig(dedupe_hours=12, max_active_per_symbol=1,
@@ -24,7 +24,7 @@ def _long(**overrides):
 
 
 def test_valid_long_accepted():
-    result = validate_signal(_long(), RISK, SIGNALS, live_price=50000.0, open_signals=[], now=NOW)
+    result = validate_signal(_long(), RISK, SIGNALS, ltf_atr=1000.0, live_price=50000.0, open_signals=[], now=NOW)
     assert result.accepted is True
     assert result.errors == []
 
@@ -32,34 +32,34 @@ def test_valid_long_accepted():
 def test_rr_below_min_rejected():
     payload = _long(stop_loss=49900.0, take_profits=[50150.0], rr=1.5)
     tight_risk = RISK.model_copy(update={"min_rr": 5.0})
-    result = validate_signal(payload, tight_risk, SIGNALS, live_price=50000.0, open_signals=[], now=NOW)
+    result = validate_signal(payload, tight_risk, SIGNALS, ltf_atr=1000.0, live_price=50000.0, open_signals=[], now=NOW)
     assert result.accepted is False
     assert "rr_below_min" in result.errors
 
 
 def test_rr_mismatch_rejected_even_if_claimed_rr_looks_fine():
     payload = _long(rr=3.0)
-    result = validate_signal(payload, RISK, SIGNALS, live_price=50000.0, open_signals=[], now=NOW)
+    result = validate_signal(payload, RISK, SIGNALS, ltf_atr=1000.0, live_price=50000.0, open_signals=[], now=NOW)
     assert result.accepted is False
     assert "rr_mismatch" in result.errors
 
 
 def test_stop_loss_wrong_side_rejected_without_crashing():
     payload = _long(stop_loss=51000.0)
-    result = validate_signal(payload, RISK, SIGNALS, live_price=50000.0, open_signals=[], now=NOW)
+    result = validate_signal(payload, RISK, SIGNALS, ltf_atr=1000.0, live_price=50000.0, open_signals=[], now=NOW)
     assert result.accepted is False
     assert "invalid_sl_side" in result.errors
 
 
 def test_take_profit_wrong_side_rejected_without_crashing():
     payload = _long(take_profits=[49500.0])
-    result = validate_signal(payload, RISK, SIGNALS, live_price=50000.0, open_signals=[], now=NOW)
+    result = validate_signal(payload, RISK, SIGNALS, ltf_atr=1000.0, live_price=50000.0, open_signals=[], now=NOW)
     assert result.accepted is False
     assert "invalid_take_profit_side" in result.errors
 
 
 def test_price_drift_exceeded_rejected():
-    result = validate_signal(_long(entry=50000.0), RISK, SIGNALS, live_price=51000.0, open_signals=[], now=NOW)
+    result = validate_signal(_long(entry=50000.0), RISK, SIGNALS, ltf_atr=1000.0, live_price=51000.0, open_signals=[], now=NOW)
     assert result.accepted is False
     assert "price_drift_exceeded" in result.errors
 
@@ -67,7 +67,7 @@ def test_price_drift_exceeded_rejected():
 def test_duplicate_recent_signal_rejected():
     recent_open = [OpenSignalInfo(symbol="BTC/USDT:USDT", direction=Direction.LONG,
                                    opened_at=NOW - timedelta(hours=1))]
-    result = validate_signal(_long(), RISK, SIGNALS, live_price=50000.0, open_signals=recent_open, now=NOW)
+    result = validate_signal(_long(), RISK, SIGNALS, ltf_atr=1000.0, live_price=50000.0, open_signals=recent_open, now=NOW)
     assert result.accepted is False
     assert "duplicate_recent_signal" in result.errors
 
@@ -77,7 +77,7 @@ def test_max_active_total_exceeded_rejected():
         OpenSignalInfo(symbol=f"SYM{i}/USDT:USDT", direction=Direction.LONG, opened_at=NOW - timedelta(days=1))
         for i in range(SIGNALS.max_active_total)
     ]
-    result = validate_signal(_long(), RISK, SIGNALS, live_price=50000.0, open_signals=open_signals, now=NOW)
+    result = validate_signal(_long(), RISK, SIGNALS, ltf_atr=1000.0, live_price=50000.0, open_signals=open_signals, now=NOW)
     assert result.accepted is False
     assert "max_active_total_exceeded" in result.errors
 
@@ -97,21 +97,21 @@ def test_valid_short_accepted():
     # important test file" — had zero SHORT-direction coverage; every one of
     # the module's eight original tests used LONG, leaving the `else`
     # branches at validate.py's SL-side and TP-side checks untested.
-    result = validate_signal(_short(), RISK, SIGNALS, live_price=50000.0, open_signals=[], now=NOW)
+    result = validate_signal(_short(), RISK, SIGNALS, ltf_atr=1000.0, live_price=50000.0, open_signals=[], now=NOW)
     assert result.accepted is True
     assert result.errors == []
 
 
 def test_short_stop_loss_wrong_side_rejected():
     payload = _short(stop_loss=49000.0)  # SL below entry on a SHORT
-    result = validate_signal(payload, RISK, SIGNALS, live_price=50000.0, open_signals=[], now=NOW)
+    result = validate_signal(payload, RISK, SIGNALS, ltf_atr=1000.0, live_price=50000.0, open_signals=[], now=NOW)
     assert result.accepted is False
     assert "invalid_sl_side" in result.errors
 
 
 def test_short_take_profit_wrong_side_rejected():
     payload = _short(take_profits=[50500.0])  # TP above entry on a SHORT
-    result = validate_signal(payload, RISK, SIGNALS, live_price=50000.0, open_signals=[], now=NOW)
+    result = validate_signal(payload, RISK, SIGNALS, ltf_atr=1000.0, live_price=50000.0, open_signals=[], now=NOW)
     assert result.accepted is False
     assert "invalid_take_profit_side" in result.errors
 
@@ -120,7 +120,7 @@ def test_rr_above_max_rejected():
     # Final review, Important #13: rr_above_max was a defined error string
     # with no test anywhere.
     payload = _long(stop_loss=49990.0, take_profits=[60000.0], rr=100.0)
-    result = validate_signal(payload, RISK, SIGNALS, live_price=50000.0, open_signals=[], now=NOW)
+    result = validate_signal(payload, RISK, SIGNALS, ltf_atr=1000.0, live_price=50000.0, open_signals=[], now=NOW)
     assert result.accepted is False
     assert "rr_above_max" in result.errors
 
@@ -134,7 +134,36 @@ def test_max_active_per_symbol_exceeded_rejected():
         OpenSignalInfo(symbol="BTC/USDT:USDT", direction=Direction.SHORT,
                         opened_at=NOW - timedelta(days=30))
     ]
-    result = validate_signal(_long(), RISK, SIGNALS, live_price=50000.0, open_signals=open_signals, now=NOW)
+    result = validate_signal(_long(), RISK, SIGNALS, ltf_atr=1000.0, live_price=50000.0, open_signals=open_signals, now=NOW)
     assert result.accepted is False
     assert "max_active_per_symbol_exceeded" in result.errors
     assert "duplicate_recent_signal" not in result.errors
+
+
+def test_drift_within_pct_cap_but_beyond_atr_limit_rejected():
+    # 0.2% drift passes the 0.5% hard cap, but on a quiet coin (ATR 200 =
+    # 0.4%) it is 0.5 ATR — more than max_price_drift_atr (0.25).
+    result = validate_signal(
+        _long(entry=50000.0), RISK, SIGNALS, ltf_atr=200.0, live_price=50100.0, open_signals=[], now=NOW,
+    )
+    assert "price_drift_exceeded" in result.errors
+
+
+def test_drift_beyond_old_fixed_pct_but_within_atr_limit_accepted():
+    # Volatile coin: ATR = 5% of price. 0.8% drift is only 0.16 ATR — the
+    # old fixed 0.5% rule rejected this as noise; the ATR rule accepts it
+    # (pct cap raised to 1.5 as a hard safety net).
+    wide_cap = RISK.model_copy(update={"max_price_drift_pct": 1.5})
+    result = validate_signal(
+        _long(entry=50000.0), wide_cap, SIGNALS, ltf_atr=2500.0, live_price=50400.0, open_signals=[], now=NOW,
+    )
+    assert result.accepted is True, result.errors
+
+
+def test_pct_cap_still_rejects_when_atr_is_huge():
+    # A blown-out ATR (after a violent candle) must not turn the ATR rule
+    # into no rule at all: max_price_drift_pct stays a hard ceiling.
+    result = validate_signal(
+        _long(entry=50000.0), RISK, SIGNALS, ltf_atr=50000.0, live_price=50500.0, open_signals=[], now=NOW,
+    )
+    assert "price_drift_exceeded" in result.errors

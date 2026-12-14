@@ -2,7 +2,7 @@ from dataclasses import dataclass
 
 import pytest
 
-from scripts.local_run import _build_system_prompt, _call_tool, _resolve_symbols
+from scripts.local_run import _build_system_prompt, _call_tool, _resolve_symbols, _warn_if_shadow_missing
 from shared.config import load_config
 
 
@@ -33,6 +33,7 @@ def test_system_prompt_maps_skill_md_tool_names_to_real_tools():
     assert "get_recent_candles" in prompt
     assert "get_setup_history" in prompt
     assert "get_agent_run_history" in prompt
+    assert "record_shadow_setup" in prompt
 
 
 def test_call_tool_returns_error_for_unknown_tool_name_without_raising():
@@ -537,3 +538,38 @@ def test_analyze_symbol_logs_no_setup_when_emit_signal_call_itself_errors(monkey
         "x", "y",
     )
     assert len(logged) == 1
+
+
+def test_system_prompt_states_risk_limits_from_config():
+    # In production the agent had no way to read config/config.yaml and
+    # guessed min_rr ("thường ≥ 1.0", "~1.5 từ lịch sử"). The numbers the
+    # service will enforce must be in the prompt itself.
+    cfg = load_config("config/config.yaml")
+    prompt = _build_system_prompt(cfg)
+    assert f"min_rr = {cfg.risk.min_rr}" in prompt
+    assert f"max_rr = {cfg.risk.max_rr}" in prompt
+    assert f"max_price_drift_pct = {cfg.risk.max_price_drift_pct}" in prompt
+    assert f"max_price_drift_atr = {cfg.risk.max_price_drift_atr}" in prompt
+
+
+def test_warns_when_no_setup_talks_about_rr_without_a_shadow():
+    assert _warn_if_shadow_missing("ZEC/USDT:USDT", "Bỏ vì RR = 0.21 < min_rr", shadow_recorded=False)
+    assert not _warn_if_shadow_missing("ZEC/USDT:USDT", "Bỏ vì RR = 0.21", shadow_recorded=True)
+    assert not _warn_if_shadow_missing("ZEC/USDT:USDT", "Chưa có nến xác nhận", shadow_recorded=False)
+    # Real false positive from a dry run: stopped at the HTF check, no numbers.
+    assert not _warn_if_shadow_missing(
+        "SOXL/USDT:USDT", "dừng ở HTF — không kiểm tra LTF, SL/TP, không tính RR", shadow_recorded=False
+    )
+    assert _warn_if_shadow_missing("NEAR/USDT:USDT", "RR (entry→TP1) **0.75**", shadow_recorded=False)
+
+
+def test_emit_counts_as_journaled_only_when_the_service_decided():
+    # A 503 (live price / ATR unavailable) writes no agent_run and no shadow
+    # server-side — counting it as emitted would erase the setup everywhere.
+    from scripts.local_run import _emit_reached_journal
+
+    assert _emit_reached_journal({"accepted": True, "status_code": 201, "body": {}})
+    assert _emit_reached_journal({"accepted": False, "status_code": 422, "body": {}})
+    assert _emit_reached_journal({"dry_run": True, "payload": {}})
+    assert not _emit_reached_journal({"accepted": False, "status_code": 503, "body": {}})
+    assert not _emit_reached_journal({"error": "connection refused"})

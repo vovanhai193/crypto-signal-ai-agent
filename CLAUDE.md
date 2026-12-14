@@ -40,7 +40,15 @@ Mỗi lượt chạy (`run()` trong `scripts/local_run.py`):
    - `get_setup_history` — `GET /stats` lọc theo method/symbol/direction
    - `get_agent_run_history` — `GET /agent-runs`, để không đề xuất lại setup vừa bị `REJECTED`
    - `emit_signal` — `POST /signals` → service validate → lưu → Telegram
+   - `record_shadow_setup` — `POST /shadow-setups`: setup đã tính entry/SL/TP nhưng tự bỏ
 4. Không gọi `emit_signal` → script tự báo `NO_SETUP` qua `POST /agent-runs`.
+
+**Shadow setups** (bảng `shadow_signals`, tách hẳn khỏi `signals`): setup agent tự bỏ, hoặc signal
+bị `validate.py` từ chối (service tự lưu, `skip_reason=rejected_by_service`). `service/tracker.py`
+chấm chúng bằng đúng luật của signal thật (`run_shadow_tracker`). Không Telegram, không tính vào
+trần/chặn trùng/`GET /stats` mặc định — agent **không** đọc được; người đọc qua
+`GET /stats?source=shadow` (có `by_skip_reason`) để biết quy tắc nào trong SKILL.md đang quá
+chặt hay đang đúng. Mỗi (symbol, direction) chỉ có 1 shadow ACTIVE.
 
 Lỗi 1 candidate (timeout/5xx) được cô lập, sang candidate kế. Riêng `openai.RateLimitError` (429)
 thì alert + dừng hẳn lượt, vì đó là trần theo ngày.
@@ -90,7 +98,8 @@ sudo rm /etc/cron.d/crypto-futures-signal               # bật lại: chạy l�
 ```
 
 Endpoint của service (đều yêu cầu `Authorization: Bearer <SIGNAL_API_TOKEN>` trừ `/health`):
-`POST /signals` (nhận signal, agent gọi), `GET /signals` (danh sách signal đang mở),
+`POST /signals` (nhận signal, agent gọi), `POST /shadow-setups` (setup bị bỏ, chỉ để chấm
+điểm), `GET /signals` (danh sách signal đang mở),
 `GET /stats` (winrate/RR trung bình/breakdown theo method — **đây là chỗ agent đọc lại hiệu
 quả quá khứ**, không phải qua Google Sheet; lọc được theo `method`/`symbol`/`direction` để hỏi
 đúng setup đang xét, kèm `recent_outcomes` để thấy pattern gần đây), `POST /agent-runs` (agent
@@ -126,7 +135,7 @@ và `scripts/local_run.py`.
 | Danh sách cặp trade | `universe` — `mode`, `limit`, `include`, `exclude` |
 | Cặp khung giờ | `timeframes.active` → preset (`swing` H4–H1, `intraday` H1–M15, `scalp` M15–M5, `position` D1–H4). Cron agent trên VPS **không** tự đổi theo — sửa tay `/etc/cron.d/crypto-futures-signal`, và cân nhắc `signals.expire_after_bars` (tính theo số nến LTF). |
 | Phương pháp trade | `method.active` → trỏ tới `.claude/skills/<tên>/SKILL.md` |
-| Tỷ lệ RR và guardrail | `risk` — `min_rr`, `max_rr`, `max_price_drift_pct` |
+| Tỷ lệ RR và guardrail | `risk` — `min_rr`, `max_rr`, `max_price_drift_atr` (ngưỡng lệch chính, theo ATR LTF do service tự tính), `max_price_drift_pct` (trần cứng %) |
 | Độ chặt của bộ lọc / chi phí | `screener`, `method.max_candidates_per_run` |
 | Model/provider của agent | `agent.model` — chuỗi OpenRouter tự do (`vendor/model[:free]`, xem openrouter.ai/models); đổi provider (kể cả sang/từ Claude) chỉ cần đổi dòng này, không đổi code |
 | Độ mịn khi tracker xét chạm SL/TP | `signals.tracker_timeframe` (mặc định `15m`) — nến càng to càng dễ gặp 1 nến chạm cả SL lẫn TP (tính là thua) |
@@ -210,6 +219,11 @@ nên các trần này tự giải phóng theo thời gian — không cần xóa 
 
 Sheet chỉ được `service/tracker.py` ghi một chiều, mỗi lần chạy — agent không bao giờ có
 credential này.
+
+Tab trên Sheet: `Signals` + `Summary` (signal thật), `Shadow` + `Shadow Summary` (shadow setup —
+`Shadow Summary` có 1 dòng cho tổng, mỗi `skip_reason`, mỗi mã lỗi guardrail: winrate/expectancy
+để quyết định quy tắc nào trong SKILL.md quá chặt). Tab chưa có thì tự tạo; sync shadow nằm trong
+`try` riêng, lỗi không ảnh hưởng tab signal thật.
 
 ## Về backtest
 

@@ -89,51 +89,58 @@ def check_signal(
     return None
 
 
-def run_tracker(cfg: AppConfig, store: SignalStore, exchange) -> list[int]:
-    """Check every open signal, close the ones that resolved. Returns closed IDs."""
+def _evaluate(record, cfg: AppConfig, exchange) -> Outcome | None:
+    """Fetch the candles one open record needs and score it. Works on live
+    signals and shadow setups alike (same fields, same rules)."""
     from toolkit.binance_client import _timeframe_to_ms, fetch_ohlcv
 
     preset = cfg.timeframes.presets[cfg.timeframes.active]
     ltf_ms = _timeframe_to_ms(preset.ltf)
     hit_tf = cfg.signals.tracker_timeframe
     hit_tf_ms = _timeframe_to_ms(hit_tf)
+
+    # Window = expire_after_bars LTF candles after the confirmation
+    # candle at candle_ts; it ends when the Nth one closes.
+    window_end_ms = record.candle_ts * 1000 + (cfg.signals.expire_after_bars + 1) * ltf_ms
+    # SL/TP touches: finer candles from the one containing created_at
+    # (not from candle_ts — the first LTF bar after it also holds
+    # price action from before the signal existed), forming one included.
+    created_ms = int(record.created_at.timestamp() * 1000)
+    hit_since_ms = (created_ms // hit_tf_ms) * hit_tf_ms
+    hit_limit = min(1500, max(1, (window_end_ms - hit_since_ms) // hit_tf_ms + 2))
+    hit_candles = fetch_ohlcv(
+        exchange, record.symbol, hit_tf,
+        limit=hit_limit, since=hit_since_ms, include_open=True,
+    )
+
+    since_ms = record.candle_ts * 1000
+    candles = fetch_ohlcv(
+        exchange, record.symbol, preset.ltf,
+        limit=cfg.signals.expire_after_bars + 5, since=since_ms,
+    )
+    # fetch_ohlcv's `timestamp` column is tz-aware pandas.Timestamp;
+    # candle_ts is a plain epoch-second int — compare in the same
+    # type, or the filter below silently matches nothing/everything.
+    # Strictly greater-than: the candle AT candle_ts is the
+    # confirmation candle itself, which closed before entry was
+    # placed — including it would score pre-trade price action.
+    candle_ts_aware = pd.Timestamp(record.candle_ts, unit="s", tz="UTC")
+    candles = candles[candles["timestamp"] > candle_ts_aware]
+
+    return check_signal(
+        record, candles, cfg.signals.expire_after_bars,
+        hit_candles=hit_candles,
+        window_end=pd.Timestamp(window_end_ms, unit="ms", tz="UTC"),
+    )
+
+
+def run_tracker(cfg: AppConfig, store: SignalStore, exchange) -> list[int]:
+    """Check every open signal, close the ones that resolved. Returns closed IDs."""
     closed_ids: list[int] = []
 
     for record in store.list_open():
         try:
-            # Window = expire_after_bars LTF candles after the confirmation
-            # candle at candle_ts; it ends when the Nth one closes.
-            window_end_ms = record.candle_ts * 1000 + (cfg.signals.expire_after_bars + 1) * ltf_ms
-            # SL/TP touches: finer candles from the one containing created_at
-            # (not from candle_ts — the first LTF bar after it also holds
-            # price action from before the signal existed), forming one included.
-            created_ms = int(record.created_at.timestamp() * 1000)
-            hit_since_ms = (created_ms // hit_tf_ms) * hit_tf_ms
-            hit_limit = min(1500, max(1, (window_end_ms - hit_since_ms) // hit_tf_ms + 2))
-            hit_candles = fetch_ohlcv(
-                exchange, record.symbol, hit_tf,
-                limit=hit_limit, since=hit_since_ms, include_open=True,
-            )
-
-            since_ms = record.candle_ts * 1000
-            candles = fetch_ohlcv(
-                exchange, record.symbol, preset.ltf,
-                limit=cfg.signals.expire_after_bars + 5, since=since_ms,
-            )
-            # fetch_ohlcv's `timestamp` column is tz-aware pandas.Timestamp;
-            # candle_ts is a plain epoch-second int — compare in the same
-            # type, or the filter below silently matches nothing/everything.
-            # Strictly greater-than: the candle AT candle_ts is the
-            # confirmation candle itself, which closed before entry was
-            # placed — including it would score pre-trade price action.
-            candle_ts_aware = pd.Timestamp(record.candle_ts, unit="s", tz="UTC")
-            candles = candles[candles["timestamp"] > candle_ts_aware]
-
-            outcome = check_signal(
-                record, candles, cfg.signals.expire_after_bars,
-                hit_candles=hit_candles,
-                window_end=pd.Timestamp(window_end_ms, unit="ms", tz="UTC"),
-            )
+            outcome = _evaluate(record, cfg, exchange)
             if outcome is not None:
                 store.close_signal(record.id, outcome.status, outcome.outcome_rr, outcome.closed_at)
                 closed_ids.append(record.id)
@@ -148,6 +155,24 @@ def run_tracker(cfg: AppConfig, store: SignalStore, exchange) -> list[int]:
     return closed_ids
 
 
+def run_shadow_tracker(cfg: AppConfig, store: SignalStore, exchange) -> list[int]:
+    """Same scoring for shadow setups, written to their own table. Returns
+    closed shadow IDs."""
+    closed_ids: list[int] = []
+    for record in store.list_open_shadows():
+        try:
+            outcome = _evaluate(record, cfg, exchange)
+            if outcome is not None:
+                store.close_shadow(record.id, outcome.status, outcome.outcome_rr, outcome.closed_at)
+                closed_ids.append(record.id)
+        except Exception:
+            logger.exception(
+                "Tracker failed to evaluate shadow {} (id={}); leaving ACTIVE",
+                record.symbol, record.id,
+            )
+    return closed_ids
+
+
 if __name__ == "__main__":
     from shared.config import load_config
     from toolkit.binance_client import make_exchange
@@ -158,6 +183,8 @@ if __name__ == "__main__":
 
     closed = run_tracker(app_cfg, store, exchange)
     print(f"closed {len(closed)} signal(s): {closed}")
+    closed_shadows = run_shadow_tracker(app_cfg, store, exchange)
+    print(f"closed {len(closed_shadows)} shadow setup(s): {closed_shadows}")
 
     if app_cfg.sheets.enabled:
         try:
@@ -174,3 +201,14 @@ if __name__ == "__main__":
             # Sheets is a convenience mirror, not the system of record — a sync
             # failure must never roll back or mask the DB updates above.
             logger.error("Google Sheets sync failed: {}", exc)
+        # Own try: a shadow-tab failure must not hide the live tabs' sync
+        # result (or vice versa).
+        try:
+            from service.sheets_sync import sync_shadow_to_sheet
+
+            sync_shadow_to_sheet(
+                app_cfg.sheets.spreadsheet_id, store.list_all_shadows(),
+                max_rows=app_cfg.sheets.max_rows,
+            )
+        except Exception as exc:
+            logger.error("Google Sheets shadow sync failed: {}", exc)

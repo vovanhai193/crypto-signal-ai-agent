@@ -5,7 +5,7 @@ import respx
 import pytest
 from fastapi.testclient import TestClient
 
-from service.app import app, get_store, get_price_fetcher
+from service.app import app, get_atr_fetcher, get_store, get_price_fetcher
 from service.store import SignalStore
 
 GOOD = dict(
@@ -23,6 +23,7 @@ def client(tmp_path, monkeypatch):
     store = SignalStore(f"sqlite:///{tmp_path}/test.db")
     app.dependency_overrides[get_store] = lambda: store
     app.dependency_overrides[get_price_fetcher] = lambda: (lambda symbol: 50000.0)
+    app.dependency_overrides[get_atr_fetcher] = lambda: (lambda symbol: 1000.0)
     with TestClient(app) as c:
         yield c
     app.dependency_overrides.clear()
@@ -276,6 +277,7 @@ def test_unhandled_exception_returns_500_json_instead_of_crashing():
     store.list_open_info = lambda: (_ for _ in ()).throw(RuntimeError("db hiccup"))
     app.dependency_overrides[get_store] = lambda: store
     app.dependency_overrides[get_price_fetcher] = lambda: (lambda symbol: 50000.0)
+    app.dependency_overrides[get_atr_fetcher] = lambda: (lambda symbol: 1000.0)
     with TestClient(app, raise_server_exceptions=False) as c:
         response = c.post("/signals", json=GOOD, headers=AUTH)
     app.dependency_overrides.clear()
@@ -296,6 +298,7 @@ def test_unhandled_exception_sends_a_telegram_alert(monkeypatch):
     store.list_open_info = lambda: (_ for _ in ()).throw(RuntimeError("db hiccup"))
     app.dependency_overrides[get_store] = lambda: store
     app.dependency_overrides[get_price_fetcher] = lambda: (lambda symbol: 50000.0)
+    app.dependency_overrides[get_atr_fetcher] = lambda: (lambda symbol: 1000.0)
     with TestClient(app, raise_server_exceptions=False) as c:
         c.post("/signals", json=GOOD, headers=AUTH)
     app.dependency_overrides.clear()
@@ -315,6 +318,7 @@ def test_unhandled_exception_handler_does_not_crash_when_alert_itself_fails(monk
     store.list_open_info = lambda: (_ for _ in ()).throw(RuntimeError("db hiccup"))
     app.dependency_overrides[get_store] = lambda: store
     app.dependency_overrides[get_price_fetcher] = lambda: (lambda symbol: 50000.0)
+    app.dependency_overrides[get_atr_fetcher] = lambda: (lambda symbol: 1000.0)
     with TestClient(app, raise_server_exceptions=False) as c:
         response = c.post("/signals", json=GOOD, headers=AUTH)
     app.dependency_overrides.clear()
@@ -397,3 +401,26 @@ def test_get_agent_runs_without_filters_returns_all_within_limit(client):
     runs = response.json()
     assert len(runs) == 2
     assert runs[0]["summary"] == "run 2"  # gần nhất trước
+
+
+def test_atr_fetcher_failure_returns_503_and_no_signal(client):
+    # ATR is fetched server-side (never trusted from the payload); without
+    # it the drift guardrail can't run, so fail closed like live price does.
+    def boom(symbol):
+        raise RuntimeError("binance down")
+
+    app.dependency_overrides[get_atr_fetcher] = lambda: boom
+    response = client.post("/signals", json=GOOD, headers=AUTH)
+    assert response.status_code == 503
+    assert response.json()["errors"] == ["live_atr_unavailable"]
+    assert client.get("/signals", headers=AUTH).json() == []
+
+
+def test_drift_is_judged_against_server_side_atr(client):
+    # Live price 50100 vs entry 50000: 0.2% — fine by the pct cap, but with
+    # a server-side ATR of 100 that is 1 ATR of drift -> rejected.
+    app.dependency_overrides[get_price_fetcher] = lambda: (lambda symbol: 50100.0)
+    app.dependency_overrides[get_atr_fetcher] = lambda: (lambda symbol: 100.0)
+    response = client.post("/signals", json=GOOD, headers=AUTH)
+    assert response.status_code == 422
+    assert "price_drift_exceeded" in response.json()["errors"]

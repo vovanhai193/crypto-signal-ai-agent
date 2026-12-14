@@ -9,7 +9,7 @@ from __future__ import annotations
 import httpx
 from pydantic import ValidationError
 
-from shared.schemas import SignalPayload
+from shared.schemas import ShadowSetupPayload, SignalPayload, SkipReason
 
 TOOL_SCHEMAS = [
     {
@@ -104,6 +104,43 @@ TOOL_SCHEMAS = [
                 "required": [
                     "symbol", "direction", "entry", "stop_loss", "take_profits", "rr",
                     "confidence", "reasons", "method", "htf", "ltf", "candle_ts",
+                ],
+                "additionalProperties": False,
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "record_shadow_setup",
+            "description": (
+                "Ghi lại một setup ĐÃ tính được entry/SL/TP cụ thể nhưng quyết định KHÔNG gửi "
+                "(RR ngoài khoảng, SL ngoài khoảng cho phép, confidence < 0.5...). Không gửi "
+                "Telegram, không phải tín hiệu — chỉ để hệ thống theo dõi xem quyết định bỏ có "
+                "đúng không. Gọi tối đa 1 lần, và không gọi nếu đã gọi emit_signal."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "symbol": {"type": "string"},
+                    "direction": {"type": "string", "enum": ["LONG", "SHORT"]},
+                    "entry": {"type": "number"},
+                    "stop_loss": {"type": "number"},
+                    "take_profits": {"type": "array", "items": {"type": "number"}},
+                    "confidence": {"type": "number", "description": "bỏ trống nếu chưa chấm tới bước confidence"},
+                    "reasons": {"type": "array", "items": {"type": "string"}},
+                    "method": {"type": "string"},
+                    "htf": {"type": "string"},
+                    "ltf": {"type": "string"},
+                    "candle_ts": {"type": "integer"},
+                    "skip_reason": {
+                        "type": "string",
+                        "enum": [r.value for r in SkipReason if r != SkipReason.REJECTED_BY_SERVICE],
+                    },
+                },
+                "required": [
+                    "symbol", "direction", "entry", "stop_loss", "take_profits", "reasons",
+                    "method", "htf", "ltf", "candle_ts", "skip_reason",
                 ],
                 "additionalProperties": False,
             },
@@ -210,5 +247,29 @@ def log_no_setup_tool(
         )
         response.raise_for_status()
         return response.json()
+    except Exception as exc:
+        return {"error": str(exc)}
+
+
+def record_shadow_setup_tool(
+    payload: dict, base_url: str, token: str, dry_run: bool, client: httpx.Client | None = None
+) -> dict:
+    """POST /shadow-setups. Same never-raise convention as emit_signal_tool."""
+    try:
+        shadow = ShadowSetupPayload.model_validate(payload)
+    except ValidationError as exc:
+        return {"error": f"schema đầu vào sai: {exc}"}
+
+    if dry_run:
+        return {"dry_run": True, "payload": shadow.model_dump(mode="json")}
+
+    try:
+        http_client = client or httpx.Client(timeout=10)
+        response = http_client.post(
+            f"{base_url}/shadow-setups",
+            json=shadow.model_dump(mode="json"),
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        return {"status_code": response.status_code, "body": response.json()}
     except Exception as exc:
         return {"error": str(exc)}

@@ -72,3 +72,21 @@ def compute_stats(records: list, recent_limit: int = 5) -> dict:
         "by_method": by_method,
         "recent_outcomes": recent_outcomes,
     }
+
+
+def compute_shadow_stats(records: list) -> dict:
+    """compute_stats over shadow setups, plus the two breakdowns that make
+    them useful: per skip_reason (which SKILL.md rule dropped it) and per
+    guardrail error (for rejected_by_service; a shadow with several errors
+    counts under each). Shared by GET /stats?source=shadow and the Sheet."""
+    stats = compute_stats(records)
+    reasons = sorted({r.skip_reason for r in records})
+    stats["by_skip_reason"] = {
+        reason: compute_stats([r for r in records if r.skip_reason == reason]) for reason in reasons
+    }
+    service_errors = sorted({e for r in records for e in (r.errors or [])})
+    stats["by_service_error"] = {
+        error: compute_stats([r for r in records if error in (r.errors or [])])
+        for error in service_errors
+    }
+    return stats

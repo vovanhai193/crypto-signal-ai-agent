@@ -8,30 +8,33 @@ lệnh đúng lúc giá hồi lại một vùng hợp lý trên khung nhỏ. Đ�
 khi giá phá ra khỏi vùng), và cũng không phải bắt đáy/đỉnh đảo chiều — nếu không có một xu
 hướng rõ để theo, phương pháp này không có gì để làm.
 
-**Dữ liệu có sẵn.** Mỗi lần gọi `python -m toolkit.market snapshot <symbol>`, agent nhận
-được cho cả HTF và LTF: `last_close`, `ema_fast`, `ema_slow`, `atr`, `rsi`, `nearest_resistance`,
-`nearest_support`, `last_closed_ts` — cộng `funding_rate` và `orderbook.{best_bid,best_ask}`
-ở cấp cao nhất.
+**Dữ liệu có sẵn.** Mỗi lần gọi `snapshot <symbol>`, agent nhận được cho cả HTF và LTF:
 
-**Điều kiện bắt buộc cần 2 lần gọi thị trường** (không phải 1 như trước), cộng đọc
-`config/config.yaml` (`risk.min_rr`/`max_rr`, và khung giờ `htf`/`ltf` đang chạy — snapshot
-không tự nêu tên khung giờ của chính nó): một lần `snapshot` (cho cả HTF và LTF), cộng một
-lần `fetch_ohlcv` lấy 10 nến LTF gần nhất qua `bash` — để xác nhận nhịp hồi có thật, không
-chỉ suy ra từ vị trí EMA tại một thời điểm (xem "Vùng vào lệnh và nến xác nhận"). Ví dụ lệnh
-gọi `fetch_ohlcv` (nến cuối cùng trong kết quả chính là nến xác nhận):
+- `last_close`, `ema_fast`, `ema_slow`, `atr`, `rsi`, `last_closed_ts`
+- `ema_gap_atr` = `(ema_fast − ema_slow) / atr` và `close_to_ema_fast_atr` =
+  `(last_close − ema_fast) / atr` — đã tính sẵn, **có dấu** (dương = phía trên). Dùng
+  thẳng các số này, đừng tự tính lại.
+- `recent_range` = `{bars, high, low}` — high cao nhất / low thấp nhất của 10 nến đã đóng gần
+  nhất (cùng 10 nến mà `fetch_ohlcv` trả về khi `last_closed_ts` khớp).
+- `resistance_levels` / `support_levels` — tối đa 3 đỉnh/đáy swing **theo râu nến**
+  (high/low) phía trên / phía dưới giá, **xếp từ gần tới xa**. Đây là nguồn TP (xem "Đặt TP").
+  Của **HTF** thì đã chia phía theo `last_close` **LTF** (giá mới nhất), không theo nến HTF.
+- `nearest_resistance` / `nearest_support` — mức swing gần nhất theo **giá đóng cửa**; chỉ
+  dùng để chấm hợp lưu ở LTF, **không** dùng làm TP.
 
-```bash
-uv run python -c "
-from toolkit.binance_client import make_exchange, fetch_ohlcv
-df = fetch_ohlcv(make_exchange(), '<symbol>', '<ltf>', 10)
-print(df.to_json(orient='records'))
-"
-```
+cộng `funding_rate` và `orderbook.{best_bid,best_ask}` ở cấp cao nhất. Tên khung `htf`/`ltf`
+và các ngưỡng `risk.*` (`min_rr`, `max_rr`, `max_price_drift_atr`, `max_price_drift_pct`) có sẵn trong phần "Giá
+trị cấu hình đang chạy" của prompt — dùng đúng các số đó, không đoán.
+
+**Điều kiện bắt buộc cần 2 lần gọi thị trường**: một lần `snapshot` (cho cả HTF và LTF), cộng
+một lần `fetch_ohlcv` lấy 10 nến LTF gần nhất — để xác nhận nhịp hồi có thật, không chỉ suy
+ra từ vị trí EMA tại một thời điểm (xem "Vùng vào lệnh và nến xác nhận"). Nến cuối cùng trong
+kết quả `fetch_ohlcv` chính là nến xác nhận.
 
 Cả hai lần gọi đều rẻ và tất định; đổi lại, phương pháp tránh được việc vào lệnh khi giá đã
 chạy quá xa (xem phần dưới). Mọi chỗ cần nhiều hơn 2 lần gọi thị trường này (ví dụ xem thêm
-nến HTF để tìm swing TP2, hoặc kiểm tra tương quan BTC) đều được nói rõ là
-**tùy chọn**.
+nến HTF để tìm swing xa hơn khi `resistance_levels`/`support_levels` không đủ mức, hoặc kiểm
+tra tương quan BTC) đều được nói rõ là **tùy chọn**.
 
 ## Khi nào phương pháp này KHÔNG dùng được
 
@@ -42,9 +45,9 @@ nến HTF để tìm swing TP2, hoặc kiểm tra tương quan BTC) đều đư�
    dấu hiệu xu hướng HTF đã đổi từ lúc nến đó đóng, dữ liệu HTF đang cũ.
 3. Giá đã chạy quá xa khỏi vùng hồi, hoặc chưa có nến nào thật sự chạm lại vùng hồi (xem
    "Vùng vào lệnh và nến xác nhận").
-4. SL (theo đáy/đỉnh nhịp hồi) rơi ra ngoài khoảng cho phép, hoặc RR tính được nằm ngoài
-   `[risk.min_rr, risk.max_rr]` của `config/config.yaml` dù đã thử bỏ TP2 không cần thiết
-   (xem "Đặt SL"/"Đặt TP") — hệ thống sẽ từ chối, đừng gửi biết trước sẽ bị từ chối.
+4. SL (theo đáy/đỉnh nhịp hồi) rơi ra ngoài khoảng cho phép, hoặc không có mức cấu trúc nào
+   (trong 3 mức gần nhất) cho RR nằm trong `[risk.min_rr, risk.max_rr]` (xem "Đặt SL"/"Đặt
+   TP") — hệ thống sẽ từ chối, đừng gửi biết trước sẽ bị từ chối.
 5. `confidence` tính ra dưới 0.5 (xem "Bắt buộc trong mỗi tín hiệu") — chờ setup khác thay
    vì gửi một tín hiệu yếu.
 
@@ -55,8 +58,8 @@ Tính từ một lần gọi snapshot trên HTF. Hai điều kiện dưới đâ
 - **Thứ tự EMA**: **TĂNG** nếu `last_close > ema_fast > ema_slow`; **GIẢM** nếu ngược lại.
   Không rõ ràng theo thứ tự này → dừng lại, không có setup.
 - **Độ tách biệt tối thiểu** (không phải độ dốc — đây là khoảng cách giữa hai EMA tại một
-  thời điểm, khác với chẩn đoán "nới rộng dần theo thời gian" ở dưới): `|ema_fast − ema_slow|
-  ≥ 0.5× atr` (HTF). EMA20/EMA50 đi ngang hoặc chỉ mới tách nhau một chút (dưới ngưỡng này)
+  thời điểm, khác với chẩn đoán "nới rộng dần theo thời gian" ở dưới): `|ema_gap_atr| ≥ 0.5`
+  (HTF), tức `|ema_fast − ema_slow| ≥ 0.5× atr`. EMA20/EMA50 đi ngang hoặc chỉ mới tách nhau một chút (dưới ngưỡng này)
   không phải xu hướng đủ rõ để theo, kể cả khi thứ tự đã đúng — loại ngay, đừng cố đi tiếp
   với một xu hướng yếu.
 
@@ -67,8 +70,7 @@ nhất; nếu không, dùng `last_close` **LTF**. Nến HTF có thể đã đón
 giá đã chạy qua khỏi `ema_slow` HTF theo hướng ngược lại từ lúc đó, xu hướng HTF coi như đã
 đổi — dừng lại, không dùng dữ liệu HTF đã lỗi thời này.
 
-Agent **có thể** (không bắt buộc) gọi lại snapshot ở các mốc nến trước, hoặc đọc thêm nến
-thô qua `bash`, để xác nhận khoảng cách giữa `ema_fast` và `ema_slow` đang nới rộng dần
+Agent **có thể** (không bắt buộc) đọc thêm nến HTF qua `fetch_ohlcv`, để xác nhận khoảng cách giữa `ema_fast` và `ema_slow` đang nới rộng dần
 (xu hướng có động lượng). Đây là một bước chẩn đoán bổ sung giúp tăng độ tin cậy, **không
 phải** điều kiện bắt buộc để có setup — không cần thêm lần gọi nào ngoài 2 lần đã nêu ở trên
 nếu không muốn.
@@ -89,8 +91,8 @@ chạy tiếp từ đó tới giờ. **Không dựa vào việc đã qua screene
 
 Nếu không đúng thứ tự này → chưa có nến xác nhận, chưa vào lệnh.
 
-**Điều kiện bắt buộc 2 — chưa chạy quá xa** (từ snapshot LTF): `|last_close − ema_fast| ≤
-1× atr` (LTF). Thứ tự EMA đúng không có nghĩa là còn kịp vào — nếu giá đã cách `ema_fast`
+**Điều kiện bắt buộc 2 — chưa chạy quá xa** (từ snapshot LTF): `|close_to_ema_fast_atr| ≤ 1`
+(LTF), tức `|last_close − ema_fast| ≤ 1× atr`. Thứ tự EMA đúng không có nghĩa là còn kịp vào — nếu giá đã cách `ema_fast`
 hơn 1 ATR, nến xác nhận này đã xảy ra từ lâu (hoặc giá đã chạy đuổi mất rồi), không phải
 thời điểm vào lệnh hợp lệ nữa. Vượt ngưỡng này → bỏ setup, không hạ xuống "chẩn đoán phụ".
 
@@ -119,7 +121,8 @@ gọi) — gọi lại `fetch_ohlcv` một lần nữa để lấy đúng nến 
 
 **`entry` = `last_close` của chính nến LTF xác nhận này.** Đây là giá duy nhất được dùng
 làm `entry` trong tín hiệu — không phải một điểm nào khác trong vùng EMA. Lưu ý: hệ thống
-sẽ từ chối nếu `entry` lệch quá `risk.max_price_drift_pct` so với giá live lúc gửi — nếu
+sẽ từ chối nếu `entry` lệch so với giá live lúc gửi quá `risk.max_price_drift_atr` lần `atr`
+(LTF, service tự tính) hoặc quá `risk.max_price_drift_pct` % — nếu
 run bị trễ (lịch có thể jitter), giá có thể đã trôi khỏi `entry` này; đó không phải lỗi
 tính toán, cứ gửi bình thường, hệ thống tự kiểm tra việc này.
 
@@ -150,6 +153,10 @@ thuộc cảm giác "cực đoan"/"bất thường" là bao nhiêu:
   thanh khoản kém quanh entry — hạ confidence. (Không dùng ngưỡng theo `atr`: với
   `screener.min_atr_pct` hiện tại, một ngưỡng `0.1× atr` gần như không bao giờ xảy ra trên
   top coin theo volume — xem `toolkit/screener.py`.)
+- **Chướng ngại trước TP** (xem "Đặt TP"): TP cuối không phải mức cấu trúc đầu tiên, tức
+  giá phải phá qua ít nhất một đỉnh/đáy swing HTF trước khi tới đích — hạ confidence. Hạ
+  mạnh hơn nếu mức chướng ngại đó cách entry dưới `0.5×` khoảng `|entry − SL|` (kháng
+  cự/hỗ trợ nằm sát ngay trên/dưới điểm vào).
 - **Tương quan BTC** (bỏ qua nếu symbol chính là BTC/USDT:USDT): nếu đang định SHORT một
   altcoin trong khi BTC/USDT:USDT tự nó đang **TĂNG** theo đúng "Đọc xu hướng (HTF)" áp cho
   BTC (hoặc ngược lại, LONG altcoin khi BTC đang **GIẢM**) — rủi ro tương quan: altcoin hiếm
@@ -173,10 +180,17 @@ không được chặn việc ra tín hiệu.
 
 ## Đặt SL
 
-SL = điểm cực trị của **chính nhịp hồi đang xét** — đáy thấp nhất (LONG) hoặc đỉnh cao nhất
-(SHORT) trong đúng 10 nến đã đọc ở "Điều kiện bắt buộc 3" — trừ (LONG) hoặc cộng (SHORT)
-thêm buffer **cố định 0.4× `atr`** (LTF, không phải một khoảng để tự chọn) để tránh bị quét
-bởi nhiễu giá ngay sát mức. **Không dùng `nearest_support`/`nearest_resistance` cho SL
+SL = điểm cực trị của **chính nhịp hồi đang xét** trong đúng 10 nến đã đọc ở "Điều kiện bắt
+buộc 3", cộng thêm buffer **cố định 0.4× `atr`** (LTF, không phải một khoảng để tự chọn) để
+tránh bị quét bởi nhiễu giá ngay sát mức. Công thức theo từng hướng — dùng đúng dòng của
+hướng đang xét:
+
+- **LONG**: `stop_loss = recent_range.low − 0.4 × atr` (LTF) → SL nằm **DƯỚI** `entry`.
+- **SHORT**: `stop_loss = recent_range.high + 0.4 × atr` (LTF) → SL nằm **TRÊN** `entry`.
+
+(`recent_range` của snapshot LTF chính là low thấp nhất / high cao nhất của 10 nến đó khi
+`last_closed_ts` khớp.) **Tự kiểm tra trước khi đi tiếp**: LONG mà SL ≥ entry, hoặc SHORT mà
+SL ≤ entry, là đã lấy nhầm cực trị — làm lại, hệ thống sẽ từ chối với `invalid_sl_side`. **Không dùng `nearest_support`/`nearest_resistance` cho SL
 nữa** — đó là mức *gần giá hiện tại nhất*, không nhất thiết là đáy/đỉnh của chính nhịp hồi
 này, nên SL theo nó có thể quá xa hoặc rơi vào vùng nhiễu ngay sát entry.
 
@@ -196,37 +210,38 @@ Nhắc lại nguyên tắc cốt lõi: SL phải nằm ở nơi mà nếu giá c
 
 ## Đặt TP
 
-- **TP1** = `nearest_resistance` (LONG) hoặc `nearest_support` (SHORT), trên **HTF** — mục
-  tiêu gần, nhiều khả năng đạt được. Đây là giá **đóng cửa** của swing gần nhất (không phải
-  high/low), nên có thể hơi bảo thủ so với đỉnh/đáy thật. **Nếu giá trị đó là `null`**
-  (không có swing phù hợp trong toàn bộ dữ liệu HTF đã quét — có thể gặp khi giá đang ở gần
-  đỉnh/đáy của một chuỗi dài, nhưng không phổ biến): đọc thêm nến HTF qua `bash` để tìm một
-  mức swing thật xa hơn (snapshot chỉ cho mức gần nhất). **Không tìm được mức cấu trúc thật
-  nào ở bước này thì bỏ hẳn setup** — không dùng một bội số RR tùy ý làm TP1 thay thế; một
-  TP không gắn với cấu trúc giá thật nào là chính xác việc "nắn SL cho đẹp RR" mà nguyên tắc
-  ở phần "Đặt SL" cấm, chỉ là làm ở phía TP.
+TP chỉ được lấy từ **mức cấu trúc thật** trên **HTF**: `resistance_levels` (LONG) hoặc
+`support_levels` (SHORT) của snapshot HTF — các đỉnh/đáy swing theo râu nến, đã xếp từ gần
+tới xa. **Không bao giờ** dùng một bội số RR tùy ý (ví dụ "2.5–3R") hay một con số tự nghĩ ra
+làm TP — một TP không gắn với cấu trúc giá thật là chính xác việc "nắn SL cho đẹp RR" mà
+nguyên tắc ở phần "Đặt SL" cấm, chỉ là làm ở phía TP.
 
-**Lọc sớm**: nếu khoảng cách `entry`→TP1 đã cho RR rõ ràng dưới `risk.min_rr` ngay ở bước
-này, dừng lại, bỏ setup luôn — không cần làm tiếp các bước dưới hay viết `reasons` đầy đủ.
+**Cách hệ thống chấm**: RR tính theo phần tử **cuối cùng** của `take_profits`, và lệnh chỉ
+tính **thắng** khi giá chạm TP cuối đó — chạm SL trước là thua, kể cả khi đã đi qua TP1. Vì
+vậy TP cuối là mục tiêu thật của lệnh; TP1 (nếu khác TP cuối) chỉ là mốc tham khảo cho người
+đọc tín hiệu (chốt một phần).
 
-- **TP2** (tùy chọn): **chỉ thêm khi tìm được một mức swing cấu trúc thật** xa hơn TP1 —
-  đọc thêm nến HTF qua `bash` nếu muốn tìm. **Không được dùng một bội số RR tùy ý (ví dụ
-  "2.5–3R") làm TP2** — cùng lý do như TP1 ở trên. Không tìm được mức nào → chỉ gửi TP1,
-  không thêm TP2.
+**Chọn TP cuối** — duyệt các mức trong danh sách theo thứ tự gần → xa (**tối đa 3 mức đầu**),
+tính RR = `|mức − entry| / |entry − SL|` cho từng mức. **Bỏ qua mọi mức nằm sai phía
+`entry`** (LONG: mức ≤ entry; SHORT: mức ≥ entry) — đó không phải mục tiêu, và hệ thống sẽ từ
+chối với `invalid_take_profit_side`:
 
-`take_profits` liệt kê theo thứ tự gần → xa (TP1 trước, TP2 sau nếu có). Hệ thống tính RR
-dựa trên phần tử **cuối cùng** của `take_profits` — nếu chỉ có TP1, RR tính theo TP1; nếu
-có TP2 (cấu trúc thật, theo quy tắc trên), RR tính theo TP2.
+1. TP cuối = **mức gần nhất cho RR ≥ `risk.min_rr`**. Không nhảy qua mức đó để với tới một
+   mức xa hơn cho "đẹp" RR.
+2. Nếu RR của mức đó > `risk.max_rr` → bỏ setup (RR bất thường, nhiều khả năng SL quá sát).
+3. Nếu cả 3 mức đầu đều cho RR < `risk.min_rr` → bỏ setup. Đây là **bước lọc sớm**: tính
+   xong RR các mức là biết, không cần viết `reasons` đầy đủ.
+4. Nếu danh sách rỗng hoặc ít hơn 3 mức mà chưa mức nào đạt (giá đang ở gần đỉnh/đáy của
+   toàn bộ dữ liệu HTF): có thể đọc thêm nến HTF qua `fetch_ohlcv` để tìm một đỉnh/đáy swing
+   thật xa hơn, nêu rõ timestamp nến đó trong `reasons`. Không tìm được → bỏ setup.
 
-Sau khi đã có `entry`/SL/TP, tự tính lại RR theo quy tắc trên.
+**`take_profits`**:
+- TP cuối là mức **đầu tiên** của danh sách → `take_profits = [TP cuối]`.
+- TP cuối là mức thứ 2 hoặc 3 → `take_profits = [mức đầu tiên, TP cuối]` (gần → xa). Mức đầu
+  tiên là một **chướng ngại**: giá phải phá qua nó mới tới đích — ghi rõ trong `reasons` và
+  tính vào `confidence` (xem "Yếu tố phụ").
 
-- **Nếu RR (theo TP2, khi có TP2) vượt quá `risk.max_rr`**: trước tiên thử **bỏ hẳn TP2**,
-  chỉ gửi TP1 và tính lại RR theo TP1 — đây không phải "đổi sang một mức TP khác" (TP1
-  không đổi), chỉ là bỏ bớt một TP2 không cần thiết. Nếu RR theo TP1 vẫn vượt `risk.max_rr`,
-  hoặc dưới `risk.min_rr`, bỏ hẳn setup.
-- **Nếu RR (chỉ có TP1, không có TP2) nằm ngoài `[risk.min_rr, risk.max_rr]`**: bỏ hẳn
-  setup. **Không được nghĩ ra một mức TP khác** (số mới, không gắn cấu trúc) chỉ để RR lọt
-  qua ngưỡng — không gửi một signal mà tự biết trước sẽ bị từ chối.
+Tự tính lại RR theo TP cuối và điền vào `rr`; hệ thống sẽ tính lại và đối chiếu.
 
 ## Bắt buộc trong mỗi tín hiệu
 
@@ -241,7 +256,8 @@ Signal phải đúng hình dạng `shared/schemas.py::SignalPayload`: `symbol`, 
   2) và nến nào trong số đã đọc xác nhận giá đã thực sự chạm vùng hồi (Điều kiện bắt buộc
   3). `entry` lấy từ đâu (`last_close` của nến xác nhận).
 - SL lấy từ đáy/đỉnh nào của nhịp hồi (hay đang dùng mức dự phòng `ema_slow∓1×atr`, nêu rõ
-  nếu vậy). TP2 có dựa trên một mức cấu trúc thật hay không có TP2.
+  nếu vậy). TP cuối là mức thứ mấy trong `resistance_levels`/`support_levels` HTF (hoặc swing
+  nào đọc thêm từ nến HTF), RR theo từng mức đã xét, và chướng ngại nào nằm trước TP cuối.
 - Yếu tố phụ nào có mặt hoặc vắng mặt, và ảnh hưởng ra sao tới `confidence`.
 - Điều gì sẽ làm ý tưởng này SAI — gắn trực tiếp với vị trí SL.
 
@@ -259,3 +275,31 @@ Signal phải đúng hình dạng `shared/schemas.py::SignalPayload`: `symbol`, 
 `method` = `"trend-pullback"`. `htf`/`ltf` lấy theo preset đang chạy — dùng đúng vai trò,
 không hardcode tên khung giờ cụ thể. `candle_ts` = `last_closed_ts` của nến LTF xác nhận,
 lấy từ snapshot — không bao giờ dùng giờ hiện tại.
+
+## Ghi lại setup bị bỏ (shadow)
+
+Khi đã tính ra **đủ `entry`, `stop_loss` và ít nhất một TP cụ thể** nhưng quyết định **không**
+gửi tín hiệu, gọi `record_shadow_setup` **đúng 1 lần** trước khi kết luận. Đây không phải tín
+hiệu: không ai được báo, không tính vào thống kê thật — hệ thống chỉ theo dõi xem nếu đã vào
+thì lệnh đó thắng hay thua, để biết quy tắc vừa loại nó có đúng không.
+
+`skip_reason` — chọn đúng lý do **đầu tiên** đã loại setup:
+- `sl_out_of_range` — SL (sau buffer) ngoài `0.5×–2.5× atr`.
+- `rr_below_min` — không mức nào trong 3 mức cấu trúc đầu cho RR ≥ `risk.min_rr`.
+- `rr_above_max` — mức gần nhất đạt min_rr lại cho RR > `risk.max_rr`.
+- `low_confidence` — mọi điều kiện đạt nhưng `confidence` < 0.5.
+- `other` — lý do khác, giải thích trong `reasons`.
+
+Số liệu ghi đúng như setup đã tính, **không sửa cho đẹp**: `entry` = `last_close` nến xác nhận,
+SL theo đúng công thức ở "Đặt SL" (kể cả khi chính nó nằm ngoài khoảng cho phép). TP:
+- `rr_below_min`: `take_profits` = [mức cấu trúc đầu tiên, mức có RR cao nhất trong các mức
+  đã xét] (gộp còn 1 phần tử nếu trùng).
+- Các lý do khác: `take_profits` đúng như sẽ gửi theo "Đặt TP"; nếu chưa chọn được TP cuối
+  (ví dụ dừng ở `sl_out_of_range`), dùng mức cấu trúc đầu tiên.
+
+`confidence` bỏ trống nếu chưa chấm tới bước đó. `reasons` ngắn gọn: lý do bỏ + các con số
+chính (RR từng mức, khoảng cách SL theo `atr`).
+
+**Không** ghi shadow khi chưa có setup cụ thể (HTF không có xu hướng, chưa có nến xác nhận,
+giá chạy quá xa, nhịp hồi chưa có thật) và **không** ghi khi đã gọi `emit_signal` — nếu
+service từ chối tín hiệu, service tự lưu nó thành shadow.

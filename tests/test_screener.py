@@ -65,3 +65,45 @@ def test_too_far_from_ema_rejected():
     tight_cfg = SCREENER_CFG.model_copy(update={"max_distance_to_ema_atr": 1.5})
     result = screen_symbol("BTC/USDT:USDT", htf, ltf, tight_cfg, atr_period=14)
     assert result is None
+
+
+def _downtrend_df(n=120, start=300.0, step=1.0, noise=0.5):
+    return _trending_df(n=n, start=start, step=-step, noise=noise)
+
+
+def test_ltf_against_htf_rejected_when_alignment_required():
+    # 38/96 NO_SETUP on the first production day were "no confirmation
+    # candle": LTF EMA order not (yet) in the HTF direction. That is a pure
+    # EMA-order fact the screener can check for free, before paying an LLM.
+    htf = _trending_df()
+    ltf = _downtrend_df()
+    aligned_cfg = SCREENER_CFG.model_copy(update={"require_ltf_alignment": True})
+    assert screen_symbol("BTC/USDT:USDT", htf, ltf, aligned_cfg, atr_period=14) is None
+
+
+def test_ltf_against_htf_still_passes_when_alignment_not_required():
+    htf = _trending_df()
+    ltf = _downtrend_df()
+    assert screen_symbol("BTC/USDT:USDT", htf, ltf, SCREENER_CFG, atr_period=14) is not None
+
+
+def test_ltf_aligned_with_htf_passes_alignment_gate():
+    htf = _trending_df()
+    ltf = _trending_df()
+    aligned_cfg = SCREENER_CFG.model_copy(update={"require_ltf_alignment": True})
+    result = screen_symbol("BTC/USDT:USDT", htf, ltf, aligned_cfg, atr_period=14)
+    assert result is not None and result.direction_bias == Direction.LONG
+
+
+def test_rank_candidates_puts_closest_to_ema_first():
+    # Candidates used to be capped at max_candidates_per_run in universe
+    # (volume) order, so the same top-5 were analyzed every hour and the
+    # rest were never looked at. Closest to the pullback zone goes first.
+    from toolkit.screener import Candidate, rank_candidates
+
+    far = Candidate("A/USDT:USDT", Direction.LONG, 2.0, 1.4)
+    near = Candidate("B/USDT:USDT", Direction.SHORT, 2.0, 0.1)
+    mid = Candidate("C/USDT:USDT", Direction.LONG, 2.0, 0.7)
+    assert [c.symbol for c in rank_candidates([far, near, mid])] == [
+        "B/USDT:USDT", "C/USDT:USDT", "A/USDT:USDT",
+    ]

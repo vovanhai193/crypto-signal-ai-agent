@@ -75,3 +75,76 @@ def test_snapshot_includes_last_closed_timestamp():
     snap = build_snapshot(exchange, "BTC/USDT:USDT", cfg, now=now)
     assert isinstance(snap["timeframes"]["ltf"]["last_closed_ts"], int)
     assert isinstance(snap["timeframes"]["htf"]["last_closed_ts"], int)
+
+
+def _ohlc_df(closes, highs=None, lows=None):
+    import pandas as pd
+
+    return pd.DataFrame({
+        "timestamp": pd.date_range("2026-01-01", periods=len(closes), freq="h", tz="UTC"),
+        "open": closes,
+        "high": highs if highs is not None else [c + 1 for c in closes],
+        "low": lows if lows is not None else [c - 1 for c in closes],
+        "close": closes,
+        "volume": [1.0] * len(closes),
+    })
+
+
+def test_swing_levels_use_wicks_and_list_nearest_first_on_each_side():
+    # The close-based nearest_resistance sits right on top of the pullback's
+    # origin, leaving the agent no structural TP2 candidate without extra
+    # calls. resistance_levels/support_levels list several wick-based
+    # (high/low) swing levels, nearest in price first.
+    from toolkit.market import _swing_levels
+
+    closes = [100.0] * 30
+    highs = [101.0] * 30
+    lows = [99.0] * 30
+    highs[5], highs[15], highs[24] = 112.0, 132.0, 120.0   # swing highs above
+    lows[8], lows[18] = 90.0, 80.0                          # swing lows below
+    df = _ohlc_df(closes, highs, lows)
+
+    assert _swing_levels(df, last_close=100.0, side="above", count=3, lookback=2) == [112.0, 120.0, 132.0]
+    assert _swing_levels(df, last_close=100.0, side="above", count=2, lookback=2) == [112.0, 120.0]
+    assert _swing_levels(df, last_close=100.0, side="below", count=3, lookback=2) == [90.0, 80.0]
+
+
+def test_summary_exposes_recent_range_and_atr_normalized_distances():
+    from shared.config import load_config
+    from toolkit.market import _summarize_timeframe
+
+    cfg = load_config("config/config.yaml")
+    closes = [100.0 + i for i in range(80)]                 # steady uptrend
+    lows = [c - 1 for c in closes]
+    lows[-4] = 150.0                                        # lowest low of the last 10 bars
+    df = _ohlc_df(closes, lows=lows)
+
+    summary = _summarize_timeframe(df, cfg)
+
+    assert summary["recent_range"] == {"bars": 10, "high": 180.0, "low": 150.0}
+    # Uptrend: close above ema_fast above ema_slow -> both signed distances positive.
+    expected_gap = (summary["ema_fast"] - summary["ema_slow"]) / summary["atr"]
+    expected_dist = (summary["last_close"] - summary["ema_fast"]) / summary["atr"]
+    assert summary["ema_gap_atr"] == expected_gap and expected_gap > 0
+    assert summary["close_to_ema_fast_atr"] == expected_dist and expected_dist > 0
+    assert isinstance(summary["resistance_levels"], list)
+    assert isinstance(summary["support_levels"], list)
+
+
+def test_htf_levels_are_relative_to_the_fresher_ltf_close():
+    # Entry is the LTF close; the last HTF close can be hours old. An HTF
+    # swing high between the two would be listed as "resistance" while it
+    # already sits below entry -> a LONG TP on the wrong side.
+    from shared.config import load_config
+    from toolkit.market import _summarize_timeframe
+
+    cfg = load_config("config/config.yaml")
+    closes = [100.0] * 30
+    highs = [100.5] * 30
+    highs[10], highs[20] = 101.0, 106.0
+    df = _ohlc_df(closes, highs=highs)
+
+    by_own_close = _summarize_timeframe(df, cfg)
+    by_ltf_close = _summarize_timeframe(df, cfg, level_reference=102.0)
+    assert by_own_close["resistance_levels"][0] == 101.0
+    assert by_ltf_close["resistance_levels"] == [106.0]

@@ -33,6 +33,7 @@ risk:
   min_rr: 1.5
   max_rr: 10.0
   max_price_drift_pct: 0.5
+  max_price_drift_atr: 0.25
   require_sl_side_check: true
   atr_period: 14
   risk_per_trade_usd: 20

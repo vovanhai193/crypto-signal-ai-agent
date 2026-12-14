@@ -18,6 +18,11 @@ from toolkit.indicators import atr, ema, rsi, swing_highs, swing_lows
 # side define a swing point for the S/R summary. Not promoted to config.yaml
 # because it doesn't affect any trading decision, only presentation.
 _SWING_LOOKBACK = 5
+# How many structural levels to list on each side — enough for a TP1 plus a
+# real (structural) TP2 without the agent having to pull raw candles.
+_LEVELS_PER_SIDE = 3
+# Bars in recent_range: the window SKILL.md reads a pullback's extreme from.
+_RECENT_RANGE_BARS = 10
 
 
 def _nearest_swing(df, mask_series, last_close: float, side: str) -> float | None:
@@ -33,7 +38,24 @@ def _nearest_swing(df, mask_series, last_close: float, side: str) -> float | Non
     return float(candidates.max()) if not candidates.empty else None
 
 
-def _summarize_timeframe(df, cfg: AppConfig) -> dict:
+def _swing_levels(df, last_close: float, side: str, count: int, lookback: int = _SWING_LOOKBACK) -> list[float]:
+    """Wick-based swing levels: swing-high `high`s above (side='above') or
+    swing-low `low`s below (side='below') the last close, nearest in price
+    first, at most `count` distinct values."""
+    if side == "above":
+        points = df["high"][swing_highs(df["high"], lookback)]
+        levels = sorted({float(p) for p in points if p > last_close})
+    else:
+        points = df["low"][swing_lows(df["low"], lookback)]
+        levels = sorted({float(p) for p in points if p < last_close}, reverse=True)
+    return levels[:count]
+
+
+def _summarize_timeframe(df, cfg: AppConfig, level_reference: float | None = None) -> dict:
+    """`level_reference`: price that resistance_levels/support_levels are
+    split around (default: this timeframe's own last close). The HTF summary
+    passes the LTF close — entry is taken there, and the last HTF close can
+    be hours stale, so a swing between the two would land on the wrong side."""
     close = df["close"]
     last_close = float(close.iloc[-1])
     ema_fast = float(ema(close, cfg.screener.ema_fast).iloc[-1])
@@ -51,6 +73,8 @@ def _summarize_timeframe(df, cfg: AppConfig) -> dict:
     # looking at, and a jittered scheduled run (CLAUDE.md rule 4) has
     # nothing but the wall clock to derive an idempotency key from.
     last_closed_ts = int(df["timestamp"].iloc[-1].timestamp())
+    recent = df.iloc[-_RECENT_RANGE_BARS:]
+    reference = last_close if level_reference is None else level_reference
 
     return {
         "last_close": last_close,
@@ -60,6 +84,18 @@ def _summarize_timeframe(df, cfg: AppConfig) -> dict:
         "rsi": rsi_value,
         "nearest_resistance": nearest_resistance,
         "nearest_support": nearest_support,
+        # Wick-based (high/low), several per side — candidates for TP1/TP2.
+        "resistance_levels": _swing_levels(df, reference, "above", _LEVELS_PER_SIDE),
+        "support_levels": _swing_levels(df, reference, "below", _LEVELS_PER_SIDE),
+        # Signed, in ATR units of this timeframe — precomputed so the model
+        # doesn't do this arithmetic itself.
+        "ema_gap_atr": (ema_fast - ema_slow) / atr_value,
+        "close_to_ema_fast_atr": (last_close - ema_fast) / atr_value,
+        "recent_range": {
+            "bars": len(recent),
+            "high": float(recent["high"].max()),
+            "low": float(recent["low"].min()),
+        },
         "last_closed_ts": last_closed_ts,
     }
 
@@ -82,7 +118,9 @@ def build_snapshot(
     return {
         "symbol": symbol,
         "timeframes": {
-            "htf": _summarize_timeframe(htf_df, cfg),
+            "htf": _summarize_timeframe(
+                htf_df, cfg, level_reference=float(ltf_df["close"].iloc[-1])
+            ),
             "ltf": _summarize_timeframe(ltf_df, cfg),
         },
         "funding_rate": funding_rate,

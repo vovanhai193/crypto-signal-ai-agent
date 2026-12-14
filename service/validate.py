@@ -27,6 +27,30 @@ class ValidationResult:
     recomputed_rr: float | None = None
 
 
+def geometry_errors(
+    direction: Direction, entry: float, stop_loss: float, take_profits: list[float]
+) -> list[str]:
+    """SL on the losing side of entry, every TP on the winning side. Shared
+    with shadow setups: without this, neither RR nor an SL/TP outcome means
+    anything."""
+    if direction == Direction.LONG:
+        if not stop_loss < entry:
+            return ["invalid_sl_side"]
+        if not all(tp > entry for tp in take_profits):
+            return ["invalid_take_profit_side"]
+    else:
+        if not stop_loss > entry:
+            return ["invalid_sl_side"]
+        if not all(tp < entry for tp in take_profits):
+            return ["invalid_take_profit_side"]
+    return []
+
+
+def geometry_rr(entry: float, stop_loss: float, take_profits: list[float]) -> float:
+    """RR to the FINAL take-profit — the only TP the tracker scores."""
+    return abs(take_profits[-1] - entry) / abs(entry - stop_loss)
+
+
 def validate_signal(
     payload: SignalPayload,
     risk_cfg: RiskConfig,
@@ -34,25 +58,19 @@ def validate_signal(
     live_price: float,
     open_signals: list[OpenSignalInfo],
     now: datetime | None = None,
+    *,
+    ltf_atr: float,
 ) -> ValidationResult:
+    """`ltf_atr` must be computed server-side from exchange candles — never
+    taken from the payload, or the agent could talk its way past check 7."""
     reference_now = now or datetime.now(timezone.utc)
     errors: list[str] = []
 
-    # 1. SL side — stop here on failure, every later check assumes this holds.
-    if payload.direction == Direction.LONG:
-        sl_ok = payload.stop_loss < payload.entry
-    else:
-        sl_ok = payload.stop_loss > payload.entry
-    if not sl_ok:
-        return ValidationResult(accepted=False, errors=["invalid_sl_side"])
-
-    # 2. TP side — stop here on failure, RR geometry below assumes this holds.
-    if payload.direction == Direction.LONG:
-        tp_ok = all(tp > payload.entry for tp in payload.take_profits)
-    else:
-        tp_ok = all(tp < payload.entry for tp in payload.take_profits)
-    if not tp_ok:
-        return ValidationResult(accepted=False, errors=["invalid_take_profit_side"])
+    # 1-2. SL side, then TP side — stop here on failure, every later check
+    # (RR geometry included) assumes both hold.
+    geometry = geometry_errors(payload.direction, payload.entry, payload.stop_loss, payload.take_profits)
+    if geometry:
+        return ValidationResult(accepted=False, errors=geometry)
 
     # 3. Recompute RR from geometry — the only number this function trusts.
     risk = abs(payload.entry - payload.stop_loss)
@@ -69,9 +87,13 @@ def validate_signal(
     if recomputed_rr > risk_cfg.max_rr:
         errors.append("rr_above_max")
 
-    # 7. Price drift.
-    drift_pct = abs(payload.entry - live_price) / live_price * 100
-    if drift_pct > risk_cfg.max_price_drift_pct:
+    # 7. Price drift — measured in LTF ATR units so the same limit means the
+    # same thing on a 1%-ATR coin and an 8%-ATR one; the % limit stays as a
+    # hard ceiling for when ATR itself is blown out by a violent candle.
+    drift = abs(payload.entry - live_price)
+    drift_pct = drift / live_price * 100
+    drift_atr = drift / ltf_atr if ltf_atr > 0 else float("inf")
+    if drift_pct > risk_cfg.max_price_drift_pct or drift_atr > risk_cfg.max_price_drift_atr:
         errors.append("price_drift_exceeded")
 
     # 8. Dedupe recent signals on the same symbol + direction.

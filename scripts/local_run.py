@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -24,6 +25,7 @@ from scripts.agent_tools import (
     get_recent_candles_tool,
     get_setup_history_tool,
     log_no_setup_tool,
+    record_shadow_setup_tool,
 )
 from scripts.openrouter_usage import check_openrouter_usage
 from service.telegram import send_error_alert
@@ -49,12 +51,24 @@ def _build_system_prompt(cfg) -> str:
         f"Bạn là một nhà phân tích tín hiệu trading crypto futures, áp dụng đúng phương pháp "
         f"sau đây (method={cfg.method.active}, htf={preset.htf}, ltf={preset.ltf}):\n\n"
         f"{skill_text}\n\n"
+        # Agent không có cách đọc config/config.yaml — các con số service sẽ
+        # enforce phải nằm ngay trong prompt, nếu không agent sẽ đoán.
+        "Giá trị cấu hình đang chạy (từ config/config.yaml — service enforce đúng các số này):\n"
+        f"  - htf = {preset.htf}, ltf = {preset.ltf}\n"
+        f"  - risk.min_rr = {cfg.risk.min_rr}, risk.max_rr = {cfg.risk.max_rr} "
+        "(RR tính theo phần tử CUỐI của take_profits)\n"
+        f"  - risk.max_price_drift_atr = {cfg.risk.max_price_drift_atr} "
+        "(lệch tối đa giữa entry và giá live lúc gửi, tính theo atr LTF)\n"
+        f"  - risk.max_price_drift_pct = {cfg.risk.max_price_drift_pct} "
+        "(trần cứng % cho độ lệch đó)\n"
+        f"  - risk.atr_period = {cfg.risk.atr_period}\n\n"
         "Dùng các tool được cung cấp để lấy dữ liệu thị trường. Phương pháp trên mô tả hành "
         "động bằng tên hàm/toolkit chung — map sang đúng tool thật bạn có:\n"
         "  - `snapshot <symbol>` / `python -m toolkit.market snapshot` → tool `get_market_snapshot`\n"
         "  - `fetch_ohlcv` → tool `get_recent_candles`\n"
         "  - `GET /stats?...` → tool `get_setup_history` (winrate/RR tổng hợp của setup này)\n"
-        "  - `POST /signals` → tool `emit_signal`\n\n"
+        "  - `POST /signals` → tool `emit_signal`\n"
+        "  - `POST /shadow-setups` → tool `record_shadow_setup`\n\n"
         "Ngoài ra có tool `get_agent_run_history` — đọc các lần agent từng kết luận về đúng "
         "symbol+method này gần đây (ACCEPTED/REJECTED kèm lý do, hoặc NO_SETUP), mới nhất "
         "trước. Gọi tool này trước khi kết luận: nếu setup đang xét vừa bị REJECTED gần đây "
@@ -128,12 +142,35 @@ def _log_no_setup(symbol: str, cfg, summary: str, base_url: str, token: str, dry
         print(f"CẢNH BÁO: không ghi được NO_SETUP cho {symbol}: {result['error']}")
 
 
+def _emit_reached_journal(result: dict) -> bool:
+    """True only when the service actually decided (ACCEPTED/REJECTED, which
+    it journals itself) or this is a dry run. A local schema error, an
+    unreachable service, or a 5xx (live price/ATR unavailable — the service
+    journals nothing) must still fall through to NO_SETUP."""
+    if "error" in result:
+        return False
+    return result.get("status_code", 0) < 500
+
+
+def _warn_if_shadow_missing(symbol: str, conclusion: str, shadow_recorded: bool) -> bool:
+    """Shadow recording depends on the model remembering to call the tool. A
+    NO_SETUP conclusion that quotes an RR *value* almost certainly had a
+    concrete setup — flag it in the log so a dropped shadow is visible. (Not
+    a bare "SL/TP" mention: conclusions that stop at the HTF check routinely
+    say "didn't compute SL/TP".)"""
+    if shadow_recorded or not re.search(r"\bRR\b[^0-9\n]{0,15}\d", conclusion):
+        return False
+    print(f"CẢNH BÁO: {symbol} kết luận NO_SETUP có nhắc RR/SL nhưng không gọi record_shadow_setup.")
+    return True
+
+
 def _analyze_symbol(symbol: str, dry_run: bool, cfg, client, tool_fns: dict, base_url: str, token: str) -> None:
     messages = [
         {"role": "system", "content": _build_system_prompt(cfg)},
         {"role": "user", "content": f"Phân tích symbol {symbol} ngay bây giờ."},
     ]
     emitted = False
+    shadow_recorded = False
 
     for turn in range(MAX_TURNS):
         response = client.chat.completions.create(
@@ -150,6 +187,7 @@ def _analyze_symbol(symbol: str, dry_run: bool, cfg, client, tool_fns: dict, bas
         if not message.tool_calls:
             print("(agent kết luận xong, không gọi thêm tool)")
             if not emitted:
+                _warn_if_shadow_missing(symbol, message.content or "", shadow_recorded)
                 _log_no_setup(
                     symbol, cfg, message.content or "(không có nội dung)", base_url, token, dry_run
                 )
@@ -175,8 +213,10 @@ def _analyze_symbol(symbol: str, dry_run: bool, cfg, client, tool_fns: dict, bas
             # back as {"error": ...} without ever writing ACCEPTED/REJECTED
             # server-side, so those must still fall through to NO_SETUP
             # (final review, Important #5).
-            if call.function.name == "emit_signal" and "error" not in result:
+            if call.function.name == "emit_signal" and _emit_reached_journal(result):
                 emitted = True
+            if call.function.name == "record_shadow_setup" and "error" not in result:
+                shadow_recorded = True
             messages.append({
                 "role": "tool",
                 "tool_call_id": call.id,
@@ -263,6 +303,9 @@ def run(symbol: str | None, dry_run: bool) -> None:
             method, symbol, base_url=base_url, token=token
         ),
         "emit_signal": lambda **kwargs: emit_signal_tool(
+            payload=kwargs, base_url=base_url, token=token, dry_run=dry_run
+        ),
+        "record_shadow_setup": lambda **kwargs: record_shadow_setup_tool(
             payload=kwargs, base_url=base_url, token=token, dry_run=dry_run
         ),
     }

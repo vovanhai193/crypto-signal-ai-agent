@@ -56,6 +56,15 @@ def screen_symbol(
         return None
 
     ltf_ema_fast = ema(ltf_close, screener_cfg.ema_fast).iloc[-1]
+    if screener_cfg.require_ltf_alignment:
+        ltf_ema_slow = ema(ltf_close, screener_cfg.ema_slow).iloc[-1]
+        if direction_bias == Direction.LONG:
+            aligned = ltf_last_close > ltf_ema_fast > ltf_ema_slow
+        else:
+            aligned = ltf_last_close < ltf_ema_fast < ltf_ema_slow
+        if not aligned:
+            return None
+
     distance_to_ema_atr = abs(ltf_last_close - ltf_ema_fast) / ltf_atr
     if distance_to_ema_atr > screener_cfg.max_distance_to_ema_atr:
         return None
@@ -66,6 +75,13 @@ def screen_symbol(
         atr_pct=atr_pct,
         distance_to_ema_atr=distance_to_ema_atr,
     )
+
+
+def rank_candidates(candidates: list[Candidate]) -> list[Candidate]:
+    """Closest to the LTF ema_fast (in ATR units) first — so the
+    max_candidates_per_run cap keeps the freshest pullbacks instead of
+    whatever happens to be first in universe (volume) order."""
+    return sorted(candidates, key=lambda c: c.distance_to_ema_atr)
 
 
 def run_screener(cfg: AppConfig) -> list[Candidate]:
@@ -83,7 +99,7 @@ def run_screener(cfg: AppConfig) -> list[Candidate]:
         candidate = screen_symbol(symbol, htf_df, ltf_df, cfg.screener, cfg.risk.atr_period)
         if candidate is not None:
             candidates.append(candidate)
-    return candidates
+    return rank_candidates(candidates)
 
 
 if __name__ == "__main__":

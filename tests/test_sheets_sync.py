@@ -223,3 +223,78 @@ def test_sync_adds_metric_value_header_to_summary_tab():
     sync_to_sheet("sheet-123", [_FakeRecord()], stats, risk_per_trade_usd=20.0, client=client)
     summary_rows = client.opened.worksheets["Summary"].updated_rows
     assert summary_rows[0] == ["Metric", "Value"]
+
+
+# --- Shadow tabs -------------------------------------------------------------
+
+@dataclass
+class _FakeShadow(_FakeRecord):
+    skip_reason: str = "rr_below_min"
+    errors: list | None = None
+    confidence: float | None = None
+
+
+def _shadow_client():
+    client = _FakeClient()
+    client.opened.worksheets["Shadow"] = _FakeWorksheet()
+    client.opened.worksheets["Shadow Summary"] = _FakeWorksheet()
+    return client
+
+
+def test_shadow_sync_writes_rows_with_skip_reason_and_errors():
+    from service.sheets_sync import sync_shadow_to_sheet
+
+    client = _shadow_client()
+    shadows = [
+        _FakeShadow(id=1),
+        _FakeShadow(id=2, skip_reason="rejected_by_service", errors=["rr_below_min", "price_drift_exceeded"],
+                    status="CLOSED_LOSS", outcome_rr=-1.0),
+    ]
+    sync_shadow_to_sheet("sheet-123", shadows, client=client)
+
+    rows = client.opened.worksheets["Shadow"].updated_rows
+    header = rows[0]
+    assert "skip_reason" in header and "errors" in header
+    assert rows[2][header.index("skip_reason")] == "rejected_by_service"
+    assert rows[2][header.index("errors")] == "rr_below_min, price_drift_exceeded"
+    assert rows[1][header.index("errors")] == ""
+    # Every cell must be a scalar for the Sheets API.
+    for row in rows:
+        assert not any(isinstance(cell, (dict, list)) for cell in row), row
+    # Same status colors as the Signals tab.
+    assert any(rng.startswith("A3:") for rng, _ in client.opened.worksheets["Shadow"].formatted_ranges)
+
+
+def test_shadow_summary_has_one_row_per_group_with_win_rate_and_expectancy():
+    from service.sheets_sync import sync_shadow_to_sheet
+
+    client = _shadow_client()
+    shadows = [
+        _FakeShadow(id=1, status="CLOSED_WIN", outcome_rr=0.8),
+        _FakeShadow(id=2, status="CLOSED_LOSS", outcome_rr=-1.0),
+        _FakeShadow(id=3, skip_reason="rejected_by_service", errors=["price_drift_exceeded"],
+                    status="CLOSED_WIN", outcome_rr=2.0),
+    ]
+    sync_shadow_to_sheet("sheet-123", shadows, client=client)
+
+    rows = client.opened.worksheets["Shadow Summary"].updated_rows
+    header = rows[0]
+    by_group = {(r[0], r[1]): dict(zip(header, r)) for r in rows[1:]}
+    assert by_group[("all", "")]["total_signals"] == 3
+    assert by_group[("skip_reason", "rr_below_min")]["win_rate"] == 0.5
+    assert by_group[("skip_reason", "rr_below_min")]["expectancy_rr"] == 0.5 * 0.8 + 0.5 * -1.0
+    assert by_group[("service_error", "price_drift_exceeded")]["wins"] == 1
+    for row in rows:
+        assert not any(isinstance(cell, (dict, list)) for cell in row), row
+
+
+def test_shadow_sync_truncates_rows_but_summary_counts_everything():
+    from service.sheets_sync import sync_shadow_to_sheet
+
+    client = _shadow_client()
+    shadows = [_FakeShadow(id=i) for i in range(1, 6)]
+    sync_shadow_to_sheet("sheet-123", shadows, client=client, max_rows=2)
+    rows = client.opened.worksheets["Shadow"].updated_rows
+    assert [r[0] for r in rows[1:]] == [4, 5]
+    summary = client.opened.worksheets["Shadow Summary"].updated_rows
+    assert summary[1][2] == 5  # "all" row, total_signals

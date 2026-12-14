@@ -73,3 +73,35 @@ class AgentRunRecord(Base):
     errors: Mapped[list | None] = mapped_column(JSON, nullable=True, default=None)
     summary: Mapped[str | None] = mapped_column(String, nullable=True, default=None)
     ran_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class ShadowSignalRecord(Base):
+    """A setup that was computed but not sent live — dropped by the agent's
+    own rules (skip_reason) or rejected by validate.py (skip_reason
+    "rejected_by_service", with `errors`). Tracked by service/tracker.py
+    exactly like a live signal, so each dropping rule can be judged on
+    outcomes. A separate table on purpose: nothing that reads `signals`
+    (caps, dedupe, GET /signals, Telegram, live /stats, Sheets) can ever
+    see a shadow by forgetting a filter."""
+
+    __tablename__ = "shadow_signals"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    symbol: Mapped[str] = mapped_column(String, nullable=False)
+    direction: Mapped[str] = mapped_column(String, nullable=False)
+    entry: Mapped[float] = mapped_column(Float, nullable=False)
+    stop_loss: Mapped[float] = mapped_column(Float, nullable=False)
+    take_profits: Mapped[list] = mapped_column(JSON, nullable=False)
+    rr: Mapped[float] = mapped_column(Float, nullable=False)  # recomputed from geometry
+    confidence: Mapped[float | None] = mapped_column(Float, nullable=True, default=None)
+    reasons: Mapped[list] = mapped_column(JSON, nullable=False)
+    method: Mapped[str] = mapped_column(String, nullable=False)
+    htf: Mapped[str] = mapped_column(String, nullable=False)
+    ltf: Mapped[str] = mapped_column(String, nullable=False)
+    candle_ts: Mapped[int] = mapped_column(Integer, nullable=False)
+    skip_reason: Mapped[str] = mapped_column(String, nullable=False)
+    errors: Mapped[list | None] = mapped_column(JSON, nullable=True, default=None)
+    status: Mapped[str] = mapped_column(String, nullable=False, default="ACTIVE")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
+    outcome_rr: Mapped[float | None] = mapped_column(Float, nullable=True, default=None)
