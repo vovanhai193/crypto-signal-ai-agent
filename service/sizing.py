@@ -22,3 +22,14 @@ def suggested_notional_usdt(entry: float, stop_loss: float, risk_per_trade_usd: 
     rather than a coin quantity — some exchange order UIs (e.g. Binance
     Futures' "Cost" tab) take the order size in quote currency directly."""
     return suggested_volume(entry, stop_loss, risk_per_trade_usd) * entry
+
+
+def r_multiple(direction: str, entry: float, stop_loss: float, price: float | None) -> float | None:
+    """Where `price` sits relative to entry, in R (1R = |entry − stop_loss|),
+    signed by direction: +1 = one risk unit in profit, −1 = at the SL.
+    None when there is no price or no risk distance."""
+    risk = abs(entry - stop_loss)
+    if price is None or risk <= 0:
+        return None
+    move = price - entry if direction == "LONG" else entry - price
+    return move / risk

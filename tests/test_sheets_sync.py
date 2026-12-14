@@ -27,16 +27,25 @@ class _FakeRecord:
 
 
 class _FakeWorksheet:
-    def __init__(self):
+    # Like the real tabs (created by _worksheet with a fixed grid): the Sheets
+    # API rejects a write wider than the grid ("exceeds grid limits").
+    def __init__(self, col_count=20):
         self.updated_rows = None
         self.formatted_ranges = []
         self.frozen_rows = None
         self.auto_resized_cols = None
+        self.col_count = col_count
 
     def clear(self):
         self.updated_rows = None
 
+    def add_cols(self, n):
+        self.col_count += n
+
     def update(self, rows):
+        width = max(len(r) for r in rows)
+        if width > self.col_count:
+            raise RuntimeError(f"exceeds grid limits: {width} > {self.col_count} columns")
         self.updated_rows = rows
 
     def format(self, cell_range, format_dict):
@@ -177,8 +186,8 @@ def test_sync_colors_each_row_background_by_status():
     ws = client.opened.worksheets["Signals"]
     formats = dict(ws.formatted_ranges)  # range -> format dict
     # win là dòng 2 (dòng 1 là header), loss là dòng 3.
-    assert formats["A2:R2"]["backgroundColor"] == {"red": 0.85, "green": 0.94, "blue": 0.85}
-    assert formats["A3:R3"]["backgroundColor"] == {"red": 0.97, "green": 0.85, "blue": 0.85}
+    assert formats["A2:U2"]["backgroundColor"] == {"red": 0.85, "green": 0.94, "blue": 0.85}
+    assert formats["A3:U3"]["backgroundColor"] == {"red": 0.97, "green": 0.85, "blue": 0.85}
 
 
 def test_sync_skips_coloring_rows_with_unknown_status():
@@ -301,7 +310,7 @@ def test_shadow_sync_truncates_rows_but_summary_counts_everything():
 
 
 
-def test_signals_and_shadow_tabs_end_with_the_model_column():
+def test_signals_and_shadow_tabs_end_with_model_excursion_and_price_columns():
     from service.sheets_sync import sync_shadow_to_sheet
 
     client = _shadow_client()
@@ -309,13 +318,13 @@ def test_signals_and_shadow_tabs_end_with_the_model_column():
     rec.model = "deepseek/deepseek-v4-flash"
     sync_to_sheet("sheet-123", [rec], compute_stats([rec]), risk_per_trade_usd=20.0, client=client)
     rows = client.opened.worksheets["Signals"].updated_rows
-    assert rows[0][-3:] == ["model", "mfe_r", "mae_r"]
-    assert rows[1][-3] == "deepseek/deepseek-v4-flash"
+    assert rows[0][-6:] == ["model", "mfe_r", "mae_r", "last_price", "current_r", "price_at"]
+    assert rows[1][rows[0].index("model")] == "deepseek/deepseek-v4-flash"
 
     sync_shadow_to_sheet("sheet-123", [_FakeShadow()], client=client)  # no model attr set -> ""
     shadow_rows = client.opened.worksheets["Shadow"].updated_rows
-    assert shadow_rows[0][-3:] == ["model", "mfe_r", "mae_r"]
-    assert shadow_rows[1][-3:] == ["", "", ""]
+    assert shadow_rows[0][-6:] == ["model", "mfe_r", "mae_r", "last_price", "current_r", "price_at"]
+    assert shadow_rows[1][-6:] == ["", "", "", "", "", ""]
 
 
 
@@ -324,7 +333,7 @@ def test_excursions_are_rounded_into_the_sheet():
     rec.mfe_r, rec.mae_r = 1.23456, 0.5
     client = _FakeClient()
     sync_to_sheet("sheet-123", [rec], compute_stats([rec]), risk_per_trade_usd=20.0, client=client)
-    assert client.opened.worksheets["Signals"].updated_rows[1][-2:] == [1.23, 0.5]
+    assert client.opened.worksheets["Signals"].updated_rows[1][-5:-3] == [1.23, 0.5]
 
 
 def test_rounding_helpers():
@@ -382,3 +391,33 @@ def test_sync_all_writes_live_and_shadow_tabs_and_isolates_failures(monkeypatch)
     cfg.sheets.enabled = False
     calls.clear()
     assert ss.sync_all(cfg, store) is True and calls == []
+
+
+
+def test_current_price_columns_only_for_active_rows():
+    from datetime import datetime, timezone
+
+    live = _FakeRecord()  # LONG entry 100 / SL 95
+    live.status, live.last_price = "ACTIVE", 103.123456789
+    live.price_at = datetime(2026, 12, 14, 18, 15, 3, tzinfo=timezone.utc)
+    closed = _FakeRecord()
+    closed.status, closed.last_price = "CLOSED_WIN", 110.0
+    closed.price_at = live.price_at
+    client = _FakeClient()
+    sync_to_sheet("s", [live, closed], compute_stats([live, closed]), risk_per_trade_usd=20.0, client=client)
+    header, row_live, row_closed = client.opened.worksheets["Signals"].updated_rows[:3]
+    get = lambda row, k: row[header.index(k)]
+    assert get(row_live, "last_price") == 103.1235
+    assert get(row_live, "current_r") == 0.62
+    assert get(row_live, "price_at") == "2026-12-15T01:15:03+07:00"
+    # Closed: final result lives in outcome_rr; a stale "current" price would mislead.
+    assert [get(row_closed, k) for k in ("last_price", "current_r", "price_at")] == ["", "", ""]
+
+
+
+def test_tabs_narrower_than_the_header_are_widened_before_writing():
+    client = _FakeClient()
+    rec = _FakeRecord()
+    sync_to_sheet("s", [rec], compute_stats([rec]), risk_per_trade_usd=20.0, client=client)
+    ws = client.opened.worksheets["Signals"]
+    assert ws.updated_rows is not None and ws.col_count >= len(ws.updated_rows[0]) > 20

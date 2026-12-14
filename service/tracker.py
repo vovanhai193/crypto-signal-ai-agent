@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 
 import pandas as pd
 from loguru import logger
@@ -21,6 +21,10 @@ from loguru import logger
 from service.store import SignalRecord, SignalStore
 from shared.config import AppConfig
 from shared.schemas import Direction
+
+
+def _utcnow() -> datetime:
+    return datetime.now(timezone.utc)
 
 
 @dataclass(frozen=True)
@@ -112,9 +116,11 @@ def excursions(record, candles: pd.DataFrame) -> tuple[float, float]:
     return mfe, mae
 
 
-def _evaluate(record, cfg: AppConfig, exchange) -> tuple[Outcome | None, tuple[float, float]]:
+def _evaluate(record, cfg: AppConfig, exchange) -> tuple[Outcome | None, tuple[float, float], float | None]:
     """Fetch the candles one open record needs and score it. Works on live
-    signals and shadow setups alike (same fields, same rules)."""
+    signals and shadow setups alike (same fields, same rules). Also returns
+    the latest price seen (close of the newest tracker candle, which may still
+    be forming) — display only, no extra request."""
     from toolkit.binance_client import _timeframe_to_ms, fetch_ohlcv
 
     preset = cfg.timeframes.presets[cfg.timeframes.active]
@@ -156,7 +162,8 @@ def _evaluate(record, cfg: AppConfig, exchange) -> tuple[Outcome | None, tuple[f
         hit_candles=hit_candles, window_end=window_end,
     )
     scanned = hit_candles[hit_candles["timestamp"] < window_end] if len(hit_candles) else hit_candles
-    return outcome, excursions(record, scanned)
+    last_price = float(hit_candles.iloc[-1].close) if len(hit_candles) else None
+    return outcome, excursions(record, scanned), last_price
 
 
 def run_tracker(cfg: AppConfig, store: SignalStore, exchange, notify=None) -> list[int]:
@@ -169,8 +176,8 @@ def run_tracker(cfg: AppConfig, store: SignalStore, exchange, notify=None) -> li
 
     for record in store.list_open():
         try:
-            outcome, (mfe, mae) = _evaluate(record, cfg, exchange)
-            store.set_excursions(record.id, mfe, mae)
+            outcome, (mfe, mae), last_price = _evaluate(record, cfg, exchange)
+            store.set_excursions(record.id, mfe, mae, last_price=last_price, price_at=_utcnow())
             if outcome is not None:
                 closed = store.close_signal(record.id, outcome.status, outcome.outcome_rr, outcome.closed_at)
                 closed_ids.append(record.id)
@@ -196,8 +203,10 @@ def run_shadow_tracker(cfg: AppConfig, store: SignalStore, exchange) -> list[int
     closed_ids: list[int] = []
     for record in store.list_open_shadows():
         try:
-            outcome, (mfe, mae) = _evaluate(record, cfg, exchange)
-            store.set_excursions(record.id, mfe, mae, shadow=True)
+            outcome, (mfe, mae), last_price = _evaluate(record, cfg, exchange)
+            store.set_excursions(
+                record.id, mfe, mae, shadow=True, last_price=last_price, price_at=_utcnow(),
+            )
             if outcome is not None:
                 store.close_shadow(record.id, outcome.status, outcome.outcome_rr, outcome.closed_at)
                 closed_ids.append(record.id)

@@ -16,19 +16,20 @@ import os
 from loguru import logger
 from datetime import datetime, timedelta, timezone
 
-from service.sizing import suggested_notional_usdt, suggested_volume
+from service.sizing import r_multiple, suggested_notional_usdt, suggested_volume
 from service.stats import compute_shadow_stats, compute_stats
 
 _SIGNALS_HEADER = [
     "id", "created_at", "symbol", "direction", "entry", "stop_loss", "take_profits",
     "rr", "confidence", "method", "status", "closed_at",
     "outcome_rr", "suggested_volume", "suggested_volume_usdt", "model", "mfe_r", "mae_r",
+    "last_price", "current_r", "price_at",
 ]
 
 _SHADOW_HEADER = [
     "id", "created_at", "symbol", "direction", "skip_reason", "errors", "entry", "stop_loss",
     "take_profits", "rr", "confidence", "method", "status", "closed_at", "outcome_rr", "model",
-    "mfe_r", "mae_r",
+    "mfe_r", "mae_r", "last_price", "current_r", "price_at",
 ]
 
 # Scalar fields of compute_stats() shown per group on the Shadow Summary tab.
@@ -72,7 +73,17 @@ def _worksheet(sh, title: str):
     try:
         return sh.worksheet(title)
     except gspread.WorksheetNotFound:
-        return sh.add_worksheet(title=title, rows=1000, cols=20)
+        return sh.add_worksheet(title=title, rows=1000, cols=26)
+
+
+def _write(ws, rows: list) -> None:
+    """Write rows from A1, widening the tab first if needed: the Sheets API
+    rejects a write wider than the tab's grid ("exceeds grid limits"), and
+    tabs created before a column was added keep their old width."""
+    width = max(len(r) for r in rows)
+    if ws.col_count < width:
+        ws.add_cols(width - ws.col_count)
+    ws.update(rows)
 
 
 def _style_header(ws, num_cols: int) -> None:
@@ -148,6 +159,19 @@ def _round_r(value):
     return "" if value is None else round(value, 2)
 
 
+def _current_cells(r) -> list:
+    """last_price / current_r / price_at — only for ACTIVE rows: a closed
+    trade's result is outcome_rr, a leftover "current" price would mislead."""
+    price = getattr(r, "last_price", None)
+    if r.status != "ACTIVE" or price is None:
+        return ["", "", ""]
+    return [
+        _round_price(price),
+        _round_r(r_multiple(r.direction, r.entry, r.stop_loss, price)),
+        _format_ts(getattr(r, "price_at", None)),
+    ]
+
+
 def _round_stat(key: str, value):
     """Chỉ số Summary: tỉ lệ 3 chữ số thập phân, còn lại (R) 2; số nguyên giữ nguyên."""
     if not isinstance(value, float):
@@ -185,10 +209,11 @@ def sync_to_sheet(
             getattr(r, "model", None) or "",
             _round_r(getattr(r, "mfe_r", None)),
             _round_r(getattr(r, "mae_r", None)),
+            *_current_cells(r),
         ]
         for r in display_records
     ]
-    signals_ws.update([_SIGNALS_HEADER] + rows)
+    _write(signals_ws, [_SIGNALS_HEADER] + rows)
     _style_header(signals_ws, len(_SIGNALS_HEADER))
     _color_rows_by_status(signals_ws, display_records, len(_SIGNALS_HEADER))
 
@@ -202,7 +227,7 @@ def sync_to_sheet(
     summary_rows = [["Metric", "Value"]] + [
         [key, _round_stat(key, value)] for key, value in stats.items() if not isinstance(value, (dict, list))
     ]
-    summary_ws.update(summary_rows)
+    _write(summary_ws, summary_rows)
     _style_header(summary_ws, 2)
 
 
@@ -229,10 +254,11 @@ def sync_shadow_to_sheet(spreadsheet_id: str, shadows: list, client=None, max_ro
             getattr(r, "model", None) or "",
             _round_r(getattr(r, "mfe_r", None)),
             _round_r(getattr(r, "mae_r", None)),
+            *_current_cells(r),
         ]
         for r in display
     ]
-    shadow_ws.update([_SHADOW_HEADER] + rows)
+    _write(shadow_ws, [_SHADOW_HEADER] + rows)
     _style_header(shadow_ws, len(_SHADOW_HEADER))
     _color_rows_by_status(shadow_ws, display, len(_SHADOW_HEADER))
 
@@ -246,7 +272,7 @@ def sync_shadow_to_sheet(spreadsheet_id: str, shadows: list, client=None, max_ro
     ]
     summary_ws = _worksheet(sh, "Shadow Summary")
     summary_ws.clear()
-    summary_ws.update(summary_rows)
+    _write(summary_ws, summary_rows)
     _style_header(summary_ws, len(summary_header))
 
 

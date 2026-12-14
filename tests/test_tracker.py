@@ -335,6 +335,8 @@ def test_run_tracker_records_excursions_on_open_and_closed_signals(store):
     assert rows[open_rec.id].status == "ACTIVE"
     assert (rows[open_rec.id].mfe_r, rows[open_rec.id].mae_r) == (pytest.approx(0.6), pytest.approx(0.4))
     assert (rows[win_rec.id].mfe_r, rows[win_rec.id].mae_r) == (pytest.approx(2.2), pytest.approx(0.2))
+    # Current price = close of the latest (possibly still-forming) tracker candle.
+    assert rows[open_rec.id].last_price == 101.0 and rows[open_rec.id].price_at is not None
 
 
 def test_shadow_tracker_records_excursions(store):
@@ -360,6 +362,7 @@ def test_shadow_tracker_records_excursions(store):
     run_shadow_tracker(cfg, store, Exchange())
     [row] = store.list_all_shadows()
     assert row.id == shadow.id and (row.mfe_r, row.mae_r) == (pytest.approx(1.0), pytest.approx(0.2))
+    assert row.last_price == 104.0 and row.price_at is not None
 
 
 def test_run_tracker_notifies_each_closed_live_signal_with_its_reply_target(store):

@@ -51,6 +51,10 @@ class SignalRecord(Base):
     # candles — updated by the tracker every run, final at close.
     mfe_r: Mapped[float | None] = mapped_column(Float, nullable=True, default=None)
     mae_r: Mapped[float | None] = mapped_column(Float, nullable=True, default=None)
+    # Latest price the tracker saw (close of its newest, possibly still-forming
+    # candle) and when — display only (Sheet / GET /signals current_r).
+    last_price: Mapped[float | None] = mapped_column(Float, nullable=True, default=None)
+    price_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
     # Whether send_telegram_message actually succeeded — previously computed
     # in service/app.py and returned to the caller as `notified`, but never
     # persisted, so a failed notification left no trace to audit later.
@@ -125,3 +129,7 @@ class ShadowSignalRecord(Base):
     # candles — updated by the tracker every run, final at close.
     mfe_r: Mapped[float | None] = mapped_column(Float, nullable=True, default=None)
     mae_r: Mapped[float | None] = mapped_column(Float, nullable=True, default=None)
+    # Latest price the tracker saw (close of its newest, possibly still-forming
+    # candle) and when — display only (Sheet / GET /signals current_r).
+    last_price: Mapped[float | None] = mapped_column(Float, nullable=True, default=None)
+    price_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)

@@ -29,3 +29,14 @@ def test_notional_usdt_for_short_is_symmetric():
 
 def test_notional_usdt_zero_risk_does_not_crash():
     assert suggested_notional_usdt(entry=100.0, stop_loss=100.0, risk_per_trade_usd=20.0) == 0.0
+
+
+def test_r_multiple_is_signed_by_direction():
+    from service.sizing import r_multiple
+
+    assert r_multiple("LONG", 100.0, 95.0, 104.0) == pytest.approx(0.8)
+    assert r_multiple("LONG", 100.0, 95.0, 97.5) == pytest.approx(-0.5)
+    # BTC #8 SHORT: (46976.9 − 46575.5) / (47473.01 − 46976.9)
+    assert r_multiple("SHORT", 46976.9, 47473.01, 46575.5) == pytest.approx(0.8091, abs=1e-4)
+    assert r_multiple("SHORT", 100.0, 105.0, None) is None
+    assert r_multiple("LONG", 100.0, 100.0, 101.0) is None  # zero risk

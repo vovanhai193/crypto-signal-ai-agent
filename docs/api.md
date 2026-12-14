@@ -77,6 +77,10 @@ loại 422 khác nhau, phân biệt bằng field `detail` so với `accepted`/`e
 (`|entry − stop_loss|`), do tracker cập nhật mỗi lần chạy (`null` khi tracker chưa chạy tới).
 Cũng có trên `shadow_signals` và các tab Sheet `Signals`/`Shadow`.
 
+Kèm `last_price` (giá gần nhất tracker thấy), `price_at` (lúc lấy giá, ISO giờ UTC không kèm offset — giống `created_at`, SQLite không lưu múi giờ) và `current_r`
+(lời/lỗ hiện tại theo R, có dấu theo hướng: `+0.8` = đang lời 0.8R, `-1` = đang ở SL) — `null`
+khi tracker chưa chạy tới. Chỉ để hiển thị, chậm tối đa 1 nhịp tracker (`*/15`).
+
 `model` (tùy chọn, string): model OpenRouter **thực sự** sinh ra tín hiệu — `scripts/local_run.py`
 lấy từ response (kể cả khi OpenRouter chuyển sang `agent.fallback_models`) và tự gắn vào; không
 có trong tool schema nên LLM không khai được. Lưu vào `signals.model` và dòng `agent_runs`

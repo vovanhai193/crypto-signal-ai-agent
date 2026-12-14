@@ -56,6 +56,9 @@ không bao giờ báo. Chỉ chứa số do service tính, không có text của
 cho mọi signal và shadow ở mỗi lần chạy — kể cả đang mở — trên đúng các nến dùng để chấm kết
 quả. Nến chạm SL không tính phía thuận (giống luật SL-trước). Đây là dữ liệu để chỉnh TP/SL
 (TP gần hơn có chạm không? lệnh thắng lùi sâu tới đâu?). Có trong `GET /signals` và Sheet.
+Cùng lúc tracker lưu `last_price` (close của nến tracker mới nhất, kể cả nến đang chạy — không
+tốn request thêm) + `price_at`; `current_r` (lời/lỗ hiện tại theo R, `service/sizing.py::r_multiple`)
+tính lúc hiển thị. Sheet chỉ hiện 3 cột này cho dòng `ACTIVE`; chậm tối đa 1 nhịp tracker.
 
 **Shadow setups** (bảng `shadow_signals`, tách hẳn khỏi `signals`): setup agent tự bỏ, hoặc signal
 bị `validate.py` từ chối (service tự lưu, `skip_reason=rejected_by_service`). `service/tracker.py`

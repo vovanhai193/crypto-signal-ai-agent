@@ -152,12 +152,18 @@ class SignalStore:
             session.expunge(record)
             return record
 
-    def set_excursions(self, record_id: int, mfe_r: float, mae_r: float, shadow: bool = False) -> None:
+    def set_excursions(
+        self, record_id: int, mfe_r: float, mae_r: float, shadow: bool = False,
+        last_price: float | None = None, price_at: datetime | None = None,
+    ) -> None:
         model = ShadowSignalRecord if shadow else SignalRecord
         with Session(self._engine) as session:
             record = session.get(model, record_id)
             record.mfe_r = mfe_r
             record.mae_r = mae_r
+            if last_price is not None:
+                record.last_price = last_price
+                record.price_at = price_at
             session.commit()
 
     def mark_notified(self, signal_id: int, notified: bool, message_id: int | None = None) -> None:
