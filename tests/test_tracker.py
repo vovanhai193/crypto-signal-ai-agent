@@ -360,3 +360,48 @@ def test_shadow_tracker_records_excursions(store):
     run_shadow_tracker(cfg, store, Exchange())
     [row] = store.list_all_shadows()
     assert row.id == shadow.id and (row.mfe_r, row.mae_r) == (pytest.approx(1.0), pytest.approx(0.2))
+
+
+def test_run_tracker_notifies_each_closed_live_signal_with_its_reply_target(store):
+    from service.tracker import run_tracker
+    from shared.config import load_config
+    from toolkit.binance_client import _timeframe_to_ms
+
+    cfg = load_config("config/config.yaml")
+    tf = cfg.signals.tracker_timeframe
+    tf_ms = _timeframe_to_ms(tf)
+    rec = _record(store, candle_ts=_recent_candle_ts(cfg))
+    store.mark_notified(rec.id, True, message_id=4242)
+    floor_ms = (int(store.list_open()[0].created_at.timestamp() * 1000) // tf_ms) * tf_ms
+
+    class Exchange:
+        def fetch_ohlcv(self, symbol, timeframe, since=None, limit=None):
+            return [[floor_ms, 100.0, 111.0, 99.0, 110.5, 1.0]] if timeframe == tf else []
+
+    sent = []
+    run_tracker(cfg, store, Exchange(), notify=lambda record: sent.append(record))
+    [closed] = sent
+    assert closed.id == rec.id and closed.status == "CLOSED_WIN"
+    assert closed.telegram_message_id == 4242 and closed.mfe_r == pytest.approx(2.2)
+
+
+def test_a_failing_notifier_does_not_block_closing(store):
+    from service.tracker import run_tracker
+    from shared.config import load_config
+
+    cfg = load_config("config/config.yaml")
+    _record(store, candle_ts=_recent_candle_ts(cfg))
+
+    def boom(record):
+        raise RuntimeError("telegram down")
+
+    closed = run_tracker(cfg, store, _sl_hit_on_tracker_tf(cfg), notify=boom)
+    assert len(closed) == 1 and store.list_all()[0].status == "CLOSED_LOSS"
+
+
+def test_shadow_tracker_never_notifies(store):
+    import inspect
+
+    from service.tracker import run_shadow_tracker
+
+    assert "notify" not in inspect.signature(run_shadow_tracker).parameters

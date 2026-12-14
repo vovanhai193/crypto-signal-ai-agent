@@ -55,6 +55,9 @@ class SignalRecord(Base):
     # in service/app.py and returned to the caller as `notified`, but never
     # persisted, so a failed notification left no trace to audit later.
     telegram_notified: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # Telegram message_id of the signal message — the tracker replies to it
+    # when the signal closes. Null for signals sent before this existed.
+    telegram_message_id: Mapped[int | None] = mapped_column(Integer, nullable=True, default=None)
 
 
 class AgentRunRecord(Base):

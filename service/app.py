@@ -22,7 +22,7 @@ from loguru import logger
 from service.sizing import suggested_notional_usdt, suggested_volume
 from service.stats import compute_shadow_stats, compute_stats
 from service.store import SignalStore
-from service.telegram import format_signal_message, send_error_alert, send_telegram_message
+from service.telegram import format_signal_message, send_error_alert, send_telegram
 from service.validate import geometry_errors, geometry_rr, validate_signal
 from shared.config import load_config
 from shared.schemas import AgentRunPayload, ShadowSetupPayload, SignalPayload, SkipReason
@@ -223,12 +223,13 @@ def create_signal(
     telegram_client = get_telegram_client()
     bot_token = os.environ["TELEGRAM_BOT_TOKEN"]
     chat_id = os.environ["TELEGRAM_CHAT_ID"]
-    notified = send_telegram_message(
+    message_id = send_telegram(
         format_signal_message(payload, cfg.risk.risk_per_trade_usd),
         bot_token,
         chat_id,
         client=telegram_client,
     )
+    notified = message_id is not None
     if not notified:
         # The main push (HTML, full signal body) failed — try a short
         # plain-text fallback on the same bot/chat so a silently-dropped
@@ -244,7 +245,7 @@ def create_signal(
             client=telegram_client,
         )
     try:
-        store.mark_notified(record.id, notified)
+        store.mark_notified(record.id, notified, message_id=message_id or None)
     except Exception:
         logger.exception("mark_notified thất bại cho signal id={}", record.id)
     return {"accepted": True, "id": record.id, "notified": notified}

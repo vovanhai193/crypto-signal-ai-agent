@@ -151,3 +151,69 @@ def test_send_error_alert_does_not_raise_when_telegram_send_fails():
         side_effect=httpx.ConnectError("down")
     )
     send_error_alert("something broke", "token123", "chat1")
+
+
+# --- message ids, replies, close notifications ---------------------------------
+
+@respx.mock
+def test_send_telegram_returns_the_message_id_and_can_reply():
+    from service.telegram import send_telegram
+
+    route = respx.post("https://api.telegram.org/bottoken123/sendMessage").mock(
+        return_value=httpx.Response(200, json={"ok": True, "result": {"message_id": 77}})
+    )
+    assert send_telegram("hi", "token123", "chat1", reply_to=12) == 77
+    body = json.loads(route.calls.last.request.content)
+    # Replies to the original signal; still delivered if that message is gone.
+    assert body["reply_parameters"] == {"message_id": 12, "allow_sending_without_reply": True}
+
+
+@respx.mock
+def test_send_telegram_without_reply_and_on_failure():
+    from service.telegram import send_telegram
+
+    route = respx.post("https://api.telegram.org/bottoken123/sendMessage").mock(
+        return_value=httpx.Response(200, json={"ok": True, "result": {"message_id": 5}})
+    )
+    send_telegram("hi", "token123", "chat1")
+    assert "reply_parameters" not in json.loads(route.calls.last.request.content)
+    route.mock(return_value=httpx.Response(400, json={"ok": False}))
+    assert send_telegram("hi", "token123", "chat1") is None
+
+
+def _closed(status, outcome_rr, **kw):
+    from datetime import datetime
+    from types import SimpleNamespace
+
+    base = dict(id=3, symbol="BTW/USDT:USDT", direction="LONG", entry=4.1572, stop_loss=3.6494,
+                take_profits=[4.5, 4.945], created_at=datetime(2026, 12, 14, 13, 3),
+                closed_at=datetime(2026, 12, 14, 18, 15), status=status, outcome_rr=outcome_rr,
+                mfe_r=1.62, mae_r=0.31)
+    base.update(kw)
+    return SimpleNamespace(**base)
+
+
+def test_close_message_for_a_win():
+    from service.telegram import format_close_message
+
+    text = format_close_message(_closed("CLOSED_WIN", 1.551))
+    lines = text.splitlines()
+    assert lines[0] == "✅ WIN · BTW/USDT:USDT LONG (#3)"
+    assert "+1.55R" in text and "chạm TP <code>4.945</code>" in text
+    assert "MFE +1.62R / MAE −0.31R" in text and "giữ 5h12'" in text
+
+
+def test_close_message_for_a_loss_and_an_expiry():
+    from service.telegram import format_close_message
+
+    loss = format_close_message(_closed("CLOSED_LOSS", -1.0))
+    assert loss.startswith("❌ LOSS") and "−1.00R" in loss and "chạm SL <code>3.6494</code>" in loss
+    exp = format_close_message(_closed("EXPIRED", 0.35, mfe_r=None, mae_r=None))
+    assert exp.startswith("⏱ HẾT HẠN") and "+0.35R" in exp and "MFE" not in exp
+    assert "đóng theo giá" in exp
+
+
+def test_close_message_escapes_the_symbol():
+    from service.telegram import format_close_message
+
+    assert "&lt;x&gt;" in format_close_message(_closed("CLOSED_WIN", 1.0, symbol="<x>"))

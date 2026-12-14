@@ -42,18 +42,22 @@ def format_signal_message(payload: SignalPayload, risk_per_trade_usd: float) -> 
     )
 
 
-def send_telegram_message(
+def send_telegram(
     text: str,
     bot_token: str,
     chat_id: str,
     client: httpx.Client | None = None,
-) -> bool:
+    reply_to: int | None = None,
+) -> int | None:
+    """Send an HTML message; return its Telegram message_id, None on any
+    failure (never raises). `reply_to` threads it under an earlier message
+    — still delivered if that one was deleted."""
     http_client = client or httpx.Client()
+    body: dict = {"chat_id": chat_id, "text": text, "parse_mode": "HTML"}
+    if reply_to is not None:
+        body["reply_parameters"] = {"message_id": reply_to, "allow_sending_without_reply": True}
     try:
-        response = http_client.post(
-            f"https://api.telegram.org/bot{bot_token}/sendMessage",
-            json={"chat_id": chat_id, "text": text, "parse_mode": "HTML"},
-        )
+        response = http_client.post(f"https://api.telegram.org/bot{bot_token}/sendMessage", json=body)
     except httpx.HTTPError as exc:
         # A connection-level failure (DNS, network blip, timeout) never even
         # produces a response to check — must be caught separately from the
@@ -61,11 +65,54 @@ def send_telegram_message(
         # POST /signals as an unhandled 500, even though the signal itself
         # was already validated and saved before this call runs.
         logger.error("Telegram send failed: {}", exc)
-        return False
-    if response.status_code == 200:
-        return True
-    logger.error("Telegram send failed: status={} body={}", response.status_code, response.text)
-    return False
+        return None
+    if response.status_code != 200:
+        logger.error("Telegram send failed: status={} body={}", response.status_code, response.text)
+        return None
+    try:
+        return int(response.json()["result"]["message_id"])
+    except Exception:  # noqa: BLE001 — sent fine, id just unreadable
+        return 0
+
+
+def send_telegram_message(
+    text: str,
+    bot_token: str,
+    chat_id: str,
+    client: httpx.Client | None = None,
+) -> bool:
+    return send_telegram(text, bot_token, chat_id, client=client) is not None
+
+
+_CLOSE_HEAD = {"CLOSED_WIN": "✅ WIN", "CLOSED_LOSS": "❌ LOSS", "EXPIRED": "⏱ HẾT HẠN"}
+
+
+def _signed_r(value: float) -> str:
+    return f"{'+' if value >= 0 else '−'}{abs(value):.2f}R"
+
+
+def format_close_message(record) -> str:
+    """Outcome of a closed live signal, sent by the tracker as a reply to the
+    original signal message. Only service-computed numbers and the symbol
+    (escaped) go in — no agent free text."""
+    head = f"{_CLOSE_HEAD.get(record.status, record.status)} · {html.escape(record.symbol)} {record.direction} (#{record.id})"
+    if record.status == "CLOSED_WIN":
+        how = f"chạm TP {_code(record.take_profits[-1])}"
+    elif record.status == "CLOSED_LOSS":
+        how = f"chạm SL {_code(record.stop_loss)}"
+    else:
+        how = "không chạm SL/TP, đóng theo giá cuối cửa sổ"
+    lines = [head, f"Kết quả: {_signed_r(record.outcome_rr)} ({how})",
+             f"Entry {_code(record.entry)} · SL {_code(record.stop_loss)}"]
+    extra = []
+    if record.mfe_r is not None and record.mae_r is not None:
+        extra.append(f"MFE {_signed_r(record.mfe_r)} / MAE −{record.mae_r:.2f}R")
+    if record.created_at and record.closed_at:
+        minutes = max(0, int((record.closed_at - record.created_at).total_seconds() // 60))
+        extra.append(f"giữ {minutes // 60}h{minutes % 60:02d}'")
+    if extra:
+        lines.append(" · ".join(extra))
+    return "\n".join(lines)
 
 
 def send_error_alert(

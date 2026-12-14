@@ -159,8 +159,12 @@ def _evaluate(record, cfg: AppConfig, exchange) -> tuple[Outcome | None, tuple[f
     return outcome, excursions(record, scanned)
 
 
-def run_tracker(cfg: AppConfig, store: SignalStore, exchange) -> list[int]:
-    """Check every open signal, close the ones that resolved. Returns closed IDs."""
+def run_tracker(cfg: AppConfig, store: SignalStore, exchange, notify=None) -> list[int]:
+    """Check every open signal, close the ones that resolved. Returns closed IDs.
+
+    `notify(closed_record)` is called for each signal closed this run (the
+    CLI passes a Telegram sender). Best-effort: a failure is logged and never
+    keeps the signal ACTIVE."""
     closed_ids: list[int] = []
 
     for record in store.list_open():
@@ -168,8 +172,13 @@ def run_tracker(cfg: AppConfig, store: SignalStore, exchange) -> list[int]:
             outcome, (mfe, mae) = _evaluate(record, cfg, exchange)
             store.set_excursions(record.id, mfe, mae)
             if outcome is not None:
-                store.close_signal(record.id, outcome.status, outcome.outcome_rr, outcome.closed_at)
+                closed = store.close_signal(record.id, outcome.status, outcome.outcome_rr, outcome.closed_at)
                 closed_ids.append(record.id)
+                if notify is not None:
+                    try:
+                        notify(closed)
+                    except Exception:
+                        logger.exception("Close notification failed for signal id={}", record.id)
         except Exception:
             # One bad symbol (delisted, renamed, exchange hiccup) must not
             # wedge every other open signal — leave it ACTIVE and keep going.
@@ -208,7 +217,17 @@ if __name__ == "__main__":
     store = SignalStore(os.environ["DATABASE_URL"])
     exchange = make_exchange()
 
-    closed = run_tracker(app_cfg, store, exchange)
+    def _notify_close(record) -> None:
+        from service.telegram import format_close_message, send_telegram
+
+        token, chat = os.environ.get("TELEGRAM_BOT_TOKEN"), os.environ.get("TELEGRAM_CHAT_ID")
+        if not token or not chat:
+            logger.warning("TELEGRAM_* missing — close of signal id={} not notified", record.id)
+            return
+        if send_telegram(format_close_message(record), token, chat, reply_to=record.telegram_message_id) is None:
+            logger.error("Close notification for signal id={} was not delivered", record.id)
+
+    closed = run_tracker(app_cfg, store, exchange, notify=_notify_close)
     print(f"closed {len(closed)} signal(s): {closed}")
     closed_shadows = run_shadow_tracker(app_cfg, store, exchange)
     print(f"closed {len(closed_shadows)} shadow setup(s): {closed_shadows}")

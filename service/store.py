@@ -139,13 +139,18 @@ class SignalStore:
         with Session(self._engine) as session:
             return session.query(SignalRecord).filter(SignalRecord.status == "ACTIVE").count()
 
-    def close_signal(self, signal_id: int, status: str, outcome_rr: float, closed_at: datetime) -> None:
+    def close_signal(
+        self, signal_id: int, status: str, outcome_rr: float, closed_at: datetime,
+    ) -> SignalRecord:
         with Session(self._engine) as session:
             record = session.get(SignalRecord, signal_id)
             record.status = status
             record.outcome_rr = outcome_rr
             record.closed_at = closed_at
             session.commit()
+            session.refresh(record)
+            session.expunge(record)
+            return record
 
     def set_excursions(self, record_id: int, mfe_r: float, mae_r: float, shadow: bool = False) -> None:
         model = ShadowSignalRecord if shadow else SignalRecord
@@ -155,10 +160,11 @@ class SignalStore:
             record.mae_r = mae_r
             session.commit()
 
-    def mark_notified(self, signal_id: int, notified: bool) -> None:
+    def mark_notified(self, signal_id: int, notified: bool, message_id: int | None = None) -> None:
         with Session(self._engine) as session:
             record = session.get(SignalRecord, signal_id)
             record.telegram_notified = notified
+            record.telegram_message_id = message_id
             session.commit()
 
     def record_agent_run(

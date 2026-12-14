@@ -463,3 +463,28 @@ def test_concurrent_signals_cannot_exceed_max_active_total(client, monkeypatch, 
 
     assert sorted(results) == [201, 422]
     assert len(store.list_open()) == 1
+
+
+
+@respx.mock
+def test_accepted_signal_stores_the_telegram_message_id(tmp_path, monkeypatch):
+    from service.store import SignalStore
+
+    store = SignalStore(f"sqlite:///{tmp_path}/mid.db")
+    monkeypatch.setenv("SIGNAL_API_TOKEN", "test-token")
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "tg-token")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "chat1")
+    app.dependency_overrides[get_store] = lambda: store
+    app.dependency_overrides[get_price_fetcher] = lambda: (lambda symbol: 50000.0)
+    app.dependency_overrides[get_atr_fetcher] = lambda: (lambda symbol: 1000.0)
+    respx.post("https://api.telegram.org/bottg-token/sendMessage").mock(
+        return_value=httpx.Response(200, json={"ok": True, "result": {"message_id": 991}})
+    )
+    try:
+        with TestClient(app) as c:
+            r = c.post("/signals", json=GOOD, headers={"Authorization": "Bearer test-token"})
+    finally:
+        app.dependency_overrides.clear()
+    assert r.status_code == 201 and r.json()["notified"] is True
+    [rec] = store.list_all()
+    assert rec.telegram_notified is True and rec.telegram_message_id == 991

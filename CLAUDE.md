@@ -47,6 +47,11 @@ Mỗi lượt chạy (`run()` trong `scripts/local_run.py`):
    phải có dòng `KẾT LUẬN: ...` (nhận cả dạng markdown); thiếu dòng đó và chưa emit/ghi shadow
    thì agent được nhắc tiếp tối đa `MAX_CONCLUSION_NUDGES` lần (chặn câu trả lời rỗng/cụt).
 
+**Báo đóng lệnh**: khi tracker đóng một signal thật (WIN/LOSS/EXPIRED), nó gửi Telegram **trả
+lời vào tin tín hiệu gốc** (`signals.telegram_message_id`, lưu lúc `POST /signals` gửi tin): R,
+giá chạm, MFE/MAE, thời gian giữ. Best-effort — gửi lỗi chỉ ghi log, không chặn việc đóng. Shadow
+không bao giờ báo. Chỉ chứa số do service tính, không có text của agent.
+
 **MFE/MAE**: `service/tracker.py` ghi `mfe_r`/`mae_r` (giá đi thuận/nghịch xa nhất, tính bằng R)
 cho mọi signal và shadow ở mỗi lần chạy — kể cả đang mở — trên đúng các nến dùng để chấm kết
 quả. Nến chạm SL không tính phía thuận (giống luật SL-trước). Đây là dữ liệu để chỉnh TP/SL
