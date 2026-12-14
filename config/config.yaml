@@ -76,3 +76,15 @@ sheets:                         # ===== đồng bộ Google Sheet một chiều 
   enabled: true                  # bật sau khi đã tạo service account + share Sheet (xem CLAUDE.md)
   spreadsheet_id: "1fwM-cvchIx0E7AOAB8geZE2ORMXDGw_ZDkjB9CQFNMY"
   max_rows: 500                  # trần số dòng hiển thị tab Signals — DB vẫn giữ full lịch sử, Sheet chỉ mirror N gần nhất
+
+monitor:                       # ===== scripts/monitor.py — cron 4h/lần (phút :40), báo Telegram =====
+  window_hours: 4              # khoảng thời gian tổng hợp (khớp chu kỳ cron)
+  notify: always               # always = báo mọi lần | problems = chỉ báo khi có cảnh báo/lỗi
+  disk_warn_pct: 80
+  disk_fail_pct: 90
+  min_mem_available_mb: 250
+  max_load_per_cpu: 1.5        # load trung bình 15' chia số CPU
+  agent_stale_minutes: 90      # lượt agent cuối cũ hơn → lỗi (cron chạy mỗi giờ)
+  tracker_stale_minutes: 40    # tracker.log không ghi lâu hơn → lỗi (cron 15')
+  key_limit_warn_pct: 80       # % hạn mức tháng của key OpenRouter đã dùng
+  min_credit_usd: 2.0          # số dư credits OpenRouter thấp hơn → cảnh báo

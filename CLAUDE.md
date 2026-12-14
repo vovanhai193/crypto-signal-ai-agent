@@ -74,8 +74,13 @@ docker compose -f service/docker-compose.yml up -d --build
 ```
 
 Deploy lên EC2 (service + agent loop chạy chung 1 máy, qua `localhost`): `deploy/provision.sh` +
-`deploy/README.md`. Script cài 2 cron trong `/etc/cron.d/crypto-futures-signal`:
+`deploy/README.md`. Script cài 3 cron trong `/etc/cron.d/crypto-futures-signal`:
 - tracker mỗi 15' (`*/15`), exec vào container
+- monitor `40 */4 * * *` — `scripts/monitor.py` chạy trên host (không trong container): báo
+  Telegram tình trạng service/container, ổ đĩa/RAM/CPU, độ mới + lỗi của 2 cron trên (đọc
+  `agent_run.log`/`tracker.log`), số kết luận agent trong 4h (`GET /agent-runs`), hạn mức key +
+  số dư credits OpenRouter. Chỉ đọc, không tự sửa gì. Ngưỡng ở `monitor` trong config
+  (`notify: always|problems`). Thử: `uv run python -m scripts.monitor --dry-run`.
 - agent `deploy/run_agent.sh` (bọc `uv run python -m scripts.local_run` bằng `flock` — lượt trước
   chưa xong thì lượt sau tự bỏ qua) mỗi giờ phút `:02` (khớp preset `swing`, LTF 1h) —
   **cố định**, đổi `timeframes.active` thì phải sửa tay dòng cron này.

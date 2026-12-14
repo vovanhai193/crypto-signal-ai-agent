@@ -10,6 +10,8 @@ from __future__ import annotations
 from pathlib import Path
 
 import yaml
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 
@@ -133,6 +135,21 @@ class SetupGeometryConfig(BaseModel):
     htf_level_swing_lookback: int = Field(default=8, ge=1)
 
 
+class MonitorConfig(BaseModel):
+    """Thresholds for scripts/monitor.py (cron health report)."""
+
+    window_hours: float = Field(default=4, gt=0)
+    notify: Literal["always", "problems"] = "always"
+    disk_warn_pct: float = 80
+    disk_fail_pct: float = 90
+    min_mem_available_mb: float = 250
+    max_load_per_cpu: float = 1.5
+    agent_stale_minutes: float = 90
+    tracker_stale_minutes: float = 40
+    key_limit_warn_pct: float = 80
+    min_credit_usd: float = 2.0
+
+
 class AppConfig(BaseModel):
     universe: UniverseConfig
     timeframes: TimeframesConfig
@@ -144,6 +161,7 @@ class AppConfig(BaseModel):
     service: ServiceConfig
     sheets: SheetsConfig
     setup_geometry: SetupGeometryConfig = Field(default_factory=SetupGeometryConfig)
+    monitor: MonitorConfig = Field(default_factory=MonitorConfig)
 
 
 def load_config(path: str | Path = "config/config.yaml") -> AppConfig:

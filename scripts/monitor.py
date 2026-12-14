@@ -1,0 +1,281 @@
+"""Health / monitoring report — run by cron on the VPS host every few hours.
+
+Checks the service (health endpoint, container), the host (disk, memory,
+swap, load), the two cron jobs (agent + tracker freshness and errors from
+their logs), agent activity over the window (from GET /agent-runs) and the
+OpenRouter key/credits, then sends one Telegram report.
+
+Read-only: it never restarts, prunes or edits anything. The evaluate_*
+functions are pure (numbers in, Check out) and unit-tested; the gather_*
+functions are thin I/O glue. Thresholds live in config.yaml `monitor`.
+
+    uv run python -m scripts.monitor            # gather, print, send Telegram
+    uv run python -m scripts.monitor --dry-run  # print only
+"""
+
+from __future__ import annotations
+
+import html
+import os
+import re
+import shutil
+import subprocess
+import sys
+from collections import Counter
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import httpx
+
+_REPO_ROOT = Path(__file__).resolve().parent.parent
+_LEVELS = {"ok": 0, "warn": 1, "fail": 2}
+_ICON = {"ok": "✅", "warn": "⚠️", "fail": "❌"}
+_RUN_START = re.compile(r"^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})Z bắt đầu lượt agent", re.M)
+_RUN_SKIPPED = re.compile(r"^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})Z bỏ qua: lượt agent trước", re.M)
+_AGENT_ERROR = re.compile(r"Traceback|^LỖI|RateLimitError|APITimeoutError|429", re.M)
+
+
+@dataclass(frozen=True)
+class Check:
+    name: str
+    level: str  # ok | warn | fail
+    detail: str
+
+
+def _worst(levels) -> str:
+    return max(levels, key=_LEVELS.__getitem__, default="ok")
+
+
+# --- pure evaluators -----------------------------------------------------------
+
+def evaluate_service(health: dict | None, error: str | None) -> Check:
+    if health is not None and health.get("status") == "ok":
+        return Check("Service", "ok", "/health ok")
+    return Check("Service", "fail", f"/health lỗi: {error or health}")
+
+
+def evaluate_container(state: str | None, restart_count: int | None, started_at: str | None) -> Check:
+    if state is None:
+        return Check("Container", "fail", "không tìm thấy container app")
+    detail = f"{state}, restart {restart_count}, chạy từ {started_at}"
+    if state != "running":
+        return Check("Container", "fail", detail)
+    return Check("Container", "warn" if restart_count else "ok", detail)
+
+
+def evaluate_host(disk_used_pct: float, disk_free_gb: float, mem_available_mb: float | None,
+                  swap_used_mb: float | None, load15: float | None, cpus: int, cfg) -> list[Check]:
+    if disk_used_pct >= cfg.disk_fail_pct:
+        disk_level = "fail"
+    elif disk_used_pct >= cfg.disk_warn_pct:
+        disk_level = "warn"
+    else:
+        disk_level = "ok"
+    checks = [Check("Ổ đĩa", disk_level, f"{disk_used_pct:.0f}% đã dùng, còn {disk_free_gb:.1f}GB")]
+    if mem_available_mb is not None:
+        mem_level = "warn" if mem_available_mb < cfg.min_mem_available_mb else "ok"
+        swap = f", swap dùng {swap_used_mb:.0f}MB" if swap_used_mb is not None else ""
+        checks.append(Check("RAM", mem_level, f"còn {mem_available_mb:.0f}MB{swap}"))
+    if load15 is not None:
+        per_cpu = load15 / max(cpus, 1)
+        checks.append(Check("CPU", "warn" if per_cpu > cfg.max_load_per_cpu else "ok",
+                            f"load 15' {load15:.2f} / {cpus} CPU"))
+    return checks
+
+
+def evaluate_agent_log(text: str, now: datetime, window: timedelta, cfg) -> Check:
+    """Freshness + errors of the agent cron, from agent_run.log. Only run
+    start/skip lines carry timestamps, so errors are counted in the sections
+    of runs that started inside the window."""
+    starts = [(m.start(), datetime.fromisoformat(m.group(1)).replace(tzinfo=timezone.utc))
+              for m in _RUN_START.finditer(text)]
+    if not starts:
+        return Check("Agent cron", "fail", "agent_run.log chưa có lượt nào")
+    last_age = now - starts[-1][1]
+    since = now - window
+    in_window = [(pos, ts) for pos, ts in starts if ts >= since]
+    errors = len(_AGENT_ERROR.findall(text[in_window[0][0]:])) if in_window else 0
+    skipped = sum(1 for m in _RUN_SKIPPED.finditer(text)
+                  if datetime.fromisoformat(m.group(1)).replace(tzinfo=timezone.utc) >= since)
+    detail = (f"{len(in_window)} lượt trong {window.total_seconds() / 3600:g}h, "
+              f"lượt cuối cách {int(last_age.total_seconds() // 60)}'")
+    if skipped:
+        detail += f", {skipped} lượt bị bỏ vì chồng lượt"
+    if errors:
+        detail += f", {errors} dòng lỗi"
+    if last_age > timedelta(minutes=cfg.agent_stale_minutes):
+        return Check("Agent cron", "fail", detail)
+    return Check("Agent cron", "warn" if errors or skipped else "ok", detail)
+
+
+def evaluate_tracker_log(mtime: datetime | None, tail: str, now: datetime, cfg) -> Check:
+    if mtime is None:
+        return Check("Tracker cron", "fail", "chưa có tracker.log")
+    age_min = int((now - mtime).total_seconds() // 60)
+    detail = f"ghi log cách {age_min}'"
+    if age_min > cfg.tracker_stale_minutes:
+        return Check("Tracker cron", "fail", detail)
+    if re.search(r"Traceback|ERROR|Tracker failed", tail):
+        return Check("Tracker cron", "warn", detail + ", có lỗi trong log gần nhất")
+    return Check("Tracker cron", "ok", detail)
+
+
+def evaluate_agent_runs(runs: list[dict] | None, now: datetime, window: timedelta,
+                        error: str | None = None) -> Check:
+    if runs is None:
+        return Check("Kết luận agent", "warn", f"không đọc được /agent-runs: {error}")
+    since = now - window
+    recent = [r for r in runs
+              if datetime.fromisoformat(r["ran_at"]).replace(tzinfo=timezone.utc) >= since]
+    counts = Counter(r["outcome"] for r in recent)
+    models = Counter(r.get("model") or "?" for r in recent)
+    parts = [f"{counts.get(k, 0)} {k}" for k in ("ACCEPTED", "REJECTED", "NO_SETUP")]
+    detail = ", ".join(parts)
+    if any(m != "?" for m in models):
+        detail += " · model: " + ", ".join(f"{m.split('/')[-1]}×{n}" for m, n in models.most_common())
+    return Check("Kết luận agent", "ok", detail)
+
+
+def evaluate_openrouter(key: dict | None, credits: dict | None, cfg, error: str | None = None) -> list[Check]:
+    if key is None:
+        return [Check("OpenRouter", "fail", f"không đọc được key: {error}")]
+    checks = []
+    limit, remaining = key.get("limit"), key.get("limit_remaining")
+    usage_txt = (f"hôm nay ${key.get('usage_daily', 0):.3f}, tuần ${key.get('usage_weekly', 0):.3f}, "
+                 f"tháng ${key.get('usage_monthly', 0):.3f}")
+    if limit:
+        used_pct = (limit - (remaining or 0)) / limit * 100
+        level = "fail" if (remaining or 0) <= 0 else "warn" if used_pct >= cfg.key_limit_warn_pct else "ok"
+        checks.append(Check("OpenRouter key", level,
+                            f"còn ${remaining:.2f}/${limit:g} ({used_pct:.0f}% đã dùng) — {usage_txt}"))
+    else:
+        checks.append(Check("OpenRouter key", "ok", f"không đặt hạn mức — {usage_txt}"))
+    if credits is not None:
+        balance = credits.get("total_credits", 0) - credits.get("total_usage", 0)
+        level = "fail" if balance <= 0 else "warn" if balance < cfg.min_credit_usd else "ok"
+        checks.append(Check("Credits", level, f"số dư ${balance:.2f} (nạp ${credits.get('total_credits', 0):g})"))
+    free = key.get("free_model_daily_requests")
+    if free and free.get("limit"):
+        level = "warn" if free.get("remaining", 0) <= 0 else "ok"
+        checks.append(Check("Free requests", level, f"{free.get('used')}/{free.get('limit')} hôm nay"))
+    return checks
+
+
+def format_report(checks: list[Check], now: datetime, host: str) -> str:
+    overall = _worst(c.level for c in checks)
+    headline = {"ok": "Mọi thứ ổn", "warn": "Có cảnh báo", "fail": "CÓ LỖI"}[overall]
+    lines = [f"{_ICON[overall]} <b>Monitor {html.escape(host, quote=False)}</b> — {headline}",
+             f"{now:%Y-%m-%d %H:%M} UTC", ""]
+    ordered = sorted(checks, key=lambda c: -_LEVELS[c.level])
+    lines += [f"{_ICON[c.level]} {html.escape(c.name, quote=False)}: {html.escape(c.detail, quote=False)}" for c in ordered]
+    return "\n".join(lines)
+
+
+def should_notify(checks: list[Check], notify: str) -> bool:
+    return notify == "always" or _worst(c.level for c in checks) != "ok"
+
+
+# --- gatherers (I/O) -----------------------------------------------------------
+
+def _http_json(client: httpx.Client, url: str, **kw):
+    try:
+        r = client.get(url, timeout=15, **kw)
+        r.raise_for_status()
+        return r.json(), None
+    except Exception as exc:  # noqa: BLE001 — a failed probe is a finding, not a crash
+        return None, str(exc)
+
+
+def _container_state(compose_file: Path):
+    try:
+        cid = subprocess.run(["docker", "compose", "-f", str(compose_file), "ps", "-q", "app"],
+                             capture_output=True, text=True, timeout=30).stdout.strip()
+        if not cid:
+            return None, None, None
+        out = subprocess.run(["docker", "inspect", "-f", "{{.State.Status}}|{{.RestartCount}}|{{.State.StartedAt}}", cid],
+                             capture_output=True, text=True, timeout=30).stdout.strip()
+        state, restarts, started = out.split("|")
+        return state, int(restarts), started[:16].replace("T", " ")
+    except Exception:  # noqa: BLE001
+        return None, None, None
+
+
+def _meminfo() -> tuple[float | None, float | None]:
+    try:
+        info = {k: int(v.split()[0]) for k, v in
+                (line.split(":", 1) for line in Path("/proc/meminfo").read_text().splitlines())}
+        return info["MemAvailable"] / 1024, (info["SwapTotal"] - info["SwapFree"]) / 1024
+    except Exception:  # noqa: BLE001 — not Linux (dev machine)
+        return None, None
+
+
+def _tail(path: Path, max_bytes: int) -> str:
+    if not path.exists():
+        return ""
+    with path.open("rb") as f:
+        f.seek(max(0, path.stat().st_size - max_bytes))
+        return f.read().decode("utf-8", errors="replace")
+
+
+def gather(cfg, now: datetime) -> list[Check]:
+    mcfg = cfg.monitor
+    window = timedelta(hours=mcfg.window_hours)
+    base_url = cfg.service.base_url.rstrip("/")
+    token = os.environ.get("SIGNAL_API_TOKEN", "")
+    checks: list[Check] = []
+
+    with httpx.Client() as client:
+        health, err = _http_json(client, f"{base_url}/health")
+        checks.append(evaluate_service(health, err))
+        runs, err = _http_json(client, f"{base_url}/agent-runs", params={"limit": 500},
+                               headers={"Authorization": f"Bearer {token}"})
+        checks.append(evaluate_agent_runs(runs, now, window, err))
+
+        key_hdr = {"Authorization": f"Bearer {os.environ.get('OPENROUTER_API_KEY', '')}"}
+        key, err = _http_json(client, "https://openrouter.ai/api/v1/key", headers=key_hdr)
+        credits, _ = _http_json(client, "https://openrouter.ai/api/v1/credits", headers=key_hdr)
+        checks += evaluate_openrouter((key or {}).get("data") if key else None,
+                                      (credits or {}).get("data") if credits else None, mcfg, err)
+
+    checks.append(evaluate_container(*_container_state(_REPO_ROOT / "service" / "docker-compose.yml")))
+
+    disk = shutil.disk_usage("/")
+    mem, swap = _meminfo()
+    load15 = os.getloadavg()[2] if hasattr(os, "getloadavg") else None
+    checks += evaluate_host(disk.used / disk.total * 100, disk.free / 1e9, mem, swap, load15,
+                            os.cpu_count() or 1, mcfg)
+
+    agent_log = _REPO_ROOT / "agent_run.log"
+    # Window plus margin: errors are only counted inside runs that started in it.
+    checks.append(evaluate_agent_log(_tail(agent_log, 8_000_000), now, window, mcfg))
+    tracker_log = _REPO_ROOT / "tracker.log"
+    mtime = (datetime.fromtimestamp(tracker_log.stat().st_mtime, tz=timezone.utc)
+             if tracker_log.exists() else None)
+    checks.append(evaluate_tracker_log(mtime, _tail(tracker_log, 4_000), now, mcfg))
+    return checks
+
+
+def main(argv: list[str]) -> int:
+    from dotenv import load_dotenv
+
+    from service.telegram import send_telegram_message
+    from shared.config import load_config
+
+    load_dotenv(_REPO_ROOT / ".env")
+    cfg = load_config(_REPO_ROOT / "config" / "config.yaml")
+    now = datetime.now(timezone.utc)
+    checks = gather(cfg, now)
+    report = format_report(checks, now, os.uname().nodename)
+    print(report)
+    if "--dry-run" in argv or not should_notify(checks, cfg.monitor.notify):
+        return 0
+    token, chat = os.environ.get("TELEGRAM_BOT_TOKEN"), os.environ.get("TELEGRAM_CHAT_ID")
+    if not token or not chat:
+        print("thiếu TELEGRAM_BOT_TOKEN/TELEGRAM_CHAT_ID — không gửi", file=sys.stderr)
+        return 1
+    return 0 if send_telegram_message(report, token, chat) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

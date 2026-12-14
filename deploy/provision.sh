@@ -142,6 +142,7 @@ cat > /etc/cron.d/crypto-futures-signal <<EOF
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$DEPLOY_HOME/.local/bin
 */15 * * * * $DEPLOY_USER cd $APP_DIR && docker compose -f $APP_DIR/service/docker-compose.yml exec -T app uv run python -m service.tracker >> $APP_DIR/tracker.log 2>&1
 2 * * * * $DEPLOY_USER $APP_DIR/deploy/run_agent.sh >> $APP_DIR/agent_run.log 2>&1
+40 */4 * * * $DEPLOY_USER cd $APP_DIR && uv run python -m scripts.monitor >> $APP_DIR/monitor.log 2>&1
 EOF
 chmod 644 /etc/cron.d/crypto-futures-signal
 
@@ -149,7 +150,7 @@ chmod 644 /etc/cron.d/crypto-futures-signal
 # 9. Logrotate — 2 file log cron ghi append mãi mãi, không tự dọn.
 # ---------------------------------------------------------------------------
 cat > /etc/logrotate.d/crypto-futures-signal <<EOF
-$APP_DIR/tracker.log $APP_DIR/agent_run.log {
+$APP_DIR/tracker.log $APP_DIR/agent_run.log $APP_DIR/monitor.log {
   weekly
   rotate 8
   compress

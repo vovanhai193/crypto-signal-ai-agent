@@ -62,7 +62,8 @@ sudo /tmp/provision.sh
 ```
 Lần này sẽ clone được, chạy tiếp các bước còn lại: cài `uv`, `uv sync`,
 tạo khung `.env`, `docker compose up -d --build`, cài cron (`tracker.py`
-mỗi 15 phút, `deploy/run_agent.sh` (agent, có `flock`) mỗi giờ phút `:02`), cài logrotate.
+mỗi 15 phút, `deploy/run_agent.sh` (agent, có `flock`) mỗi giờ phút `:02`, `scripts.monitor`
+(báo Telegram tình trạng hệ thống + credits OpenRouter) mỗi 4 giờ phút `:40`), cài logrotate.
 
 ## 5. Điền secret thật
 
@@ -111,7 +112,7 @@ tail -f /opt/crypto-futures-signal/agent_run.log     # chờ tới mốc :02 hà
   `swing` hiện tại) — đổi preset thì phải **sửa tay** dòng cron đó (chưa
   có tự động render lại cron từ config).
 - **Tắt tạm agent/tracker:** `sudo rm /etc/cron.d/crypto-futures-signal`
-  (service vẫn chạy bình thường, chỉ dừng 2 cron job).
+  (service vẫn chạy bình thường, chỉ dừng các cron job).
 - **Xem log đã xoay vòng:** `/etc/logrotate.d/crypto-futures-signal`, giữ
   8 tuần, nén `.gz`.
 - **Dashboard public (chưa làm):** cần domain + Caddy + TLS, đổi

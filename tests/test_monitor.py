@@ -1,0 +1,100 @@
+from datetime import datetime, timedelta, timezone
+
+from scripts.monitor import (
+    Check, evaluate_agent_log, evaluate_agent_runs, evaluate_container, evaluate_host,
+    evaluate_openrouter, evaluate_service, evaluate_tracker_log, format_report, should_notify,
+)
+from shared.config import MonitorConfig
+
+CFG = MonitorConfig()
+NOW = datetime(2026, 12, 14, 16, 40, tzinfo=timezone.utc)
+W = timedelta(hours=4)
+
+
+def test_service_and_container():
+    assert evaluate_service({"status": "ok"}, None).level == "ok"
+    assert evaluate_service(None, "Connection refused").level == "fail"
+    assert evaluate_container("running", 0, "2026-12-14 15:04").level == "ok"
+    assert evaluate_container("running", 2, "x").level == "warn"   # it has crashed and come back
+    assert evaluate_container("exited", 0, "x").level == "fail"
+    assert evaluate_container(None, None, None).level == "fail"
+
+
+def test_host_thresholds():
+    by = {c.name: c.level for c in evaluate_host(84, 1.1, 1300, 20, 0.1, 2, CFG)}
+    assert by == {"Ổ đĩa": "warn", "RAM": "ok", "CPU": "ok"}
+    by = {c.name: c.level for c in evaluate_host(95, 0.3, 100, 900, 5.0, 2, CFG)}
+    assert by == {"Ổ đĩa": "fail", "RAM": "warn", "CPU": "warn"}
+    # Not Linux: no /proc/meminfo -> RAM check omitted rather than wrong.
+    assert [c.name for c in evaluate_host(10, 50, None, None, None, 2, CFG)] == ["Ổ đĩa"]
+
+
+LOG = """\
+2026-12-14T12:02:01Z bắt đầu lượt agent
+LỖI ở lượt cũ, ngoài cửa sổ
+2026-12-14T15:02:01Z bắt đầu lượt agent
+(ZEC/USDT:USDT: 35s)
+2026-12-14T15:30:00Z bỏ qua: lượt agent trước vẫn đang chạy (khoá x)
+2026-12-14T16:02:01Z bắt đầu lượt agent
+Traceback (most recent call last):
+"""
+
+
+def test_agent_log_counts_runs_skips_and_errors_inside_the_window_only():
+    c = evaluate_agent_log(LOG, NOW, W, CFG)
+    assert c.level == "warn"
+    assert "2 lượt" in c.detail and "1 lượt bị bỏ" in c.detail and "1 dòng lỗi" in c.detail
+    assert "lượt cuối cách 37'" in c.detail  # 16:40 − 16:02:01, rounded down
+
+
+def test_agent_log_stale_or_empty_is_a_failure():
+    assert evaluate_agent_log(LOG, NOW + timedelta(hours=3), W, CFG).level == "fail"
+    assert evaluate_agent_log("", NOW, W, CFG).level == "fail"
+    clean = "2026-12-14T16:02:01Z bắt đầu lượt agent\n(ok)\n"
+    assert evaluate_agent_log(clean, NOW, W, CFG).level == "ok"
+
+
+def test_tracker_log():
+    assert evaluate_tracker_log(NOW - timedelta(minutes=10), "closed 0", NOW, CFG).level == "ok"
+    assert evaluate_tracker_log(NOW - timedelta(minutes=10), "Traceback", NOW, CFG).level == "warn"
+    assert evaluate_tracker_log(NOW - timedelta(hours=2), "", NOW, CFG).level == "fail"
+    assert evaluate_tracker_log(None, "", NOW, CFG).level == "fail"
+
+
+def test_agent_runs_summary_counts_only_the_window():
+    runs = [
+        {"outcome": "ACCEPTED", "ran_at": "2026-12-14T16:03:00", "model": "deepseek/deepseek-v4-flash"},
+        {"outcome": "NO_SETUP", "ran_at": "2026-12-14T15:03:00", "model": "deepseek/deepseek-v4-flash"},
+        {"outcome": "NO_SETUP", "ran_at": "2026-12-14T10:00:00", "model": None},   # outside 4h
+    ]
+    c = evaluate_agent_runs(runs, NOW, W)
+    assert c.detail.startswith("1 ACCEPTED, 0 REJECTED, 1 NO_SETUP")
+    assert "deepseek-v4-flash×2" in c.detail
+    assert evaluate_agent_runs(None, NOW, W, "401").level == "warn"
+
+
+def test_openrouter_levels():
+    key = {"limit": 10, "limit_remaining": 9.47, "usage_daily": 0.38, "usage_weekly": 0.38,
+           "usage_monthly": 0.53, "free_model_daily_requests": {"used": 0, "limit": 1000, "remaining": 1000}}
+    by = {c.name: c.level for c in evaluate_openrouter(key, {"total_credits": 10, "total_usage": 0.53}, CFG)}
+    assert by == {"OpenRouter key": "ok", "Credits": "ok", "Free requests": "ok"}
+    low = {**key, "limit_remaining": 1.0}
+    by = {c.name: c.level for c in evaluate_openrouter(low, {"total_credits": 10, "total_usage": 9}, CFG)}
+    assert by["OpenRouter key"] == "warn" and by["Credits"] == "warn"
+    out = {**key, "limit_remaining": 0}
+    assert evaluate_openrouter(out, {"total_credits": 10, "total_usage": 10}, CFG)[0].level == "fail"
+    assert evaluate_openrouter(None, None, CFG, "boom")[0].level == "fail"
+
+
+def test_report_puts_problems_first_and_escapes_html():
+    checks = [Check("A", "ok", "fine"), Check("B<x>", "fail", "broke & died")]
+    text = format_report(checks, NOW, "vps")
+    lines = text.splitlines()
+    assert "CÓ LỖI" in lines[0]
+    assert lines[3] == "❌ B&lt;x&gt;: broke &amp; died" and lines[4] == "✅ A: fine"
+
+
+def test_notify_policy():
+    ok = [Check("A", "ok", "")]
+    assert should_notify(ok, "always") and not should_notify(ok, "problems")
+    assert should_notify([Check("A", "warn", "")], "problems")
