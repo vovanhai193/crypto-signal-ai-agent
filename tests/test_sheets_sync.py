@@ -356,3 +356,29 @@ def test_signal_row_numbers_are_rounded():
     for key, value in summary.items():
         if isinstance(value, float):
             assert value == round(value, 3), (key, value)
+
+
+def test_sync_all_writes_live_and_shadow_tabs_and_isolates_failures(monkeypatch):
+    from types import SimpleNamespace
+
+    import service.sheets_sync as ss
+
+    cfg = SimpleNamespace(
+        sheets=SimpleNamespace(enabled=True, spreadsheet_id="sid", max_rows=500),
+        risk=SimpleNamespace(risk_per_trade_usd=20.0),
+    )
+    store = SimpleNamespace(list_all=lambda: [_FakeRecord()], list_all_shadows=lambda: [])
+    calls = []
+
+    def live(*a, **k):
+        calls.append("live")
+        raise RuntimeError("quota")
+
+    monkeypatch.setattr(ss, "sync_to_sheet", live)
+    monkeypatch.setattr(ss, "sync_shadow_to_sheet", lambda *a, **k: calls.append("shadow"))
+    assert ss.sync_all(cfg, store) is False  # live tab failed...
+    assert calls == ["live", "shadow"]        # ...but the shadow tab still synced
+
+    cfg.sheets.enabled = False
+    calls.clear()
+    assert ss.sync_all(cfg, store) is True and calls == []

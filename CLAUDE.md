@@ -87,7 +87,9 @@ Deploy lên EC2 (service + agent loop chạy chung 1 máy, qua `localhost`): `de
   số dư credits OpenRouter. Chỉ đọc, không tự sửa gì. Ngưỡng ở `monitor` trong config
   (`notify: always|problems`). Thử: `uv run python -m scripts.monitor --dry-run`.
 - agent `deploy/run_agent.sh` (bọc `uv run python -m scripts.local_run` bằng `flock` — lượt trước
-  chưa xong thì lượt sau tự bỏ qua) mỗi giờ phút `:02` (khớp preset `swing`, LTF 1h) —
+  chưa xong thì lượt sau tự bỏ qua; xong lượt thì exec vào container chạy
+  `python -m service.sheets_sync` để signal/shadow mới lên Sheet ngay, không chờ tracker —
+  chỉ đồng bộ, không đóng lệnh/báo Telegram) mỗi giờ phút `:02` (khớp preset `swing`, LTF 1h) —
   **cố định**, đổi `timeframes.active` thì phải sửa tay dòng cron này.
 
 `service.base_url` trong `config/config.yaml` trỏ `http://localhost:8000` theo đúng kiến trúc này —
@@ -242,7 +244,7 @@ nên các trần này tự giải phóng theo thời gian — không cần xóa 
    `...@...iam.gserviceaccount.com`, có trong file JSON).
 4. Lấy `spreadsheet_id` từ URL của Sheet (`.../d/<ĐÂY>/edit`), điền vào `config/config.yaml`.
 
-Sheet chỉ được `service/tracker.py` ghi một chiều, mỗi lần chạy — agent không bao giờ có
+Sheet chỉ được `service/sheets_sync.py::sync_all` ghi một chiều (gọi sau mỗi lần tracker chạy và sau mỗi lượt agent) — agent không bao giờ có
 credential này.
 
 Tab trên Sheet: `Signals` + `Summary` (signal thật), `Shadow` + `Shadow Summary` (shadow setup —

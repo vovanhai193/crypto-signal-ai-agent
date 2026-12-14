@@ -12,10 +12,12 @@ from __future__ import annotations
 import json
 import math
 import os
+
+from loguru import logger
 from datetime import datetime, timedelta, timezone
 
 from service.sizing import suggested_notional_usdt, suggested_volume
-from service.stats import compute_shadow_stats
+from service.stats import compute_shadow_stats, compute_stats
 
 _SIGNALS_HEADER = [
     "id", "created_at", "symbol", "direction", "entry", "stop_loss", "take_profits",
@@ -246,3 +248,43 @@ def sync_shadow_to_sheet(spreadsheet_id: str, shadows: list, client=None, max_ro
     summary_ws.clear()
     summary_ws.update(summary_rows)
     _style_header(summary_ws, len(summary_header))
+
+
+def sync_all(cfg, store) -> bool:
+    """Rewrite every tab from the DB (no-op when sheets are disabled). Run by
+    the tracker after each pass and by deploy/run_agent.sh right after an
+    agent run, so new signals/shadows show up without waiting for the next
+    tracker cron. Only reads the DB, never closes or notifies — safe to run
+    alongside the tracker. Returns False if a tab failed (logged, not raised:
+    Sheets is a mirror, not the system of record)."""
+    if not cfg.sheets.enabled:
+        return True
+    ok = True
+    try:
+        records = store.list_all()
+        sync_to_sheet(
+            cfg.sheets.spreadsheet_id, records, compute_stats(records),
+            risk_per_trade_usd=cfg.risk.risk_per_trade_usd, max_rows=cfg.sheets.max_rows,
+        )
+    except Exception as exc:
+        logger.error("Google Sheets sync failed: {}", exc)
+        ok = False
+    # Own try: a shadow-tab failure must not hide the live tabs' sync result
+    # (or vice versa).
+    try:
+        sync_shadow_to_sheet(cfg.sheets.spreadsheet_id, store.list_all_shadows(), max_rows=cfg.sheets.max_rows)
+    except Exception as exc:
+        logger.error("Google Sheets shadow sync failed: {}", exc)
+        ok = False
+    return ok
+
+
+if __name__ == "__main__":
+    # Run inside the app container (needs its DATABASE_URL), like the tracker:
+    #   docker compose -f service/docker-compose.yml exec -T app uv run python -m service.sheets_sync
+    import sys
+
+    from service.store import SignalStore
+    from shared.config import load_config
+
+    sys.exit(0 if sync_all(load_config(), SignalStore(os.environ["DATABASE_URL"])) else 1)

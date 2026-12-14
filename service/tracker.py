@@ -232,29 +232,6 @@ if __name__ == "__main__":
     closed_shadows = run_shadow_tracker(app_cfg, store, exchange)
     print(f"closed {len(closed_shadows)} shadow setup(s): {closed_shadows}")
 
-    if app_cfg.sheets.enabled:
-        try:
-            from service.sheets_sync import sync_to_sheet
-            from service.stats import compute_stats
+    from service.sheets_sync import sync_all
 
-            all_records = store.list_all()
-            sync_to_sheet(
-                app_cfg.sheets.spreadsheet_id, all_records, compute_stats(all_records),
-                risk_per_trade_usd=app_cfg.risk.risk_per_trade_usd,
-                max_rows=app_cfg.sheets.max_rows,
-            )
-        except Exception as exc:
-            # Sheets is a convenience mirror, not the system of record — a sync
-            # failure must never roll back or mask the DB updates above.
-            logger.error("Google Sheets sync failed: {}", exc)
-        # Own try: a shadow-tab failure must not hide the live tabs' sync
-        # result (or vice versa).
-        try:
-            from service.sheets_sync import sync_shadow_to_sheet
-
-            sync_shadow_to_sheet(
-                app_cfg.sheets.spreadsheet_id, store.list_all_shadows(),
-                max_rows=app_cfg.sheets.max_rows,
-            )
-        except Exception as exc:
-            logger.error("Google Sheets shadow sync failed: {}", exc)
+    sync_all(app_cfg, store)

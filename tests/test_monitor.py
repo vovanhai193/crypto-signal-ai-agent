@@ -115,5 +115,6 @@ def test_real_agent_error_lines_are_counted():
            "LỖI khi phân tích Y: APITimeoutError: t — bỏ qua candidate này.\n"
            "CẢNH BÁO: không ghi được NO_SETUP cho Z: down\n"
            "Không kiểm tra được quota OpenRouter: x\n"
-           "Traceback (most recent call last):\n")
-    assert "5 dòng lỗi" in evaluate_agent_log(log, NOW, W, CFG).detail
+           "Traceback (most recent call last):\n"
+           "2026-12-14T16:05:01Z CẢNH BÁO: đồng bộ Google Sheet sau lượt agent thất bại\n")
+    assert "6 dòng lỗi" in evaluate_agent_log(log, NOW, W, CFG).detail

@@ -36,7 +36,7 @@ _RUN_SKIPPED = re.compile(r"^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})Z bỏ qua: l�
 # Line-start markers scripts/local_run.py prints for real failures. Not bare
 # "429"/"Error": prices like 4.1429 and tool payloads matched those.
 _AGENT_ERROR = re.compile(
-    r"^(?:Traceback|LỖI|CẢNH BÁO: không ghi được|CẢNH BÁO: SIGNAL_API_TOKEN"
+    r"^(?:\d{4}-\d\d-\d\dT[\d:]+Z )?(?:Traceback|LỖI|CẢNH BÁO: không ghi được|CẢNH BÁO: SIGNAL_API_TOKEN|CẢNH BÁO: đồng bộ Google Sheet"
     r"|Không kiểm tra được quota|Hết quota)",
     re.M,
 )
