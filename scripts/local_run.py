@@ -350,6 +350,7 @@ def run(symbol: str | None, dry_run: bool) -> None:
 
     stop = threading.Event()
     rate_limited: list[str] = []
+    transient_429: list[str] = []
     print_lock = threading.Lock()
 
     def _worker(sym: str) -> None:
@@ -366,10 +367,11 @@ def run(symbol: str | None, dry_run: bool) -> None:
             _analyze_symbol(sym, dry_run, cfg, client, tool_fns, base_url, token,
                             out=lines.append, stop=stop)
         except RateLimitError as exc:
-            if not _is_daily_rate_limit(exc):
+            if not _is_daily_rate_limit(exc, api_key=os.environ["OPENROUTER_API_KEY"]):
                 # 429 theo phút / của provider upstream (model trả phí): SDK
                 # đã retry rồi vẫn dính — chỉ bỏ candidate này, các candidate
-                # khác vẫn chạy, không báo nhầm là "hết quota ngày".
+                # khác vẫn chạy; gom lại báo 1 lần cuối lượt (không im lặng).
+                transient_429.append(sym)
                 lines.append(f"LỖI 429 tạm thời khi phân tích {sym}: {exc} — bỏ qua candidate này.")
                 return
             # Trần THEO NGÀY: mọi request còn lại chắc chắn cũng 429 — chặn
@@ -396,13 +398,27 @@ def run(symbol: str | None, dry_run: bool) -> None:
             "các candidate chưa phân tích xong bị bỏ.",
             bot_token, chat_id,
         )
+    elif transient_429:
+        send_error_alert(
+            f"OpenRouter 429 tạm thời (sau retry) — bỏ qua {len(transient_429)}/{len(symbols)} candidate "
+            f"lượt này: {', '.join(transient_429)}.",
+            bot_token, chat_id,
+        )
 
 
-def _is_daily_rate_limit(exc: Exception) -> bool:
-    """OpenRouter's daily cap (seen in production: "Rate limit exceeded:
-    free-models-per-day") vs. a transient per-minute/upstream 429 — only the
-    former justifies cancelling the rest of the run."""
-    return bool(re.search(r"per-day|per day|daily", str(exc), re.IGNORECASE))
+def _is_daily_rate_limit(exc: Exception, api_key: str | None = None) -> bool:
+    """OpenRouter's daily cap vs. a transient per-minute/upstream 429 — only
+    the former justifies cancelling the rest of the run. Matched on the
+    production message ("Rate limit exceeded: free-models-per-day") OR, so a
+    reworded message isn't missed, on the key's own quota being exhausted
+    (same GET /api/v1/key check run() does before the scan)."""
+    if re.search(r"per-day|per day|daily", str(exc), re.IGNORECASE):
+        return True
+    if not api_key:
+        return False
+    usage = check_openrouter_usage(api_key)
+    remaining = (usage.get("free_model_daily_requests") or {}).get("remaining")
+    return remaining is not None and remaining <= 0
 
 
 def _make_tool_fns(cfg, exchange, base_url: str, token: str, dry_run: bool) -> dict:

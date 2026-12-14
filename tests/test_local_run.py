@@ -737,7 +737,8 @@ def test_transient_429_skips_only_that_candidate(monkeypatch):
     )
     local_run_module.run(None, True)
     assert analyzed == ["S0/USDT:USDT", "S1/USDT:USDT", "S2/USDT:USDT"]
-    assert alerts == []
+    # Not a "daily cap / run stopped" alert — one summary of skipped symbols.
+    assert len(alerts) == 1 and "S0/USDT:USDT" in alerts[0] and "dừng" not in alerts[0]
 
 
 def test_is_daily_rate_limit_recognizes_openrouter_daily_cap():
@@ -745,3 +746,44 @@ def test_is_daily_rate_limit_recognizes_openrouter_daily_cap():
 
     assert _is_daily_rate_limit(Exception("Error code: 429 - Rate limit exceeded: free-models-per-day. Add 10 credits"))
     assert not _is_daily_rate_limit(Exception("Error code: 429 - Provider returned error: rate limited upstream"))
+
+
+def test_transient_429s_send_one_summary_alert(monkeypatch):
+    # Not cancelling the run on a transient 429 must not mean silence: if
+    # candidates were skipped for 429, the operator hears about it once.
+    import httpx2
+    import openai
+
+    import scripts.local_run as local_run_module
+
+    _patch_run_basics(monkeypatch, local_run_module, n_candidates=3, max_parallel=1)
+    monkeypatch.setattr("openai.OpenAI", lambda *a, **k: object())
+
+    def _fake(symbol, *args, **kwargs):
+        if symbol != "S2/USDT:USDT":
+            resp = httpx2.Response(429, request=httpx2.Request("POST", "https://openrouter.ai/x"))
+            raise openai.RateLimitError("Provider returned error: rate limited upstream", response=resp, body=None)
+
+    monkeypatch.setattr(local_run_module, "_analyze_symbol", _fake)
+    alerts = []
+    monkeypatch.setattr(
+        local_run_module, "send_error_alert", lambda text, bot_token, chat_id, **k: alerts.append(text)
+    )
+    local_run_module.run(None, True)
+    assert len(alerts) == 1
+    assert "S0/USDT:USDT" in alerts[0] and "S1/USDT:USDT" in alerts[0]
+
+
+def test_429_counts_as_daily_cap_when_the_quota_check_says_so(monkeypatch):
+    # Don't rely only on the error wording: if OpenRouter rewords the daily
+    # message, the key's own quota (remaining <= 0) still identifies it.
+    import scripts.local_run as local_run_module
+
+    monkeypatch.setattr(
+        local_run_module, "check_openrouter_usage",
+        lambda api_key: {"free_model_daily_requests": {"used": 50, "limit": 50, "remaining": 0}},
+    )
+    assert local_run_module._is_daily_rate_limit(Exception("429 limit for today reached"), api_key="k")
+
+    monkeypatch.setattr(local_run_module, "check_openrouter_usage", lambda api_key: {"error": "down"})
+    assert not local_run_module._is_daily_rate_limit(Exception("429 upstream busy"), api_key="k")

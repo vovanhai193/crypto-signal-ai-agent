@@ -7,11 +7,14 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-# Trong thư mục repo (deploy user sở hữu), KHÔNG để /tmp: /tmp sticky +
-# fs.protected_regular trên Ubuntu khiến 1 file khoá do user khác tạo ra
-# (vd lỡ chạy bằng sudo 1 lần) không mở ghi được nữa -> cron chết mọi giờ.
+# Trong thư mục repo (deploy user sở hữu), không để /tmp (sticky +
+# fs.protected_regular). Mở CHỈ ĐỌC (`9<`), không phải ghi: nếu file khoá
+# từng bị tạo bởi user khác (vd lỡ chạy bằng sudo 1 lần -> root, 0644), user
+# deploy vẫn đọc được — flock(2) chạy trên fd đọc — thay vì "Permission
+# denied" ở mọi lượt cron sau đó.
 LOCK_FILE="${AGENT_LOCK_FILE:-$PWD/.agent.lock}"
-exec 9>"$LOCK_FILE"
+[ -e "$LOCK_FILE" ] || : > "$LOCK_FILE"
+exec 9<"$LOCK_FILE"
 if ! flock -n 9; then
   echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) bỏ qua: lượt agent trước vẫn đang chạy (khoá $LOCK_FILE)"
   exit 0

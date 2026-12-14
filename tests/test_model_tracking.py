@@ -172,3 +172,48 @@ def test_analyze_symbol_stamps_the_answering_model_on_shadow_and_no_setup(monkey
 
     assert shadow_args == [{"symbol": "X", "model": "anthropic/claude-haiku-5.5"}]
     assert no_setup == ["anthropic/claude-haiku-5.5"]
+
+
+def test_concurrent_stores_on_an_unmigrated_db_do_not_crash(tmp_path):
+    # get_store() builds a SignalStore per request and the agent sends
+    # requests in parallel: two migrations racing on the same missing column
+    # must not surface "duplicate column name" as a 500.
+    import threading
+
+    db = tmp_path / "old.db"
+    SignalStore(f"sqlite:///{db}")
+    conn = sqlite3.connect(db)
+    for table in ("signals", "agent_runs", "shadow_signals"):
+        conn.execute(f"ALTER TABLE {table} DROP COLUMN model")
+    conn.commit()
+    conn.close()
+
+    errors = []
+    start = threading.Barrier(6)
+
+    def open_store():
+        try:
+            start.wait()
+            SignalStore(f"sqlite:///{db}")
+        except Exception as exc:  # noqa: BLE001
+            errors.append(exc)
+
+    threads = [threading.Thread(target=open_store) for _ in range(6)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert errors == []
+
+
+def test_add_column_tolerates_a_column_added_concurrently(tmp_path):
+    # Deterministic version of the race: the column already exists by the
+    # time this ALTER runs.
+    from sqlalchemy import create_engine
+
+    from service.store import _add_column_if_missing
+
+    engine = create_engine(f"sqlite:///{tmp_path}/x.db")
+    with engine.begin() as conn:
+        conn.exec_driver_sql("CREATE TABLE t (id INTEGER, model VARCHAR)")
+        _add_column_if_missing(conn, "t", "model", "VARCHAR")  # must not raise

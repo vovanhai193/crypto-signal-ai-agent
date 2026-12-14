@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 
 from sqlalchemy import create_engine
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from service.models import AgentRunRecord, Base, ShadowSignalRecord, SignalRecord
@@ -21,6 +22,17 @@ class OpenSignalInfo:
     symbol: str
     direction: Direction
     opened_at: datetime
+
+
+def _add_column_if_missing(conn, table: str, column: str, col_type: str) -> None:
+    """ALTER TABLE ADD COLUMN, tolerating a concurrent migration that added
+    it first: get_store() builds a store per request and the agent sends
+    requests in parallel, so several can see the column missing at once."""
+    try:
+        conn.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN {column} {col_type}")
+    except OperationalError as exc:
+        if "duplicate column name" not in str(exc).lower():
+            raise
 
 
 class SignalStore:
@@ -45,9 +57,8 @@ class SignalStore:
                 }
                 for column in table.columns:
                     if column.name not in existing:
-                        col_type = column.type.compile(conn.dialect)
-                        conn.exec_driver_sql(
-                            f"ALTER TABLE {table.name} ADD COLUMN {column.name} {col_type}"
+                        _add_column_if_missing(
+                            conn, table.name, column.name, column.type.compile(conn.dialect)
                         )
 
     def save(self, payload: SignalPayload) -> SignalRecord:
