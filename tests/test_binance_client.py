@@ -112,3 +112,114 @@ def test_fetch_top_symbols_without_underlying_filter_keeps_everything():
     tickers = {"BTC/USDT:USDT": {"quoteVolume": 900e6}, "MU/USDT:USDT": {"quoteVolume": 800e6}}
     cfg = UniverseConfig(mode="top_volume", limit=10, quote="USDT", min_quote_volume_24h=1)
     assert fetch_top_symbols(FakeExchange([], tickers), cfg) == ["BTC/USDT:USDT", "MU/USDT:USDT"]
+
+
+# --- liquidity / listing-age filters ------------------------------------------
+
+DAY_MS = 86_400_000
+NOW_MS = 1_800_000_000_000
+
+
+def _book(mid, per_level_usd, levels=10, step_pct=0.25):
+    """Symmetric book: `levels` price levels each side, `step_pct`% apart,
+    each worth `per_level_usd` of quote."""
+    bids = [[mid * (1 - step_pct / 100 * (i + 1)), per_level_usd / (mid * (1 - step_pct / 100 * (i + 1)))]
+            for i in range(levels)]
+    asks = [[mid * (1 + step_pct / 100 * (i + 1)), per_level_usd / (mid * (1 + step_pct / 100 * (i + 1)))]
+            for i in range(levels)]
+    return {"bids": bids, "asks": asks}
+
+
+class _LiquidityExchange(FakeExchange):
+    def __init__(self, tickers, books, created_days_ago):
+        super().__init__([], tickers)
+        self._books = books
+        self.book_calls = []
+        self.markets = {
+            s: {"created": NOW_MS - days * DAY_MS, "info": {"underlyingType": "COIN"}}
+            for s, days in created_days_ago.items()
+        }
+
+    def fetch_order_book(self, symbol, limit=None):
+        self.book_calls.append(symbol)
+        book = self._books[symbol]
+        if isinstance(book, Exception):
+            raise book
+        return book
+
+
+def test_orderbook_depth_counts_the_thinner_side_within_the_band():
+    from toolkit.binance_client import orderbook_depth_usd
+
+    book = _book(100.0, per_level_usd=1000.0, levels=10, step_pct=0.25)  # 8 levels inside ±2%
+    assert orderbook_depth_usd(book, band_pct=2.0) == pytest.approx(8000.0)
+    book["asks"] = book["asks"][:3]
+    assert orderbook_depth_usd(book, band_pct=2.0) == pytest.approx(3000.0)
+    assert orderbook_depth_usd({"bids": [], "asks": []}, band_pct=2.0) == 0.0
+
+
+def test_thin_books_and_young_listings_are_dropped(monkeypatch):
+    import toolkit.binance_client as bc
+
+    monkeypatch.setattr(bc, "_now_ms", lambda: NOW_MS)
+    tickers = {s: {"quoteVolume": v} for s, v in [
+        ("BTC/USDT:USDT", 900e6), ("EDEN/USDT:USDT", 800e6), ("NEW/USDT:USDT", 700e6), ("ETH/USDT:USDT", 600e6),
+    ]}
+    ex = _LiquidityExchange(
+        tickers,
+        books={"BTC/USDT:USDT": _book(100, 1e6), "EDEN/USDT:USDT": _book(1, 20e3),
+               "NEW/USDT:USDT": _book(5, 1e6), "ETH/USDT:USDT": _book(10, 1e6)},
+        created_days_ago={"BTC/USDT:USDT": 2000, "EDEN/USDT:USDT": 400, "NEW/USDT:USDT": 30, "ETH/USDT:USDT": 2000},
+    )
+    cfg = UniverseConfig(mode="top_volume", limit=10, quote="USDT", min_quote_volume_24h=1,
+                         underlying_types=["COIN"], min_depth_usd=300_000, depth_band_pct=2.0,
+                         min_listing_days=90)
+    assert fetch_top_symbols(ex, cfg) == ["BTC/USDT:USDT", "ETH/USDT:USDT"]
+    # Listing age is checked before (and saves) the order-book call.
+    assert "NEW/USDT:USDT" not in ex.book_calls
+
+
+def test_depth_is_only_fetched_until_limit_symbols_pass(monkeypatch):
+    import toolkit.binance_client as bc
+
+    monkeypatch.setattr(bc, "_now_ms", lambda: NOW_MS)
+    syms = [f"C{i}/USDT:USDT" for i in range(5)]
+    tickers = {s: {"quoteVolume": 1e9 - i} for i, s in enumerate(syms)}
+    ex = _LiquidityExchange(tickers, {s: _book(1, 1e6) for s in syms}, {s: 1000 for s in syms})
+    cfg = UniverseConfig(mode="top_volume", limit=2, quote="USDT", min_quote_volume_24h=1,
+                         underlying_types=["COIN"], min_depth_usd=300_000)
+    assert fetch_top_symbols(ex, cfg) == syms[:2]
+    assert ex.book_calls == syms[:2]
+
+
+def test_order_book_failure_excludes_that_symbol_only(monkeypatch):
+    import toolkit.binance_client as bc
+
+    monkeypatch.setattr(bc, "_now_ms", lambda: NOW_MS)
+    tickers = {"A/USDT:USDT": {"quoteVolume": 2e9}, "B/USDT:USDT": {"quoteVolume": 1e9}}
+    ex = _LiquidityExchange(tickers, {"A/USDT:USDT": RuntimeError("boom"), "B/USDT:USDT": _book(1, 1e6)},
+                            {"A/USDT:USDT": 1000, "B/USDT:USDT": 1000})
+    cfg = UniverseConfig(mode="top_volume", limit=5, quote="USDT", min_quote_volume_24h=1,
+                         min_depth_usd=300_000)
+    assert fetch_top_symbols(ex, cfg) == ["B/USDT:USDT"]
+
+
+def test_include_bypasses_liquidity_and_age_filters(monkeypatch):
+    import toolkit.binance_client as bc
+
+    monkeypatch.setattr(bc, "_now_ms", lambda: NOW_MS)
+    tickers = {"PUMP/USDT:USDT": {"quoteVolume": 1e9}}
+    ex = _LiquidityExchange(tickers, {"PUMP/USDT:USDT": _book(1, 10)}, {"PUMP/USDT:USDT": 10})
+    cfg = UniverseConfig(mode="top_volume", limit=5, quote="USDT", min_quote_volume_24h=1,
+                         min_depth_usd=300_000, min_listing_days=90, include=["PUMP/USDT:USDT"])
+    assert fetch_top_symbols(ex, cfg) == ["PUMP/USDT:USDT"]
+    assert ex.book_calls == []  # include is never probed
+
+
+def test_unknown_listing_date_is_excluded_when_age_filter_is_on(monkeypatch):
+    import toolkit.binance_client as bc
+
+    monkeypatch.setattr(bc, "_now_ms", lambda: NOW_MS)
+    ex = _LiquidityExchange({"X/USDT:USDT": {"quoteVolume": 1e9}}, {}, {})
+    cfg = UniverseConfig(mode="top_volume", limit=5, quote="USDT", min_quote_volume_24h=1, min_listing_days=90)
+    assert fetch_top_symbols(ex, cfg) == []

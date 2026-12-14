@@ -11,6 +11,9 @@ universe:                      # ===== cặp trade =====
   include: [BTC/USDT:USDT, ETH/USDT:USDT, PUMP/USDT:USDT, HYPE/USDT:USDT, ENA/USDT:USDT]   # luôn quét, kể cả ngoài top
   exclude: []                               # blacklist, thắng mọi rule khác
   underlying_types: [COIN]                  # chỉ crypto thật; loại perp cổ phiếu/hàng hoá/FX của Binance (EQUITY, COMMODITY...). include vẫn được giữ
+  min_depth_usd: 300_000                    # lệnh chờ trong ±depth_band_pct% quanh giá, phía mỏng hơn — loại coin rác/wash-trade (coin thật ≥ $500k, rác $50–220k khi đo 12/2026)
+  depth_band_pct: 2.0
+  min_listing_days: 90                      # coin mới niêm yết: HTF thiếu dữ liệu (400 nến 4h ≈ 67 ngày) + giá hỗn loạn
   static: []                                # dùng khi mode = static
 
 timeframes:                    # ===== cặp khung giờ theo dõi =====

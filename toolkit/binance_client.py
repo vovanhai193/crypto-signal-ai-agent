@@ -9,6 +9,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 
 import pandas as pd
+from loguru import logger
 
 from shared.config import UniverseConfig
 
@@ -63,21 +64,69 @@ def fetch_ohlcv(
     return df
 
 
+# Levels requested per side when measuring depth. 500 reaches ±2% on all but
+# the deepest books (BTC/ETH), which pass any sane threshold regardless.
+# Binance weight: 10 per call.
+_DEPTH_BOOK_LEVELS = 500
+_DAY_MS = 86_400_000
+
+
+def _now_ms() -> int:
+    return int(datetime.now(timezone.utc).timestamp() * 1000)
+
+
+def orderbook_depth_usd(order_book: dict, band_pct: float) -> float:
+    """Quote-currency value resting within ±band_pct% of the mid price, on
+    the THINNER side (what a stop or an exit actually has to eat through)."""
+    bids, asks = order_book.get("bids") or [], order_book.get("asks") or []
+    if not bids or not asks:
+        return 0.0
+    mid = (bids[0][0] + asks[0][0]) / 2
+    band = band_pct / 100
+
+    def side_value(levels) -> float:
+        return sum(price * amount for price, amount, *_ in levels if abs(price - mid) / mid <= band)
+
+    return min(side_value(bids), side_value(asks))
+
+
 def fetch_top_symbols(exchange, universe_cfg: UniverseConfig) -> list[str]:
     """Resolve the universe: top-N by 24h quote volume, plus always-include.
-    With `underlying_types` set, only symbols whose Binance market info
-    carries one of those `underlyingType`s qualify for the top-N (unknown
-    type = excluded); `include` is an explicit choice and bypasses it."""
+
+    Exclusion only (screener rule): cheap filters first — `underlying_types`
+    (Binance market info, unknown = excluded), `min_listing_days` (market
+    `created`, unknown = excluded) — then, walking down by volume, an order
+    book per symbol until `limit` pass `min_depth_usd` within ±`depth_band_pct`
+    (a book that fails to load = excluded). `include` is an explicit choice
+    and bypasses every filter (its book is never fetched)."""
     tickers = exchange.fetch_tickers()
     suffix = f"/{universe_cfg.quote}:{universe_cfg.quote}"
     allowed_types = set(universe_cfg.underlying_types)
     markets = getattr(exchange, "markets", None) or {}
+    include = set(universe_cfg.include)
+    min_created_ms = _now_ms() - universe_cfg.min_listing_days * _DAY_MS
 
     def _type_ok(symbol: str) -> bool:
         if not allowed_types:
             return True
         info = (markets.get(symbol) or {}).get("info") or {}
         return info.get("underlyingType") in allowed_types
+
+    def _age_ok(symbol: str) -> bool:
+        if universe_cfg.min_listing_days <= 0:
+            return True
+        created = (markets.get(symbol) or {}).get("created")
+        return created is not None and created <= min_created_ms
+
+    def _depth_ok(symbol: str) -> bool:
+        if universe_cfg.min_depth_usd <= 0:
+            return True
+        try:
+            book = exchange.fetch_order_book(symbol, limit=_DEPTH_BOOK_LEVELS)
+        except Exception as exc:  # noqa: BLE001 — one bad book must not sink the scan
+            logger.warning("universe: order book for {} failed ({}); excluded", symbol, exc)
+            return False
+        return orderbook_depth_usd(book, universe_cfg.depth_band_pct) >= universe_cfg.min_depth_usd
 
     candidates = [
         (symbol, data.get("quoteVolume", 0.0))
@@ -86,9 +135,16 @@ def fetch_top_symbols(exchange, universe_cfg: UniverseConfig) -> list[str]:
         and symbol not in universe_cfg.exclude
         and data.get("quoteVolume", 0.0) >= universe_cfg.min_quote_volume_24h
         and _type_ok(symbol)
+        and _age_ok(symbol)
     ]
     candidates.sort(key=lambda pair: pair[1], reverse=True)
-    top = [symbol for symbol, _ in candidates[: universe_cfg.limit]]
+
+    top: list[str] = []
+    for symbol, _ in candidates:
+        if len(top) >= universe_cfg.limit:
+            break
+        if symbol in include or _depth_ok(symbol):
+            top.append(symbol)
 
     for symbol in universe_cfg.include:
         if symbol not in universe_cfg.exclude and symbol not in top:

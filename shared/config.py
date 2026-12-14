@@ -28,6 +28,13 @@ class UniverseConfig(BaseModel):
     # Binance `underlyingType` allowlist (COIN = crypto; EQUITY/COMMODITY/FX...
     # are TradFi perps). Empty = no filter. `include` bypasses it.
     underlying_types: list[str] = []
+    # Liquidity: quote value resting within ±depth_band_pct% of mid on the
+    # thinner side of the book must reach min_depth_usd (0 = off). Separates
+    # real coins from wash-traded/pumped ones that a volume rank promotes.
+    min_depth_usd: float = Field(default=0, ge=0)
+    depth_band_pct: float = Field(default=2.0, gt=0)
+    # Days since Binance listing (market `created`); 0 = off.
+    min_listing_days: int = Field(default=0, ge=0)
 
 
 class TimeframePreset(BaseModel):

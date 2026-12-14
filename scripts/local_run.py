@@ -261,7 +261,10 @@ def _analyze_symbol(
             ):
                 nudges += 1
                 out(f"(agent dừng khi chưa kết luận — nhắc tiếp lần {nudges})")
-                messages.append({"role": "assistant", "content": content})
+                # An empty assistant turn (reasoning-only reply) is not
+                # echoed back: several providers reject empty text blocks.
+                if content.strip():
+                    messages.append({"role": "assistant", "content": content})
                 messages.append({"role": "user", "content": _NUDGE})
                 continue
             out("(agent kết luận xong, không gọi thêm tool)")

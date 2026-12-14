@@ -859,3 +859,19 @@ def test_text_without_a_conclusion_is_not_one():
     from scripts.local_run import _has_conclusion
 
     assert not _has_conclusion("Đã có dữ liệu snapshot. Hãy phân tích từng bước.")
+
+
+def test_empty_answer_is_nudged_without_sending_an_empty_assistant_message(monkeypatch):
+    # Reasoning-only replies come back with content None; several providers
+    # 400 on an empty assistant text block, so it must not be echoed back.
+    import scripts.local_run as local_run_module
+
+    monkeypatch.setattr(local_run_module, "log_no_setup_tool", lambda *a, **k: {})
+    calls = []
+    client = _scripted_client([None, "KẾT LUẬN: không có setup"], calls)
+    local_run_module._analyze_symbol("X/USDT:USDT", False, load_config("config/config.yaml"),
+                                     client, {}, "x", "y", out=lambda *_: None)
+    assert len(calls) == 2
+    second = calls[1]
+    assert not any(m["role"] == "assistant" and not m.get("content") and not m.get("tool_calls") for m in second)
+    assert second[-1]["role"] == "user"
