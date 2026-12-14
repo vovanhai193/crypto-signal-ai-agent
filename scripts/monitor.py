@@ -33,7 +33,13 @@ _LEVELS = {"ok": 0, "warn": 1, "fail": 2}
 _ICON = {"ok": "✅", "warn": "⚠️", "fail": "❌"}
 _RUN_START = re.compile(r"^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})Z bắt đầu lượt agent", re.M)
 _RUN_SKIPPED = re.compile(r"^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})Z bỏ qua: lượt agent trước", re.M)
-_AGENT_ERROR = re.compile(r"Traceback|^LỖI|RateLimitError|APITimeoutError|429", re.M)
+# Line-start markers scripts/local_run.py prints for real failures. Not bare
+# "429"/"Error": prices like 4.1429 and tool payloads matched those.
+_AGENT_ERROR = re.compile(
+    r"^(?:Traceback|LỖI|CẢNH BÁO: không ghi được|CẢNH BÁO: SIGNAL_API_TOKEN"
+    r"|Không kiểm tra được quota|Hết quota)",
+    re.M,
+)
 
 
 @dataclass(frozen=True)

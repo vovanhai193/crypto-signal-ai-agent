@@ -98,3 +98,22 @@ def test_notify_policy():
     ok = [Check("A", "ok", "")]
     assert should_notify(ok, "always") and not should_notify(ok, "problems")
     assert should_notify([Check("A", "warn", "")], "problems")
+
+
+def test_prices_containing_429_are_not_errors():
+    # Seen live: "ema_fast (4.1429)" and "rr": ...0429 were counted as 429s.
+    log = ("2026-12-14T16:02:01Z bắt đầu lượt agent\n"
+           "- last_close (4.1572) > ema_fast (4.1429) > ema_slow (4.1207)\n"
+           'tool_result: {"atr": 0.04291}\n'
+           "CẢNH BÁO: ZEC/USDT:USDT kết luận NO_SETUP có nhắc RR/SL nhưng không gọi record_shadow_setup.\n")
+    assert evaluate_agent_log(log, NOW, W, CFG).level == "ok"
+
+
+def test_real_agent_error_lines_are_counted():
+    log = ("2026-12-14T16:02:01Z bắt đầu lượt agent\n"
+           "LỖI 429 tạm thời khi phân tích X: boom — bỏ qua candidate này.\n"
+           "LỖI khi phân tích Y: APITimeoutError: t — bỏ qua candidate này.\n"
+           "CẢNH BÁO: không ghi được NO_SETUP cho Z: down\n"
+           "Không kiểm tra được quota OpenRouter: x\n"
+           "Traceback (most recent call last):\n")
+    assert "5 dòng lỗi" in evaluate_agent_log(log, NOW, W, CFG).detail
