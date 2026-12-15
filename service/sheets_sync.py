@@ -54,6 +54,8 @@ def _format_ts(dt: datetime | None) -> str:
 # cũng cần tô (status lạ/chưa biết thì bỏ qua, không raise, không tô bừa).
 _STATUS_COLORS = {
     "ACTIVE": {"red": 0.91, "green": 0.95, "blue": 1.0},
+    # Open, TP1 taken and stop at entry: the rest can no longer lose.
+    "ACTIVE · TP1": {"red": 1.0, "green": 0.96, "blue": 0.8},
     "CLOSED_WIN": {"red": 0.85, "green": 0.94, "blue": 0.85},
     "CLOSED_LOSS": {"red": 0.97, "green": 0.85, "blue": 0.85},
     "EXPIRED": {"red": 0.92, "green": 0.92, "blue": 0.92},
@@ -110,6 +112,15 @@ def _style_header(ws, num_cols: int) -> None:
     ws.columns_auto_resize(0, num_cols)
 
 
+def _display_status(r) -> str:
+    """Status as shown on the Sheet: an open trade past TP1 (50% taken, stop
+    at entry) reads "ACTIVE · TP1". Display only — the DB status stays ACTIVE,
+    which is what the tracker, caps and dedupe key on."""
+    if r.status == "ACTIVE" and getattr(r, "tp1_hit_at", None) is not None:
+        return "ACTIVE · TP1"
+    return r.status
+
+
 def _color_rows_by_status(ws, records: list, num_cols: int) -> None:
     """Tô nền từng dòng theo status, một batch_format duy nhất (không phải
     N lệnh format() riêng lẻ) — cron gọi sync_to_sheet mỗi 15 phút, số lệnh
@@ -120,7 +131,7 @@ def _color_rows_by_status(ws, records: list, num_cols: int) -> None:
     last_col = rowcol_to_a1(1, num_cols).rstrip("0123456789")
     formats = []
     for i, r in enumerate(records):
-        color = _STATUS_COLORS.get(r.status)
+        color = _STATUS_COLORS.get(_display_status(r))
         if color is None:
             continue
         row_num = i + 2  # dòng 1 là header
@@ -205,7 +216,7 @@ def sync_to_sheet(
         [
             r.id, _format_ts(r.created_at), r.symbol, r.direction,
             _round_price(r.entry), _round_price(r.stop_loss), _tp_text(r.take_profits),
-            _round_r(r.rr), _round_r(r.confidence), r.method, r.status,
+            _round_r(r.rr), _round_r(r.confidence), r.method, _display_status(r),
             _format_ts(r.closed_at),
             _round_r(r.outcome_rr),
             _round_sig(suggested_volume(r.entry, r.stop_loss, risk_per_trade_usd), _VOLUME_SIG),
@@ -254,7 +265,7 @@ def sync_shadow_to_sheet(spreadsheet_id: str, shadows: list, client=None, max_ro
             r.id, _format_ts(r.created_at), r.symbol, r.direction, r.skip_reason,
             ", ".join(r.errors or []), _round_price(r.entry), _round_price(r.stop_loss),
             _tp_text(r.take_profits), _round_r(r.rr), _round_r(r.confidence), r.method,
-            r.status, _format_ts(r.closed_at), _round_r(r.outcome_rr),
+            _display_status(r), _format_ts(r.closed_at), _round_r(r.outcome_rr),
             getattr(r, "model", None) or "",
             _round_r(getattr(r, "mfe_r", None)),
             _round_r(getattr(r, "mae_r", None)),

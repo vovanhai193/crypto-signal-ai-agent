@@ -261,7 +261,8 @@ credential này.
 
 Tab trên Sheet: `Signals` + `Summary` (signal thật), `Shadow` + `Shadow Summary` (shadow setup —
 `Shadow Summary` có 1 dòng cho tổng, mỗi `skip_reason`, mỗi mã lỗi guardrail: winrate/expectancy
-để quyết định quy tắc nào trong SKILL.md quá chặt). Tab chưa có thì tự tạo; sync shadow nằm trong
+để quyết định quy tắc nào trong SKILL.md quá chặt). Lệnh mở đã chạm TP1 hiện status
+`ACTIVE · TP1` (màu riêng) — chỉ hiển thị, DB vẫn `ACTIVE`. Tab chưa có thì tự tạo; sync shadow nằm trong
 `try` riêng, lỗi không ảnh hưởng tab signal thật.
 
 ## Về backtest

@@ -435,3 +435,35 @@ def test_tabs_narrower_than_the_header_are_widened_before_writing():
     sync_to_sheet("s", [rec], compute_stats([rec]), risk_per_trade_usd=20.0, client=client)
     ws = client.opened.worksheets["Signals"]
     assert ws.updated_rows is not None and ws.col_count >= len(ws.updated_rows[0]) > 20
+
+
+def test_open_trades_past_tp1_show_their_own_status_and_color():
+    from datetime import datetime, timezone
+
+    from service.sheets_sync import sync_shadow_to_sheet
+
+    plain = _FakeRecord()
+    plain.status = "ACTIVE"
+    tp1 = _FakeRecord()
+    tp1.status, tp1.take_profits = "ACTIVE", [105.0, 110.0]
+    tp1.tp1_hit_at = datetime(2026, 12, 14, 21, 0, tzinfo=timezone.utc)
+    closed = _FakeRecord()  # CLOSED_WIN that had hit TP1: final status wins
+    closed.tp1_hit_at = tp1.tp1_hit_at
+    client = _FakeClient()
+    sync_to_sheet("s", [plain, tp1, closed], compute_stats([plain, tp1, closed]),
+                  risk_per_trade_usd=20.0, client=client)
+    ws = client.opened.worksheets["Signals"]
+    header = ws.updated_rows[0]
+    assert [row[header.index("status")] for row in ws.updated_rows[1:]] == [
+        "ACTIVE", "ACTIVE · TP1", "CLOSED_WIN"]
+    colors = dict(ws.formatted_ranges)
+    assert colors["A2:V2"]["backgroundColor"] != colors["A3:V3"]["backgroundColor"]
+    assert colors["A3:V3"]["backgroundColor"] not in (
+        colors["A2:V2"]["backgroundColor"], colors["A4:V4"]["backgroundColor"])
+
+    client = _shadow_client()
+    shadow = _FakeShadow()
+    shadow.status, shadow.take_profits, shadow.tp1_hit_at = "ACTIVE", [105.0, 110.0], tp1.tp1_hit_at
+    sync_shadow_to_sheet("s", [shadow], client=client)
+    rows = client.opened.worksheets["Shadow"].updated_rows
+    assert rows[1][rows[0].index("status")] == "ACTIVE · TP1"
