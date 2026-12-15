@@ -128,6 +128,34 @@ def pullback_leg(df, direction: str, window: int) -> dict | None:
     }
 
 
+def pullback_reaction(
+    df, direction: str, atr: float, bars_since_extreme: int, small_body_atr: float, long_wick_ratio: float,
+) -> str | None:
+    """Sign on the latest closed bars that the pullback is giving way.
+
+    "swallow50": the last candle closes with the trend and beyond the middle
+    of the previous candle's full range (wicks included, any colour).
+    "small_bodies": the last three candles, all after the trend extreme, have
+    a small body, or a wick against the trade (upper for SHORT, lower for LONG)
+    of at least `long_wick_ratio` of the range. None: neither."""
+    long = direction == "LONG"
+    sign = 1 if long else -1
+    last, previous = df.iloc[-1], df.iloc[-2]
+    middle = (previous["high"] + previous["low"]) / 2
+    if (last["close"] - last["open"]) * sign > 0 and (last["close"] - middle) * sign > 0:
+        return "swallow50"
+
+    def small(bar) -> bool:
+        body_low, body_high = min(bar["open"], bar["close"]), max(bar["open"], bar["close"])
+        wick = body_low - bar["low"] if long else bar["high"] - body_high
+        size = bar["high"] - bar["low"]
+        return body_high - body_low <= small_body_atr * atr or (size > 0 and wick / size >= long_wick_ratio)
+
+    if bars_since_extreme >= 3 and all(small(df.iloc[i]) for i in (-1, -2, -3)):
+        return "small_bodies"
+    return None
+
+
 def pullback_zone_touch(df, ema_fast, ema_slow, atr_series, direction: str, window: int) -> dict:
     """Did price come back to the EMA pullback zone AFTER the trend extreme?
 
@@ -251,6 +279,10 @@ def _snapshot_geometry(htf: dict, ltf: dict, ltf_df, cfg: AppConfig) -> dict | N
         geometry["targets"], cfg.risk.min_rr, cfg.risk.min_rr_tp2, cfg.risk.max_rr,
         trend_extreme=geometry["trend_extreme_target"],
     )
+    geometry["pullback_reaction"] = pullback_reaction(
+        ltf_df, direction, ltf["atr"], leg["bars_since_trend_extreme"],
+        params.small_body_atr, params.long_wick_ratio,
+    ) if leg is not None else None
     close = ltf_df["close"]
     geometry.update(pullback_zone_touch(
         ltf_df, ema(close, cfg.screener.ema_fast), ema(close, cfg.screener.ema_slow),
@@ -259,6 +291,7 @@ def _snapshot_geometry(htf: dict, ltf: dict, ltf_df, cfg: AppConfig) -> dict | N
     geometry["params"] = {
         "leg_lookback_bars": params.leg_lookback_bars,
         "sl_buffer_atr": params.sl_buffer_atr,
+        "min_pullback_bars": params.min_pullback_bars,
     }
     return geometry
 

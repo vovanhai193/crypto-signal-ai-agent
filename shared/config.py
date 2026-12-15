@@ -134,6 +134,13 @@ class SetupGeometryConfig(BaseModel):
     sl_buffer_atr: float = Field(default=0.5, ge=0)
     # ±bars that define a swing for resistance_levels/support_levels (TP).
     htf_level_swing_lookback: int = Field(default=8, ge=1)
+    # LTF bars since the trend extreme below which the pullback is too young
+    # to enter (read by SKILL.md from the snapshot's `params`).
+    min_pullback_bars: int = Field(default=3, ge=1)
+    # pullback_reaction: a body of at most this × ATR is "small"; so is a candle
+    # whose wick against the trade is at least this share of its range.
+    small_body_atr: float = Field(default=0.3, gt=0)
+    long_wick_ratio: float = Field(default=0.5, gt=0, le=1)
 
 
 class MonitorConfig(BaseModel):

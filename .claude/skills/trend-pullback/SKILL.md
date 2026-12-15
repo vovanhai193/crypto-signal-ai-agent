@@ -38,6 +38,8 @@ thứ tự EMA HTF đang chỉ (`null` nếu thứ tự EMA HTF không rõ):
 - `trend_extreme_target` = `{level, rr}` — RR tới chính `trend_extreme` (nơi nhịp hồi bắt đầu).
 - `tp_plan` = `{take_profits, rr, tp1_is_trend_extreme}` — TP đã chọn sẵn theo luật ở "Đặt TP"; `null` nếu không có
   mức nào hợp lệ.
+- `pullback_reaction` — nến LTF vừa đóng đã cho thấy nhịp hồi đuối chưa: `"swallow50"`,
+  `"small_bodies"`, hoặc `null` (chưa). Xem "Điều kiện bắt buộc 3".
 - `zone_gap_atr`, `pullback_touch_after_extreme`, `bars_since_zone_touch` — sau đỉnh (LONG) /
   đáy (SHORT) xu hướng, giá đã về gần vùng EMA tới đâu (`zone_gap_atr = 0` = đã chạm). **Chỉ để
   mô tả cho đúng trong `reasons`**: không dùng để loại setup, không cộng/trừ `confidence`.
@@ -48,9 +50,8 @@ và các ngưỡng `risk.*` (`min_rr`, `min_rr_tp2`, `max_rr`, `max_price_drift_
 trị cấu hình đang chạy" của prompt — dùng đúng các số đó, không đoán.
 
 **Điều kiện bắt buộc cần 2 lần gọi thị trường**: một lần `snapshot` (cho cả HTF và LTF), cộng
-một lần `fetch_ohlcv` lấy 10 nến LTF gần nhất — để xác nhận nhịp hồi có thật, không chỉ suy
-ra từ vị trí EMA tại một thời điểm (xem "Vùng vào lệnh và nến xác nhận"). Nến cuối cùng trong
-kết quả `fetch_ohlcv` chính là nến xác nhận.
+một lần `fetch_ohlcv` lấy 10 nến LTF gần nhất — để đọc đúng nến xác nhận (nến cuối cùng trong
+kết quả) khi chấm `confidence` và viết `reasons`.
 
 Cả hai lần gọi đều rẻ và tất định; đổi lại, phương pháp tránh được việc vào lệnh khi giá đã
 chạy quá xa (xem phần dưới). Mọi chỗ cần nhiều hơn 2 lần gọi thị trường này (ví dụ xem thêm
@@ -64,7 +65,7 @@ tra tương quan BTC) đều được nói rõ là **tùy chọn**.
 2. HTF và LTF mâu thuẫn hướng (thứ tự `ema_fast`/`ema_slow` trên LTF ngược với hướng HTF),
    hoặc giá LTF hiện tại đã nằm sai phía so với `ema_slow` HTF (xem "Đọc xu hướng (HTF)") —
    dấu hiệu xu hướng HTF đã đổi từ lúc nến đó đóng, dữ liệu HTF đang cũ.
-3. Giá đã chạy quá xa khỏi vùng hồi, hoặc chưa có nến nào thật sự chạm lại vùng hồi (xem
+3. Giá đã chạy quá xa, nhịp hồi còn quá non, hoặc LTF chưa có phản ứng theo hướng lệnh (xem
    "Vùng vào lệnh và nến xác nhận").
 4. SL (theo đáy/đỉnh nhịp hồi) rơi ra ngoài khoảng cho phép, hoặc không có mức cấu trúc nào
    làm TP được (`tp_plan` là `null` — xem "Đặt SL"/"Đặt TP") — hệ thống sẽ từ chối, đừng gửi biết trước sẽ bị từ chối.
@@ -116,28 +117,24 @@ Nếu không đúng thứ tự này → chưa có nến xác nhận, chưa vào 
 hơn 1 ATR, nến xác nhận này đã xảy ra từ lâu (hoặc giá đã chạy đuổi mất rồi), không phải
 thời điểm vào lệnh hợp lệ nữa. Vượt ngưỡng này → bỏ setup, không hạ xuống "chẩn đoán phụ".
 
-**Điều kiện bắt buộc 3 — nhịp hồi có thật**: gọi `fetch_ohlcv` lấy **10 nến LTF gần nhất**
-(ví dụ lệnh ở phần "Dữ liệu có sẵn" bên trên) — nến cuối cùng trong kết quả chính là nến xác
-nhận đang xét, 9 nến còn lại là các nến trước đó. Dùng chung đúng 10 nến này cho cả điều
-kiện dưới đây và cho yếu tố phụ "Độ mạnh của nến xác nhận" — không gọi thêm lần nào nữa. (SL
-không lấy từ 10 nến này mà từ `setup_geometry`, xem "Đặt SL".)
+**Điều kiện bắt buộc 3 — nhịp hồi đủ tuổi và đã có phản ứng** (từ `setup_geometry`, code tính sẵn):
 
-Trong số 10 nến đó, phải có **ít nhất một nến** mà khoảng `[low, high]` của nó giao với vùng
-hồi (giữa `ema_fast` và `ema_slow`), hoặc nằm trong `0.25× atr` quanh `ema_fast`. Nếu không
-nến nào thỏa — giá chưa từng thực sự rời xa vùng này để mà "hồi" về, thứ tự EMA đúng ở điều
-kiện 1 chỉ là trùng hợp của một xu hướng đang chạy liên tục, không phải một nhịp hồi thật.
-Không thỏa → bỏ setup.
+- **Đủ tuổi**: `pullback_leg.bars_since_trend_extreme ≥ params.min_pullback_bars`. Ít hơn nghĩa là
+  giá vừa tạo đỉnh/đáy xong, nhịp hồi mới bắt đầu. Không có mức trần: nhịp hồi lâu vẫn hợp lệ.
+- **Có phản ứng**: `pullback_reaction` khác `null`:
+  - `"swallow50"` — nến vừa đóng **cùng chiều lệnh** và lấy lại hơn 50% cả nến trước (tính cả râu).
+  - `"small_bodies"` — 3 nến liên tiếp thân ngắn (nến râu dài ngược chiều lệnh cũng tính): lực hồi
+    đang cạn.
 
-*Lưu ý về độ chính xác*: vùng hồi (`ema_fast`/`ema_slow`) dùng để so khớp là vùng tại **thời
-điểm hiện tại**, không phải vùng tại đúng lúc mỗi nến cũ đó đóng (EMA50 cần dữ liệu nhiều
-hơn 10 nến để tính lại từng điểm quá khứ) — đây là một xấp xỉ chấp nhận được, không phải
-điều kiện cần làm chính xác tuyệt đối.
+Thiếu một trong hai → **bỏ setup**, kể cả khi mọi yếu tố khác đẹp. Không tự nhìn nến để thay cho
+`pullback_reaction`, không bù bằng `confidence`. Ghi shadow: chưa đủ tuổi → `pullback_too_young`; đủ
+tuổi nhưng chưa có phản ứng → `no_ltf_reaction`.
 
 *Đồng bộ giữa hai lần gọi*: nến cuối cùng trong kết quả `fetch_ohlcv` phải có `timestamp`
 khớp với `last_closed_ts` (LTF) của snapshot. Nếu lệch (một nến mới đã đóng giữa hai lần
 gọi) — gọi lại `fetch_ohlcv` một lần nữa để lấy đúng nến xác nhận mới nhất, dùng kết quả đó.
 
-Đủ cả ba điều kiện trên mới có nến xác nhận hợp lệ.
+Đủ cả ba điều kiện trên mới được vào lệnh.
 
 **`entry` = `last_close` của chính nến LTF xác nhận này.** Đây là giá duy nhất được dùng
 làm `entry` trong tín hiệu — không phải một điểm nào khác trong vùng EMA. Lưu ý: hệ thống
@@ -157,9 +154,10 @@ thuộc cảm giác "cực đoan"/"bất thường" là bao nhiêu:
 
 - **Độ mạnh của nến xác nhận**: thân nến đóng gần mức cao (LONG) / thấp (SHORT) của chính
   nó, không phải doji (thân rất nhỏ so với toàn bộ nến) — dùng lại đúng nến cuối cùng trong
-  10 nến đã lấy ở "Điều kiện bắt buộc 3", không cần gọi thêm. Nến xác nhận yếu (doji, đóng
+  10 nến `fetch_ohlcv` đã lấy, không cần gọi thêm. Nến xác nhận yếu (doji, đóng
   giữa nến) → hạ confidence, không phải lý do loại bỏ setup (điều kiện loại đã nằm ở mục
-  trên).
+  trên). **Bỏ qua yếu tố này khi `pullback_reaction` là `"small_bodies"`**: thân ngắn lúc đó chính
+  là phản ứng cần có.
 - **`rsi` (LTF) tại nến xác nhận**: `rsi > 70` (LONG) hoặc `rsi < 30` (SHORT) nghĩa là giá
   đã chạy khá xa ngay tại thời điểm xác nhận — cùng nhóm rủi ro với "chưa chạy quá xa" ở
   trên, chỉ là chưa đủ để loại hẳn — hạ confidence. (Không phải "nhịp hồi chưa kết thúc":
@@ -294,8 +292,8 @@ cần (giá vào, SL, TP, RR). Phần lập luận đầy đủ để ở câu t
 - **Dưới 0.5, không gửi signal** — áp dụng khi điều kiện bắt buộc tuy đủ nhưng xảy ra ít
   nhất một trong các trường hợp: (a) từ hai yếu tố phụ trở lên nghịch chiều rõ ràng theo
   đúng ngưỡng đã nêu (ví dụ `rsi` qua ngưỡng cực đoan cùng lúc `funding_rate` qua ngưỡng
-  cực đoan ngược hướng); (b) nhịp hồi quá nông hoặc quá cũ để tin là một nhịp hồi thật
-  (`pullback_leg.bars_since_trend_extreme` chỉ 1–2 nến, hoặc gần chạm `params.leg_lookback_bars`)
+  cực đoan ngược hướng); (b) nhịp hồi quá cũ để tin là một nhịp hồi thật
+  (`pullback_leg.bars_since_trend_extreme` gần chạm `params.leg_lookback_bars`)
   **và** không có hợp lưu nào khác bù lại (không có `nearest_support`/`nearest_resistance` LTF
   nằm gần vùng EMA, không yếu tố phụ nào thuận). Gặp một trong hai, chờ setup khác.
 
@@ -311,6 +309,8 @@ hiệu: không ai được báo, không tính vào thống kê thật — hệ t
 thì lệnh đó thắng hay thua, để biết quy tắc vừa loại nó có đúng không.
 
 `skip_reason` — chọn đúng lý do **đầu tiên** đã loại setup:
+- `pullback_too_young` — nhịp hồi chưa đủ `params.min_pullback_bars` nến.
+- `no_ltf_reaction` — đủ tuổi nhưng `pullback_reaction` là `null`.
 - `sl_out_of_range` — SL (sau buffer) ngoài `0.5×–2.5× atr`.
 - `rr_below_min` — không mức nào trong 3 mức cấu trúc đầu cho RR ≥ `risk.min_rr`.
 - `rr_above_max` — mức gần nhất đạt min_rr lại cho RR > `risk.max_rr`.
@@ -329,5 +329,5 @@ TP lấy từ `setup_geometry.targets`:
 số chính (RR từng mức, khoảng cách SL theo `atr`).
 
 **Không** ghi shadow khi chưa có setup cụ thể (HTF không có xu hướng, chưa có nến xác nhận,
-giá chạy quá xa, nhịp hồi chưa có thật, `setup_geometry.stop_loss` là `null`) và **không** ghi khi đã gọi `emit_signal` — nếu
+giá chạy quá xa, `setup_geometry.stop_loss` là `null`) và **không** ghi khi đã gọi `emit_signal` — nếu
 service từ chối tín hiệu, service tự lưu nó thành shadow.

@@ -32,6 +32,9 @@ setup_geometry:                # ===== SL/RR tính sẵn trong snapshot (fact, a
   leg_lookback_bars: 30        # số nến LTF tìm ngược đỉnh/đáy xu hướng mà nhịp hồi bắt đầu từ đó
   sl_buffer_atr: 0.5           # SL = đáy (LONG) / đỉnh (SHORT) của nhịp hồi ∓ N × ATR LTF
   htf_level_swing_lookback: 8  # ±N nến HTF để 1 đỉnh/đáy được tính là swing (mức TP)
+  min_pullback_bars: 3         # nhịp hồi phải được ít nhất N nến LTF tính từ đỉnh/đáy xu hướng
+  small_body_atr: 0.3          # "thân ngắn" = thân ≤ N × ATR LTF...
+  long_wick_ratio: 0.5         # ...hoặc râu ngược chiều lệnh ≥ N × cả nến (xem pullback_reaction)
 
 screener:                      # bộ lọc thô — quyết định một run có tốn tiền hay không
   require_htf_trend: true

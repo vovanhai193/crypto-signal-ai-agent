@@ -115,7 +115,9 @@ def test_snapshot_carries_geometry_for_the_htf_trend_direction():
     assert geo["params"] == {
         "leg_lookback_bars": cfg.setup_geometry.leg_lookback_bars,
         "sl_buffer_atr": cfg.setup_geometry.sl_buffer_atr,
+        "min_pullback_bars": cfg.setup_geometry.min_pullback_bars,
     }
+    assert geo["pullback_reaction"] is None
 
 
 def test_snapshot_geometry_is_null_without_an_htf_ema_order():
@@ -298,3 +300,53 @@ def test_setup_geometry_prices_the_trend_extreme():
     geometry = setup_geometry("SHORT", 55.54, 0.65, leg, [51.74], 0.5)
     assert geometry["trend_extreme_target"] == {"level": 54.39, "rr": pytest.approx(1.933, abs=1e-3)}
     assert setup_geometry("SHORT", 55.54, 0.65, None, [51.74], 0.5)["trend_extreme_target"] is None
+
+
+# --- pullback_reaction: has the LTF started to turn back with the trend?
+# Candles are (open, high, low, close), SHORT wording; each case also runs
+# mirrored as a LONG.
+
+def _ohlc(rows, long: bool):
+    if long:
+        rows = [(200 - o, 200 - l, 200 - h, 200 - c) for o, h, l, c in rows]
+    return pd.DataFrame(rows, columns=["open", "high", "low", "close"])
+
+
+_UP = (100, 104, 100, 103)            # midpoint 102
+
+
+@pytest.mark.parametrize("long", [False, True])
+@pytest.mark.parametrize("rows, bars_since, expected", [
+    ([_UP, _UP, (103, 103.5, 101, 101.9)], 5, "swallow50"),       # red, closes below the midpoint
+    ([_UP, _UP, (103, 103.5, 101, 102.1)], 5, None),              # red, not past the midpoint
+    ([_UP, _UP, (101, 103.5, 100.5, 101.5)], 5, None),            # below the midpoint but still green
+    ([_UP, (104, 104, 100, 101), (103, 103, 100, 101)], 5, "swallow50"),  # previous candle of any colour
+    ([(100, 101, 99, 100.5), (100.5, 102, 100, 101), (101, 102, 100, 101.2)], 5, "small_bodies"),
+    ([(100, 101, 99, 100.5), (100, 103.5, 100, 101.5), (101, 102, 100, 101.2)], 5, "small_bodies"),  # long upper wick counts
+    ([(100, 101, 99, 100.5), (100, 102, 97, 102), (101, 102, 100, 101.2)], 5, None),      # wick on the other side does not
+    ([(100, 101, 99, 100.5), (100.5, 102, 100, 101), (101, 102, 100, 101.2)], 2, None),   # one of the three is the extreme itself
+    ([(100, 100, 100, 100)] * 3, 5, "small_bodies"),              # zero-range candles must not divide by zero
+])
+def test_pullback_reaction(rows, bars_since, expected, long):
+    from toolkit.market import pullback_reaction
+
+    got = pullback_reaction(_ohlc(rows, long), "LONG" if long else "SHORT", atr=4.0, bars_since_extreme=bars_since,
+                            small_body_atr=0.3, long_wick_ratio=0.5)
+    assert got == expected
+
+
+def test_snapshot_reports_the_reaction_of_the_last_closed_candle():
+    from shared.config import load_config
+    from toolkit.market import _snapshot_geometry
+
+    cfg = load_config("config/config.yaml")
+    closes = [200.0 - i for i in range(60)] + [143.0, 145.0, 147.0, 143.5]   # low, three up candles, then a swallow
+    opens = [closes[0]] + closes[:-1]
+    df = pd.DataFrame({"open": opens, "close": closes})
+    df["high"], df["low"] = df[["open", "close"]].max(axis=1) + 0.2, df[["open", "close"]].min(axis=1) - 0.2
+    df["timestamp"] = pd.date_range("2026-01-01", periods=len(df), freq="h", tz="UTC")
+    htf = {"last_close": 140.0, "ema_fast": 150.0, "ema_slow": 160.0, "support_levels": [120.0], "resistance_levels": []}
+    geo = _snapshot_geometry(htf, {"last_close": 143.5, "atr": 1.5}, df, cfg)
+    assert geo["direction"] == "SHORT"
+    assert geo["pullback_leg"]["bars_since_trend_extreme"] == 4
+    assert geo["pullback_reaction"] == "swallow50"
