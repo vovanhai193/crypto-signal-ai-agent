@@ -52,6 +52,15 @@ lời vào tin tín hiệu gốc** (`signals.telegram_message_id`, lưu lúc `PO
 giá chạm, MFE/MAE, thời gian giữ. Best-effort — gửi lỗi chỉ ghi log, không chặn việc đóng. Shadow
 không bao giờ báo. Chỉ chứa số do service tính, không có text của agent.
 
+**Quản lý lệnh ở TP1** (signal có ≥ 2 TP, TP1 nằm giữa entry và TP cuối —
+`service/sizing.py::partial_tp`): chạm TP1 → chốt 50% (`PARTIAL_FRACTION`), SL dời về entry **từ
+nến tracker kế tiếp** (trong nến chạm TP1 không biết thứ tự giá). Chấm: SL trước TP1 = −1R; TP1 rồi
+về entry = 0.5×RR1 (WIN); TP1 rồi TP cuối = 0.5×RR1 + 0.5×RR cuối; hết hạn sau TP1 = 0.5×RR1 +
+0.5×giá cuối. `tp1_hit_at` lưu lần đầu chạm; tracker gửi Telegram "🎯 TP1" (trả lời tin gốc) đúng 1
+lần nếu lệnh còn mở. Shadow chấm cùng luật, không báo. Signal 1 TP chạy nguyên tới TP. `current_r`
+tính cả nửa đã chốt (`position_r`). Tracker quét lại từ đầu mỗi lần (không có state), nên luật áp
+cho mọi lệnh đang mở tính từ lúc tạo.
+
 **MFE/MAE**: `service/tracker.py` ghi `mfe_r`/`mae_r` (giá đi thuận/nghịch xa nhất, tính bằng R)
 cho mọi signal và shadow ở mỗi lần chạy — kể cả đang mở — trên đúng các nến dùng để chấm kết
 quả. Nến chạm SL không tính phía thuận (giống luật SL-trước). Đây là dữ liệu để chỉnh TP/SL

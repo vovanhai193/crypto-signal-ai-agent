@@ -7,7 +7,7 @@ import html
 import httpx
 from loguru import logger
 
-from service.sizing import suggested_notional_usdt, suggested_volume
+from service.sizing import PARTIAL_FRACTION, partial_tp, r_multiple, suggested_notional_usdt, suggested_volume
 from shared.schemas import SignalPayload
 
 
@@ -37,6 +37,7 @@ def format_signal_message(payload: SignalPayload, risk_per_trade_usd: float) -> 
         f"RR: {payload.rr}\n"
         f"Volume gợi ý: {_code(f'{volume:.6g}')} (~{_code(f'${notional_usdt:.6g}')} USDT) "
         f"(rủi ro ${risk_per_trade_usd:g}/lệnh)\n"
+        f"{_TP1_RULE_LINE if partial_tp(payload.direction.value, payload.entry, payload.take_profits) else ''}"
         f"Method: {html.escape(payload.method)}\n"
         f"Reasons:\n{reasons_lines}"
     )
@@ -91,12 +92,42 @@ def _signed_r(value: float) -> str:
     return f"{'+' if value >= 0 else '−'}{abs(value):.2f}R"
 
 
+_TP1_RULE_LINE = "TP1 chạm: chốt 50%, dời SL về entry\n"
+
+
+def _rr_at(record, level: float) -> float:
+    return r_multiple(record.direction, record.entry, record.stop_loss, level)
+
+
+def format_tp1_message(record) -> str:
+    """TP1 touched on an open live signal: half taken, stop moved to entry.
+    Sent once by the tracker as a reply to the original signal message."""
+    tp1 = record.take_profits[0]
+    banked = PARTIAL_FRACTION * _rr_at(record, tp1)
+    return "\n".join([
+        f"🎯 TP1 · {html.escape(record.symbol)} {record.direction} (#{record.id})",
+        f"Chạm TP1 {_code(tp1)}: chốt {PARTIAL_FRACTION:.0%} ({_signed_r(banked)})",
+        f"SL dời về entry {_code(record.entry)} — {1 - PARTIAL_FRACTION:.0%} còn lại chạy tới TP "
+        f"{_code(record.take_profits[-1])}",
+    ])
+
+
 def format_close_message(record) -> str:
     """Outcome of a closed live signal, sent by the tracker as a reply to the
     original signal message. Only service-computed numbers and the symbol
     (escaped) go in — no agent free text."""
     head = f"{_CLOSE_HEAD.get(record.status, record.status)} · {html.escape(record.symbol)} {record.direction} (#{record.id})"
-    if record.status == "CLOSED_WIN":
+    tp1 = record.take_profits[0]
+    after_tp1 = getattr(record, "tp1_hit_at", None) is not None
+    full_win = PARTIAL_FRACTION * _rr_at(record, tp1) + (1 - PARTIAL_FRACTION) * _rr_at(
+        record, record.take_profits[-1])
+    if after_tp1 and record.status == "CLOSED_WIN" and abs(record.outcome_rr - full_win) < 1e-3:
+        how = f"TP1 {_code(tp1)} + TP cuối {_code(record.take_profits[-1])}"
+    elif after_tp1 and record.status == "CLOSED_WIN":
+        how = f"chốt 50% ở TP1 {_code(tp1)}, 50% còn lại về entry"
+    elif after_tp1:
+        how = f"chốt 50% ở TP1 {_code(tp1)}, 50% còn lại đóng theo giá cuối cửa sổ"
+    elif record.status == "CLOSED_WIN":
         how = f"chạm TP {_code(record.take_profits[-1])}"
     elif record.status == "CLOSED_LOSS":
         how = f"chạm SL {_code(record.stop_loss)}"

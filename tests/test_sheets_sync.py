@@ -186,8 +186,8 @@ def test_sync_colors_each_row_background_by_status():
     ws = client.opened.worksheets["Signals"]
     formats = dict(ws.formatted_ranges)  # range -> format dict
     # win là dòng 2 (dòng 1 là header), loss là dòng 3.
-    assert formats["A2:U2"]["backgroundColor"] == {"red": 0.85, "green": 0.94, "blue": 0.85}
-    assert formats["A3:U3"]["backgroundColor"] == {"red": 0.97, "green": 0.85, "blue": 0.85}
+    assert formats["A2:V2"]["backgroundColor"] == {"red": 0.85, "green": 0.94, "blue": 0.85}
+    assert formats["A3:V3"]["backgroundColor"] == {"red": 0.97, "green": 0.85, "blue": 0.85}
 
 
 def test_sync_skips_coloring_rows_with_unknown_status():
@@ -318,13 +318,13 @@ def test_signals_and_shadow_tabs_end_with_model_excursion_and_price_columns():
     rec.model = "deepseek/deepseek-v4-flash"
     sync_to_sheet("sheet-123", [rec], compute_stats([rec]), risk_per_trade_usd=20.0, client=client)
     rows = client.opened.worksheets["Signals"].updated_rows
-    assert rows[0][-6:] == ["model", "mfe_r", "mae_r", "last_price", "current_r", "price_at"]
+    assert rows[0][-7:] == ["model", "mfe_r", "mae_r", "last_price", "current_r", "price_at", "tp1_hit_at"]
     assert rows[1][rows[0].index("model")] == "deepseek/deepseek-v4-flash"
 
     sync_shadow_to_sheet("sheet-123", [_FakeShadow()], client=client)  # no model attr set -> ""
     shadow_rows = client.opened.worksheets["Shadow"].updated_rows
-    assert shadow_rows[0][-6:] == ["model", "mfe_r", "mae_r", "last_price", "current_r", "price_at"]
-    assert shadow_rows[1][-6:] == ["", "", "", "", "", ""]
+    assert shadow_rows[0][-7:] == ["model", "mfe_r", "mae_r", "last_price", "current_r", "price_at", "tp1_hit_at"]
+    assert shadow_rows[1][-7:] == ["", "", "", "", "", "", ""]
 
 
 
@@ -333,7 +333,7 @@ def test_excursions_are_rounded_into_the_sheet():
     rec.mfe_r, rec.mae_r = 1.23456, 0.5
     client = _FakeClient()
     sync_to_sheet("sheet-123", [rec], compute_stats([rec]), risk_per_trade_usd=20.0, client=client)
-    assert client.opened.worksheets["Signals"].updated_rows[1][-5:-3] == [1.23, 0.5]
+    assert client.opened.worksheets["Signals"].updated_rows[1][-6:-4] == [1.23, 0.5]
 
 
 def test_rounding_helpers():
@@ -412,6 +412,20 @@ def test_current_price_columns_only_for_active_rows():
     assert get(row_live, "price_at") == "2026-12-15T01:15:03+07:00"
     # Closed: final result lives in outcome_rr; a stale "current" price would mislead.
     assert [get(row_closed, k) for k in ("last_price", "current_r", "price_at")] == ["", "", ""]
+
+
+def test_current_r_counts_the_half_banked_at_tp1():
+    from datetime import datetime, timezone
+
+    rec = _FakeRecord()  # LONG entry 100 / SL 95
+    rec.status, rec.take_profits, rec.last_price = "ACTIVE", [105.0, 110.0], 100.0
+    rec.tp1_hit_at = datetime(2026, 12, 14, 21, 0, tzinfo=timezone.utc)
+    client = _FakeClient()
+    sync_to_sheet("s", [rec], compute_stats([rec]), risk_per_trade_usd=20.0, client=client)
+    header, row = client.opened.worksheets["Signals"].updated_rows[:2]
+    # Half banked at TP1 (+1R) + half at entry (0R) = +0.5R.
+    assert row[header.index("current_r")] == 0.5
+    assert row[header.index("tp1_hit_at")] == "2026-12-15T04:00:00+07:00"
 
 
 

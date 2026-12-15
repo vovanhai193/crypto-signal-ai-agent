@@ -33,3 +33,37 @@ def r_multiple(direction: str, entry: float, stop_loss: float, price: float | No
         return None
     move = price - entry if direction == "LONG" else entry - price
     return move / risk
+
+
+# Trade management when a signal has >= 2 TPs: at TP1 this fraction of the
+# position is closed and the stop moves to entry (service/tracker.py scores
+# it; telegram.py announces it). A signal with a single TP runs to it whole.
+PARTIAL_FRACTION = 0.5
+
+
+def partial_tp(direction: str, entry: float, take_profits: list[float]) -> float | None:
+    """TP1 if the signal has a usable partial target: at least 2 TPs, TP1 on
+    the profit side of entry and strictly before the final TP. Else None."""
+    if not take_profits or len(take_profits) < 2:
+        return None
+    tp1, final = take_profits[0], take_profits[-1]
+    if direction == "LONG":
+        ok = entry < tp1 < final
+    else:
+        ok = final < tp1 < entry
+    return tp1 if ok else None
+
+
+def position_r(
+    direction: str, entry: float, stop_loss: float, take_profits: list[float],
+    price: float | None, tp1_hit: bool,
+) -> float | None:
+    """Open P&L of the whole position in R at `price`: before TP1 the full
+    position marked to price; after TP1 the banked half at TP1 plus the
+    remaining half marked to price."""
+    mark = r_multiple(direction, entry, stop_loss, price)
+    tp1 = partial_tp(direction, entry, take_profits)
+    if mark is None or not tp1_hit or tp1 is None:
+        return mark
+    banked = r_multiple(direction, entry, stop_loss, tp1)
+    return PARTIAL_FRACTION * banked + (1 - PARTIAL_FRACTION) * mark

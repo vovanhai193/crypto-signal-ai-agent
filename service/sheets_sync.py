@@ -16,20 +16,20 @@ import os
 from loguru import logger
 from datetime import datetime, timedelta, timezone
 
-from service.sizing import r_multiple, suggested_notional_usdt, suggested_volume
+from service.sizing import position_r, suggested_notional_usdt, suggested_volume
 from service.stats import compute_shadow_stats, compute_stats
 
 _SIGNALS_HEADER = [
     "id", "created_at", "symbol", "direction", "entry", "stop_loss", "take_profits",
     "rr", "confidence", "method", "status", "closed_at",
     "outcome_rr", "suggested_volume", "suggested_volume_usdt", "model", "mfe_r", "mae_r",
-    "last_price", "current_r", "price_at",
+    "last_price", "current_r", "price_at", "tp1_hit_at",
 ]
 
 _SHADOW_HEADER = [
     "id", "created_at", "symbol", "direction", "skip_reason", "errors", "entry", "stop_loss",
     "take_profits", "rr", "confidence", "method", "status", "closed_at", "outcome_rr", "model",
-    "mfe_r", "mae_r", "last_price", "current_r", "price_at",
+    "mfe_r", "mae_r", "last_price", "current_r", "price_at", "tp1_hit_at",
 ]
 
 # Scalar fields of compute_stats() shown per group on the Shadow Summary tab.
@@ -160,15 +160,19 @@ def _round_r(value):
 
 
 def _current_cells(r) -> list:
-    """last_price / current_r / price_at — only for ACTIVE rows: a closed
-    trade's result is outcome_rr, a leftover "current" price would mislead."""
+    """last_price / current_r / price_at / tp1_hit_at. The first three only
+    for ACTIVE rows (a closed trade's result is outcome_rr; a leftover
+    "current" price would mislead); current_r is the whole position, counting
+    the half banked at TP1. tp1_hit_at shows on closed rows too."""
+    tp1_at = getattr(r, "tp1_hit_at", None)
     price = getattr(r, "last_price", None)
     if r.status != "ACTIVE" or price is None:
-        return ["", "", ""]
+        return ["", "", "", _format_ts(tp1_at)]
     return [
         _round_price(price),
-        _round_r(r_multiple(r.direction, r.entry, r.stop_loss, price)),
+        _round_r(position_r(r.direction, r.entry, r.stop_loss, r.take_profits, price, tp1_at is not None)),
         _format_ts(getattr(r, "price_at", None)),
+        _format_ts(tp1_at),
     ]
 
 

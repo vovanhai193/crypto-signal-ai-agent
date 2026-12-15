@@ -217,3 +217,45 @@ def test_close_message_escapes_the_symbol():
     from service.telegram import format_close_message
 
     assert "&lt;x&gt;" in format_close_message(_closed("CLOSED_WIN", 1.0, symbol="<x>"))
+
+
+def _two_tp_record(status="ACTIVE", outcome_rr=None, tp1=True, **kw):
+    from datetime import datetime
+    from types import SimpleNamespace
+
+    base = dict(id=10, symbol="SOL/USDT:USDT", direction="SHORT", entry=57.06, stop_loss=58.17,
+                take_profits=[55.93, 51.74], created_at=datetime(2026, 12, 14, 20, 7),
+                closed_at=datetime(2026, 12, 15, 2, 0), status=status, outcome_rr=outcome_rr,
+                mfe_r=2.24, mae_r=0.1, tp1_hit_at=datetime(2026, 12, 14, 21, 0) if tp1 else None)
+    base.update(kw)
+    return SimpleNamespace(**base)
+
+
+def test_tp1_message():
+    from service.telegram import format_tp1_message
+
+    text = format_tp1_message(_two_tp_record())
+    assert text.splitlines()[0] == "🎯 TP1 · SOL/USDT:USDT SHORT (#10)"
+    # (57.06 − 55.93) / (58.17 − 57.06) = 1.018R, half of it banked.
+    assert "chốt 50% (+0.51R)" in text and "<code>55.93</code>" in text
+    assert "SL dời về entry <code>57.06</code>" in text and "<code>51.74</code>" in text
+
+
+def test_close_message_after_tp1_explains_both_halves():
+    from service.telegram import format_close_message
+
+    full = format_close_message(_two_tp_record("CLOSED_WIN", 0.5 * 1.13 / 1.11 + 0.5 * 5.32 / 1.11))
+    assert "TP1 <code>55.93</code> + TP cuối <code>51.74</code>" in full
+    be = format_close_message(_two_tp_record("CLOSED_WIN", 0.509))
+    assert "chốt 50% ở TP1 <code>55.93</code>, 50% còn lại về entry" in be
+    exp = format_close_message(_two_tp_record("EXPIRED", 0.8))
+    assert "chốt 50% ở TP1" in exp and "đóng theo giá cuối cửa sổ" in exp
+
+
+def test_signal_message_states_the_tp1_rule_only_with_two_tps():
+    from service.telegram import format_signal_message
+
+    two = format_signal_message(PAYLOAD.model_copy(update={"take_profits": [51000.0, 52000.0]}), 20.0)
+    assert "TP1 chạm: chốt 50%, dời SL về entry" in two
+    one = format_signal_message(PAYLOAD.model_copy(update={"take_profits": [52000.0]}), 20.0)
+    assert "chốt 50%" not in one

@@ -408,3 +408,109 @@ def test_shadow_tracker_never_notifies(store):
     from service.tracker import run_shadow_tracker
 
     assert "notify" not in inspect.signature(run_shadow_tracker).parameters
+
+
+# ---------------------------------------------------------------------------
+# TP1 management: with >= 2 TPs, TP1 closes 50% and moves the SL to entry
+# from the NEXT candle (inside the TP1 candle the order of prices is unknown,
+# and that candle usually crossed entry on its way to TP1).
+# LONG entry 100, SL 95 (1R = 5), TP1 105 (1R), TP2 110 (2R).
+# ---------------------------------------------------------------------------
+
+def _two_tp(store, **kw):
+    return _record(store, take_profits=[105.0, 110.0], rr=2.0, **kw)
+
+
+def test_tp1_then_final_tp_scores_half_of_each(store):
+    record = _two_tp(store)
+    candles = _candles([(1, 106.0, 99.0, 105.5), (2, 111.0, 104.0, 110.5)])
+    outcome = check_signal(record, candles, expire_after_bars=5)
+    assert outcome.status == "CLOSED_WIN" and outcome.closed_at == 2
+    assert outcome.outcome_rr == pytest.approx(0.5 * 1 + 0.5 * 2)
+    assert outcome.tp1_hit_at == 1
+
+
+def test_tp1_then_back_to_entry_is_a_breakeven_on_the_rest(store):
+    record = _two_tp(store)
+    candles = _candles([(1, 106.0, 99.0, 105.5), (2, 104.0, 99.5, 100.0), (3, 112.0, 101.0, 111.0)])
+    outcome = check_signal(record, candles, expire_after_bars=5)
+    assert outcome.status == "CLOSED_WIN" and outcome.closed_at == 2
+    assert outcome.outcome_rr == pytest.approx(0.5 * 1)
+
+
+def test_the_tp1_candle_itself_does_not_trigger_the_moved_stop(store):
+    # Bar 1 dipped to 99 (below entry) and reached TP1: SL moves only after it.
+    record = _two_tp(store)
+    candles = _candles([(1, 106.0, 99.0, 103.0)])
+    assert check_signal(record, candles, expire_after_bars=5) is None
+
+
+def test_sl_before_tp1_is_still_a_full_loss(store):
+    record = _two_tp(store)
+    candles = _candles([(1, 104.0, 94.0, 96.0)])
+    outcome = check_signal(record, candles, expire_after_bars=5)
+    assert outcome.status == "CLOSED_LOSS" and outcome.outcome_rr == -1.0 and outcome.tp1_hit_at is None
+
+
+def test_tp1_and_final_in_one_candle(store):
+    record = _two_tp(store)
+    outcome = check_signal(record, _candles([(1, 111.0, 100.5, 110.5)]), expire_after_bars=5)
+    assert outcome.status == "CLOSED_WIN" and outcome.outcome_rr == pytest.approx(1.5)
+    assert outcome.tp1_hit_at == 1
+
+
+def test_expiry_after_tp1_marks_only_the_remaining_half(store):
+    record = _two_tp(store)
+    rows = [(1, 106.0, 100.5, 105.5)] + [(i, 108.0, 102.0, 107.5) for i in range(2, 6)]
+    outcome = check_signal(record, _candles(rows), expire_after_bars=5)
+    assert outcome.status == "EXPIRED"
+    assert outcome.outcome_rr == pytest.approx(0.5 * 1 + 0.5 * (7.5 / 5))
+
+
+def test_short_tp1_management(store):
+    record = _record(store, direction=Direction.SHORT, entry=100.0, stop_loss=105.0,
+                     take_profits=[95.0, 85.0], rr=3.0)
+    candles = _candles([(1, 101.0, 94.0, 95.5), (2, 100.5, 96.0, 99.0)])
+    outcome = check_signal(record, candles, expire_after_bars=5)
+    assert outcome.status == "CLOSED_WIN" and outcome.outcome_rr == pytest.approx(0.5)
+
+
+def test_misordered_tp1_is_not_used_for_partials(store):
+    # A "TP1" beyond the final TP is not a partial target: plain final-TP scoring.
+    record = _record(store, take_profits=[112.0, 110.0], rr=2.0)
+    outcome = check_signal(record, _candles([(1, 110.5, 99.0, 110.0)]), expire_after_bars=5)
+    assert outcome.status == "CLOSED_WIN" and outcome.outcome_rr == pytest.approx(2.0)
+    assert outcome.tp1_hit_at is None
+
+
+def test_excursions_stop_at_the_breakeven_close(store):
+    from service.tracker import excursions
+
+    record = _two_tp(store)
+    candles = _candles([(1, 106.0, 99.0, 105.5), (2, 107.0, 99.0, 100.0), (3, 130.0, 90.0, 120.0)])
+    mfe, mae = excursions(record, candles)
+    # Bar 2 closes the rest at entry: its 107 high is not counted, bar 3 ignored.
+    assert mfe == pytest.approx(6 / 5) and mae == pytest.approx(1 / 5)
+
+
+def test_run_tracker_records_tp1_and_notifies_it_once(store):
+    from service.tracker import run_tracker
+    from shared.config import load_config
+    from toolkit.binance_client import _timeframe_to_ms
+
+    cfg = load_config("config/config.yaml")
+    tf = cfg.signals.tracker_timeframe
+    tf_ms = _timeframe_to_ms(tf)
+    rec = _two_tp(store, candle_ts=_recent_candle_ts(cfg))
+    floor_ms = (int(store.list_open()[0].created_at.timestamp() * 1000) // tf_ms) * tf_ms
+
+    class Exchange:
+        def fetch_ohlcv(self, symbol, timeframe, since=None, limit=None):
+            return [[floor_ms, 100.0, 106.0, 100.5, 105.5, 1.0]] if timeframe == tf else []
+
+    tp1_sent, closed_sent = [], []
+    for _ in range(2):  # second run sees the same TP1: no second notification
+        run_tracker(cfg, store, Exchange(), notify=closed_sent.append, notify_tp1=tp1_sent.append)
+    [row] = store.list_all()
+    assert row.status == "ACTIVE" and row.tp1_hit_at is not None
+    assert [r.id for r in tp1_sent] == [rec.id] and closed_sent == []

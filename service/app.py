@@ -19,7 +19,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
 from loguru import logger
 
-from service.sizing import r_multiple, suggested_notional_usdt, suggested_volume
+from service.sizing import position_r, suggested_notional_usdt, suggested_volume
 from service.stats import compute_shadow_stats, compute_stats
 from service.store import SignalStore
 from service.telegram import format_signal_message, send_error_alert, send_telegram
@@ -289,8 +289,11 @@ def list_signals(store: SignalStore = Depends(get_store)):
             "mfe_r": r.mfe_r,
             "mae_r": r.mae_r,
             "last_price": r.last_price,
-            "current_r": r_multiple(r.direction, r.entry, r.stop_loss, r.last_price),
+            "current_r": position_r(
+                r.direction, r.entry, r.stop_loss, r.take_profits, r.last_price, r.tp1_hit_at is not None,
+            ),
             "price_at": r.price_at.isoformat() if r.price_at else None,
+            "tp1_hit_at": r.tp1_hit_at.isoformat() if r.tp1_hit_at else None,
             "suggested_volume": suggested_volume(r.entry, r.stop_loss, cfg.risk.risk_per_trade_usd),
             "suggested_volume_usdt": suggested_notional_usdt(
                 r.entry, r.stop_loss, cfg.risk.risk_per_trade_usd
