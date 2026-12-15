@@ -47,9 +47,9 @@ Mỗi lượt chạy (`run()` trong `scripts/local_run.py`):
    phải có dòng `KẾT LUẬN: ...` (nhận cả dạng markdown); thiếu dòng đó và chưa emit/ghi shadow
    thì agent được nhắc tiếp tối đa `MAX_CONCLUSION_NUDGES` lần (chặn câu trả lời rỗng/cụt).
 
-**Báo đóng lệnh**: khi tracker đóng một signal thật (WIN/LOSS/EXPIRED), nó gửi Telegram **trả
-lời vào tin tín hiệu gốc** (`signals.telegram_message_id`, lưu lúc `POST /signals` gửi tin): R,
-giá chạm, MFE/MAE, thời gian giữ. Best-effort — gửi lỗi chỉ ghi log, không chặn việc đóng. Shadow
+**Báo đóng lệnh**: khi tracker đóng một signal thật (WIN/LOSS/HÒA/EXPIRED), nó gửi Telegram **trả
+lời vào tin tín hiệu gốc** (`signals.telegram_message_id`, lưu lúc `POST /signals` gửi tin): tiền
+lời/lỗ (R × `risk.risk_per_trade_usd`, chưa trừ phí/funding), R, giá chạm, MFE/MAE, thời gian giữ. Best-effort — gửi lỗi chỉ ghi log, không chặn việc đóng. Shadow
 không bao giờ báo. Chỉ chứa số do service tính, không có text của agent.
 
 **Quản lý lệnh ở TP1** (signal có ≥ 2 TP, TP1 nằm giữa entry và TP cuối —
@@ -57,8 +57,13 @@ không bao giờ báo. Chỉ chứa số do service tính, không có text của
 nến tracker kế tiếp** (trong nến chạm TP1 không biết thứ tự giá). Chấm: SL trước TP1 = −1R; TP1 rồi
 về entry = 0.5×RR1 (WIN); TP1 rồi TP cuối = 0.5×RR1 + 0.5×RR cuối; hết hạn sau TP1 = 0.5×RR1 +
 0.5×giá cuối. `tp1_hit_at` lưu lần đầu chạm; tracker gửi Telegram "🎯 TP1" (trả lời tin gốc) đúng 1
-lần nếu lệnh còn mở. Shadow chấm cùng luật, không báo. Signal 1 TP chạy nguyên tới TP. `current_r`
-tính cả nửa đã chốt (`position_r`). Tracker quét lại từ đầu mỗi lần (không có state), nên luật áp
+lần nếu lệnh còn mở. Shadow chấm cùng luật, không báo. `current_r`
+tính cả nửa đã chốt (`position_r`).
+**Mốc 2R / 3R** (`breakeven_trigger`, `BREAKEVEN_AT_R`, `SINGLE_TP_PARTIAL_R`): mục tiêu đầu tiên (TP1, hoặc
+TP duy nhất) > 2R → chạm 2R dời
+SL về entry (`be_hit_at`, tin "🛡 Đạt 2R"); 1 TP > 3R → chạm 3R chốt 50% (dùng chung `tp1_hit_at`, tin
+"🎯 3R"); cũng hiệu lực từ nến kế tiếp. Về entry khi chưa chốt gì = `CLOSED_BE`, 0R: không tính vào
+winrate/expectancy, có trong `overall_avg_rr`. Lý do: [`docs/research/trade-management.md`](./docs/research/trade-management.md). Tracker quét lại từ đầu mỗi lần (không có state), nên luật áp
 cho mọi lệnh đang mở tính từ lúc tạo.
 
 **MFE/MAE**: `service/tracker.py` ghi `mfe_r`/`mae_r` (giá đi thuận/nghịch xa nhất, tính bằng R)
@@ -173,7 +178,7 @@ và `scripts/local_run.py`.
 | Công thức SL/RR tính sẵn | `setup_geometry` — `leg_lookback_bars`, `sl_buffer_atr`, `htf_level_swing_lookback`. Chọn bằng replay cơ học: [`docs/research/sl-geometry.md`](./docs/research/sl-geometry.md) (script `scripts/research/sl_geometry.py`) |
 | Cặp khung giờ | `timeframes.active` → preset (`swing` H4–H1, `intraday` H1–M15, `scalp` M15–M5, `position` D1–H4). Cron agent trên VPS **không** tự đổi theo — sửa tay `/etc/cron.d/crypto-futures-signal`, và cân nhắc `signals.expire_after_bars` (tính theo số nến LTF). |
 | Phương pháp trade | `method.active` → trỏ tới `.claude/skills/<tên>/SKILL.md` |
-| Tỷ lệ RR và guardrail | `risk` — `min_rr` (TP1 hoặc TP duy nhất), `min_rr_tp2` (từ TP2), `max_rr`; toolkit chọn sẵn TP theo luật này (`setup_geometry.tp_plan`), `validate.py` kiểm lại; `max_price_drift_atr` (ngưỡng lệch chính, theo ATR LTF do service tự tính), `max_price_drift_pct` (trần cứng %) |
+| Tỷ lệ RR và guardrail | `risk` — `min_rr` (TP1 hoặc TP duy nhất), `min_rr_tp2` (từ TP2), `max_rr`; toolkit chọn sẵn TP theo luật này (`setup_geometry.tp_plan`; đỉnh/đáy nơi nhịp hồi bắt đầu thành TP1 nếu ≥ `min_rr`, gần hơn TP1 cũ và còn TP2 phía sau), `validate.py` kiểm lại; `max_price_drift_atr` (ngưỡng lệch chính, theo ATR LTF do service tự tính), `max_price_drift_pct` (trần cứng %) |
 | Độ chặt của bộ lọc / chi phí | `screener`, `method.max_candidates_per_run` |
 | Song song / timeout của agent | `agent.max_parallel`, `agent.request_timeout_seconds`, `agent.max_retries` |
 | Model/provider của agent | `agent.model` — chuỗi OpenRouter tự do (`vendor/model[:free]`, xem openrouter.ai/models); đổi provider (kể cả sang/từ Claude) chỉ cần đổi dòng này, không đổi code. `agent.fallback_models`: OpenRouter tự chuyển sang khi model chính lỗi/429/timeout. Model **thực sự trả lời** (lấy từ response, không phải do LLM khai) được lưu ở cột `model` của `signals`/`shadow_signals`/`agent_runs`; `GET /stats` có `by_model` |
@@ -262,7 +267,7 @@ credential này.
 Tab trên Sheet: `Signals` + `Summary` (signal thật), `Shadow` + `Shadow Summary` (shadow setup —
 `Shadow Summary` có 1 dòng cho tổng, mỗi `skip_reason`, mỗi mã lỗi guardrail: winrate/expectancy
 để quyết định quy tắc nào trong SKILL.md quá chặt). Lệnh mở đã chạm TP1 hiện status
-`ACTIVE · TP1` (màu riêng) — chỉ hiển thị, DB vẫn `ACTIVE`. Tab chưa có thì tự tạo; sync shadow nằm trong
+`ACTIVE · TP1` / `ACTIVE · 3R`, đã qua 2R mà chưa chốt hiện `ACTIVE · SL entry` (màu riêng) — chỉ hiển thị, DB vẫn `ACTIVE`. Tab chưa có thì tự tạo; sync shadow nằm trong
 `try` riêng, lỗi không ảnh hưởng tab signal thật.
 
 ## Về backtest

@@ -21,7 +21,7 @@ from loguru import logger
 from service.store import SignalRecord, SignalStore
 from shared.config import AppConfig
 from shared.schemas import Direction
-from service.sizing import PARTIAL_FRACTION, partial_tp, r_multiple
+from service.sizing import PARTIAL_FRACTION, breakeven_trigger, partial_tp, r_multiple
 
 
 def _utcnow() -> datetime:
@@ -30,11 +30,11 @@ def _utcnow() -> datetime:
 
 @dataclass(frozen=True)
 class Outcome:
-    status: str  # "CLOSED_WIN" | "CLOSED_LOSS" | "EXPIRED"
+    status: str  # "CLOSED_WIN" | "CLOSED_LOSS" | "CLOSED_BE" | "EXPIRED"
     outcome_rr: float
     closed_at: datetime
-    # When TP1 was touched (50% taken, SL moved to entry); None if never, or
-    # if the signal has no partial TP.
+    # When the partial level (TP1, or 3R for a far single TP) was touched;
+    # None if never, or if the signal has none.
     tp1_hit_at: object = None
 
 
@@ -42,44 +42,68 @@ class Outcome:
 class _Walk:
     """One pass over the hit candles: how the trade ended on them (if it did),
     when TP1 was hit, and the excursions up to that point."""
-    event: str | None  # "SL" (full loss) | "BE" (rest stopped at entry) | "TP" | None
+    event: str | None  # "SL" (full loss) | "BE" (stopped at entry) | "TP" | None
     at: object
     tp1_at: object
+    be_at: object  # when 2R moved the stop to entry
     mfe: float
     mae: float
 
 
+def _seen_on(candle_ts, hit_at) -> bool:
+    """Whether a stage an earlier run stored (be_hit_at / tp1_hit_at) was
+    reached on this candle. SQLite returns the stored UTC time without tz."""
+    if hit_at is None:
+        return False
+    seen = pd.Timestamp(hit_at)
+    return (seen.tz_localize("UTC") if seen.tzinfo is None else seen) == candle_ts
+
+
 def _walk(record, scan: pd.DataFrame) -> _Walk:
     """Candle-by-candle trade path. SL is checked before any TP on the same
-    candle (conservative: order inside a candle is unknown). With a partial
-    TP1 (service/sizing.py::partial_tp), touching it moves the stop to entry
+    candle (conservative: order inside a candle is unknown). Touching the
+    partial level or, when the first target is further, the 2R level
+    (service/sizing.py::partial_tp / breakeven_trigger) moves the stop to entry
     from the NEXT candle — the TP1 candle usually crossed entry on its way,
     so applying the new stop inside it would turn nearly every TP1 into a
     breakeven. Excursions are counted up to the closing candle; on a stop
-    candle the favorable side is not counted."""
+    candle the favorable side is not counted.
+
+    Exception: a stage an earlier run already saw on the then-forming candle,
+    with the stop still untouched, came first for certain — a later touch of
+    the stop on that candle closes at entry, not as a full loss."""
     long = Direction(record.direction) == Direction.LONG
     risk = abs(record.entry - record.stop_loss)
     final_tp = record.take_profits[-1]
-    tp1 = partial_tp(record.direction, record.entry, record.take_profits)
+    tp1 = partial_tp(record.direction, record.entry, record.stop_loss, record.take_profits)
+    be_level = breakeven_trigger(record.direction, record.entry, record.stop_loss, record.take_profits)
     stop = record.stop_loss
-    tp1_at = None
+    tp1_at = be_at = None
     mfe = mae = 0.0
     for candle in scan.itertuples():
         fav = (candle.high - record.entry if long else record.entry - candle.low) / risk
         adv = (record.entry - candle.low if long else candle.high - record.entry) / risk
         mae = max(mae, adv)
         if (candle.low <= stop) if long else (candle.high >= stop):
-            return _Walk("BE" if tp1_at is not None else "SL", candle.timestamp, tp1_at, mfe, mae)
+            if tp1_at is None and tp1 is not None and _seen_on(candle.timestamp, getattr(record, "tp1_hit_at", None)):
+                tp1_at, mfe = candle.timestamp, max(mfe, fav)
+            if be_at is None and be_level is not None and _seen_on(candle.timestamp, getattr(record, "be_hit_at", None)):
+                be_at, mfe = candle.timestamp, max(mfe, fav)
+            moved = tp1_at is not None or be_at is not None
+            return _Walk("BE" if moved else "SL", candle.timestamp, tp1_at, be_at, mfe, mae)
         mfe = max(mfe, fav)
         reached = (lambda level: candle.high >= level) if long else (lambda level: candle.low <= level)
+        if be_level is not None and be_at is None and reached(be_level):
+            be_at = candle.timestamp
+            stop = record.entry  # effective from the next candle
         if reached(final_tp):
             if tp1 is not None and tp1_at is None:
                 tp1_at = candle.timestamp
-            return _Walk("TP", candle.timestamp, tp1_at, mfe, mae)
+            return _Walk("TP", candle.timestamp, tp1_at, be_at, mfe, mae)
         if tp1 is not None and tp1_at is None and reached(tp1):
             tp1_at = candle.timestamp
             stop = record.entry  # effective from the next candle
-    return _Walk(None, None, tp1_at, mfe, mae)
+    return _Walk(None, None, tp1_at, be_at, mfe, mae)
 
 
 def _score(record, walk: _Walk, candles: pd.DataFrame, expire_after_bars: int) -> Outcome | None:
@@ -89,12 +113,14 @@ def _score(record, walk: _Walk, candles: pd.DataFrame, expire_after_bars: int) -
     # — the one place the system reports its own edge back to itself must not
     # inherit the agent's arithmetic error.
     rr_final = abs(record.take_profits[-1] - record.entry) / risk
-    tp1 = partial_tp(record.direction, record.entry, record.take_profits)
+    tp1 = partial_tp(record.direction, record.entry, record.stop_loss, record.take_profits)
     rr1 = abs(tp1 - record.entry) / risk if tp1 is not None else 0.0
     half1 = PARTIAL_FRACTION * rr1 if walk.tp1_at is not None else None
 
     if walk.event == "SL":
         return Outcome("CLOSED_LOSS", -1.0, walk.at)
+    if walk.event == "BE" and half1 is None:
+        return Outcome("CLOSED_BE", 0.0, walk.at)
     if walk.event == "BE":
         return Outcome("CLOSED_WIN", half1, walk.at, walk.tp1_at)
     if walk.event == "TP":
@@ -164,6 +190,7 @@ class Evaluation:
     mae: float
     last_price: float | None
     tp1_hit_at: object
+    be_hit_at: object
 
 
 def _evaluate(record, cfg: AppConfig, exchange) -> Evaluation:
@@ -213,7 +240,8 @@ def _evaluate(record, cfg: AppConfig, exchange) -> Evaluation:
     )
     last_price = float(hit_candles.iloc[-1].close) if len(hit_candles) else None
     tp1_at = walk.tp1_at.to_pydatetime() if walk.tp1_at is not None else None
-    return Evaluation(outcome, walk.mfe, walk.mae, last_price, tp1_at)
+    be_at = walk.be_at.to_pydatetime() if walk.be_at is not None else None
+    return Evaluation(outcome, walk.mfe, walk.mae, last_price, tp1_at, be_at)
 
 
 def _safe(fn, record, what: str) -> None:
@@ -225,13 +253,14 @@ def _safe(fn, record, what: str) -> None:
         logger.exception("{} notification failed for signal id={}", what, record.id)
 
 
-def run_tracker(cfg: AppConfig, store: SignalStore, exchange, notify=None, notify_tp1=None) -> list[int]:
+def run_tracker(cfg: AppConfig, store: SignalStore, exchange, notify=None, notify_tp1=None, notify_be=None) -> list[int]:
     """Check every open signal, close the ones that resolved. Returns closed IDs.
 
     `notify(closed_record)` is called for each signal closed this run and
-    `notify_tp1(record)` once when TP1 is first seen hit on a signal that is
-    still open (the CLI passes Telegram senders; a close that happens in the
-    same run as TP1 gets only the close message, which mentions TP1).
+    `notify_tp1(record)` / `notify_be(record)` once when the partial level / 2R
+    is first seen hit on a signal that is still open (the CLI passes Telegram
+    senders). Several in one run: only the latest stage is sent
+    (close > partial > 2R).
     Best-effort: a failure is logged and never keeps the signal ACTIVE."""
     closed_ids: list[int] = []
 
@@ -239,9 +268,10 @@ def run_tracker(cfg: AppConfig, store: SignalStore, exchange, notify=None, notif
         try:
             ev = _evaluate(record, cfg, exchange)
             first_tp1 = ev.tp1_hit_at is not None and record.tp1_hit_at is None
+            first_be = ev.be_hit_at is not None and record.be_hit_at is None
             updated = store.set_excursions(
                 record.id, ev.mfe, ev.mae, last_price=ev.last_price, price_at=_utcnow(),
-                tp1_hit_at=ev.tp1_hit_at,
+                tp1_hit_at=ev.tp1_hit_at, be_hit_at=ev.be_hit_at,
             )
             if ev.outcome is not None:
                 outcome = ev.outcome
@@ -250,6 +280,8 @@ def run_tracker(cfg: AppConfig, store: SignalStore, exchange, notify=None, notif
                 _safe(notify, closed, "Close")
             elif first_tp1:
                 _safe(notify_tp1, updated, "TP1")
+            elif first_be:
+                _safe(notify_be, updated, "2R")
         except Exception:
             # One bad symbol (delisted, renamed, exchange hiccup) must not
             # wedge every other open signal — leave it ACTIVE and keep going.
@@ -270,7 +302,7 @@ def run_shadow_tracker(cfg: AppConfig, store: SignalStore, exchange) -> list[int
             ev = _evaluate(record, cfg, exchange)
             store.set_excursions(
                 record.id, ev.mfe, ev.mae, shadow=True, last_price=ev.last_price,
-                price_at=_utcnow(), tp1_hit_at=ev.tp1_hit_at,
+                price_at=_utcnow(), tp1_hit_at=ev.tp1_hit_at, be_hit_at=ev.be_hit_at,
             )
             outcome = ev.outcome
             if outcome is not None:
@@ -300,15 +332,23 @@ if __name__ == "__main__":
             if not token or not chat:
                 logger.warning("TELEGRAM_* missing — {} of signal id={} not notified", what, record.id)
                 return
-            if send_telegram(formatter(record), token, chat, reply_to=record.telegram_message_id) is None:
+            if record.telegram_message_id is None:
+                logger.warning("signal id={} has no stored message id — {} sent without reply", record.id, what)
+            if send_telegram(
+                formatter(record), token, chat,
+                reply_to=record.telegram_message_id,
+            ) is None:
                 logger.error("{} notification for signal id={} was not delivered", what, record.id)
         return send
 
-    from service.telegram import format_close_message, format_tp1_message
+    from service.telegram import format_be_message, format_close_message, format_tp1_message
 
+    risk_usd = app_cfg.risk.risk_per_trade_usd
     closed = run_tracker(
         app_cfg, store, exchange,
-        notify=_sender(format_close_message, "close"), notify_tp1=_sender(format_tp1_message, "TP1"),
+        notify=_sender(lambda r: format_close_message(r, risk_usd), "close"),
+        notify_tp1=_sender(lambda r: format_tp1_message(r, risk_usd), "TP1"),
+        notify_be=_sender(format_be_message, "2R"),
     )
     print(f"closed {len(closed)} signal(s): {closed}")
     closed_shadows = run_shadow_tracker(app_cfg, store, exchange)

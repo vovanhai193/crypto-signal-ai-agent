@@ -296,6 +296,7 @@ def list_signals(store: SignalStore = Depends(get_store)):
             ),
             "price_at": r.price_at.isoformat() if r.price_at else None,
             "tp1_hit_at": r.tp1_hit_at.isoformat() if r.tp1_hit_at else None,
+            "be_hit_at": r.be_hit_at.isoformat() if r.be_hit_at else None,
             "suggested_volume": suggested_volume(r.entry, r.stop_loss, cfg.risk.risk_per_trade_usd),
             "suggested_volume_usdt": suggested_notional_usdt(
                 r.entry, r.stop_loss, cfg.risk.risk_per_trade_usd

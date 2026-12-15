@@ -106,3 +106,14 @@ def test_recent_outcomes_respects_recent_limit():
 def test_recent_outcomes_empty_when_nothing_resolved():
     stats = compute_stats([_FakeRecord(status="ACTIVE", outcome_rr=None, closed_at=None)])
     assert stats["recent_outcomes"] == []
+
+
+def test_breakeven_is_neither_win_nor_loss_but_counts_in_the_overall_average():
+    stats = compute_stats([
+        _FakeRecord(status="CLOSED_WIN", outcome_rr=2.0),
+        _FakeRecord(status="CLOSED_LOSS", outcome_rr=-1.0),
+        _FakeRecord(status="CLOSED_BE", outcome_rr=0.0),
+    ])
+    assert stats["breakeven"] == 1 and stats["closed"] == 2 and stats["win_rate"] == 0.5
+    assert stats["overall_avg_rr"] == 1 / 3
+    assert stats["by_model"]["unknown"]["breakeven"] == 1

@@ -264,4 +264,37 @@ def test_take_profit_plan(rrs, expected):
     if expected is None:
         assert plan is None
     else:
-        assert plan == {"take_profits": [100.0 + rrs.index(r) for r in expected], "rr": expected[-1]}
+        assert plan == {"take_profits": [100.0 + rrs.index(r) for r in expected], "rr": expected[-1],
+                        "tp1_is_trend_extreme": False}
+
+
+@pytest.mark.parametrize("rrs, extreme_rr, expected", [
+    ([6.38], 1.93, [1.93, 6.38]),        # SOL #15: recent low 54.39 before 51.74
+    ([3.0, 5.0], 1.5, [1.5, 3.0]),       # the old TP1 becomes TP2
+    ([1.4, 4.0], 1.2, [1.2, 4.0]),       # old TP1 too close to be a TP2
+    ([1.5], 1.2, [1.5]),                 # no TP2 worth 2R left: unchanged
+    ([6.38], 0.9, [6.38]),               # extreme below min_rr
+    ([1.5, 4.0], 2.5, [1.5, 4.0]),       # extreme beyond TP1: unchanged
+    ([0.5], 1.5, None),                  # never admits a setup that had no plan
+    ([12.0], 1.5, None),
+])
+def test_trend_extreme_becomes_tp1_only_in_front_of_a_valid_plan(rrs, extreme_rr, expected):
+    from toolkit.market import take_profit_plan
+
+    targets = [{"level": 100.0 + rr, "rr": rr} for rr in rrs]
+    plan = take_profit_plan(targets, min_rr=1.0, min_rr_tp2=2.0, max_rr=10.0,
+                            trend_extreme={"level": 100.0 + extreme_rr, "rr": extreme_rr})
+    if expected is None:
+        assert plan is None
+        return
+    assert plan["take_profits"] == [100.0 + rr for rr in expected] and plan["rr"] == expected[-1]
+    assert plan["tp1_is_trend_extreme"] is (expected[0] == extreme_rr)
+
+
+def test_setup_geometry_prices_the_trend_extreme():
+    from toolkit.market import setup_geometry
+
+    leg = {"trend_extreme": 54.39, "pullback_extreme": 55.81}
+    geometry = setup_geometry("SHORT", 55.54, 0.65, leg, [51.74], 0.5)
+    assert geometry["trend_extreme_target"] == {"level": 54.39, "rr": pytest.approx(1.933, abs=1e-3)}
+    assert setup_geometry("SHORT", 55.54, 0.65, None, [51.74], 0.5)["trend_extreme_target"] is None

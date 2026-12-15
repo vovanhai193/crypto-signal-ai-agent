@@ -467,3 +467,14 @@ def test_open_trades_past_tp1_show_their_own_status_and_color():
     sync_shadow_to_sheet("s", [shadow], client=client)
     rows = client.opened.worksheets["Shadow"].updated_rows
     assert rows[1][rows[0].index("status")] == "ACTIVE · TP1"
+
+
+def test_open_single_tp_trades_show_their_stage():
+    from service.sheets_sync import _STATUS_COLORS, _display_status
+
+    rec = _FakeRecord()  # LONG entry 100 / SL 95
+    rec.status, rec.take_profits, rec.be_hit_at = "ACTIVE", [124.0], 1
+    assert _display_status(rec) == "ACTIVE · SL entry"
+    rec.tp1_hit_at = 1
+    assert _display_status(rec) == "ACTIVE · 3R"
+    assert {"ACTIVE · SL entry", "ACTIVE · 3R", "CLOSED_BE"} <= set(_STATUS_COLORS)

@@ -182,11 +182,13 @@ def setup_geometry(
         if (long and candidate < entry) or (not long and candidate > entry):
             stop_loss = candidate
     risk = abs(entry - stop_loss) if stop_loss is not None else None
-    targets = [
-        {"level": level, "rr": abs(level - entry) / risk if risk else None}
-        for level in htf_levels
-        if (level > entry if long else level < entry)
-    ]
+
+    def priced(level: float) -> dict | None:
+        if not (level > entry if long else level < entry):
+            return None
+        return {"level": level, "rr": abs(level - entry) / risk if risk else None}
+
+    targets = [t for t in map(priced, htf_levels) if t is not None]
     return {
         "direction": direction,
         "entry_reference": entry,
@@ -195,22 +197,41 @@ def setup_geometry(
         "stop_loss": stop_loss,
         "sl_distance_atr": risk / atr if risk and atr else None,
         "targets": targets,
+        # Where the pullback started. An HTF swing needs bars on both sides to
+        # count, so the latest extreme of a trend is never among `targets`.
+        "trend_extreme_target": priced(leg["trend_extreme"]) if leg is not None else None,
     }
 
 
-def take_profit_plan(targets: list[dict], min_rr: float, min_rr_tp2: float, max_rr: float) -> dict | None:
+def take_profit_plan(
+    targets: list[dict], min_rr: float, min_rr_tp2: float, max_rr: float, trend_extreme: dict | None = None,
+) -> dict | None:
     """Take-profits by the configured formula. TP1 = nearest level worth at
     least `min_rr`; TP2 = the nearest level beyond it worth at least
     `min_rr_tp2`, left out when there is none within `max_rr`. None when no
     level can be TP1 (all below `min_rr`, or the first one above `max_rr`).
-    `rr` is the final TP's. service/validate.py enforces the same minimums."""
+    `rr` is the final TP's. service/validate.py enforces the same minimums.
+
+    `trend_extreme` (same {level, rr} shape) takes over as TP1 when it is worth
+    `min_rr`, nearer than that TP1, and a level beyond it can be TP2. It never
+    creates a plan where the levels alone give none: replayed, those extra
+    setups lose (docs/research/trade-management.md)."""
     priced = [t for t in targets if t["rr"] is not None]
     first = next((i for i, t in enumerate(priced) if t["rr"] >= min_rr), None)
     if first is None or priced[first]["rr"] > max_rr:
         return None
     second = next((t for t in priced[first + 1:] if min_rr_tp2 <= t["rr"] <= max_rr), None)
     chosen = [priced[first]] + ([second] if second else [])
-    return {"take_profits": [t["level"] for t in chosen], "rr": chosen[-1]["rr"]}
+    from_extreme = False
+    if trend_extreme and trend_extreme["rr"] is not None and min_rr <= trend_extreme["rr"] < priced[first]["rr"]:
+        behind = next((t for t in priced[first:] if min_rr_tp2 <= t["rr"] <= max_rr), None)
+        if behind is not None:
+            chosen, from_extreme = [trend_extreme, behind], True
+    return {
+        "take_profits": [t["level"] for t in chosen],
+        "rr": chosen[-1]["rr"],
+        "tp1_is_trend_extreme": from_extreme,
+    }
 
 
 def _snapshot_geometry(htf: dict, ltf: dict, ltf_df, cfg: AppConfig) -> dict | None:
@@ -228,6 +249,7 @@ def _snapshot_geometry(htf: dict, ltf: dict, ltf_df, cfg: AppConfig) -> dict | N
     geometry = setup_geometry(direction, ltf["last_close"], ltf["atr"], leg, levels, params.sl_buffer_atr)
     geometry["tp_plan"] = take_profit_plan(
         geometry["targets"], cfg.risk.min_rr, cfg.risk.min_rr_tp2, cfg.risk.max_rr,
+        trend_extreme=geometry["trend_extreme_target"],
     )
     close = ltf_df["close"]
     geometry.update(pullback_zone_touch(

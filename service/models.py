@@ -55,9 +55,12 @@ class SignalRecord(Base):
     # candle) and when — display only (Sheet / GET /signals current_r).
     last_price: Mapped[float | None] = mapped_column(Float, nullable=True, default=None)
     price_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
-    # First time TP1 was touched (50% closed, stop moved to entry) — set once
-    # by the tracker; also what makes the TP1 Telegram note go out only once.
+    # First time the partial level was touched (TP1, or 3R for a single TP
+    # beyond it — service/sizing.py::partial_tp): 50% closed. Set once by the
+    # tracker; also what makes its Telegram note go out only once.
     tp1_hit_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
+    # Same, for reaching 2R before the first target (stop moved to entry).
+    be_hit_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
     # Whether send_telegram_message actually succeeded — previously computed
     # in service/app.py and returned to the caller as `notified`, but never
     # persisted, so a failed notification left no trace to audit later.
@@ -136,6 +139,9 @@ class ShadowSignalRecord(Base):
     # candle) and when — display only (Sheet / GET /signals current_r).
     last_price: Mapped[float | None] = mapped_column(Float, nullable=True, default=None)
     price_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
-    # First time TP1 was touched (50% closed, stop moved to entry) — set once
-    # by the tracker; also what makes the TP1 Telegram note go out only once.
+    # First time the partial level was touched (TP1, or 3R for a single TP
+    # beyond it — service/sizing.py::partial_tp): 50% closed. Set once by the
+    # tracker; also what makes its Telegram note go out only once.
     tp1_hit_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
+    # Same, for reaching 2R before the first target (stop moved to entry).
+    be_hit_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)

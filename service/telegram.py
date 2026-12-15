@@ -8,7 +8,16 @@ import time
 import httpx
 from loguru import logger
 
-from service.sizing import PARTIAL_FRACTION, partial_tp, r_multiple, suggested_notional_usdt, suggested_volume
+from service.sizing import (
+    BREAKEVEN_AT_R,
+    PARTIAL_FRACTION,
+    SINGLE_TP_PARTIAL_R,
+    breakeven_trigger,
+    partial_tp,
+    r_multiple,
+    suggested_notional_usdt,
+    suggested_volume,
+)
 from shared.schemas import SignalPayload
 
 
@@ -22,7 +31,7 @@ def _code(value: object) -> str:
 
 def format_signal_message(payload: SignalPayload, risk_per_trade_usd: float) -> str:
     take_profit_lines = "\n".join(
-        f"  TP{i + 1}: {_code(tp)}" for i, tp in enumerate(payload.take_profits)
+        f"  TP{i + 1}: {_code(tp)} ({_rr_at(payload, tp):.2f}R)" for i, tp in enumerate(payload.take_profits)
     )
     # Reasons (and, in principle, method/symbol) are free text the agent
     # writes from SKILL.md — must be HTML-escaped now that parse_mode=HTML
@@ -33,12 +42,11 @@ def format_signal_message(payload: SignalPayload, risk_per_trade_usd: float) -> 
     return (
         f"{html.escape(payload.symbol)} {payload.direction.value}\n"
         f"Entry: {_code(payload.entry)}\n"
-        f"SL: {_code(payload.stop_loss)}\n"
+        f"SL: {_code(_round_price(payload.stop_loss))}\n"
         f"{take_profit_lines}\n"
-        f"RR: {payload.rr}\n"
         f"Volume gợi ý: {_code(f'{volume:.6g}')} (~{_code(f'${notional_usdt:.6g}')} USDT) "
         f"(rủi ro ${risk_per_trade_usd:g}/lệnh)\n"
-        f"{_TP1_RULE_LINE if partial_tp(payload.direction.value, payload.entry, payload.take_profits) else ''}"
+        f"{_management_lines(payload)}"
         f"Method: {html.escape(payload.method)}\n"
         f"Reasons:\n{reasons_lines}"
     )
@@ -96,9 +104,14 @@ def send_telegram(
         else:
             if response.status_code == 200:
                 try:
-                    return int(response.json()["result"]["message_id"])
+                    result = response.json()["result"]
+                    message_id = int(result["message_id"])
                 except Exception:  # noqa: BLE001 — sent fine, id just unreadable
                     return 0
+                if reply_to is not None and "reply_to_message" not in result:
+                    logger.warning("Telegram delivered message {} but the reply to {} was not attached "
+                                   "(original not found?)", message_id, reply_to)
+                return message_id
             retryable = response.status_code >= 500 or response.status_code == 429
             logger.warning(
                 "Telegram send failed (attempt {}): status={} body={}",
@@ -127,56 +140,124 @@ def send_telegram_message(
     return send_telegram(text, bot_token, chat_id, client=client) is not None
 
 
-_CLOSE_HEAD = {"CLOSED_WIN": "✅ WIN", "CLOSED_LOSS": "❌ LOSS", "EXPIRED": "⏱ HẾT HẠN"}
+_CLOSE_HEAD = {
+    "CLOSED_WIN": ("🟢💰", "WIN"), "CLOSED_LOSS": ("🔴💸", "LOSS"),
+    "CLOSED_BE": ("⚪", "HÒA"), "EXPIRED": ("⌛", "HẾT HẠN"),
+}
 
 
 def _signed_r(value: float) -> str:
     return f"{'+' if value >= 0 else '−'}{abs(value):.2f}R"
 
 
-_TP1_RULE_LINE = "TP1 chạm: chốt 50%, dời SL về entry\n"
+def _signed_usd(r: float, risk_per_trade_usd: float) -> str:
+    """Profit/loss in USD at the configured risk (1R = risk_per_trade_usd),
+    before fees and funding, like every R the service reports."""
+    usd = round(r * risk_per_trade_usd, 2)
+    if r == 0:
+        return "$0.00"
+    return f"{'+' if usd >= 0 else '−'}${abs(usd):,.2f}"
+
+
+def _round_price(value: float) -> float:
+    """7 significant digits (as on the Sheet): drops the float tail of a
+    computed stop. Display only — scoring uses the stored value."""
+    return float(f"{value:.7g}")
+
+
+def _price(value: float) -> str:
+    """A computed price level (2R/3R), without float noise."""
+    return _code(f"{value:.7g}")
+
+
+def _levels(signal) -> tuple[str, float, float, list[float]]:
+    return str(getattr(signal.direction, "value", signal.direction)), signal.entry, signal.stop_loss, signal.take_profits
+
+
+def _partial_label(take_profits: list[float]) -> str:
+    return "TP1" if len(take_profits) > 1 else f"{SINGLE_TP_PARTIAL_R:g}R"
+
+
+def _management_lines(payload: SignalPayload) -> str:
+    """What to do on the way to the TP (service/sizing.py), for the signal message."""
+    partial, trigger = partial_tp(*_levels(payload)), breakeven_trigger(*_levels(payload))
+    two_tps = len(payload.take_profits) > 1
+    if two_tps and trigger is None:
+        return f"TP1 chạm: chốt {PARTIAL_FRACTION:.0%}, dời SL về entry\n" if partial is not None else ""
+    lines = ""
+    if trigger is not None:
+        lines += f"Chạm {BREAKEVEN_AT_R:g}R {_price(trigger)}: dời SL về entry\n"
+    if partial is not None:
+        level = "TP1" if two_tps else f"{SINGLE_TP_PARTIAL_R:g}R {_price(partial)}"
+        lines += f"Chạm {level}: chốt {PARTIAL_FRACTION:.0%}\n"
+    return lines
 
 
 def _rr_at(record, level: float) -> float:
-    return r_multiple(record.direction, record.entry, record.stop_loss, level)
+    direction, entry, stop_loss, _ = _levels(record)
+    return r_multiple(direction, entry, stop_loss, level)
 
 
-def format_tp1_message(record) -> str:
-    """TP1 touched on an open live signal: half taken, stop moved to entry.
-    Sent once by the tracker as a reply to the original signal message."""
-    tp1 = record.take_profits[0]
+def format_be_message(record) -> str:
+    """A live signal reached 2R before its first target: stop moved to entry. Sent once by
+    the tracker as a reply to the original signal message."""
+    partial = partial_tp(*_levels(record))
+    lines = [
+        f"🛡 <b>Đạt {BREAKEVEN_AT_R:g}R</b> · {html.escape(record.symbol)} {record.direction} (#{record.id})",
+        f"Chạm {_price(breakeven_trigger(*_levels(record)))}: dời SL về entry {_price(record.entry)}",
+    ]
+    if partial is not None:
+        lines.append(f"Chạm {_partial_label(record.take_profits)} {_price(partial)}: chốt {PARTIAL_FRACTION:.0%}")
+    lines.append(f"TP cuối {_code(record.take_profits[-1])}")
+    return "\n".join(lines)
+
+
+def format_tp1_message(record, risk_per_trade_usd: float) -> str:
+    """Partial level (TP1, or 3R with a single TP) touched on an open live
+    signal: half taken, stop at entry. Sent once by the tracker as a reply to
+    the original signal message."""
+    tp1, label = partial_tp(*_levels(record)), _partial_label(record.take_profits)
     banked = PARTIAL_FRACTION * _rr_at(record, tp1)
+    # With a 2R stage the stop should already be at entry, but its message is
+    # skipped when both levels are crossed between two tracker runs.
+    move_stop = (f"SL dời về entry {_code(record.entry)}" if breakeven_trigger(*_levels(record)) is None
+                 else f"Dời SL về entry {_code(record.entry)} nếu chưa dời")
     return "\n".join([
-        f"🎯 TP1 · {html.escape(record.symbol)} {record.direction} (#{record.id})",
-        f"Chạm TP1 {_code(tp1)}: chốt {PARTIAL_FRACTION:.0%} ({_signed_r(banked)})",
-        f"SL dời về entry {_code(record.entry)} — {1 - PARTIAL_FRACTION:.0%} còn lại chạy tới TP "
+        f"🎯 {label} · {html.escape(record.symbol)} {record.direction} (#{record.id})",
+        f"Chạm {label} {_price(tp1)} · chốt {PARTIAL_FRACTION:.0%}: "
+        f"<b>{_signed_usd(banked, risk_per_trade_usd)}</b> ({_signed_r(banked)})",
+        f"{move_stop} — {1 - PARTIAL_FRACTION:.0%} còn lại chạy tới TP "
         f"{_code(record.take_profits[-1])}",
     ])
 
 
-def format_close_message(record) -> str:
+def format_close_message(record, risk_per_trade_usd: float) -> str:
     """Outcome of a closed live signal, sent by the tracker as a reply to the
     original signal message. Only service-computed numbers and the symbol
     (escaped) go in — no agent free text."""
-    head = f"{_CLOSE_HEAD.get(record.status, record.status)} · {html.escape(record.symbol)} {record.direction} (#{record.id})"
-    tp1 = record.take_profits[0]
-    after_tp1 = getattr(record, "tp1_hit_at", None) is not None
+    icon, outcome = _CLOSE_HEAD[record.status]
+    head = (f"{icon} <b>{outcome} {_signed_usd(record.outcome_rr, risk_per_trade_usd)}</b> · "
+            f"{html.escape(record.symbol)} {record.direction} (#{record.id})")
+    tp1, label = partial_tp(*_levels(record)), _partial_label(record.take_profits)
+    after_tp1 = getattr(record, "tp1_hit_at", None) is not None and tp1 is not None
     full_win = PARTIAL_FRACTION * _rr_at(record, tp1) + (1 - PARTIAL_FRACTION) * _rr_at(
-        record, record.take_profits[-1])
+        record, record.take_profits[-1]) if after_tp1 else None
     if after_tp1 and record.status == "CLOSED_WIN" and abs(record.outcome_rr - full_win) < 1e-3:
-        how = f"TP1 {_code(tp1)} + TP cuối {_code(record.take_profits[-1])}"
+        how = f"{label} {_price(tp1)} + TP cuối {_code(record.take_profits[-1])}"
     elif after_tp1 and record.status == "CLOSED_WIN":
-        how = f"chốt 50% ở TP1 {_code(tp1)}, 50% còn lại về entry"
+        how = f"chốt 50% ở {label} {_price(tp1)}, 50% còn lại về entry"
     elif after_tp1:
-        how = f"chốt 50% ở TP1 {_code(tp1)}, 50% còn lại đóng theo giá cuối cửa sổ"
+        how = f"chốt 50% ở {label} {_price(tp1)}, 50% còn lại đóng theo giá cuối cửa sổ"
     elif record.status == "CLOSED_WIN":
         how = f"chạm TP {_code(record.take_profits[-1])}"
+    elif record.status == "CLOSED_BE":
+        how = f"đạt {BREAKEVEN_AT_R:g}R rồi về entry"
     elif record.status == "CLOSED_LOSS":
-        how = f"chạm SL {_code(record.stop_loss)}"
+        how = f"chạm SL {_code(_round_price(record.stop_loss))}"
     else:
         how = "không chạm SL/TP, đóng theo giá cuối cửa sổ"
     lines = [head, f"Kết quả: {_signed_r(record.outcome_rr)} ({how})",
-             f"Entry {_code(record.entry)} · SL {_code(record.stop_loss)}"]
+             f"Entry {_code(record.entry)} · SL {_code(_round_price(record.stop_loss))}"]
     extra = []
     if record.mfe_r is not None and record.mae_r is not None:
         extra.append(f"MFE {_signed_r(record.mfe_r)} / MAE −{record.mae_r:.2f}R")

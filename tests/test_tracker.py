@@ -514,3 +514,150 @@ def test_run_tracker_records_tp1_and_notifies_it_once(store):
     [row] = store.list_all()
     assert row.status == "ACTIVE" and row.tp1_hit_at is not None
     assert [r.id for r in tp1_sent] == [rec.id] and closed_sent == []
+
+
+# ---------------------------------------------------------------------------
+# Single TP: 2R moves the SL to entry (TP > 2R), 3R takes 50% (TP > 3R).
+# LONG entry 100, SL 95: 2R = 110, 3R = 115.
+# ---------------------------------------------------------------------------
+
+def _one_tp(store, tp=124.0, **kw):
+    return _record(store, take_profits=[tp], rr=(tp - 100) / 5, **kw)
+
+
+@pytest.mark.parametrize("tp", [112.0, 124.0])  # 2.4R and 4.8R
+def test_single_tp_back_to_entry_after_2r_is_breakeven(store, tp):
+    outcome = check_signal(_one_tp(store, tp), _candles([(1, 111.0, 99.0, 108.0), (2, 109.0, 94.0, 95.0)]), 5)
+    assert (outcome.status, outcome.outcome_rr, outcome.closed_at) == ("CLOSED_BE", 0.0, 2)
+    assert outcome.tp1_hit_at is None
+
+
+def test_single_tp_below_2r_keeps_the_original_stop(store):
+    candles = _candles([(1, 108.9, 99.0, 108.0), (2, 108.0, 99.0, 100.0)])
+    assert check_signal(_one_tp(store, 109.0), candles, 5) is None
+
+
+def test_the_2r_candle_itself_does_not_trigger_the_moved_stop(store):
+    assert check_signal(_one_tp(store), _candles([(1, 111.0, 99.0, 108.0)]), 5) is None
+
+
+def test_single_tp_takes_half_at_3r_then_breakeven_or_final(store):
+    # TAO #12: single TP 4.78R, ran to 3.49R, then came all the way back.
+    record = _one_tp(store)
+    back = check_signal(record, _candles([(1, 117.0, 101.0, 114.0), (2, 114.0, 94.0, 95.0)]), 5)
+    assert back.status == "CLOSED_WIN" and back.outcome_rr == pytest.approx(1.5) and back.tp1_hit_at == 1
+    full = check_signal(record, _candles([(1, 117.0, 101.0, 114.0), (2, 125.0, 110.0, 124.0)]), 5)
+    assert full.status == "CLOSED_WIN" and full.outcome_rr == pytest.approx(1.5 + 2.4)
+
+
+def test_run_tracker_notifies_2r_once_and_3r_replaces_it(store):
+    from service.tracker import run_tracker
+    from shared.config import load_config
+    from toolkit.binance_client import _timeframe_to_ms
+
+    cfg = load_config("config/config.yaml")
+    tf = cfg.signals.tracker_timeframe
+    tf_ms = _timeframe_to_ms(tf)
+    _one_tp(store, candle_ts=_recent_candle_ts(cfg))
+    floor_ms = (int(store.list_open()[0].created_at.timestamp() * 1000) // tf_ms) * tf_ms
+
+    class Exchange:
+        high = 111.0
+
+        def fetch_ohlcv(self, symbol, timeframe, since=None, limit=None):
+            return [[floor_ms, 100.0, self.high, 100.5, 108.0, 1.0]] if timeframe == tf else []
+
+    ex, be, tp1 = Exchange(), [], []
+    for high in (111.0, 111.0, 116.0, 116.0):
+        ex.high = high
+        run_tracker(cfg, store, ex, notify_tp1=tp1.append, notify_be=be.append)
+    [row] = store.list_all()
+    assert row.status == "ACTIVE" and row.be_hit_at is not None and row.tp1_hit_at is not None
+    assert len(be) == 1 and len(tp1) == 1
+
+
+def test_two_tps_with_a_far_tp1_move_the_stop_at_2r_and_still_take_half_at_tp1(store):
+    record = _record(store, take_profits=[120.0, 130.0], rr=6.0)  # TP1 4R, TP2 6R
+    be = check_signal(record, _candles([(1, 118.0, 101.0, 114.0), (2, 114.0, 94.0, 95.0)]), 5)
+    assert (be.status, be.outcome_rr, be.tp1_hit_at) == ("CLOSED_BE", 0.0, None)  # 3R takes nothing here
+    half = check_signal(record, _candles([(1, 111.0, 101.0, 110.0), (2, 121.0, 105.0, 118.0), (3, 118.0, 99.0, 100.0)]), 5)
+    assert half.status == "CLOSED_WIN" and half.outcome_rr == pytest.approx(2.0) and half.tp1_hit_at == 2
+
+
+def test_expiry_after_2r_without_a_partial_marks_the_whole_position(store):
+    rows = [(1, 111.0, 101.0, 108.0)] + [(i, 109.0, 102.0, 107.5) for i in range(2, 6)]
+    outcome = check_signal(_one_tp(store), _candles(rows), expire_after_bars=5)
+    assert outcome.status == "EXPIRED" and outcome.outcome_rr == pytest.approx(1.5)
+    assert outcome.tp1_hit_at is None
+
+
+def test_short_single_tp_2r_and_3r(store):
+    record = _record(store, direction=Direction.SHORT, stop_loss=105.0, take_profits=[76.0], rr=4.8)
+    be = check_signal(record, _candles([(1, 99.0, 89.0, 92.0), (2, 100.5, 91.0, 100.0)]), 5)
+    assert (be.status, be.outcome_rr) == ("CLOSED_BE", 0.0)
+    half = check_signal(record, _candles([(1, 99.0, 84.0, 86.0), (2, 100.5, 91.0, 100.0)]), 5)
+    assert half.status == "CLOSED_WIN" and half.outcome_rr == pytest.approx(1.5)
+
+
+def test_shadow_tracker_applies_and_stores_the_2r_rule(store):
+    from service.tracker import run_shadow_tracker
+    from shared.config import load_config
+    from shared.schemas import ShadowSetupPayload
+    from toolkit.binance_client import _timeframe_to_ms
+
+    cfg = load_config("config/config.yaml")
+    tf = cfg.signals.tracker_timeframe
+    tf_ms = _timeframe_to_ms(tf)
+    store.save_shadow(ShadowSetupPayload(
+        symbol="BTC/USDT:USDT", direction=Direction.LONG, entry=100.0, stop_loss=95.0,
+        take_profits=[124.0], confidence=0.4, reasons=["x"], method="trend-pullback",
+        htf="4h", ltf="1h", candle_ts=_recent_candle_ts(cfg), skip_reason="low_confidence",
+    ), rr=4.8)
+    t0 = (int(store.list_open_shadows()[0].created_at.timestamp() * 1000) // tf_ms) * tf_ms
+    bars = [[t0, 100.0, 111.0, 100.5, 108.0, 1.0]]
+
+    class Exchange:
+        def fetch_ohlcv(self, symbol, timeframe, since=None, limit=None):
+            return list(bars) if timeframe == tf else []
+
+    run_shadow_tracker(cfg, store, Exchange())
+    [row] = store.list_all_shadows()
+    assert row.status == "ACTIVE" and row.be_hit_at is not None
+    bars.append([t0 + tf_ms, 108.0, 109.0, 99.0, 99.5, 1.0])
+    run_shadow_tracker(cfg, store, Exchange())
+    [row] = store.list_all_shadows()
+    assert (row.status, row.outcome_rr) == ("CLOSED_BE", 0.0)
+
+
+@pytest.mark.parametrize("tps, high, status, rr", [
+    ([124.0], 111.0, "CLOSED_BE", 0.0),          # 2R seen first
+    ([124.0], 116.0, "CLOSED_WIN", 1.5),         # 3R seen first
+    ([105.0, 110.0], 106.0, "CLOSED_WIN", 0.5),  # TP1 seen first
+])
+def test_a_stage_already_seen_on_the_forming_candle_is_not_undone_by_a_later_sl_touch(store, tps, high, status, rr):
+    # Run 1 sees the forming candle at the level (stop untouched) and says so;
+    # the same candle then falls through the original SL. The order is known.
+    from service.tracker import run_tracker
+    from shared.config import load_config
+    from toolkit.binance_client import _timeframe_to_ms
+
+    cfg = load_config("config/config.yaml")
+    tf = cfg.signals.tracker_timeframe
+    tf_ms = _timeframe_to_ms(tf)
+    _record(store, take_profits=tps, rr=(tps[-1] - 100) / 5, candle_ts=_recent_candle_ts(cfg))
+    t0 = (int(store.list_open()[0].created_at.timestamp() * 1000) // tf_ms) * tf_ms
+
+    class Exchange:
+        low = 99.0
+
+        def fetch_ohlcv(self, symbol, timeframe, since=None, limit=None):
+            return [[t0, 100.0, high, self.low, 100.0, 1.0]] if timeframe == tf else []
+
+    ex = Exchange()
+    run_tracker(cfg, store, ex)
+    assert store.list_all()[0].status == "ACTIVE"
+    ex.low = 94.0
+    run_tracker(cfg, store, ex)
+    [row] = store.list_all()
+    assert row.status == status and row.outcome_rr == pytest.approx(rr)
+    assert row.mfe_r == pytest.approx((high - 100) / 5)

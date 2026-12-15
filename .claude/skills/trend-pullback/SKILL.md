@@ -35,7 +35,8 @@ thứ tự EMA HTF đang chỉ (`null` nếu thứ tự EMA HTF không rõ):
   hoặc SL theo công thức rơi sai phía `entry`.
 - `targets` = `[{level, rr}]` — các mức `resistance_levels` (LONG) / `support_levels` (SHORT)
   HTF nằm **đúng phía** `entry`, gần → xa, kèm RR theo `stop_loss` ở trên.
-- `tp_plan` = `{take_profits, rr}` — TP đã chọn sẵn theo luật ở "Đặt TP"; `null` nếu không có
+- `trend_extreme_target` = `{level, rr}` — RR tới chính `trend_extreme` (nơi nhịp hồi bắt đầu).
+- `tp_plan` = `{take_profits, rr, tp1_is_trend_extreme}` — TP đã chọn sẵn theo luật ở "Đặt TP"; `null` nếu không có
   mức nào hợp lệ.
 - `zone_gap_atr`, `pullback_touch_after_extreme`, `bars_since_zone_touch` — sau đỉnh (LONG) /
   đáy (SHORT) xu hướng, giá đã về gần vùng EMA tới đâu (`zone_gap_atr = 0` = đã chạm). **Chỉ để
@@ -226,9 +227,9 @@ Nhắc lại nguyên tắc cốt lõi: SL phải nằm ở nơi mà nếu giá c
 
 ## Đặt TP
 
-TP chỉ được lấy từ **mức cấu trúc thật** trên **HTF**: `resistance_levels` (LONG) hoặc
-`support_levels` (SHORT) của snapshot HTF — các đỉnh/đáy swing theo râu nến, đã xếp từ gần
-tới xa. **Không bao giờ** dùng một bội số RR tùy ý (ví dụ "2.5–3R") hay một con số tự nghĩ ra
+TP chỉ được lấy từ **mức cấu trúc thật**: `resistance_levels` (LONG) hoặc `support_levels` (SHORT)
+của snapshot **HTF** — các đỉnh/đáy swing theo râu nến, đã xếp từ gần tới xa — và đỉnh/đáy gần
+nhất của xu hướng, nơi nhịp hồi bắt đầu (`trend_extreme`), chỉ dùng làm TP1. **Không bao giờ** dùng một bội số RR tùy ý (ví dụ "2.5–3R") hay một con số tự nghĩ ra
 làm TP — một TP không gắn với cấu trúc giá thật là chính xác việc "nắn SL cho đẹp RR" mà
 nguyên tắc ở phần "Đặt SL" cấm, chỉ là làm ở phía TP.
 
@@ -236,15 +237,19 @@ nguyên tắc ở phần "Đặt SL" cấm, chỉ là làm ở phía TP.
 `risk.min_rr_tp2`. Hệ thống từ chối tín hiệu vi phạm.
 
 **Cách hệ thống chấm**:
-- 1 TP: chạm TP là thắng, chạm SL trước là thua.
+- 1 TP: chạm TP là thắng, chạm SL trước là thua. TP xa hơn 2R: giá đạt 2R thì SL dời về entry.
+  TP xa hơn 3R: giá đạt 3R thì chốt thêm 50%. Hệ thống tự làm, không đổi cách chọn TP.
 - 2 TP: chạm TP1 thì chốt 50% và dời SL về entry; nửa còn lại chạy tới TP2 hoặc về entry. Chạm
-  SL trước TP1 là thua.
+  SL trước TP1 là thua, trừ khi TP1 xa hơn 2R và giá đã đạt 2R: lúc đó SL đã về entry.
 
 **Dùng thẳng `setup_geometry.tp_plan`** — code đã chọn từ `targets` (gần → xa) theo đúng luật:
 - TP1 = mức gần nhất có RR ≥ `risk.min_rr`.
 - TP2 = mức kế tiếp có RR ≥ `risk.min_rr_tp2`; không có thì tín hiệu chỉ có 1 TP.
+- Nếu `trend_extreme` đạt RR ≥ `risk.min_rr`, gần hơn TP1 ở trên, và phía sau nó còn mức đạt
+  `risk.min_rr_tp2` → nó thành TP1, mức phía sau thành TP2 (`tp1_is_trend_extreme` = `true`). Nó không
+  bao giờ cứu một setup mà `targets` không cho TP hợp lệ.
 
-Chép nguyên `take_profits` và `rr` của nó vào tín hiệu. Không thêm, bớt hay đổi mức.
+Chép nguyên `take_profits` và `rr` của nó vào tín hiệu, đủ cả 2 TP nếu có. Không thêm, bớt hay đổi mức.
 
 **`tp_plan` là `null`** → bỏ setup, ghi shadow:
 - Không mức nào trong `targets` đạt `risk.min_rr` → `rr_below_min`.
@@ -273,7 +278,8 @@ như nhắn cho một trader khác. Đúng **4–5 ý**, mỗi ý **một câu n
      Vd (SHORT, chưa tới vùng, nến tăng): "Giá mới hồi một phần, chưa tới vùng EMA 1h; nến 04:00
      tăng, ngược chiều lệnh — vào 145.51".
 3. **SL và TP** — SL dựa vào đâu, TP là mức nào, RR, vd "SL trên đỉnh nhịp hồi 47280; TP hỗ
-   trợ 4h 45620.9 (RR 2.7)". Có chướng ngại trước TP1 thì thêm vài chữ, vd "phải qua 46200".
+   trợ 4h 45620.9 (RR 2.7)"; TP1 là `trend_extreme` thì gọi là "đáy/đỉnh gần nhất", không gọi là
+   mức 4h. Có chướng ngại trước TP1 thì thêm vài chữ, vd "phải qua 46200".
 4. **Điểm cộng/trừ** chính đã ảnh hưởng `confidence` (chỉ cái quan trọng nhất), vd "Nến từ
    chối mạnh; nhịp hồi còn non nên hạ confidence".
 5. **Sai khi** — giá chạm SL là lệnh thua (không chờ nến đóng), vd "Sai nếu giá chạm 47473".

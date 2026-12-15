@@ -34,7 +34,7 @@ _SHADOW_HEADER = [
 
 # Scalar fields of compute_stats() shown per group on the Shadow Summary tab.
 _SHADOW_SUMMARY_METRICS = [
-    "total_signals", "active", "closed", "wins", "losses", "expired", "win_rate",
+    "total_signals", "active", "closed", "wins", "losses", "expired", "breakeven", "win_rate",
     "avg_win_rr", "avg_loss_rr", "expectancy_rr", "overall_avg_rr",
 ]
 
@@ -56,6 +56,10 @@ _STATUS_COLORS = {
     "ACTIVE": {"red": 0.91, "green": 0.95, "blue": 1.0},
     # Open, TP1 taken and stop at entry: the rest can no longer lose.
     "ACTIVE · TP1": {"red": 1.0, "green": 0.96, "blue": 0.8},
+    "ACTIVE · 3R": {"red": 1.0, "green": 0.96, "blue": 0.8},
+    # Past 2R before the first target: stop at entry, nothing taken yet.
+    "ACTIVE · SL entry": {"red": 1.0, "green": 0.98, "blue": 0.9},
+    "CLOSED_BE": {"red": 0.96, "green": 0.96, "blue": 0.96},
     "CLOSED_WIN": {"red": 0.85, "green": 0.94, "blue": 0.85},
     "CLOSED_LOSS": {"red": 0.97, "green": 0.85, "blue": 0.85},
     "EXPIRED": {"red": 0.92, "green": 0.92, "blue": 0.92},
@@ -113,11 +117,14 @@ def _style_header(ws, num_cols: int) -> None:
 
 
 def _display_status(r) -> str:
-    """Status as shown on the Sheet: an open trade past TP1 (50% taken, stop
-    at entry) reads "ACTIVE · TP1". Display only — the DB status stays ACTIVE,
+    """Status as shown on the Sheet: an open trade past its partial level (50%
+    taken, stop at entry) reads "ACTIVE · TP1" ("ACTIVE · 3R" with a single
+    TP); one past 2R before that reads "ACTIVE · SL entry". Display only — the DB status stays ACTIVE,
     which is what the tracker, caps and dedupe key on."""
     if r.status == "ACTIVE" and getattr(r, "tp1_hit_at", None) is not None:
-        return "ACTIVE · TP1"
+        return "ACTIVE · TP1" if len(r.take_profits) > 1 else "ACTIVE · 3R"
+    if r.status == "ACTIVE" and getattr(r, "be_hit_at", None) is not None:
+        return "ACTIVE · SL entry"
     return r.status
 
 

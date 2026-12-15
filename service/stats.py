@@ -13,6 +13,8 @@ def compute_stats(records: list, recent_limit: int = 5) -> dict:
     wins = [r for r in closed if r.status == "CLOSED_WIN"]
     losses = [r for r in closed if r.status == "CLOSED_LOSS"]
     expired = [r for r in records if r.status == "EXPIRED"]
+    # Stopped at entry after 2R with nothing banked: 0R, neither win nor loss.
+    breakeven = [r for r in records if r.status == "CLOSED_BE"]
 
     win_rate = len(wins) / len(closed) if closed else None
     avg_win_rr = sum(r.outcome_rr for r in wins) / len(wins) if wins else None
@@ -25,9 +27,9 @@ def compute_stats(records: list, recent_limit: int = 5) -> dict:
 
     # win_rate/expectancy intentionally cover only WIN/LOSS (trades that
     # actually resolved against SL/TP) — overall_avg_rr blends in EXPIRED
-    # too, so an operator isn't reading the expectancy of a minority of
+    # and breakeven too, so an operator isn't reading the expectancy of a minority of
     # their signals while believing it describes the whole book.
-    resolved = wins + losses + expired
+    resolved = wins + losses + expired + breakeven
     overall_avg_rr = sum(r.outcome_rr for r in resolved) / len(resolved) if resolved else None
 
     # Shows the agent a recent pattern (e.g. "last 2 SHORTs on this exact
@@ -62,7 +64,7 @@ def compute_stats(records: list, recent_limit: int = 5) -> dict:
     by_model: dict[str, dict] = {}
     for record in records:
         key = getattr(record, "model", None) or "unknown"
-        bucket = by_model.setdefault(key, {"total": 0, "wins": 0, "losses": 0, "expired": 0, "sum_rr": 0.0, "resolved": 0})
+        bucket = by_model.setdefault(key, {"total": 0, "wins": 0, "losses": 0, "expired": 0, "breakeven": 0, "sum_rr": 0.0, "resolved": 0})
         bucket["total"] += 1
         if record.status == "CLOSED_WIN":
             bucket["wins"] += 1
@@ -70,7 +72,9 @@ def compute_stats(records: list, recent_limit: int = 5) -> dict:
             bucket["losses"] += 1
         elif record.status == "EXPIRED":
             bucket["expired"] += 1
-        if record.status in ("CLOSED_WIN", "CLOSED_LOSS", "EXPIRED"):
+        elif record.status == "CLOSED_BE":
+            bucket["breakeven"] += 1
+        if record.status in ("CLOSED_WIN", "CLOSED_LOSS", "CLOSED_BE", "EXPIRED"):
             bucket["resolved"] += 1
             bucket["sum_rr"] += record.outcome_rr
     for bucket in by_model.values():
@@ -84,6 +88,7 @@ def compute_stats(records: list, recent_limit: int = 5) -> dict:
         "active": len(active),
         "closed": len(closed),
         "expired": len(expired),
+        "breakeven": len(breakeven),
         "wins": len(wins),
         "losses": len(losses),
         "win_rate": win_rate,

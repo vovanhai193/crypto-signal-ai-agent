@@ -81,7 +81,9 @@ Kèm `last_price` (giá gần nhất tracker thấy), `price_at` (lúc lấy gi�
 (lời/lỗ hiện tại theo R, có dấu theo hướng: `+0.8` = đang lời 0.8R, `-1` = đang ở SL) — `null`
 khi tracker chưa chạy tới. Chỉ để hiển thị, chậm tối đa 1 nhịp tracker (`*/15`).
 `current_r` là cả vị thế: sau TP1 = 0.5×RR1 (đã chốt) + 0.5×giá hiện tại. `tp1_hit_at` = lần đầu
-chạm TP1 (signal có ≥ 2 TP: chốt 50%, SL về entry — xem CLAUDE.md), `null` nếu chưa.
+chạm TP1 (signal có ≥ 2 TP: chốt 50%, SL về entry — xem CLAUDE.md), hoặc chạm 3R với signal 1 TP
+xa hơn 3R (chốt 50%); `null` nếu chưa. `be_hit_at` = lần đầu chạm 2R khi TP1 (hoặc TP duy nhất)
+xa hơn 2R, SL dời về entry; `null` nếu chưa.
 
 `model` (tùy chọn, string): model OpenRouter **thực sự** sinh ra tín hiệu — `scripts/local_run.py`
 lấy từ response (kể cả khi OpenRouter chuyển sang `agent.fallback_models`) và tự gắn vào; không
@@ -282,7 +284,7 @@ Cả hai chỉ là **tham khảo**, không theo lot-size/step-size của sàn, k
 (luôn tính lại tại thời điểm hiển thị từ `entry`/`stop_loss`), hệ thống **không vào lệnh**.
 
 `status` luôn là `ACTIVE` ở endpoint này — xem `GET /stats` để biết phân phối trạng thái khác
-(`CLOSED_WIN`/`CLOSED_LOSS`/`EXPIRED`).
+(`CLOSED_WIN`/`CLOSED_LOSS`/`CLOSED_BE`/`EXPIRED`).
 
 ## `GET /stats`
 
@@ -315,7 +317,8 @@ curl -s "localhost:8000/stats?method=trend-pullback&symbol=BTC/USDT:USDT&directi
   "total_signals": 23,
   "active": 3,
   "closed": 15,
-  "expired": 5,
+  "expired": 4,
+  "breakeven": 1,
   "wins": 9,
   "losses": 6,
   "win_rate": 0.6,
@@ -337,9 +340,10 @@ curl -s "localhost:8000/stats?method=trend-pullback&symbol=BTC/USDT:USDT&directi
 | Field | Ý nghĩa |
 |---|---|
 | `active` / `closed` / `expired` | Đếm theo `status`: `ACTIVE`, (`CLOSED_WIN` + `CLOSED_LOSS`), `EXPIRED` |
+| `breakeven` | Số signal `CLOSED_BE`: đạt 2R, chưa chốt gì rồi về entry, 0R — không tính là thắng hay thua |
 | `win_rate`, `expectancy_rr` | **Chỉ** tính trên WIN/LOSS (lệnh đã thật sự chạm SL/TP) — không gộp `EXPIRED`, để không đọc nhầm expectancy của một phần nhỏ signal thành expectancy của cả hệ thống |
 | `avg_win_rr` / `avg_loss_rr` / `avg_expired_rr` | RR trung bình theo từng nhóm — RR ở đây là RR **thực đạt được**, tính lại bởi `service/tracker.py` khi đóng signal, không phải RR agent khai lúc gửi |
-| `overall_avg_rr` | RR trung bình gộp cả WIN + LOSS + EXPIRED — cái nhìn toàn cảnh hơn `expectancy_rr` |
+| `overall_avg_rr` | RR trung bình gộp cả WIN + LOSS + EXPIRED + BE — cái nhìn toàn cảnh hơn `expectancy_rr` |
 | `by_method` | Breakdown winrate theo từng `method` (hữu ích khi có ≥ 2 phương pháp cùng chạy) |
 | `recent_outcomes` | Tối đa 5 signal **đã resolved** gần nhất trong tập đã lọc (gồm cả `EXPIRED`, khác với `win_rate`), mới nhất trước — cho thấy pattern gần đây mà một con số trung bình dài hạn có thể che mất |
 

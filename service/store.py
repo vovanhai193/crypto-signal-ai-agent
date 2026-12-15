@@ -155,10 +155,10 @@ class SignalStore:
     def set_excursions(
         self, record_id: int, mfe_r: float, mae_r: float, shadow: bool = False,
         last_price: float | None = None, price_at: datetime | None = None,
-        tp1_hit_at: datetime | None = None,
+        tp1_hit_at: datetime | None = None, be_hit_at: datetime | None = None,
     ):
         """Per-run tracker progress on an open record; returns it updated.
-        tp1_hit_at is only ever set once (first time seen)."""
+        tp1_hit_at / be_hit_at are only ever set once (first time seen)."""
         model = ShadowSignalRecord if shadow else SignalRecord
         with Session(self._engine) as session:
             record = session.get(model, record_id)
@@ -169,6 +169,8 @@ class SignalStore:
                 record.price_at = price_at
             if tp1_hit_at is not None and record.tp1_hit_at is None:
                 record.tp1_hit_at = tp1_hit_at
+            if be_hit_at is not None and record.be_hit_at is None:
+                record.be_hit_at = be_hit_at
             session.commit()
             session.refresh(record)
             session.expunge(record)
