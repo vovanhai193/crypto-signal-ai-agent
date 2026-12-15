@@ -21,17 +21,4 @@ if ! flock -n 9; then
 fi
 
 echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) bắt đầu lượt agent"
-status=0
-uv run python -m scripts.local_run "$@" || status=$?
-
-# Đẩy signal/shadow mới lên Google Sheet ngay, không chờ cron tracker kế
-# (*/15). Chỉ đồng bộ (không chạy tracker: tracker đóng lệnh + báo Telegram,
-# chạy chồng với cron của nó có thể báo đóng 2 lần). Chạy TRONG container để
-# dùng đúng DATABASE_URL của service. Lỗi ở đây không đổi exit code của lượt.
-# Bỏ qua khi dry-run (không có gì mới trong DB) hoặc SKIP_SHEET_SYNC=1.
-if [[ " $* " != *" --dry-run "* && "${SKIP_SHEET_SYNC:-0}" != "1" ]]; then
-  docker compose -f service/docker-compose.yml exec -T app uv run python -m service.sheets_sync \
-    && echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) đã đồng bộ Google Sheet" \
-    || echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) CẢNH BÁO: đồng bộ Google Sheet sau lượt agent thất bại"
-fi
-exit "$status"
+uv run python -m scripts.local_run "$@"

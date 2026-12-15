@@ -79,7 +79,7 @@ Cũng có trên `shadow_signals` và các tab Sheet `Signals`/`Shadow`.
 
 Kèm `last_price` (giá gần nhất tracker thấy), `price_at` (lúc lấy giá, ISO giờ UTC không kèm offset — giống `created_at`, SQLite không lưu múi giờ) và `current_r`
 (lời/lỗ hiện tại theo R, có dấu theo hướng: `+0.8` = đang lời 0.8R, `-1` = đang ở SL) — `null`
-khi tracker chưa chạy tới. Chỉ để hiển thị, chậm tối đa 1 nhịp tracker (`*/15`).
+khi tracker chưa chạy tới. Chỉ để hiển thị, chậm tối đa 1 nhịp tracker (`*/5`; trên Google Sheet thêm tối đa 30 phút).
 `current_r` là cả vị thế: sau TP1 = 0.5×RR1 (đã chốt) + 0.5×giá hiện tại. `tp1_hit_at` = lần đầu
 chạm TP1 (signal có ≥ 2 TP: chốt 50%, SL về entry — xem CLAUDE.md), hoặc chạm 3R với signal 1 TP
 xa hơn 3R (chốt 50%); `null` nếu chưa. `be_hit_at` = lần đầu chạm 2R khi TP1 (hoặc TP duy nhất)

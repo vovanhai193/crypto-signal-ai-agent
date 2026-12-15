@@ -86,6 +86,7 @@ monitor:                       # ===== scripts/monitor.py — cron 4h/lần (ph�
   min_mem_available_mb: 250
   max_load_per_cpu: 1.5        # load trung bình 15' chia số CPU
   agent_stale_minutes: 90      # lượt agent cuối cũ hơn → lỗi (cron chạy mỗi giờ)
-  tracker_stale_minutes: 40    # tracker.log không ghi lâu hơn → lỗi (cron 15')
+  tracker_stale_minutes: 20    # tracker.log không ghi lâu hơn → lỗi (cron 5')
+  sheet_stale_minutes: 70      # lần ghi Google Sheet cuối cũ hơn → cảnh báo (cron 30')
   key_limit_warn_pct: 80       # % hạn mức tháng của key OpenRouter đã dùng
   min_credit_usd: 2.0          # số dư credits OpenRouter thấp hơn → cảnh báo

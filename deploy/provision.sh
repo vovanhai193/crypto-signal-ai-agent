@@ -129,28 +129,31 @@ log "docker compose up -d --build..."
 docker compose -f "$APP_DIR/service/docker-compose.yml" up -d --build
 
 # ---------------------------------------------------------------------------
-# 8. Cron: tracker (mỗi 15') + agent loop (mỗi giờ, phút :02 — khớp
-#    timeframes.active=swing/ltf=1h + agent.schedule_offset_minutes=2
-#    trong config/config.yaml; đổi timeframes.active thì SỬA TAY dòng
-#    cron thứ 2 bên dưới theo khung giờ mới).
-#    tracker.py chỉ check SL/TP trên nến ltf ĐÃ ĐÓNG (không dùng giá live)
-#    nên giữa 2 lần đóng nến 1h không có gì mới để xử lý — 15' đủ nhanh,
-#    đỡ tốn docker exec + Sheets API call dư thừa so với 5'.
+# 8. Cron:
+#    - tracker mỗi 5': tin 2R/TP1/đóng lệnh tới sớm. `flock` chạy TRONG
+#      container (khoá gắn với đúng tiến trình tracker): lượt trước chưa xong
+#      thì lượt này bỏ qua, không ghi log (-E 0, im lặng) — để monitor vẫn
+#      thấy tracker.log cũ dần và báo nếu một lượt bị treo.
+#    - Google Sheet mỗi 30' (:08, :38 — sau lượt agent :02): chỉ đọc DB.
+#    - agent mỗi giờ phút :02 (khớp timeframes.active=swing/ltf=1h; đổi
+#      timeframes.active thì SỬA TAY dòng cron agent bên dưới).
+#    - monitor mỗi 4h.
 # ---------------------------------------------------------------------------
 log "Ghi /etc/cron.d/crypto-futures-signal..."
 cat > /etc/cron.d/crypto-futures-signal <<EOF
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$DEPLOY_HOME/.local/bin
-*/15 * * * * $DEPLOY_USER cd $APP_DIR && docker compose -f $APP_DIR/service/docker-compose.yml exec -T app uv run python -m service.tracker >> $APP_DIR/tracker.log 2>&1
+*/5 * * * * $DEPLOY_USER cd $APP_DIR && docker compose -f $APP_DIR/service/docker-compose.yml exec -T app flock -n -E 0 /tmp/tracker.lock uv run python -m service.tracker >> $APP_DIR/tracker.log 2>&1
+8,38 * * * * $DEPLOY_USER cd $APP_DIR && docker compose -f $APP_DIR/service/docker-compose.yml exec -T app uv run python -m service.sheets_sync >> $APP_DIR/sheets_sync.log 2>&1
 2 * * * * $DEPLOY_USER $APP_DIR/deploy/run_agent.sh >> $APP_DIR/agent_run.log 2>&1
 40 */4 * * * $DEPLOY_USER cd $APP_DIR && uv run python -m scripts.monitor >> $APP_DIR/monitor.log 2>&1
 EOF
 chmod 644 /etc/cron.d/crypto-futures-signal
 
 # ---------------------------------------------------------------------------
-# 9. Logrotate — 2 file log cron ghi append mãi mãi, không tự dọn.
+# 9. Logrotate — các file log cron ghi append mãi mãi, không tự dọn.
 # ---------------------------------------------------------------------------
 cat > /etc/logrotate.d/crypto-futures-signal <<EOF
-$APP_DIR/tracker.log $APP_DIR/agent_run.log $APP_DIR/monitor.log {
+$APP_DIR/tracker.log $APP_DIR/agent_run.log $APP_DIR/monitor.log $APP_DIR/sheets_sync.log {
   weekly
   rotate 8
   compress

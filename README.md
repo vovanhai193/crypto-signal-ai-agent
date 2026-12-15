@@ -87,7 +87,7 @@ container dùng DB trong volume riêng, không phải file mà `.env` ở host t
 docker compose -f service/docker-compose.yml exec -T app uv run python -m service.tracker
 ```
 
-Trên VPS thật, lệnh này chạy bằng cron mỗi 15' (chi tiết + lý do không chạy trần ngoài container:
+Trên VPS thật, lệnh này chạy bằng cron mỗi 5' (chi tiết + lý do không chạy trần ngoài container:
 xem mục "Commands" trong `CLAUDE.md`).
 
 **Deploy lên EC2** (service + agent loop chạy chung 1 máy, cron thay cho chạy tay): xem
@@ -120,7 +120,7 @@ docs/superpowers/plans/ # plan triển khai từng phase, có ledger quyết đ�
 - ✅ Agent loop local qua OpenRouter (`scripts/local_run.py`) — đa provider (kể cả Claude), verify thật với model free
 - ✅ Error handler toàn cục + alert Telegram khi service lỗi hoặc tự nó gửi Telegram thất bại
 - ✅ Deploy thật lên EC2 (`t3.small`, Ubuntu) — service + cron chạy production, verify end-to-end
-- ✅ Agent chạy theo lịch (cron, mỗi giờ phút `:02`) + tracker (cron, mỗi 15') — qua OpenRouter +
+- ✅ Agent chạy theo lịch (cron, mỗi giờ phút `:02`) + tracker (cron, mỗi 5') — qua OpenRouter +
   cron thường trên VPS tự host (hướng Claude Managed Agents trong spec gốc đã bỏ, chưa từng xây)
 - 🚫 Agent đọc tin tức — đã bỏ khỏi phạm vi; phương pháp chỉ dựa trên fact thị trường
 - ✅ Memory feedback loop (giai đoạn 1): `GET /agent-runs` + tool `get_agent_run_history` — agent

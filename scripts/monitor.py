@@ -117,7 +117,7 @@ def evaluate_agent_log(text: str, now: datetime, window: timedelta, cfg) -> Chec
 
 _TRACKER_DATED_ERROR = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\S* \+00:00 \| (?:ERROR|CRITICAL)", re.M)
 _TRACKER_RUN_DONE = re.compile(r"^closed \d+ signal\(s\)", re.M)
-_TRACKER_INTERVAL = timedelta(minutes=15)  # the */15 cron in deploy/provision.sh
+_TRACKER_INTERVAL = timedelta(minutes=5)  # the */5 cron in deploy/provision.sh
 
 
 def _tracker_has_recent_error(tail: str, now: datetime, window: timedelta) -> bool:
@@ -143,6 +143,21 @@ def evaluate_tracker_log(mtime: datetime | None, tail: str, now: datetime, windo
     if _tracker_has_recent_error(tail, now, window):
         return Check("Tracker cron", "warn", detail + f", có lỗi trong {window.total_seconds() / 3600:g}h qua")
     return Check("Tracker cron", "ok", detail)
+
+
+_SHEET_RUN = re.compile(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)Z sheet sync (ok|failed)", re.M)
+
+
+def evaluate_sheet_log(text: str, now: datetime, cfg) -> Check:
+    """Last result of the Sheet cron. Only a mirror of the DB: never a fail."""
+    runs = _SHEET_RUN.findall(text)
+    if not runs:
+        return Check("Sheet cron", "warn", "sheets_sync.log chưa có lượt nào")
+    age_min = int((now - datetime.fromisoformat(runs[-1][0]).replace(tzinfo=timezone.utc)).total_seconds() // 60)
+    detail = f"ghi Sheet cách {age_min}'"
+    if runs[-1][1] == "failed":
+        return Check("Sheet cron", "warn", detail + ", lượt cuối lỗi")
+    return Check("Sheet cron", "warn" if age_min > cfg.sheet_stale_minutes else "ok", detail)
 
 
 def evaluate_agent_runs(runs: list[dict] | None, now: datetime, window: timedelta,
@@ -276,7 +291,10 @@ def gather(cfg, now: datetime) -> list[Check]:
     tracker_log = _REPO_ROOT / "tracker.log"
     mtime = (datetime.fromtimestamp(tracker_log.stat().st_mtime, tz=timezone.utc)
              if tracker_log.exists() else None)
-    checks.append(evaluate_tracker_log(mtime, _tail(tracker_log, 4_000), now, window, mcfg))
+    checks.append(evaluate_tracker_log(mtime, _tail(tracker_log, 16_000), now, window, mcfg))
+    if cfg.sheets.enabled:
+        sheet_log = _REPO_ROOT / "sheets_sync.log"
+        checks.append(evaluate_sheet_log(_tail(sheet_log, 16_000), now, mcfg))
     return checks
 
 

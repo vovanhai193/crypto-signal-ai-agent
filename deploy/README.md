@@ -62,7 +62,7 @@ sudo /tmp/provision.sh
 ```
 Lần này sẽ clone được, chạy tiếp các bước còn lại: cài `uv`, `uv sync`,
 tạo khung `.env`, `docker compose up -d --build`, cài cron (`tracker.py`
-mỗi 15 phút, `deploy/run_agent.sh` (agent, có `flock`) mỗi giờ phút `:02`, `scripts.monitor`
+mỗi 5 phút, Google Sheet mỗi 30 phút, `deploy/run_agent.sh` (agent, có `flock`) mỗi giờ phút `:02`, `scripts.monitor`
 (báo Telegram tình trạng hệ thống + credits OpenRouter) mỗi 4 giờ phút `:40`), cài logrotate.
 
 ## 5. Điền secret thật
@@ -99,7 +99,7 @@ curl -XPOST localhost:8000/signals \
   -H "Authorization: Bearer $SIGNAL_API_TOKEN" -H "Content-Type: application/json" \
   -d '{...}'                                        # xem docs/api.md để lấy payload mẫu
 
-tail -f /opt/crypto-futures-signal/tracker.log       # chờ tới mốc :00/:15/:30/:45
+tail -f /opt/crypto-futures-signal/tracker.log       # chờ tới mốc chia hết cho 5 phút
 tail -f /opt/crypto-futures-signal/agent_run.log     # chờ tới mốc :02 hàng giờ
 ```
 
@@ -107,7 +107,7 @@ tail -f /opt/crypto-futures-signal/agent_run.log     # chờ tới mốc :02 hà
 
 - **Đổi code:** `cd /opt/crypto-futures-signal && sudo -u ubuntu git pull && sudo docker compose -f service/docker-compose.yml up -d --build`
   (hoặc chạy lại `provision.sh` — idempotent).
-- **Đổi `timeframes.active`** trong `config.yaml`: dòng cron thứ 2 trong
+- **Đổi `timeframes.active`** trong `config.yaml`: dòng cron của agent trong
   `/etc/cron.d/crypto-futures-signal` cố định theo `ltf=1h` (preset
   `swing` hiện tại) — đổi preset thì phải **sửa tay** dòng cron đó (chưa
   có tự động render lại cron từ config).

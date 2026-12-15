@@ -146,7 +146,8 @@ class MonitorConfig(BaseModel):
     min_mem_available_mb: float = 250
     max_load_per_cpu: float = 1.5
     agent_stale_minutes: float = 90
-    tracker_stale_minutes: float = 40
+    tracker_stale_minutes: float = 20
+    sheet_stale_minutes: float = 70
     key_limit_warn_pct: float = 80
     min_credit_usd: float = 2.0
 

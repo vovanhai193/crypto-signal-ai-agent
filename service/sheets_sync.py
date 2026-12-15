@@ -1,5 +1,5 @@
 """One-way sync of signal data to Google Sheets — written only by this
-module (invoked from service/tracker.py's CLI), never by the agent. The
+module (run by its own cron), never by the agent. The
 agent reads performance back through GET /stats, not through Sheets.
 
 Overwrites both tabs completely on every run rather than diffing — the
@@ -130,7 +130,7 @@ def _display_status(r) -> str:
 
 def _color_rows_by_status(ws, records: list, num_cols: int) -> None:
     """Tô nền từng dòng theo status, một batch_format duy nhất (không phải
-    N lệnh format() riêng lẻ) — cron gọi sync_to_sheet mỗi 15 phút, số lệnh
+    N lệnh format() riêng lẻ) — cron gọi sync_to_sheet mỗi 30 phút, số lệnh
     gọi Sheets API càng ít càng tránh được rate limit khi signal tích lũy
     nhiều."""
     from gspread.utils import rowcol_to_a1
@@ -300,9 +300,7 @@ def sync_shadow_to_sheet(spreadsheet_id: str, shadows: list, client=None, max_ro
 
 def sync_all(cfg, store) -> bool:
     """Rewrite every tab from the DB (no-op when sheets are disabled). Run by
-    the tracker after each pass and by deploy/run_agent.sh right after an
-    agent run, so new signals/shadows show up without waiting for the next
-    tracker cron. Only reads the DB, never closes or notifies — safe to run
+    its own cron every 30 minutes (deploy/provision.sh). Only reads the DB, never closes or notifies — safe to run
     alongside the tracker. Returns False if a tab failed (logged, not raised:
     Sheets is a mirror, not the system of record)."""
     if not cfg.sheets.enabled:
@@ -335,4 +333,7 @@ if __name__ == "__main__":
     from service.store import SignalStore
     from shared.config import load_config
 
-    sys.exit(0 if sync_all(load_config(), SignalStore(os.environ["DATABASE_URL"])) else 1)
+    ok = sync_all(load_config(), SignalStore(os.environ["DATABASE_URL"]))
+    # One dated line per run: scripts/monitor.py reads it.
+    print(f"{datetime.now(timezone.utc):%Y-%m-%dT%H:%M:%SZ} sheet sync {'ok' if ok else 'failed'}")
+    sys.exit(0 if ok else 1)

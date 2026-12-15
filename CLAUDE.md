@@ -72,7 +72,7 @@ quả. Nến chạm SL không tính phía thuận (giống luật SL-trước). 
 (TP gần hơn có chạm không? lệnh thắng lùi sâu tới đâu?). Có trong `GET /signals` và Sheet.
 Cùng lúc tracker lưu `last_price` (close của nến tracker mới nhất, kể cả nến đang chạy — không
 tốn request thêm) + `price_at`; `current_r` (lời/lỗ hiện tại theo R, `service/sizing.py::r_multiple`)
-tính lúc hiển thị. Sheet chỉ hiện 3 cột này cho dòng `ACTIVE`; chậm tối đa 1 nhịp tracker.
+tính lúc hiển thị. Sheet chỉ hiện 3 cột này cho dòng `ACTIVE`; chậm tối đa 30' (nhịp cron Sheet) + 1 nhịp tracker.
 
 **Shadow setups** (bảng `shadow_signals`, tách hẳn khỏi `signals`): setup agent tự bỏ, hoặc signal
 bị `validate.py` từ chối (service tự lưu, `skip_reason=rejected_by_service`). `service/tracker.py`
@@ -97,16 +97,16 @@ docker compose -f service/docker-compose.yml up -d --build
 
 Deploy lên EC2 (service + agent loop chạy chung 1 máy, qua `localhost`): `deploy/provision.sh` +
 `deploy/README.md`. Script cài 3 cron trong `/etc/cron.d/crypto-futures-signal`:
-- tracker mỗi 15' (`*/15`), exec vào container
+- tracker mỗi 5' (`*/5`), exec vào container, bọc `flock` trong container (lượt trước chưa xong thì bỏ qua, im lặng)
+- Google Sheet `8,38 * * * *` — exec vào container chạy `python -m service.sheets_sync`, chỉ đọc DB; tracker và
+  agent không ghi Sheet
 - monitor `40 */4 * * *` — `scripts/monitor.py` chạy trên host (không trong container): báo
-  Telegram tình trạng service/container, ổ đĩa/RAM/CPU, độ mới + lỗi của 2 cron trên (đọc
+  Telegram tình trạng service/container, ổ đĩa/RAM/CPU, độ mới + lỗi của các cron khác (đọc
   `agent_run.log`/`tracker.log`), số kết luận agent trong 4h (`GET /agent-runs`), hạn mức key +
   số dư credits OpenRouter. Chỉ đọc, không tự sửa gì. Ngưỡng ở `monitor` trong config
   (`notify: always|problems`). Thử: `uv run python -m scripts.monitor --dry-run`.
 - agent `deploy/run_agent.sh` (bọc `uv run python -m scripts.local_run` bằng `flock` — lượt trước
-  chưa xong thì lượt sau tự bỏ qua; xong lượt thì exec vào container chạy
-  `python -m service.sheets_sync` để signal/shadow mới lên Sheet ngay, không chờ tracker —
-  chỉ đồng bộ, không đóng lệnh/báo Telegram) mỗi giờ phút `:02` (khớp preset `swing`, LTF 1h) —
+  chưa xong thì lượt sau tự bỏ qua) mỗi giờ phút `:02` (khớp preset `swing`, LTF 1h) —
   **cố định**, đổi `timeframes.active` thì phải sửa tay dòng cron này.
 
 `service.base_url` trong `config/config.yaml` trỏ `http://localhost:8000` theo đúng kiến trúc này —
@@ -126,7 +126,7 @@ uv run python -m service.tracker     # chạy 1 lần (local, cần DATABASE_URL
 # khác với scripts/local_run.py, vốn là script local nên có gọi) —
 # chạy trần sẽ KeyError hoặc mở nhầm 1 DB rỗng khác, nhìn như chạy ổn nhưng không
 # đóng signal nào. Phải exec vào đúng container đang chạy, để kế thừa đúng env:
-#   */15 * * * * docker compose -f /path/to/repo/service/docker-compose.yml \
+#   */5 * * * * docker compose -f /path/to/repo/service/docker-compose.yml \
 #     exec -T app uv run python -m service.tracker >> /path/to/repo/tracker.log 2>&1
 
 # Agent (gọi LLM thật qua OpenRouter — tốn credit)
@@ -261,7 +261,7 @@ nên các trần này tự giải phóng theo thời gian — không cần xóa 
    `...@...iam.gserviceaccount.com`, có trong file JSON).
 4. Lấy `spreadsheet_id` từ URL của Sheet (`.../d/<ĐÂY>/edit`), điền vào `config/config.yaml`.
 
-Sheet chỉ được `service/sheets_sync.py::sync_all` ghi một chiều (gọi sau mỗi lần tracker chạy và sau mỗi lượt agent) — agent không bao giờ có
+Sheet chỉ được `service/sheets_sync.py::sync_all` ghi một chiều (cron riêng, mỗi 30') — agent không bao giờ có
 credential này.
 
 Tab trên Sheet: `Signals` + `Summary` (signal thật), `Shadow` + `Shadow Summary` (shadow setup —

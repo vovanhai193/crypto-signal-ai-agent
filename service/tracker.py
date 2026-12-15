@@ -353,7 +353,3 @@ if __name__ == "__main__":
     print(f"closed {len(closed)} signal(s): {closed}")
     closed_shadows = run_shadow_tracker(app_cfg, store, exchange)
     print(f"closed {len(closed_shadows)} shadow setup(s): {closed_shadows}")
-
-    from service.sheets_sync import sync_all
-
-    sync_all(app_cfg, store)

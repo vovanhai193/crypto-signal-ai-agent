@@ -74,10 +74,10 @@ def test_tracker_errors_older_than_the_window_stop_alerting():
     assert level(run + err.format("09:00:13") + run) == "ok"
     assert level(run + err.format("13:00:13") + run) == "warn"
     assert level(err.format("09:00:13") + err.format("16:30:13")) == "warn"
-    # Undated traceback: 16 completed 15-minute runs since = 4 h ago.
+    # Undated traceback: 48 completed 5-minute runs since = 4 h ago.
     crash = "Traceback (most recent call last):\n  boom\n"
-    assert level(crash + run * 16) == "ok"
-    assert level(crash + run * 15) == "warn"
+    assert level(crash + run * 48) == "ok"
+    assert level(crash + run * 47) == "warn"
     assert level(run * 20 + crash * 3) == "warn"   # crashing on every run
 
 
@@ -138,3 +138,20 @@ def test_real_agent_error_lines_are_counted():
            "Traceback (most recent call last):\n"
            "2026-12-14T16:05:01Z CẢNH BÁO: đồng bộ Google Sheet sau lượt agent thất bại\n")
     assert "6 dòng lỗi" in evaluate_agent_log(log, NOW, W, CFG).detail
+
+
+def test_sheet_cron_check_reads_the_last_dated_result():
+    from scripts.monitor import evaluate_sheet_log
+
+    def line(minutes_ago, status):
+        return f"{(NOW - timedelta(minutes=minutes_ago)).strftime('%Y-%m-%dT%H:%M:%SZ')} sheet sync {status}\n"
+
+    assert evaluate_sheet_log(line(40, "failed") + line(10, "ok"), NOW, CFG).level == "ok"
+    assert evaluate_sheet_log(line(40, "ok") + line(10, "failed"), NOW, CFG).level == "warn"
+    assert evaluate_sheet_log(line(100, "ok"), NOW, CFG).level == "warn"  # cron stopped
+    assert evaluate_sheet_log("", NOW, CFG).level == "warn"
+
+
+def test_tracker_is_stale_after_four_missed_five_minute_runs():
+    assert evaluate_tracker_log(NOW - timedelta(minutes=19), "", NOW, W, CFG).level == "ok"
+    assert evaluate_tracker_log(NOW - timedelta(minutes=21), "", NOW, W, CFG).level == "fail"
