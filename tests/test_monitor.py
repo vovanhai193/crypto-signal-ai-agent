@@ -55,10 +55,30 @@ def test_agent_log_stale_or_empty_is_a_failure():
 
 
 def test_tracker_log():
-    assert evaluate_tracker_log(NOW - timedelta(minutes=10), "closed 0", NOW, CFG).level == "ok"
-    assert evaluate_tracker_log(NOW - timedelta(minutes=10), "Traceback", NOW, CFG).level == "warn"
-    assert evaluate_tracker_log(NOW - timedelta(hours=2), "", NOW, CFG).level == "fail"
-    assert evaluate_tracker_log(None, "", NOW, CFG).level == "fail"
+    fresh = NOW - timedelta(minutes=10)
+    assert evaluate_tracker_log(fresh, "closed 0", NOW, W, CFG).level == "ok"
+    assert evaluate_tracker_log(fresh, "Traceback", NOW, W, CFG).level == "warn"
+    assert evaluate_tracker_log(NOW - timedelta(hours=2), "", NOW, W, CFG).level == "fail"
+    assert evaluate_tracker_log(None, "", NOW, W, CFG).level == "fail"
+
+
+def test_tracker_errors_older_than_the_window_stop_alerting():
+    # Seen live: one Telegram failure was re-reported on every check for hours.
+    fresh = NOW - timedelta(minutes=10)  # NOW = 16:40
+    run = "closed 0 signal(s): []\nclosed 0 shadow setup(s): []\n"
+
+    def level(tail):
+        return evaluate_tracker_log(fresh, tail, NOW, W, CFG).level
+
+    err = "2026-12-14 {}.595 +00:00 | ERROR    | service.telegram:send_telegram:68 - Telegram send failed\n"
+    assert level(run + err.format("09:00:13") + run) == "ok"
+    assert level(run + err.format("13:00:13") + run) == "warn"
+    assert level(err.format("09:00:13") + err.format("16:30:13")) == "warn"
+    # Undated traceback: 16 completed 15-minute runs since = 4 h ago.
+    crash = "Traceback (most recent call last):\n  boom\n"
+    assert level(crash + run * 16) == "ok"
+    assert level(crash + run * 15) == "warn"
+    assert level(run * 20 + crash * 3) == "warn"   # crashing on every run
 
 
 def test_agent_runs_summary_counts_only_the_window():

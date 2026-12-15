@@ -73,8 +73,9 @@ class ScreenerConfig(BaseModel):
 
 
 class RiskConfig(BaseModel):
-    min_rr: float
+    min_rr: float                   # the first (or only) take-profit
     max_rr: float
+    min_rr_tp2: float = 2.0         # every take-profit after the first
     max_price_drift_pct: float      # hard ceiling, % of live price
     max_price_drift_atr: float      # main drift limit, in LTF ATR units (service-computed ATR)
     require_sl_side_check: bool
@@ -181,6 +182,12 @@ def load_config(path: str | Path = "config/config.yaml") -> AppConfig:
         raise ConfigError(
             f"risk.min_rr ({cfg.risk.min_rr}) must be strictly less than "
             f"risk.max_rr ({cfg.risk.max_rr})"
+        )
+
+    if not cfg.risk.min_rr <= cfg.risk.min_rr_tp2 < cfg.risk.max_rr:
+        raise ConfigError(
+            f"risk.min_rr_tp2 ({cfg.risk.min_rr_tp2}) must be at least risk.min_rr "
+            f"({cfg.risk.min_rr}) and strictly less than risk.max_rr ({cfg.risk.max_rr})"
         )
 
     # A non-positive or non-finite value here is not merely unusual, it is

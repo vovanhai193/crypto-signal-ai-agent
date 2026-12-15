@@ -35,13 +35,15 @@ thứ tự EMA HTF đang chỉ (`null` nếu thứ tự EMA HTF không rõ):
   hoặc SL theo công thức rơi sai phía `entry`.
 - `targets` = `[{level, rr}]` — các mức `resistance_levels` (LONG) / `support_levels` (SHORT)
   HTF nằm **đúng phía** `entry`, gần → xa, kèm RR theo `stop_loss` ở trên.
+- `tp_plan` = `{take_profits, rr}` — TP đã chọn sẵn theo luật ở "Đặt TP"; `null` nếu không có
+  mức nào hợp lệ.
 - `zone_gap_atr`, `pullback_touch_after_extreme`, `bars_since_zone_touch` — sau đỉnh (LONG) /
   đáy (SHORT) xu hướng, giá đã về gần vùng EMA tới đâu (`zone_gap_atr = 0` = đã chạm). **Chỉ để
   mô tả cho đúng trong `reasons`**: không dùng để loại setup, không cộng/trừ `confidence`.
 
 **Dùng thẳng các số trong `setup_geometry`, không tự tính lại SL hay RR** — đây là phép tính
 tất định; tự làm lại bằng tay chỉ thêm sai số. Tên khung `htf`/`ltf`
-và các ngưỡng `risk.*` (`min_rr`, `max_rr`, `max_price_drift_atr`, `max_price_drift_pct`) có sẵn trong phần "Giá
+và các ngưỡng `risk.*` (`min_rr`, `min_rr_tp2`, `max_rr`, `max_price_drift_atr`, `max_price_drift_pct`) có sẵn trong phần "Giá
 trị cấu hình đang chạy" của prompt — dùng đúng các số đó, không đoán.
 
 **Điều kiện bắt buộc cần 2 lần gọi thị trường**: một lần `snapshot` (cho cả HTF và LTF), cộng
@@ -64,8 +66,7 @@ tra tương quan BTC) đều được nói rõ là **tùy chọn**.
 3. Giá đã chạy quá xa khỏi vùng hồi, hoặc chưa có nến nào thật sự chạm lại vùng hồi (xem
    "Vùng vào lệnh và nến xác nhận").
 4. SL (theo đáy/đỉnh nhịp hồi) rơi ra ngoài khoảng cho phép, hoặc không có mức cấu trúc nào
-   (trong 3 mức gần nhất) cho RR nằm trong `[risk.min_rr, risk.max_rr]` (xem "Đặt SL"/"Đặt
-   TP") — hệ thống sẽ từ chối, đừng gửi biết trước sẽ bị từ chối.
+   làm TP được (`tp_plan` là `null` — xem "Đặt SL"/"Đặt TP") — hệ thống sẽ từ chối, đừng gửi biết trước sẽ bị từ chối.
 5. `confidence` tính ra dưới 0.5 (xem "Bắt buộc trong mỗi tín hiệu") — chờ setup khác thay
    vì gửi một tín hiệu yếu.
 
@@ -171,9 +172,9 @@ thuộc cảm giác "cực đoan"/"bất thường" là bao nhiêu:
   thanh khoản kém quanh entry — hạ confidence. (Không dùng ngưỡng theo `atr`: với
   `screener.min_atr_pct` hiện tại, một ngưỡng `0.1× atr` gần như không bao giờ xảy ra trên
   top coin theo volume — xem `toolkit/screener.py`.)
-- **Chướng ngại trước TP** (xem "Đặt TP"): TP cuối không phải mức cấu trúc đầu tiên, tức
-  giá phải phá qua ít nhất một đỉnh/đáy swing HTF trước khi tới đích — hạ confidence. Hạ
-  mạnh hơn nếu mức chướng ngại đó cách entry dưới `0.5×` khoảng `|entry − SL|` (kháng
+- **Chướng ngại trước TP1** (xem "Đặt TP"): có mức trong `setup_geometry.targets` nằm gần hơn
+  TP1 (RR dưới `risk.min_rr`), tức giá phải phá qua nó mới tới TP1 — hạ confidence. Có TP2
+  không phải là chướng ngại. Hạ mạnh hơn nếu mức chướng ngại đó cách entry dưới `0.5×` khoảng `|entry − SL|` (kháng
   cự/hỗ trợ nằm sát ngay trên/dưới điểm vào).
 - **Tương quan BTC** (bỏ qua nếu symbol chính là BTC/USDT:USDT): nếu đang định SHORT một
   altcoin trong khi BTC/USDT:USDT tự nó đang **TĂNG** theo đúng "Đọc xu hướng (HTF)" áp cho
@@ -231,32 +232,27 @@ tới xa. **Không bao giờ** dùng một bội số RR tùy ý (ví dụ "2.5�
 làm TP — một TP không gắn với cấu trúc giá thật là chính xác việc "nắn SL cho đẹp RR" mà
 nguyên tắc ở phần "Đặt SL" cấm, chỉ là làm ở phía TP.
 
-**Cách hệ thống chấm**: RR tính theo phần tử **cuối cùng** của `take_profits`, và lệnh chỉ
-tính **thắng** khi giá chạm TP cuối đó — chạm SL trước là thua, kể cả khi đã đi qua TP1. Vì
-vậy TP cuối là mục tiêu thật của lệnh; TP1 (nếu khác TP cuối) chỉ là mốc tham khảo cho người
-đọc tín hiệu (chốt một phần).
+**Luật RR**: TP1, hoặc TP duy nhất, phải ≥ `risk.min_rr`. Mọi TP từ TP2 trở đi phải ≥
+`risk.min_rr_tp2`. Hệ thống từ chối tín hiệu vi phạm.
 
-**Chọn TP cuối** — duyệt `setup_geometry.targets` theo thứ tự (gần → xa, **tối đa 3 mức**), RR
-của từng mức đã có sẵn trong `rr`. `targets` đã bỏ sẵn mọi mức nằm sai phía `entry` (hệ thống
-sẽ từ chối những mức đó với `invalid_take_profit_side`):
+**Cách hệ thống chấm**:
+- 1 TP: chạm TP là thắng, chạm SL trước là thua.
+- 2 TP: chạm TP1 thì chốt 50% và dời SL về entry; nửa còn lại chạy tới TP2 hoặc về entry. Chạm
+  SL trước TP1 là thua.
 
-1. TP cuối = **mức gần nhất cho RR ≥ `risk.min_rr`**. Không nhảy qua mức đó để với tới một
-   mức xa hơn cho "đẹp" RR.
-2. Nếu RR của mức đó > `risk.max_rr` → bỏ setup (RR bất thường, nhiều khả năng SL quá sát).
-3. Nếu cả 3 mức đầu đều cho RR < `risk.min_rr` → bỏ setup. Đây là **bước lọc sớm**: tính
-   xong RR các mức là biết, không cần viết `reasons` đầy đủ.
-4. Nếu danh sách rỗng hoặc ít hơn 3 mức mà chưa mức nào đạt (giá đang ở gần đỉnh/đáy của
-   toàn bộ dữ liệu HTF): có thể đọc thêm nến HTF qua `fetch_ohlcv` để tìm một đỉnh/đáy swing
-   thật xa hơn, nêu rõ timestamp nến đó trong `reasons`. Không tìm được → bỏ setup.
+**Dùng thẳng `setup_geometry.tp_plan`** — code đã chọn từ `targets` (gần → xa) theo đúng luật:
+- TP1 = mức gần nhất có RR ≥ `risk.min_rr`.
+- TP2 = mức kế tiếp có RR ≥ `risk.min_rr_tp2`; không có thì tín hiệu chỉ có 1 TP.
 
-**`take_profits`**:
-- TP cuối là mức **đầu tiên** của danh sách → `take_profits = [TP cuối]`.
-- TP cuối là mức thứ 2 hoặc 3 → `take_profits = [mức đầu tiên, TP cuối]` (gần → xa). Mức đầu
-  tiên là một **chướng ngại**: giá phải phá qua nó mới tới đích — ghi rõ trong `reasons` và
-  tính vào `confidence` (xem "Yếu tố phụ").
+Chép nguyên `take_profits` và `rr` của nó vào tín hiệu. Không thêm, bớt hay đổi mức.
 
-`rr` = đúng giá trị `rr` của TP cuối trong `setup_geometry.targets`; hệ thống sẽ tính lại và đối
-chiếu.
+**`tp_plan` là `null`** → bỏ setup, ghi shadow:
+- Không mức nào trong `targets` đạt `risk.min_rr` → `rr_below_min`.
+- Mức gần nhất đạt `risk.min_rr` lại có RR > `risk.max_rr` (nhiều khả năng SL quá sát) → `rr_above_max`.
+- `targets` rỗng → không có TP cụ thể nào nên cũng không ghi shadow.
+
+Mức trong `targets` nằm gần hơn TP1 là **chướng ngại**: nêu ngắn trong `reasons` và tính vào
+`confidence` (xem "Yếu tố phụ").
 
 ## Bắt buộc trong mỗi tín hiệu
 
@@ -277,7 +273,7 @@ như nhắn cho một trader khác. Đúng **4–5 ý**, mỗi ý **một câu n
      Vd (SHORT, chưa tới vùng, nến tăng): "Giá mới hồi một phần, chưa tới vùng EMA 1h; nến 04:00
      tăng, ngược chiều lệnh — vào 145.51".
 3. **SL và TP** — SL dựa vào đâu, TP là mức nào, RR, vd "SL trên đỉnh nhịp hồi 47280; TP hỗ
-   trợ 4h 45620.9 (RR 2.7)". Có chướng ngại trước TP thì thêm vài chữ, vd "phải qua 46200".
+   trợ 4h 45620.9 (RR 2.7)". Có chướng ngại trước TP1 thì thêm vài chữ, vd "phải qua 46200".
 4. **Điểm cộng/trừ** chính đã ảnh hưởng `confidence` (chỉ cái quan trọng nhất), vd "Nến từ
    chối mạnh; nhịp hồi còn non nên hạ confidence".
 5. **Sai khi** — giá chạm SL là lệnh thua (không chờ nến đóng), vd "Sai nếu giá chạm 47473".
@@ -320,8 +316,8 @@ Số liệu ghi đúng như setup đã tính, **không sửa cho đẹp**: `entr
 TP lấy từ `setup_geometry.targets`:
 - `rr_below_min`: `take_profits` = [mức cấu trúc đầu tiên, mức có RR cao nhất trong các mức
   đã xét] (gộp còn 1 phần tử nếu trùng).
-- Các lý do khác: `take_profits` đúng như sẽ gửi theo "Đặt TP"; nếu chưa chọn được TP cuối
-  (ví dụ dừng ở `sl_out_of_range`), dùng mức cấu trúc đầu tiên.
+- Các lý do khác: `take_profits` = `tp_plan.take_profits`; nếu `tp_plan` là `null`, dùng mức
+  cấu trúc đầu tiên.
 
 `confidence` bỏ trống nếu chưa chấm tới bước đó. `reasons` ngắn gọn, 1–3 ý: lý do bỏ + các con
 số chính (RR từng mức, khoảng cách SL theo `atr`).

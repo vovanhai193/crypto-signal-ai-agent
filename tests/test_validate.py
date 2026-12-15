@@ -167,3 +167,24 @@ def test_pct_cap_still_rejects_when_atr_is_huge():
         _long(entry=50000.0), RISK, SIGNALS, ltf_atr=50000.0, live_price=50500.0, open_signals=[], now=NOW,
     )
     assert "price_drift_exceeded" in result.errors
+
+
+def _tps(*tps, risk=RISK.model_copy(update={"min_rr": 1.0, "min_rr_tp2": 2.0})):
+    # entry 50000, SL 49000: 1R = 1000
+    payload = _long(take_profits=list(tps), rr=(tps[-1] - 50000.0) / 1000.0)
+    return validate_signal(payload, risk, SIGNALS, ltf_atr=1000.0, live_price=50000.0, open_signals=[], now=NOW)
+
+
+def test_single_tp_needs_min_rr():
+    assert _tps(51000.0).accepted is True                      # exactly 1R
+    assert _tps(50900.0).errors == ["rr_below_min"]
+
+
+def test_two_tps_need_1r_then_2r():
+    assert _tps(51000.0, 52000.0).accepted is True
+    assert _tps(50600.0, 52500.0).errors == ["rr_below_min"]   # TP1 too close
+    assert _tps(51200.0, 51900.0).errors == ["tp2_rr_below_min"]
+
+
+def test_every_tp_after_the_first_needs_the_tp2_minimum():
+    assert _tps(51000.0, 51500.0, 53000.0).errors == ["tp2_rr_below_min"]

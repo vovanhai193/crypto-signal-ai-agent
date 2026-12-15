@@ -115,15 +115,33 @@ def evaluate_agent_log(text: str, now: datetime, window: timedelta, cfg) -> Chec
     return Check("Agent cron", "warn" if errors or skipped else "ok", detail)
 
 
-def evaluate_tracker_log(mtime: datetime | None, tail: str, now: datetime, cfg) -> Check:
+_TRACKER_DATED_ERROR = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\S* \+00:00 \| (?:ERROR|CRITICAL)", re.M)
+_TRACKER_RUN_DONE = re.compile(r"^closed \d+ signal\(s\)", re.M)
+_TRACKER_INTERVAL = timedelta(minutes=15)  # the */15 cron in deploy/provision.sh
+
+
+def _tracker_has_recent_error(tail: str, now: datetime, window: timedelta) -> bool:
+    """An error inside the window. The log is so terse that its tail spans many
+    hours, so an old error must not keep alerting. Logged errors carry a UTC
+    timestamp; a Traceback does not, so its age is judged by how many runs
+    have completed since."""
+    since = now - window
+    if any(datetime.fromisoformat(m.group(1)).replace(tzinfo=timezone.utc) >= since
+           for m in _TRACKER_DATED_ERROR.finditer(tail)):
+        return True
+    last = tail.rfind("Traceback")
+    return last >= 0 and len(_TRACKER_RUN_DONE.findall(tail[last:])) * _TRACKER_INTERVAL < window
+
+
+def evaluate_tracker_log(mtime: datetime | None, tail: str, now: datetime, window: timedelta, cfg) -> Check:
     if mtime is None:
         return Check("Tracker cron", "fail", "chưa có tracker.log")
     age_min = int((now - mtime).total_seconds() // 60)
     detail = f"ghi log cách {age_min}'"
     if age_min > cfg.tracker_stale_minutes:
         return Check("Tracker cron", "fail", detail)
-    if re.search(r"Traceback|ERROR|Tracker failed", tail):
-        return Check("Tracker cron", "warn", detail + ", có lỗi trong log gần nhất")
+    if _tracker_has_recent_error(tail, now, window):
+        return Check("Tracker cron", "warn", detail + f", có lỗi trong {window.total_seconds() / 3600:g}h qua")
     return Check("Tracker cron", "ok", detail)
 
 
@@ -258,7 +276,7 @@ def gather(cfg, now: datetime) -> list[Check]:
     tracker_log = _REPO_ROOT / "tracker.log"
     mtime = (datetime.fromtimestamp(tracker_log.stat().st_mtime, tz=timezone.utc)
              if tracker_log.exists() else None)
-    checks.append(evaluate_tracker_log(mtime, _tail(tracker_log, 4_000), now, mcfg))
+    checks.append(evaluate_tracker_log(mtime, _tail(tracker_log, 4_000), now, window, mcfg))
     return checks
 
 

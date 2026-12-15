@@ -132,14 +132,15 @@ Không phải lỗi của signal — agent nên thử lại ở run sau, không 
 | `invalid_sl_side` | SL nằm sai phía so với entry (LONG: SL phải < entry; SHORT: SL phải > entry) | ✓ |
 | `invalid_take_profit_side` | Có TP nằm sai phía so với entry | ✓ |
 | `rr_mismatch` | RR agent khai lệch > 10% so với RR tính lại từ `entry`/`stop_loss`/TP cuối | |
-| `rr_below_min` | RR tính lại < `risk.min_rr` (config) | |
+| `rr_below_min` | RR của TP1 (hoặc TP duy nhất) < `risk.min_rr` | |
+| `tp2_rr_below_min` | Có TP từ TP2 trở đi với RR < `risk.min_rr_tp2` | |
 | `rr_above_max` | RR tính lại > `risk.max_rr` — RR đẹp bất thường thường là agent tính sai | |
 | `price_drift_exceeded` | `|entry − giá live|` vượt `risk.max_price_drift_atr` lần ATR LTF (**service tự tính** từ nến Binance, không lấy từ payload) **hoặc** vượt trần cứng `risk.max_price_drift_pct` (% giá live) | |
 | `duplicate_recent_signal` | Đã có signal cùng `symbol` + `direction` mở trong vòng `signals.dedupe_hours` giờ qua | |
 | `max_active_per_symbol_exceeded` | Symbol này đã có ≥ `signals.max_active_per_symbol` signal đang mở | |
 | `max_active_total_exceeded` | Toàn hệ thống đã có ≥ `signals.max_active_total` signal đang mở | |
 
-Tất cả ngưỡng (`min_rr`, `max_rr`, `max_price_drift_atr`, `max_price_drift_pct`, `dedupe_hours`, `max_active_per_symbol`,
+Tất cả ngưỡng (`min_rr`, `min_rr_tp2`, `max_rr`, `max_price_drift_atr`, `max_price_drift_pct`, `dedupe_hours`, `max_active_per_symbol`,
 `max_active_total`) đọc từ `config/config.yaml`, không hardcode — xem giá trị hiện tại trong
 `CLAUDE.md`. Các cap `max_active_*` tự giải phóng theo thời gian nhờ `service/tracker.py` (đóng
 signal khi chạm SL/TP hoặc hết hạn), không cần xóa tay trong DB.

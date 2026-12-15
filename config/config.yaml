@@ -43,7 +43,8 @@ screener:                      # bộ lọc thô — quyết định một run c
   ema_slow: 50
 
 risk:                          # ===== RR và guardrail (service enforce, không phải prompt) =====
-  min_rr: 1.5
+  min_rr: 1.0                  # RR tối thiểu của TP1 (hoặc của TP duy nhất)
+  min_rr_tp2: 2.0              # RR tối thiểu của mọi TP từ TP2 trở đi
   max_rr: 10.0                 # RR đẹp bất thường = agent tính sai → chặn
   max_price_drift_pct: 1.5     # TRẦN CỨNG theo % giá live — lưới an toàn khi ATR phình to bất thường
   max_price_drift_atr: 0.25    # ngưỡng chính: |entry − giá live| tối đa, tính theo ATR LTF (service tự tính ATR từ Binance)

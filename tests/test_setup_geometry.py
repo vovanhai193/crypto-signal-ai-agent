@@ -243,3 +243,25 @@ def test_bars_without_an_atr_scale_are_left_out_of_the_gap():
     nan_atr = pd.Series([float("nan")] * 3)
     t = pullback_zone_touch(_df(highs, lows), _flat(100, 3), _flat(104, 3), nan_atr, "SHORT", window=30)
     assert t["zone_gap_atr"] is None
+
+
+@pytest.mark.parametrize("rrs, expected", [
+    ([1.0, 2.0], [1.0, 2.0]),
+    ([0.6, 1.2, 2.5], [1.2, 2.5]),      # too close for TP1: skipped
+    ([1.2, 1.7, 2.5], [1.2, 2.5]),      # too close for TP2: skipped
+    ([1.2, 1.7], [1.2]),                # no TP2: a single target
+    ([2.4, 4.0], [2.4, 4.0]),
+    ([1.5, 12.0], [1.5]),               # TP2 beyond max_rr: left out
+    ([0.4, 0.9], None),
+    ([12.0], None),
+    ([], None),
+    ([None, None], None),               # no valid SL
+])
+def test_take_profit_plan(rrs, expected):
+    from toolkit.market import take_profit_plan
+    targets = [{"level": 100.0 + i, "rr": rr} for i, rr in enumerate(rrs)]
+    plan = take_profit_plan(targets, min_rr=1.0, min_rr_tp2=2.0, max_rr=10.0)
+    if expected is None:
+        assert plan is None
+    else:
+        assert plan == {"take_profits": [100.0 + rrs.index(r) for r in expected], "rr": expected[-1]}

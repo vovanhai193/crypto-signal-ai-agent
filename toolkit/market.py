@@ -198,6 +198,21 @@ def setup_geometry(
     }
 
 
+def take_profit_plan(targets: list[dict], min_rr: float, min_rr_tp2: float, max_rr: float) -> dict | None:
+    """Take-profits by the configured formula. TP1 = nearest level worth at
+    least `min_rr`; TP2 = the nearest level beyond it worth at least
+    `min_rr_tp2`, left out when there is none within `max_rr`. None when no
+    level can be TP1 (all below `min_rr`, or the first one above `max_rr`).
+    `rr` is the final TP's. service/validate.py enforces the same minimums."""
+    priced = [t for t in targets if t["rr"] is not None]
+    first = next((i for i, t in enumerate(priced) if t["rr"] >= min_rr), None)
+    if first is None or priced[first]["rr"] > max_rr:
+        return None
+    second = next((t for t in priced[first + 1:] if min_rr_tp2 <= t["rr"] <= max_rr), None)
+    chosen = [priced[first]] + ([second] if second else [])
+    return {"take_profits": [t["level"] for t in chosen], "rr": chosen[-1]["rr"]}
+
+
 def _snapshot_geometry(htf: dict, ltf: dict, ltf_df, cfg: AppConfig) -> dict | None:
     """Geometry for the direction the HTF EMA order points to (null when it
     points nowhere — no trend, nothing to compute)."""
@@ -211,6 +226,9 @@ def _snapshot_geometry(htf: dict, ltf: dict, ltf_df, cfg: AppConfig) -> dict | N
     leg = pullback_leg(ltf_df, direction, params.leg_lookback_bars)
     levels = htf["resistance_levels"] if direction == "LONG" else htf["support_levels"]
     geometry = setup_geometry(direction, ltf["last_close"], ltf["atr"], leg, levels, params.sl_buffer_atr)
+    geometry["tp_plan"] = take_profit_plan(
+        geometry["targets"], cfg.risk.min_rr, cfg.risk.min_rr_tp2, cfg.risk.max_rr,
+    )
     close = ltf_df["close"]
     geometry.update(pullback_zone_touch(
         ltf_df, ema(close, cfg.screener.ema_fast), ema(close, cfg.screener.ema_slow),

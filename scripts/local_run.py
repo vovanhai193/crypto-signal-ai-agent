@@ -77,8 +77,9 @@ def _build_system_prompt(cfg) -> str:
         # enforce phải nằm ngay trong prompt, nếu không agent sẽ đoán.
         "Giá trị cấu hình đang chạy (từ config/config.yaml — service enforce đúng các số này):\n"
         f"  - htf = {preset.htf}, ltf = {preset.ltf}\n"
-        f"  - risk.min_rr = {cfg.risk.min_rr}, risk.max_rr = {cfg.risk.max_rr} "
-        "(RR tính theo phần tử CUỐI của take_profits)\n"
+        f"  - risk.min_rr = {cfg.risk.min_rr} (RR tối thiểu của TP1 hoặc TP duy nhất), "
+        f"risk.min_rr_tp2 = {cfg.risk.min_rr_tp2} (RR tối thiểu của mọi TP từ TP2)\n"
+        f"  - risk.max_rr = {cfg.risk.max_rr}; field `rr` tính theo phần tử CUỐI của take_profits\n"
         f"  - risk.max_price_drift_atr = {cfg.risk.max_price_drift_atr} "
         "(lệch tối đa giữa entry và giá live lúc gửi, tính theo atr LTF)\n"
         f"  - risk.max_price_drift_pct = {cfg.risk.max_price_drift_pct} "

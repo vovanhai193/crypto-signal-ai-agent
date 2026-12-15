@@ -65,7 +65,7 @@ def test_load_real_config_succeeds():
     preset = cfg.timeframes.presets[cfg.timeframes.active]
     assert preset.htf == "4h"
     assert preset.ltf == "1h"
-    assert cfg.risk.min_rr == 1.5
+    assert (cfg.risk.min_rr, cfg.risk.min_rr_tp2) == (1.0, 2.0)
 
 
 def test_unknown_active_preset_raises(tmp_path):
@@ -212,3 +212,11 @@ def test_agent_concurrency_and_timeout_fields_have_safe_defaults(tmp_path):
                         schedule_offset_minutes=2)
     assert agent.max_parallel == 1
     assert agent.request_timeout_seconds > 0 and agent.max_retries >= 0
+
+
+def test_min_rr_tp2_must_sit_between_min_and_max_rr(tmp_path):
+    for value in ("1.0", "10.0"):
+        bad = tmp_path / "config.yaml"
+        bad.write_text(_BASE_YAML.replace("min_rr: 1.5", f"min_rr: 1.5\n  min_rr_tp2: {value}"))
+        with pytest.raises(ConfigError, match="min_rr_tp2"):
+            load_config(bad)

@@ -81,9 +81,12 @@ def validate_signal(
     if abs(recomputed_rr - payload.rr) / recomputed_rr > RR_CLAIM_TOLERANCE:
         errors.append("rr_mismatch")
 
-    # 5-6. RR band.
-    if recomputed_rr < risk_cfg.min_rr:
+    # 5-6. RR band: the first (or only) TP needs min_rr, every later one
+    # min_rr_tp2; max_rr applies to the final TP.
+    if abs(payload.take_profits[0] - payload.entry) / risk < risk_cfg.min_rr:
         errors.append("rr_below_min")
+    if any(abs(tp - payload.entry) / risk < risk_cfg.min_rr_tp2 for tp in payload.take_profits[1:]):
+        errors.append("tp2_rr_below_min")
     if recomputed_rr > risk_cfg.max_rr:
         errors.append("rr_above_max")
 
