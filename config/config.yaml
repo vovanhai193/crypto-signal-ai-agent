@@ -5,9 +5,9 @@
 
 universe:                      # ===== cặp trade =====
   mode: top_volume             # top_volume | static | hybrid
-  limit: 30
+  limit: 50
   quote: USDT
-  min_quote_volume_24h: 50_000_000
+  min_quote_volume_24h: 30_000_000
   include: [BTC/USDT:USDT, ETH/USDT:USDT, PUMP/USDT:USDT, HYPE/USDT:USDT, ENA/USDT:USDT]   # luôn quét, kể cả ngoài top
   exclude: []                               # blacklist, thắng mọi rule khác
   underlying_types: [COIN]                  # chỉ crypto thật; loại perp cổ phiếu/hàng hoá/FX của Binance (EQUITY, COMMODITY...). include vẫn được giữ
