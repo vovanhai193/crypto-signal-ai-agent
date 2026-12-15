@@ -11,6 +11,11 @@ from pydantic import ValidationError
 
 from shared.schemas import ShadowSetupPayload, SignalPayload, SkipReason
 
+# Not offered to the agent: rejected_by_service is set by the service itself;
+# pullback_not_reached belonged to a rule removed on 2026-12-15 (the service
+# still accepts it).
+_NOT_AGENT_SKIP_REASONS = {SkipReason.REJECTED_BY_SERVICE, SkipReason.PULLBACK_NOT_REACHED}
+
 TOOL_SCHEMAS = [
     {
         "type": "function",
@@ -135,7 +140,7 @@ TOOL_SCHEMAS = [
                     "candle_ts": {"type": "integer"},
                     "skip_reason": {
                         "type": "string",
-                        "enum": [r.value for r in SkipReason if r != SkipReason.REJECTED_BY_SERVICE],
+                        "enum": [r.value for r in SkipReason if r not in _NOT_AGENT_SKIP_REASONS],
                     },
                 },
                 "required": [

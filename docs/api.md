@@ -229,8 +229,7 @@ confidence thấp...). Service theo dõi nó bằng đúng luật của tracker 
 
 Body giống `SignalPayload` nhưng **không có `rr`** (service tự tính từ hình học, theo TP cuối),
 `confidence` tùy chọn, thêm `skip_reason`: `rr_below_min` | `rr_above_max` | `sl_out_of_range` |
-`low_confidence` | `pullback_not_reached` (giá chưa về tới vùng hồi sau đỉnh/đáy — `setup_geometry.zone_gap_atr`
-> 0.1) | `rejected_by_service` | `other`.
+`low_confidence` | `pullback_not_reached` (luật đã bỏ 15/12/2026, agent không còn gửi) | `rejected_by_service` | `other`.
 
 Signal bị `POST /signals` từ chối (`422`) cũng được service **tự** lưu thành shadow với
 `skip_reason: rejected_by_service` và `errors` của guardrail — trừ khi sai hình học
