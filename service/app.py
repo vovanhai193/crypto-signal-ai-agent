@@ -22,7 +22,7 @@ from loguru import logger
 from service.sizing import position_r, suggested_notional_usdt, suggested_volume
 from service.stats import compute_shadow_stats, compute_stats
 from service.store import SignalStore
-from service.telegram import format_signal_message, send_error_alert, send_telegram
+from service.telegram import TELEGRAM_TIMEOUT, format_signal_message, send_error_alert, send_telegram
 from service.validate import geometry_errors, geometry_rr, validate_signal
 from shared.config import load_config
 from shared.schemas import AgentRunPayload, ShadowSetupPayload, SignalPayload, SkipReason
@@ -101,7 +101,9 @@ def _usable(value: float) -> bool:
 
 
 def get_telegram_client() -> httpx.Client:
-    return httpx.Client()
+    # Same timeouts as send_telegram's own client: the 5 s httpx default cut
+    # off a slow-but-delivered send (then reported, wrongly, as failed).
+    return httpx.Client(timeout=TELEGRAM_TIMEOUT)
 
 
 def require_api_token(authorization: str = Header(None)) -> None:

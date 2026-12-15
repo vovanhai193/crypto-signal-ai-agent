@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import html
+import time
 
 import httpx
 from loguru import logger
@@ -43,6 +44,24 @@ def format_signal_message(payload: SignalPayload, risk_per_trade_usd: float) -> 
     )
 
 
+# Retry only when the message was (almost certainly) not delivered: the
+# connection never opened (ConnectError / ConnectTimeout), 429, or a 5xx
+# (Telegram's error answer; a gateway 502/504 after processing is possible
+# but rare — accepted).
+# A failure after the request was sent (read timeout, reset while reading) is
+# ambiguous — seen live: a "read operation timed out" whose message had in
+# fact been delivered, so resending duplicated it. Those are logged, not
+# retried. Reads get 20 s (Telegram sometimes answers slowly; the old 5 s
+# default cut off a delivered send). Worst case ~ 2×(5 s connect + wait) + 20 s,
+# inside emit_signal's 60 s timeout for POST /signals (sent outside the
+# write lock, so other agent threads are not blocked meanwhile). A 4xx is a bad
+# message: not retried.
+_RETRY_DELAYS = (1, 3)
+TELEGRAM_TIMEOUT = httpx.Timeout(20.0, connect=5.0)
+_MAX_RETRY_AFTER = 5
+_sleep = time.sleep
+
+
 def send_telegram(
     text: str,
     bot_token: str,
@@ -53,27 +72,50 @@ def send_telegram(
     """Send an HTML message; return its Telegram message_id, None on any
     failure (never raises). `reply_to` threads it under an earlier message
     — still delivered if that one was deleted."""
-    http_client = client or httpx.Client()
+    if client is None:
+        with httpx.Client(timeout=TELEGRAM_TIMEOUT) as own:
+            return send_telegram(text, bot_token, chat_id, client=own, reply_to=reply_to)
+    http_client = client
     body: dict = {"chat_id": chat_id, "text": text, "parse_mode": "HTML"}
     if reply_to is not None:
         body["reply_parameters"] = {"message_id": reply_to, "allow_sending_without_reply": True}
-    try:
-        response = http_client.post(f"https://api.telegram.org/bot{bot_token}/sendMessage", json=body)
-    except httpx.HTTPError as exc:
-        # A connection-level failure (DNS, network blip, timeout) never even
-        # produces a response to check — must be caught separately from the
-        # non-200-status branch below, or it propagates straight through
-        # POST /signals as an unhandled 500, even though the signal itself
-        # was already validated and saved before this call runs.
-        logger.error("Telegram send failed: {}", exc)
-        return None
-    if response.status_code != 200:
-        logger.error("Telegram send failed: status={} body={}", response.status_code, response.text)
-        return None
-    try:
-        return int(response.json()["result"]["message_id"])
-    except Exception:  # noqa: BLE001 — sent fine, id just unreadable
-        return 0
+    url = f"https://api.telegram.org/bot{bot_token}/sendMessage"
+    for attempt in range(len(_RETRY_DELAYS) + 1):
+        wait = _RETRY_DELAYS[attempt] if attempt < len(_RETRY_DELAYS) else None
+        try:
+            response = http_client.post(url, json=body)
+        except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
+            # Never reached Telegram: safe to retry.
+            logger.warning("Telegram send failed (attempt {}): {}", attempt + 1, exc)
+        except httpx.HTTPError as exc:
+            # Sent, outcome unknown (may well be delivered) — do not resend.
+            # Caught here so it can never propagate through POST /signals as
+            # a 500 after the signal was saved.
+            logger.error("Telegram send outcome unknown, not retried to avoid a duplicate: {!r}", exc)
+            return None
+        else:
+            if response.status_code == 200:
+                try:
+                    return int(response.json()["result"]["message_id"])
+                except Exception:  # noqa: BLE001 — sent fine, id just unreadable
+                    return 0
+            retryable = response.status_code >= 500 or response.status_code == 429
+            logger.warning(
+                "Telegram send failed (attempt {}): status={} body={}",
+                attempt + 1, response.status_code, response.text,
+            )
+            if not retryable:
+                break
+            if response.status_code == 429 and wait is not None:
+                try:
+                    wait = min(int(response.json()["parameters"]["retry_after"]), _MAX_RETRY_AFTER)
+                except Exception:  # noqa: BLE001 — keep the default delay
+                    pass
+        if wait is None:
+            break
+        _sleep(wait)
+    logger.error("Telegram send failed, giving up")
+    return None
 
 
 def send_telegram_message(

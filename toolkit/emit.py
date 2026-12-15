@@ -29,7 +29,10 @@ def emit_signal(
     payload: SignalPayload,
     client: httpx.Client | None = None,
 ) -> EmitResult:
-    http_client = client or httpx.Client()
+    # The service fetches a live price + ATR and sends Telegram (with retries)
+    # before answering — httpx's 5 s default would time out on a slow path
+    # and the agent would report a failure for a signal that was accepted.
+    http_client = client or httpx.Client(timeout=60)
     response = http_client.post(
         f"{base_url}/signals",
         json=payload.model_dump(mode="json"),

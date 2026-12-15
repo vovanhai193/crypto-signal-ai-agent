@@ -33,3 +33,23 @@ def test_emit_rejected_signal():
     assert result.accepted is False
     assert result.status_code == 422
     assert "rr_below_min" in result.body["errors"]
+
+
+def test_emit_signal_default_client_waits_long_enough_for_the_service(monkeypatch):
+    # POST /signals fetches a live price + ATR and sends Telegram (with
+    # retries) before answering: httpx's 5 s default would cut it off.
+    import httpx
+    import toolkit.emit as emit
+
+    seen = {}
+
+    class Client:
+        def __init__(self, timeout=None):
+            seen["timeout"] = timeout
+
+        def post(self, *a, **k):
+            return httpx.Response(201, json={"accepted": True})
+
+    monkeypatch.setattr(emit.httpx, "Client", Client)
+    emit.emit_signal("http://svc", "tok", PAYLOAD)
+    assert seen["timeout"] >= 60

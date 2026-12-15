@@ -1,5 +1,7 @@
 import json
 
+import pytest
+
 import httpx
 import respx
 
@@ -259,3 +261,79 @@ def test_signal_message_states_the_tp1_rule_only_with_two_tps():
     assert "TP1 chạm: chốt 50%, dời SL về entry" in two
     one = format_signal_message(PAYLOAD.model_copy(update={"take_profits": [52000.0]}), 20.0)
     assert "chốt 50%" not in one
+
+
+# --- retries ---------------------------------------------------------------------
+
+@pytest.fixture
+def no_sleep(monkeypatch):
+    import service.telegram as tg
+
+    waits = []
+    monkeypatch.setattr(tg, "_sleep", waits.append)
+    return waits
+
+
+@respx.mock
+def test_send_retries_a_failed_connect_and_succeeds(no_sleep):
+    from service.telegram import send_telegram
+
+    route = respx.post("https://api.telegram.org/bottoken123/sendMessage").mock(side_effect=[
+        httpx.ConnectError("[Errno 104] Connection reset by peer"),  # during connect
+        httpx.Response(200, json={"ok": True, "result": {"message_id": 9}}),
+    ])
+    assert send_telegram("hi", "token123", "chat1") == 9
+    assert route.call_count == 2 and no_sleep == [1]
+
+
+@respx.mock
+def test_send_retries_5xx_then_gives_up(no_sleep):
+    from service.telegram import send_telegram
+
+    route = respx.post("https://api.telegram.org/bottoken123/sendMessage").mock(
+        return_value=httpx.Response(502, text="bad gateway"))
+    assert send_telegram("hi", "token123", "chat1") is None
+    assert route.call_count == 3 and no_sleep == [1, 3]
+
+
+@respx.mock
+def test_send_does_not_retry_a_bad_request(no_sleep):
+    from service.telegram import send_telegram
+
+    route = respx.post("https://api.telegram.org/bottoken123/sendMessage").mock(
+        return_value=httpx.Response(400, json={"ok": False, "description": "can't parse entities"}))
+    assert send_telegram("hi", "token123", "chat1") is None
+    assert route.call_count == 1 and no_sleep == []
+
+
+@respx.mock
+def test_send_honours_a_short_retry_after_on_429(no_sleep):
+    from service.telegram import send_telegram
+
+    respx.post("https://api.telegram.org/bottoken123/sendMessage").mock(side_effect=[
+        httpx.Response(429, json={"ok": False, "parameters": {"retry_after": 2}}),
+        httpx.Response(200, json={"ok": True, "result": {"message_id": 3}}),
+    ])
+    assert send_telegram("hi", "token123", "chat1") == 3 and no_sleep == [2]
+
+
+
+@respx.mock
+def test_send_does_not_retry_when_the_outcome_is_unknown(no_sleep):
+    # Seen live: a read timeout whose message had been delivered — resending
+    # duplicated it. Once the request went out, never resend.
+    from service.telegram import send_telegram
+
+    route = respx.post("https://api.telegram.org/bottoken123/sendMessage").mock(
+        side_effect=httpx.ReadTimeout("The read operation timed out"))
+    assert send_telegram("hi", "token123", "chat1") is None
+    assert route.call_count == 1 and no_sleep == []
+
+
+
+def test_signal_path_client_uses_the_telegram_timeouts():
+    from service.app import get_telegram_client
+    from service.telegram import TELEGRAM_TIMEOUT
+
+    client = get_telegram_client()
+    assert client.timeout.read == TELEGRAM_TIMEOUT.read == 20.0 and client.timeout.connect == 5.0
