@@ -66,6 +66,10 @@ class SkipReason(str, Enum):
     RR_ABOVE_MAX = "rr_above_max"
     SL_OUT_OF_RANGE = "sl_out_of_range"
     LOW_CONFIDENCE = "low_confidence"
+    # Price never came back to the EMA zone after the trend extreme
+    # (setup_geometry.zone_gap_atr above the SKILL threshold) — recorded so
+    # the cost of that rule (near misses that would have won) is measurable.
+    PULLBACK_NOT_REACHED = "pullback_not_reached"
     REJECTED_BY_SERVICE = "rejected_by_service"
     OTHER = "other"
 

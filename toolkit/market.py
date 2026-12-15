@@ -23,6 +23,10 @@ _SWING_LOOKBACK = 5
 _LEVELS_PER_SIDE = 3
 # Bars in recent_range: the window SKILL.md reads a pullback's extreme from.
 _RECENT_RANGE_BARS = 10
+# A bar "touches" the pullback zone when its range meets the EMA fast–slow
+# band or comes within this many ATR of ema_fast — the same tolerance
+# SKILL.md uses for its pullback check.
+_ZONE_TOUCH_BAND_ATR = 0.25
 
 
 def _nearest_swing(df, mask_series, last_close: float, side: str) -> float | None:
@@ -124,6 +128,48 @@ def pullback_leg(df, direction: str, window: int) -> dict | None:
     }
 
 
+def pullback_zone_touch(df, ema_fast, ema_slow, atr_series, direction: str, window: int) -> dict:
+    """Did price come back to the EMA pullback zone AFTER the trend extreme?
+
+    The extreme is the same one pullback_leg uses (lowest low for SHORT,
+    highest high for LONG, over the last `window` bars). A pullback is the
+    sequence push → back to the zone → resume, so only bars strictly after
+    the extreme count: bars that cut THROUGH the zone on the way to the
+    extreme are the push itself, not a pullback. Each bar is compared with
+    its own EMA/ATR values (series aligned with `df`), not today's.
+
+    `bars_since_zone_touch`: closed bars between the latest such touch and
+    the last bar (0 = the last bar touched).
+    `zone_gap_atr`: how close the closest bar after the extreme came to the
+    zone, in that bar's ATR (0 = touched; null = no bar after the extreme) —
+    a continuous version of the touch flag, so a near miss is visible.
+    Facts only."""
+    n = min(window, len(df))
+    recent = df.iloc[-n:].reset_index(drop=True)
+    fast = ema_fast.iloc[-n:].reset_index(drop=True)
+    slow = ema_slow.iloc[-n:].reset_index(drop=True)
+    band = atr_series.iloc[-n:].reset_index(drop=True) * _ZONE_TOUCH_BAND_ATR
+    peak = int(recent["high"].idxmax() if direction == "LONG" else recent["low"].idxmin())
+    last_touch = None
+    best_gap = None
+    for i in range(peak + 1, n):
+        zone_low = min(fast[i], slow[i], fast[i] - band[i])
+        zone_high = max(fast[i], slow[i], fast[i] + band[i])
+        gap = max(0.0, zone_low - recent["high"][i], recent["low"][i] - zone_high)
+        if gap == 0.0:
+            last_touch = i
+        bar_atr = band[i] / _ZONE_TOUCH_BAND_ATR
+        if not bar_atr > 0:  # NaN (ATR warm-up) or a dead-flat market: no ATR scale
+            continue
+        gap_atr = gap / bar_atr
+        best_gap = gap_atr if best_gap is None else min(best_gap, gap_atr)
+    return {
+        "pullback_touch_after_extreme": last_touch is not None,
+        "bars_since_zone_touch": None if last_touch is None else n - 1 - last_touch,
+        "zone_gap_atr": None if best_gap is None else float(best_gap),
+    }
+
+
 def setup_geometry(
     direction: str, entry: float, atr: float, leg: dict | None, htf_levels: list[float], buffer_atr: float,
 ) -> dict:
@@ -165,6 +211,11 @@ def _snapshot_geometry(htf: dict, ltf: dict, ltf_df, cfg: AppConfig) -> dict | N
     leg = pullback_leg(ltf_df, direction, params.leg_lookback_bars)
     levels = htf["resistance_levels"] if direction == "LONG" else htf["support_levels"]
     geometry = setup_geometry(direction, ltf["last_close"], ltf["atr"], leg, levels, params.sl_buffer_atr)
+    close = ltf_df["close"]
+    geometry.update(pullback_zone_touch(
+        ltf_df, ema(close, cfg.screener.ema_fast), ema(close, cfg.screener.ema_slow),
+        atr(ltf_df, cfg.risk.atr_period), direction, params.leg_lookback_bars,
+    ))
     geometry["params"] = {
         "leg_lookback_bars": params.leg_lookback_bars,
         "sl_buffer_atr": params.sl_buffer_atr,

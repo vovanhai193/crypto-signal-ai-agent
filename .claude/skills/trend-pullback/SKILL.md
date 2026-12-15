@@ -35,6 +35,11 @@ thứ tự EMA HTF đang chỉ (`null` nếu thứ tự EMA HTF không rõ):
   hoặc SL theo công thức rơi sai phía `entry`.
 - `targets` = `[{level, rr}]` — các mức `resistance_levels` (LONG) / `support_levels` (SHORT)
   HTF nằm **đúng phía** `entry`, gần → xa, kèm RR theo `stop_loss` ở trên.
+- `zone_gap_atr` — sau đỉnh (LONG) / đáy (SHORT) xu hướng của `pullback_leg`, nến tiến gần
+  vùng hồi nhất còn cách vùng bao nhiêu `atr` (mỗi nến so với EMA/ATR **của chính nó**; vùng
+  hồi = giữa `ema_fast` và `ema_slow`, nới thêm 0.25× `atr` quanh `ema_fast`). `0` = đã chạm
+  lại vùng hồi; `null` = chưa có nến nào sau đỉnh/đáy đó. Kèm `pullback_touch_after_extreme`
+  (true/false) và `bars_since_zone_touch` (lần chạm gần nhất cách nến xác nhận bao nhiêu nến).
 
 **Dùng thẳng các số trong `setup_geometry`, không tự tính lại SL hay RR** — đây là phép tính
 tất định; tự làm lại bằng tay chỉ thêm sai số. Tên khung `htf`/`ltf`
@@ -42,9 +47,9 @@ và các ngưỡng `risk.*` (`min_rr`, `max_rr`, `max_price_drift_atr`, `max_pri
 trị cấu hình đang chạy" của prompt — dùng đúng các số đó, không đoán.
 
 **Điều kiện bắt buộc cần 2 lần gọi thị trường**: một lần `snapshot` (cho cả HTF và LTF), cộng
-một lần `fetch_ohlcv` lấy 10 nến LTF gần nhất — để xác nhận nhịp hồi có thật, không chỉ suy
-ra từ vị trí EMA tại một thời điểm (xem "Vùng vào lệnh và nến xác nhận"). Nến cuối cùng trong
-kết quả `fetch_ohlcv` chính là nến xác nhận.
+một lần `fetch_ohlcv` lấy 10 nến LTF gần nhất — để chấm độ mạnh nến xác nhận và kiểm tra đồng
+bộ (xem "Vùng vào lệnh và nến xác nhận"). Nến cuối cùng trong kết quả `fetch_ohlcv` chính là
+nến xác nhận.
 
 Cả hai lần gọi đều rẻ và tất định; đổi lại, phương pháp tránh được việc vào lệnh khi giá đã
 chạy quá xa (xem phần dưới). Mọi chỗ cần nhiều hơn 2 lần gọi thị trường này (ví dụ xem thêm
@@ -58,8 +63,8 @@ tra tương quan BTC) đều được nói rõ là **tùy chọn**.
 2. HTF và LTF mâu thuẫn hướng (thứ tự `ema_fast`/`ema_slow` trên LTF ngược với hướng HTF),
    hoặc giá LTF hiện tại đã nằm sai phía so với `ema_slow` HTF (xem "Đọc xu hướng (HTF)") —
    dấu hiệu xu hướng HTF đã đổi từ lúc nến đó đóng, dữ liệu HTF đang cũ.
-3. Giá đã chạy quá xa khỏi vùng hồi, hoặc chưa có nến nào thật sự chạm lại vùng hồi (xem
-   "Vùng vào lệnh và nến xác nhận").
+3. Giá đã chạy quá xa khỏi vùng hồi, hoặc sau đỉnh/đáy của nhịp đẩy giá chưa về tới vùng hồi
+   (`zone_gap_atr > 0.1` — xem "Vùng vào lệnh và nến xác nhận").
 4. SL (theo đáy/đỉnh nhịp hồi) rơi ra ngoài khoảng cho phép, hoặc không có mức cấu trúc nào
    (trong 3 mức gần nhất) cho RR nằm trong `[risk.min_rr, risk.max_rr]` (xem "Đặt SL"/"Đặt
    TP") — hệ thống sẽ từ chối, đừng gửi biết trước sẽ bị từ chối.
@@ -111,22 +116,26 @@ Nếu không đúng thứ tự này → chưa có nến xác nhận, chưa vào 
 hơn 1 ATR, nến xác nhận này đã xảy ra từ lâu (hoặc giá đã chạy đuổi mất rồi), không phải
 thời điểm vào lệnh hợp lệ nữa. Vượt ngưỡng này → bỏ setup, không hạ xuống "chẩn đoán phụ".
 
-**Điều kiện bắt buộc 3 — nhịp hồi có thật**: gọi `fetch_ohlcv` lấy **10 nến LTF gần nhất**
-(ví dụ lệnh ở phần "Dữ liệu có sẵn" bên trên) — nến cuối cùng trong kết quả chính là nến xác
-nhận đang xét, 9 nến còn lại là các nến trước đó. Dùng chung đúng 10 nến này cho cả điều
-kiện dưới đây và cho yếu tố phụ "Độ mạnh của nến xác nhận" — không gọi thêm lần nào nữa. (SL
-không lấy từ 10 nến này mà từ `setup_geometry`, xem "Đặt SL".)
+**Điều kiện bắt buộc 3 — nhịp hồi có thật**: **`setup_geometry.zone_gap_atr ≤ 0.1`**.
 
-Trong số 10 nến đó, phải có **ít nhất một nến** mà khoảng `[low, high]` của nó giao với vùng
-hồi (giữa `ema_fast` và `ema_slow`), hoặc nằm trong `0.25× atr` quanh `ema_fast`. Nếu không
-nến nào thỏa — giá chưa từng thực sự rời xa vùng này để mà "hồi" về, thứ tự EMA đúng ở điều
-kiện 1 chỉ là trùng hợp của một xu hướng đang chạy liên tục, không phải một nhịp hồi thật.
-Không thỏa → bỏ setup.
+Nhịp hồi đúng nghĩa là một chuỗi theo thứ tự: giá **đẩy** theo xu hướng tới một đỉnh (LONG) /
+đáy (SHORT) → **hồi về** vùng EMA → **quay lại** theo xu hướng. `zone_gap_atr` đo đúng bước
+giữa: chỉ những nến **sau** đỉnh/đáy đó mới tính. Những nến cắt xuyên qua vùng EMA *trước* đỉnh/đáy
+là chính nhịp đẩy, không phải nhịp hồi — dù nhìn trên chart chúng có "chạm" vùng EMA.
 
-*Lưu ý về độ chính xác*: vùng hồi (`ema_fast`/`ema_slow`) dùng để so khớp là vùng tại **thời
-điểm hiện tại**, không phải vùng tại đúng lúc mỗi nến cũ đó đóng (EMA50 cần dữ liệu nhiều
-hơn 10 nến để tính lại từng điểm quá khứ) — đây là một xấp xỉ chấp nhận được, không phải
-điều kiện cần làm chính xác tuyệt đối.
+- `zone_gap_atr ≤ 0.1` → đạt (giá đã về tới vùng hồi, hoặc hụt không đáng kể).
+- `zone_gap_atr > 0.1` → giá **mới bật lên/xuống từ đỉnh/đáy, chưa về tới vùng hồi**. Vào
+  lúc này là đón đầu nhịp hồi chưa xong — bỏ setup, ghi shadow `pullback_not_reached`
+  (xem "Ghi lại setup bị bỏ (shadow)").
+- `zone_gap_atr` là `null` (hoặc `pullback_leg` là `null`) → chưa có nhịp hồi nào → bỏ
+  setup, không ghi shadow.
+
+Dùng thẳng con số này, **không tự đếm nến** để kết luận ngược lại — code đã so từng nến với
+EMA của đúng thời điểm đó, việc mà nhìn 10 nến bằng mắt không làm chính xác được.
+
+Vẫn gọi `fetch_ohlcv` lấy **10 nến LTF gần nhất** (ví dụ lệnh ở phần "Dữ liệu có sẵn" bên
+trên) — nến cuối cùng chính là nến xác nhận; dùng nó cho yếu tố phụ "Độ mạnh của nến xác
+nhận", không gọi thêm lần nào nữa.
 
 *Đồng bộ giữa hai lần gọi*: nến cuối cùng trong kết quả `fetch_ohlcv` phải có `timestamp`
 khớp với `last_closed_ts` (LTF) của snapshot. Nếu lệch (một nến mới đã đóng giữa hai lần
@@ -299,6 +308,8 @@ hiệu: không ai được báo, không tính vào thống kê thật — hệ t
 thì lệnh đó thắng hay thua, để biết quy tắc vừa loại nó có đúng không.
 
 `skip_reason` — chọn đúng lý do **đầu tiên** đã loại setup:
+- `pullback_not_reached` — `zone_gap_atr > 0.1`: giá chưa về tới vùng hồi (điều kiện bắt buộc 3).
+  Chỉ ghi khi các điều kiện bắt buộc 1–2 đã đạt và `setup_geometry.stop_loss` không `null`.
 - `sl_out_of_range` — SL (sau buffer) ngoài `0.5×–2.5× atr`.
 - `rr_below_min` — không mức nào trong 3 mức cấu trúc đầu cho RR ≥ `risk.min_rr`.
 - `rr_above_max` — mức gần nhất đạt min_rr lại cho RR > `risk.max_rr`.
@@ -317,5 +328,5 @@ TP lấy từ `setup_geometry.targets`:
 số chính (RR từng mức, khoảng cách SL theo `atr`).
 
 **Không** ghi shadow khi chưa có setup cụ thể (HTF không có xu hướng, chưa có nến xác nhận,
-giá chạy quá xa, nhịp hồi chưa có thật, `setup_geometry.stop_loss` là `null`) và **không** ghi khi đã gọi `emit_signal` — nếu
+giá chạy quá xa, chưa có nhịp hồi nào — `zone_gap_atr` là `null`, `setup_geometry.stop_loss` là `null`) và **không** ghi khi đã gọi `emit_signal` — nếu
 service từ chối tín hiệu, service tự lưu nó thành shadow.

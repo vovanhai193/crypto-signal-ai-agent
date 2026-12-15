@@ -145,3 +145,101 @@ def test_htf_levels_use_the_configured_swing_lookback():
     cfg.setup_geometry.htf_level_swing_lookback = 2
     assert 130 in _summarize_timeframe(df, cfg, level_lookback=2)["resistance_levels"]
     assert 130 not in _summarize_timeframe(df, cfg, level_lookback=8)["resistance_levels"]
+
+
+# --- pullback_touch_after_extreme: did price come back to the EMA zone AFTER
+# the trend extreme (push → pull back to zone → resume), judged per bar with
+# the EMA values of that bar, not today's.
+
+def _flat(value, n):
+    return pd.Series([float(value)] * n)
+
+
+def test_short_touch_after_the_low_is_a_real_pullback():
+    # Low 88 at index 3, then bars 5-6 reach the zone (100-104).
+    highs = [110, 106, 102, 95, 98, 101, 103, 98]
+    lows = [105, 100, 96, 88, 92, 96, 98, 95]
+    n = len(highs)
+    from toolkit.market import pullback_zone_touch
+    t = pullback_zone_touch(_df(highs, lows), _flat(100, n), _flat(104, n), _flat(4, n), "SHORT", window=30)
+    assert t == {"pullback_touch_after_extreme": True, "bars_since_zone_touch": 1, "zone_gap_atr": 0.0}
+
+
+def test_short_touches_only_before_the_low_do_not_count():
+    # The ARB shape: bars 0-2 cut DOWN through the zone, low at 3, then a
+    # bounce that has not reached the zone yet (high 97 < 100 - 0.25*4 = 99).
+    highs = [106, 104, 101, 95, 94, 97]
+    lows = [101, 99, 95, 88, 89, 91]
+    n = len(highs)
+    from toolkit.market import pullback_zone_touch
+    t = pullback_zone_touch(_df(highs, lows), _flat(100, n), _flat(104, n), _flat(4, n), "SHORT", window=30)
+    # Closest bar after the low: high 97 vs zone edge 99 → 2 / ATR 4.
+    assert t == {"pullback_touch_after_extreme": False, "bars_since_zone_touch": None, "zone_gap_atr": 0.5}
+
+
+def test_near_band_around_ema_fast_counts_as_a_touch():
+    # High 99.2 is below the zone but within 0.25 ATR (=1) of ema_fast 100.
+    highs = [104, 95, 99.2]
+    lows = [98, 88, 93]
+    from toolkit.market import pullback_zone_touch
+    t = pullback_zone_touch(_df(highs, lows), _flat(100, 3), _flat(104, 3), _flat(4, 3), "SHORT", window=30)
+    assert t["pullback_touch_after_extreme"] is True
+
+
+def test_long_mirrors_short_and_uses_each_bars_own_ema():
+    # High 120 at index 2. The zone moves: at bar 4 it is 108-110, bar 4's
+    # low 109 touches it; with bar 4's zone at today's 100-102 it would not.
+    highs = [105, 112, 120, 116, 114, 117]
+    lows = [100, 106, 114, 111, 109, 112]
+    fast = pd.Series([95.0, 98, 104, 107, 110, 102])
+    slow = pd.Series([93.0, 95, 100, 104, 108, 100])
+    from toolkit.market import pullback_zone_touch
+    t = pullback_zone_touch(_df(highs, lows), fast, slow, _flat(4, 6), "LONG", window=30)
+    assert t == {"pullback_touch_after_extreme": True, "bars_since_zone_touch": 1, "zone_gap_atr": 0.0}
+
+
+def test_extreme_on_the_last_bar_means_no_pullback_yet():
+    highs = [100, 101, 102, 103]
+    lows = [99, 100, 101, 102]
+    from toolkit.market import pullback_zone_touch
+    t = pullback_zone_touch(_df(highs, lows), _flat(101, 4), _flat(100, 4), _flat(1, 4), "LONG", window=30)
+    assert t == {"pullback_touch_after_extreme": False, "bars_since_zone_touch": None, "zone_gap_atr": None}
+
+
+def test_gap_uses_each_bars_own_atr():
+    # LONG, high 120 at index 1; bar 2 low 112 vs zone top 110+0.25*2=110.5
+    # → 1.5 / ATR 2 = 0.75; bar 3 low 115 is farther (4.5 / 4 = 1.125).
+    highs = [110, 120, 118, 119]
+    lows = [105, 114, 112, 115]
+    from toolkit.market import pullback_zone_touch
+    t = pullback_zone_touch(_df(highs, lows), _flat(110, 4), _flat(108, 4), pd.Series([2.0, 2, 2, 4]), "LONG", window=30)
+    assert t["pullback_touch_after_extreme"] is False and t["zone_gap_atr"] == pytest.approx(0.75)
+
+
+def test_snapshot_geometry_carries_the_touch_fact():
+    from datetime import datetime, timezone
+
+    from shared.config import load_config
+    from tests.test_market import FakeExchange, _rows
+    from toolkit.market import build_snapshot
+
+    now = datetime(2026, 1, 10, tzinfo=timezone.utc)
+    hour_ms = 3_600_000
+    rows = _rows(120, int(now.timestamp() * 1000) - 120 * hour_ms, hour_ms)
+    snap = build_snapshot(FakeExchange(rows), "BTC/USDT:USDT", load_config("config/config.yaml"), now=now)
+    geo = snap["setup_geometry"]
+    # Steady uptrend, last bar is the high: nothing has pulled back.
+    assert geo["pullback_touch_after_extreme"] is False and geo["bars_since_zone_touch"] is None
+    assert geo["zone_gap_atr"] is None
+
+
+def test_bars_without_an_atr_scale_are_left_out_of_the_gap():
+    # Dead-flat ATR (0) or warm-up NaN must not leak inf/NaN into the JSON.
+    highs = [104, 95, 97]
+    lows = [98, 88, 93]
+    from toolkit.market import pullback_zone_touch
+    t = pullback_zone_touch(_df(highs, lows), _flat(100, 3), _flat(104, 3), _flat(0, 3), "SHORT", window=30)
+    assert t["zone_gap_atr"] is None and t["pullback_touch_after_extreme"] is False
+    nan_atr = pd.Series([float("nan")] * 3)
+    t = pullback_zone_touch(_df(highs, lows), _flat(100, 3), _flat(104, 3), nan_atr, "SHORT", window=30)
+    assert t["zone_gap_atr"] is None
