@@ -13,6 +13,7 @@ from datetime import datetime
 
 from shared.config import AppConfig, load_config
 from toolkit.indicators import atr, ema, rsi, swing_highs, swing_lows
+from toolkit.order_blocks import touched_order_block
 
 # Descriptive context only (not a trading guardrail) — how many bars on each
 # side define a swing point for the S/R summary. Not promoted to config.yaml
@@ -134,16 +135,23 @@ def pullback_reaction(
     """Sign on the latest closed bars that the pullback is giving way.
 
     "swallow50": the last candle closes with the trend and beyond the middle
-    of the previous candle's full range (wicks included, any colour).
+    of the full range (wicks included) of the latest real pullback candle: one
+    closing against the trade, body above `small_body_atr`, no older than the
+    trend extreme. Indecisive candles in between are skipped — swallowing half
+    of a doji says nothing.
     "small_bodies": the last three candles, all after the trend extreme, have
     a small body, or a wick against the trade (upper for SHORT, lower for LONG)
     of at least `long_wick_ratio` of the range. None: neither."""
     long = direction == "LONG"
     sign = 1 if long else -1
-    last, previous = df.iloc[-1], df.iloc[-2]
-    middle = (previous["high"] + previous["low"]) / 2
-    if (last["close"] - last["open"]) * sign > 0 and (last["close"] - middle) * sign > 0:
-        return "swallow50"
+    last = df.iloc[-1]
+    if (last["close"] - last["open"]) * sign > 0:
+        for i in range(2, min(bars_since_extreme + 1, len(df)) + 1):
+            bar = df.iloc[-i]
+            if (bar["open"] - bar["close"]) * sign > small_body_atr * atr:
+                if (last["close"] - (bar["high"] + bar["low"]) / 2) * sign > 0:
+                    return "swallow50"
+                break
 
     def small(bar) -> bool:
         body_low, body_high = min(bar["open"], bar["close"]), max(bar["open"], bar["close"])
@@ -262,7 +270,7 @@ def take_profit_plan(
     }
 
 
-def _snapshot_geometry(htf: dict, ltf: dict, ltf_df, cfg: AppConfig) -> dict | None:
+def _snapshot_geometry(htf: dict, ltf: dict, htf_df, ltf_df, cfg: AppConfig) -> dict | None:
     """Geometry for the direction the HTF EMA order points to (null when it
     points nowhere — no trend, nothing to compute)."""
     if htf["last_close"] > htf["ema_fast"] > htf["ema_slow"]:
@@ -282,6 +290,12 @@ def _snapshot_geometry(htf: dict, ltf: dict, ltf_df, cfg: AppConfig) -> dict | N
     geometry["pullback_reaction"] = pullback_reaction(
         ltf_df, direction, ltf["atr"], leg["bars_since_trend_extreme"],
         params.small_body_atr, params.long_wick_ratio,
+    ) if leg is not None else None
+    preset = cfg.timeframes.presets[cfg.timeframes.active]
+    geometry["order_block_touch"] = touched_order_block(
+        {preset.htf: htf_df, preset.ltf: ltf_df}, ltf_df, direction, leg["bars_since_trend_extreme"],
+        params.order_block_break_bars,
+        {preset.htf: params.order_block_max_age_htf, preset.ltf: params.order_block_max_age_ltf},
     ) if leg is not None else None
     close = ltf_df["close"]
     geometry.update(pullback_zone_touch(
@@ -319,7 +333,7 @@ def build_snapshot(
     return {
         "symbol": symbol,
         "timeframes": {"htf": htf, "ltf": ltf},
-        "setup_geometry": _snapshot_geometry(htf, ltf, ltf_df, cfg),
+        "setup_geometry": _snapshot_geometry(htf, ltf, htf_df, ltf_df, cfg),
         "funding_rate": funding_rate,
         "orderbook": {
             "best_bid": float(order_book["bids"][0][0]),

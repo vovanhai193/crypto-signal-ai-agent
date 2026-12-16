@@ -117,7 +117,7 @@ def test_snapshot_carries_geometry_for_the_htf_trend_direction():
         "sl_buffer_atr": cfg.setup_geometry.sl_buffer_atr,
         "min_pullback_bars": cfg.setup_geometry.min_pullback_bars,
     }
-    assert geo["pullback_reaction"] is None
+    assert geo["pullback_reaction"] is None and geo["order_block_touch"] is None
 
 
 def test_snapshot_geometry_is_null_without_an_htf_ema_order():
@@ -320,7 +320,11 @@ _UP = (100, 104, 100, 103)            # midpoint 102
     ([_UP, _UP, (103, 103.5, 101, 101.9)], 5, "swallow50"),       # red, closes below the midpoint
     ([_UP, _UP, (103, 103.5, 101, 102.1)], 5, None),              # red, not past the midpoint
     ([_UP, _UP, (101, 103.5, 100.5, 101.5)], 5, None),            # below the midpoint but still green
-    ([_UP, (104, 104, 100, 101), (103, 103, 100, 101)], 5, "swallow50"),  # previous candle of any colour
+    ([_UP, (104, 104, 100, 101), (103, 103, 100, 101)], 5, "swallow50"),  # second candle down, still past _UP
+    ([_UP, (103, 105.5, 102.8, 103.1), (103.1, 103.2, 102.1, 102.3)], 5, None),         # swallows only the doji, not _UP behind it
+    ([_UP, (103, 105.5, 102.8, 103.1), (103.1, 103.2, 101.5, 101.9)], 5, "swallow50"),  # SOL 2026-12-15 14:00 UTC: past _UP
+    ([(110, 110, 104, 105), (105, 105, 100, 101), (101, 101, 96, 97)], 5, None),         # no pullback candle to swallow
+    ([_UP, (103, 103, 98, 99), (101, 101.5, 98.5, 99)], 1, None),                         # _UP is older than the trend extreme
     ([(100, 101, 99, 100.5), (100.5, 102, 100, 101), (101, 102, 100, 101.2)], 5, "small_bodies"),
     ([(100, 101, 99, 100.5), (100, 103.5, 100, 101.5), (101, 102, 100, 101.2)], 5, "small_bodies"),  # long upper wick counts
     ([(100, 101, 99, 100.5), (100, 102, 97, 102), (101, 102, 100, 101.2)], 5, None),      # wick on the other side does not
@@ -346,7 +350,7 @@ def test_snapshot_reports_the_reaction_of_the_last_closed_candle():
     df["high"], df["low"] = df[["open", "close"]].max(axis=1) + 0.2, df[["open", "close"]].min(axis=1) - 0.2
     df["timestamp"] = pd.date_range("2026-01-01", periods=len(df), freq="h", tz="UTC")
     htf = {"last_close": 140.0, "ema_fast": 150.0, "ema_slow": 160.0, "support_levels": [120.0], "resistance_levels": []}
-    geo = _snapshot_geometry(htf, {"last_close": 143.5, "atr": 1.5}, df, cfg)
+    geo = _snapshot_geometry(htf, {"last_close": 143.5, "atr": 1.5}, df, df, cfg)
     assert geo["direction"] == "SHORT"
     assert geo["pullback_leg"]["bars_since_trend_extreme"] == 4
     assert geo["pullback_reaction"] == "swallow50"

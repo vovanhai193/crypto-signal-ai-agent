@@ -71,8 +71,10 @@ class SkipReason(str, Enum):
     # stays valid; not offered to the agent.
     PULLBACK_NOT_REACHED = "pullback_not_reached"
     # Entry rules since 2026-12-15: the pullback must last min_pullback_bars,
-    # and the LTF must show a reaction (setup_geometry.pullback_reaction).
+    # reach an H1/H4 order block (setup_geometry.order_block_touch), and the LTF
+    # must show a reaction (setup_geometry.pullback_reaction).
     PULLBACK_TOO_YOUNG = "pullback_too_young"
+    NO_ORDER_BLOCK_TOUCH = "no_order_block_touch"
     NO_LTF_REACTION = "no_ltf_reaction"
     REJECTED_BY_SERVICE = "rejected_by_service"
     OTHER = "other"

@@ -185,7 +185,7 @@ def test_record_shadow_tool_is_exposed_with_skip_reason_enum():
     props = schema["function"]["parameters"]["properties"]
     assert "rr_below_min" in props["skip_reason"]["enum"]
     assert "pullback_not_reached" not in props["skip_reason"]["enum"]
-    assert {"pullback_too_young", "no_ltf_reaction"} <= set(props["skip_reason"]["enum"])
+    assert {"pullback_too_young", "no_order_block_touch", "no_ltf_reaction"} <= set(props["skip_reason"]["enum"])
     assert "rr" not in props  # service recomputes it
 
 

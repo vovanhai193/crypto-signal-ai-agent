@@ -35,6 +35,9 @@ setup_geometry:                # ===== SL/RR tính sẵn trong snapshot (fact, a
   min_pullback_bars: 3         # nhịp hồi phải được ít nhất N nến LTF tính từ đỉnh/đáy xu hướng
   small_body_atr: 0.3          # "thân ngắn" = thân ≤ N × ATR LTF...
   long_wick_ratio: 0.5         # ...hoặc râu ngược chiều lệnh ≥ N × cả nến (xem pullback_reaction)
+  order_block_break_bars: 10   # OB = nến ngược màu cuối cùng trước cú đóng cửa phá đáy/đỉnh N nến trước
+  order_block_max_age_htf: 60  # OB quá N nến HTF thì bỏ
+  order_block_max_age_ltf: 120 # OB quá N nến LTF thì bỏ
 
 screener:                      # bộ lọc thô — quyết định một run có tốn tiền hay không
   require_htf_trend: true
