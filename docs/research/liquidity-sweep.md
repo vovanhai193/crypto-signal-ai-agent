@@ -2,7 +2,12 @@
 
 **Kết luận: replay chưa thấy lợi thế sau phí.** Bản đảo chiều (ý tưởng gốc của SKILL) lỗ ở mọi biến
 thể. Bản đi theo cú quét có lãi trên dev nhưng không giữ được trên validation. Chưa có luật nào qua cổng
-nên holdout 2026-07 → 12 **chưa bị mở**, vẫn còn nguyên cho lần kiểm sau.
+nên holdout 2026-07 → 12 không dùng cho cổng; sau đó (mục 4) nó được mở **một lần** để kiểm giả
+thuyết về tốc độ CHoCH.
+
+**Mổ xẻ lệnh thua (mục 4):** lệnh thua chủ yếu vì **sai từ đầu** (cú quét thật ra là breakout), không
+phải vì bị quét SL. Dấu hiệu dùng được: CHoCH đến quá nhanh thì xấu, và nến M15 đóng lại vượt pool
+nghĩa là setup đã hỏng.
 
 Phương pháp vẫn được triển khai, nhưng ở chế độ `shadow` (không Telegram, không chiếm trần). Phần
 order flow, OI, order book và phán đoán của agent không replay được; forward shadow là cách duy nhất
@@ -91,18 +96,62 @@ Validation không đạt: gross chỉ còn +0.07R, thấp hơn phí. Theo quý: 
 động quanh 0 (2025Q4 −0.11, 2026Q1 +0.12, 2026Q2 −0.04). Tác động có thật nhưng nhỏ và không ổn định,
 cũng như kết quả NQ ở trên. Không triển khai luật này.
 
+## 4. Lệnh thua vì đâu (19/12, sau khi đổi mục tiêu)
+
+Người dùng đổi mục tiêu: scanner chỉ cần **tìm setup tiềm năng**, trader quyết định, entry/SL/TP là
+tham khảo. Câu hỏi không còn là "có lợi thế không" mà là "lệnh thua vì đâu, cần sửa gì".
+
+`scripts/research/sweep_anatomy.py`: cùng sự kiện và luật vào lệnh như mục 2 (CHoCH M15, SL sau râu
++ 0.1 ATR, TP pool H4 đối diện, quản lý lệnh như đang chạy, giữ 24h). Với mỗi lệnh, nhìn tiếp **3 ngày**
+sau entry, bỏ qua SL, rồi chia lệnh thua thành:
+
+| Nhóm | Dev | Val | Dev (swing 10) | Val (swing 10) |
+|---|---|---|---|---|
+| Số lệnh / R sau phí | 1 256 / −0.24 | 1 566 / −0.11 | 506 / −0.22 | 633 / −0.05 |
+| Thắng | 33% | 37% | 33% | 36% |
+| **C. Sai từ đầu**: chưa đi đúng 0.5R, chạm SL, không bao giờ tới TP1 | **28%** | **27%** | **33%** | **30%** |
+| A. Bị quét SL, sau đó giá tới TP1 trong 3 ngày | 15% | 16% | 9% | 10% |
+| D. Đi đúng 0.5–1R rồi chạm SL | 11% | 8% | 11% | 9% |
+| B. Đi đúng ≥ 1R rồi chạm SL | 5% | 4% | 5% | 6% |
+| E. Hết hạn khi đang lỗ | 6% | 7% | 8% | 7% |
+
+- **Thua chủ yếu vì sai từ đầu.** Gần một nửa số lệnh chạm SL thuộc nhóm C. Sau SL, giá đi tiếp trung
+  vị 4–5.5 ATR H1: cú "quét" là breakout thật.
+- **"Bị quét SL rồi chạy đúng" là có**, nhưng giá vượt SL trung vị 1.1–2.0 ATR trước khi quay lại.
+  Chỉ 17–34% nằm trong +0.5 ATR. Nới SL +0.5/+1 ATR: winrate tăng 4–8 điểm, R gần như không đổi.
+- **Đi đúng rồi quay đầu** hiếm (4–6%). TP 1R hoặc chốt một nửa ở 1R nâng winrate lên 41–48%, R/lệnh
+  thay đổi không đáng kể.
+- **Lệnh chờ khi giá hồi về pool là tệ nhất** (winrate 8–11%, −0.24 đến −0.50R). Giá quay lại pool
+  chính là breakout đang tiếp diễn. Thoát khi M15 đóng lại vượt pool: tốt hơn một chút ở cả 4 lát
+  (−0.24→−0.20, −0.11→−0.09, −0.22→−0.19, −0.05→−0.03).
+- **CHoCH đến quá nhanh**: nhóm ≤ 2 nến M15 tệ nhất ở cả 4 lát (−0.38, −0.27, −0.48, −0.31), nhóm C
+  33–41%. Nhóm > 4 nến tốt hơn rõ.
+- **SL < 1.25 ATR H1** tệ hơn ở cả 4 lát. TP1 > 4R thì nhóm C chiếm 35–43%.
+- Không phân biệt được: độ sâu râu, quét lần đầu/lặp, đỉnh bằng nhau, volume, cấu trúc H4, hướng
+  BTC 24h, phiên giao dịch, đà tăng vào pool. Kết quả đổi dấu giữa dev và validation.
+
+**Kiểm holdout, 1 lần**: giả thuyết chốt trước khi chạy là "CHoCH > 4 nến tốt hơn ≤ 4 nến"
+(`scripts/research/sweep_holdout_choch.py`, 40 coin, 2026-07 → 12):
+
+| | Dev + Val | Holdout |
+|---|---|---|
+| CHoCH ≤ 4 nến | n 1 313, −0.265 ± 0.041, sai từ đầu 31% | n 218, −0.122 ± 0.084, sai từ đầu 26% |
+| CHoCH > 4 nến | n 1 509, −0.079 ± 0.044, sai từ đầu 24% | n 225, −0.033 ± 0.093, sai từ đầu 20% |
+
+Cùng chiều, nhưng chênh lệch trên holdout nằm trong sai số. Holdout đã dùng, không còn dữ liệu sạch.
+
 ## Hệ quả cho thiết kế
 
-- Không có ngưỡng nào từ replay đủ tốt để đưa vào SKILL như một "luật có lợi thế". SKILL viết lại
-  ngày 19/12 nói rõ: cú quét trơn có xu hướng đi tiếp, nên mặc định là không gửi. Chỉ gửi khi có ít
-  nhất 2 bằng chứng order flow (hấp thụ taker, OI giảm, funding nghiêng ngược, order book, cạn lực).
-  Các bộ lọc đo được bằng nến (volume, range, đỉnh bằng nhau) đã bị bỏ khỏi điều kiện vào lệnh.
-- Setup có đủ entry/SL/TP nhưng thiếu order flow được ghi shadow `no_order_flow_confluence`. So nhóm
-  này với nhóm agent gửi (`method_shadow_mode`) là phép thử trực tiếp cho giả thuyết order flow.
-- Phương pháp chạy `mode: shadow`. Sau ~4–6 tuần: so R/lệnh shadow theo `skip_reason` và theo yếu tố
-  tầng 2 với các con số replay ở trên (−0.1 tới −0.24R). Chỉ khi phần agent thêm vào làm kết quả tốt
-  hơn rõ ràng mới bàn tới chuyện bật `live`.
-- Holdout 2026-07 → 12 vẫn còn nguyên.
+- SKILL (viết lại 19/12, lần 2) là **scanner cho trader**: setup đủ điều kiện kỹ thuật thì gửi, kèm
+  `confidence` theo thống kê trên và **rủi ro chính** trong `reasons`.
+  - CHoCH > 4 nến: +0.1. ≤ 2 nến: −0.1.
+  - SL < 1.25 ATR: −0.1.
+  - TP1 ≤ 1.5R: +0.05.
+  - Order flow ±0.1 mỗi yếu tố, ghi rõ là chưa kiểm chứng.
+- Snapshot thêm `choch.closed_back_beyond_pool`: có thì setup hỏng, không gửi. Trong `reasons`, gợi ý
+  trader thoát sớm khi thấy dấu hiệu này.
+- Không khuyên vào lệnh chờ ở retest. Không nới SL.
+- Kiểm định trên dữ liệu thật: so R theo nhóm `confidence` của shadow/tín hiệu sau 4–6 tuần.
 
 ## Chạy lại
 
@@ -110,3 +159,4 @@ cũng như kết quả NQ ở trên. Không triển khai luật này.
     uv run python -m scripts.research.liquidity_sweep variants  # mục 2
     uv run python -m scripts.research.liquidity_sweep cont      # mục 3, dev
     uv run python -m scripts.research.liquidity_sweep check     # mục 3, luật đã chốt
+    uv run python -m scripts.research.sweep_anatomy             # mục 4, lệnh thua vì đâu

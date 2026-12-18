@@ -80,6 +80,17 @@ def latest_setups(h4, h1, m15, cfg: AppConfig) -> list[dict]:
     return out
 
 
+def closed_back_beyond_pool(m15, setup: dict) -> bool:
+    """Has any M15 bar after the CHoCH closed back beyond the swept pool? In the
+    replay (docs/research/liquidity-sweep.md, loss anatomy) that is how most
+    losers start: the sweep was a breakout after all."""
+    ch = setup["choch"]
+    if ch is None:
+        return False
+    _, _, _, c = L.oriented(_with_ts(m15), setup["direction"])
+    return bool((c[ch.m15 + 1:] > setup["sweep"].pool.level).any())
+
+
 def screen_symbol(symbol: str, h4, h1, m15, cfg: AppConfig) -> SweepCandidate | None:
     """Exclude unless a sweep's CHoCH confirmed on one of the last
     FRESH_CHOCH_BARS closed M15 bars, on a coin inside the ATR band."""
@@ -277,11 +288,11 @@ def _depth(order_book: dict) -> dict:
 
 
 REPLAY_NOTE = (
-    "Replay 2024-07..2026-06, 62 coin (docs/research/liquidity-sweep.md): sau khi quét pool H4 rồi "
-    "đóng lại bên trong, giá trung bình ĐI TIẾP qua pool (8h: -0.28 ATR theo hướng đảo chiều). "
-    "Luật vào lệnh đảo chiều cơ học (CHoCH M15, SL sau râu, TP pool đối diện): -0.24R/lệnh (dev), "
-    "-0.10R (validation) sau phí. Cú quét trơn KHÔNG phải lợi thế; chỉ phần order flow/OI/funding "
-    "(không replay được) có thể tạo khác biệt."
+    "Replay 2024-07..2026-06, 62 coin (docs/research/liquidity-sweep.md): luật đảo chiều cơ học hơi lỗ "
+    "sau phí (-0.1..-0.2R/lệnh, winrate 33-37%). Thua chủ yếu vì 'sai từ đầu' (27-33% mọi lệnh: cú quét "
+    "thật ra là breakout, giá đi tiếp ~4-5 ATR qua SL); bị quét SL rồi mới chạy đúng chỉ 9-16%. CHoCH "
+    "trong <= 4 nến M15 sau giờ quét tệ hơn rõ (-0.27R so với -0.08R; holdout 7-12/2026 cùng chiều). "
+    "Nến M15 đóng lại vượt pool sau CHoCH = setup hỏng. Order flow chưa kiểm chứng."
 )
 
 
@@ -317,6 +328,7 @@ def build_snapshot(exchange, symbol: str, cfg: AppConfig, method: ResolvedMethod
             "confirmed": ch is not None,
             "confirm_bar_ts": int(ts15[ch.m15]) if ch else None,
             "bars_since_sweep": ch.bars if ch else int((ts15[-1] + L.M15_MS - best["sweep_end_ts"]) // L.M15_MS),
+            "closed_back_beyond_pool": closed_back_beyond_pool(m15, best),
         }
     try:
         funding = exchange.fetch_funding_rate(symbol)["fundingRate"]

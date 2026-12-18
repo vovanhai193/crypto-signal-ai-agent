@@ -244,7 +244,7 @@ confidence thấp...). Service theo dõi nó bằng đúng luật của tracker 
 
 Body giống `SignalPayload` nhưng **không có `rr`** (service tự tính từ hình học, theo TP cuối),
 `confidence` tùy chọn, thêm `skip_reason`: `rr_below_min` | `rr_above_max` | `sl_out_of_range` |
-`low_confidence` | `pullback_not_reached` (luật đã bỏ 15/12/2026, agent không còn gửi) | `pullback_too_young` | `no_order_block_touch` | `no_ltf_reaction` | `no_order_flow_confluence` (liquidity-sweep) | `rejected_by_service` | `method_shadow_mode` (hai mã cuối do service đặt) | `other`.
+`low_confidence` | `pullback_not_reached` (luật đã bỏ 15/12/2026, agent không còn gửi) | `pullback_too_young` | `no_order_block_touch` | `no_ltf_reaction` | `rejected_by_service` | `method_shadow_mode` (hai mã cuối do service đặt) | `other`.
 Mỗi (symbol, direction, **method**) chỉ có 1 shadow ACTIVE.
 
 Signal bị `POST /signals` từ chối (`422`) cũng được service **tự** lưu thành shadow với

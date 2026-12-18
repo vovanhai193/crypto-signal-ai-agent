@@ -96,3 +96,16 @@ def test_with_ts_from_fetch_ohlcv_frames():
     df = pd.DataFrame({"timestamp": pd.to_datetime([1_700_000_000_000], unit="ms", utc=True),
                        "open": [1.0], "high": [1.0], "low": [1.0], "close": [1.0], "volume": [1.0]})
     assert S._with_ts(df)["ts"].tolist() == [1_700_000_000_000]
+
+
+@pytest.mark.parametrize("flip", [False, True])
+def test_closed_back_beyond_pool_after_the_choch(cfg, flip):
+    h4, h1, m15 = chart()
+    back = frame([111.0], [104.0], [110.5], M15_MS, int(m15.ts.iloc[-1]) + M15_MS)  # closes above pool 110
+    stay = frame([106.0], [104.0], [105.0], M15_MS, int(m15.ts.iloc[-1]) + M15_MS)
+    m15b, m15s = (pd.concat([m15, x], ignore_index=True) for x in (back, stay))
+    if flip:
+        h4, h1, m15b, m15s = (mirror(x) for x in (h4, h1, m15b, m15s))
+    for m, expected in ((m15b, True), (m15s, False)):
+        [setup] = [s for s in S.latest_setups(h4, h1, m, cfg) if s["choch"] is not None]
+        assert S.closed_back_beyond_pool(m, setup) is expected
