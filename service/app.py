@@ -168,9 +168,13 @@ def create_signal(
         _journal(store, payload, "REJECTED", errors=method_errors)
         return JSONResponse(status_code=422, content={"accepted": False, "errors": method_errors})
 
-    existing = store.find_by_candle(payload.symbol, payload.direction, payload.candle_ts)
-    if existing is not None:
-        return JSONResponse(status_code=200, content={"duplicate": True, "id": existing.id})
+    # Per method: an M15 candle_ts on the hour equals an H1 one, and a
+    # liquidity-sweep signal is not a repeat of a trend-pullback one. A
+    # shadow-mode method never writes `signals`; it dedupes in shadow_signals.
+    if method.mode != "shadow":
+        existing = store.find_by_candle(payload.symbol, payload.direction, payload.candle_ts, payload.method)
+        if existing is not None:
+            return JSONResponse(status_code=200, content={"duplicate": True, "id": existing.id})
 
     try:
         live_price = price_fetcher(payload.symbol)

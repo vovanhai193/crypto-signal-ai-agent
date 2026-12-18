@@ -119,7 +119,7 @@ class SignalStore:
         ]
 
     def find_by_candle(
-        self, symbol: str, direction: Direction, candle_ts: int
+        self, symbol: str, direction: Direction, candle_ts: int, method: str | None = None
     ) -> SignalRecord | None:
         with Session(self._engine) as session:
             record = (
@@ -128,6 +128,7 @@ class SignalStore:
                     SignalRecord.symbol == symbol,
                     SignalRecord.direction == direction.value,
                     SignalRecord.candle_ts == candle_ts,
+                    *([SignalRecord.method == method] if method is not None else []),
                 )
                 .first()
             )

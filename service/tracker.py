@@ -200,6 +200,13 @@ def _expire_after_bars(cfg: AppConfig, method: str) -> int:
         return cfg.signals.expire_after_bars
 
 
+def _preset_ltf(cfg: AppConfig, method: str) -> str:
+    try:
+        return cfg.resolve_method(method).preset.ltf
+    except ConfigError:
+        return cfg.resolve_method().preset.ltf
+
+
 def _evaluate(record, cfg: AppConfig, exchange) -> Evaluation:
     """Fetch the candles one open record needs and score it. Works on live
     signals and shadow setups alike (same fields, same rules). Also returns
@@ -211,7 +218,13 @@ def _evaluate(record, cfg: AppConfig, exchange) -> Evaluation:
     # method's expiry; a method no longer in config falls back to the globals.
     ltf = record.ltf
     expire_after_bars = _expire_after_bars(cfg, record.method)
-    ltf_ms = _timeframe_to_ms(ltf)
+    try:
+        ltf_ms = _timeframe_to_ms(ltf)
+    except ValueError:
+        # The agent wrote ltf (POST /shadow-setups does not check it): an
+        # unknown string must not wedge the record ACTIVE forever.
+        ltf = _preset_ltf(cfg, record.method)
+        ltf_ms = _timeframe_to_ms(ltf)
     hit_tf = cfg.signals.tracker_timeframe
     hit_tf_ms = _timeframe_to_ms(hit_tf)
 

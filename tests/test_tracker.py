@@ -684,3 +684,22 @@ def test_tracker_uses_each_methods_own_ltf_and_expiry(store):
     run_tracker(cfg, store, RecordingExchange())
     ltf_calls = [c for c in calls if c[1] == record.candle_ts * 1000]
     assert ltf_calls == [("15m", record.candle_ts * 1000, sweep.expire_after_bars + 5)]
+
+
+def test_tracker_falls_back_to_the_preset_ltf_when_record_ltf_is_unknown(store):
+    # ltf is written by the agent and POST /shadow-setups does not check it:
+    # 'H1' must not raise on every run and wedge the record ACTIVE.
+    from service.tracker import run_tracker
+    from shared.config import load_config
+
+    cfg = load_config("config/config.yaml")
+    record = _record(store, method="liquidity-sweep", htf="4h", ltf="H1")
+    calls = []
+
+    class RecordingExchange:
+        def fetch_ohlcv(self, symbol, timeframe, since=None, limit=None):
+            calls.append((timeframe, since))
+            return []
+
+    run_tracker(cfg, store, RecordingExchange())
+    assert ("15m", record.candle_ts * 1000) in calls

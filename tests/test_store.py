@@ -204,3 +204,9 @@ def test_store_adds_missing_columns_to_a_pre_existing_signals_table(tmp_path):
     legacy_store.close_signal(record.id, "CLOSED_WIN", 2.0, datetime(2026, 1, 2, tzinfo=timezone.utc))
     [updated] = legacy_store.list_all()
     assert updated.status == "CLOSED_WIN"
+
+
+def test_find_by_candle_can_be_scoped_to_one_method(store):
+    store.save(_payload(candle_ts=1_700_000_000))
+    assert store.find_by_candle("BTC/USDT:USDT", Direction.LONG, 1_700_000_000, "trend-pullback") is not None
+    assert store.find_by_candle("BTC/USDT:USDT", Direction.LONG, 1_700_000_000, "liquidity-sweep") is None

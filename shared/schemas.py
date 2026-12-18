@@ -32,6 +32,15 @@ class SignalPayload(BaseModel):
     # Stamped by scripts/local_run.py (not a tool-schema field the LLM fills).
     model: str | None = None
 
+    @field_validator("candle_ts")
+    @classmethod
+    def candle_ts_in_seconds(cls, value: int) -> int:
+        # Epoch SECONDS (< year 2286). A millisecond value would overflow the
+        # tracker's pd.Timestamp(unit="s") and leave the record stuck ACTIVE.
+        if not 0 <= value < 10_000_000_000:
+            raise ValueError("candle_ts must be a Unix timestamp in seconds, not milliseconds")
+        return value
+
     @field_validator("take_profits")
     @classmethod
     def take_profits_non_empty(cls, value: list[float]) -> list[float]:
@@ -107,6 +116,7 @@ class ShadowSetupPayload(BaseModel):
     model: str | None = None
 
     _non_empty_tps = field_validator("take_profits")(SignalPayload.take_profits_non_empty.__func__)
+    _candle_ts_seconds = field_validator("candle_ts")(SignalPayload.candle_ts_in_seconds.__func__)
     _non_empty_reasons = field_validator("reasons")(SignalPayload.reasons_non_empty.__func__)
 
     @classmethod

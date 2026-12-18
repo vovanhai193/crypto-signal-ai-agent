@@ -256,8 +256,8 @@ def sync_to_sheet(
 def sync_shadow_to_sheet(spreadsheet_id: str, shadows: list, client=None, max_rows: int = 500) -> None:
     """Mirror shadow setups (service/models.py::ShadowSignalRecord) to two
     tabs of the same spreadsheet: "Shadow" (one row each) and "Shadow
-    Summary" (one row per group: all / each skip_reason / each guardrail
-    error) — the table to read when deciding whether a SKILL.md rule or a
+    Summary" (per method: all / each skip_reason / each guardrail error,
+    plus one all-methods row) — the table to read when deciding whether a SKILL.md rule or a
     guardrail is too strict. Kept apart from the Signals/Summary tabs so a
     shadow is never mistaken for a sent signal. Summary is computed over
     ALL shadows; only the row list is capped at max_rows."""
@@ -284,13 +284,18 @@ def sync_shadow_to_sheet(spreadsheet_id: str, shadows: list, client=None, max_ro
     _style_header(shadow_ws, len(_SHADOW_HEADER))
     _color_rows_by_status(shadow_ws, display, len(_SHADOW_HEADER))
 
-    stats = compute_shadow_stats(shadows)
-    groups = [("all", "", stats)]
-    groups += [("skip_reason", k, v) for k, v in stats["by_skip_reason"].items()]
-    groups += [("service_error", k, v) for k, v in stats["by_service_error"].items()]
-    summary_header = ["group", "value"] + _SHADOW_SUMMARY_METRICS
+    # Per method: the same skip_reason (rr_below_min, rejected_by_service...)
+    # judges a different SKILL rule in each method, so never blend them.
+    groups = [("(all methods)", "all", "", compute_shadow_stats(shadows))]
+    for method in sorted({r.method for r in shadows}):
+        stats = compute_shadow_stats([r for r in shadows if r.method == method])
+        groups.append((method, "all", "", stats))
+        groups += [(method, "skip_reason", k, v) for k, v in stats["by_skip_reason"].items()]
+        groups += [(method, "service_error", k, v) for k, v in stats["by_service_error"].items()]
+    summary_header = ["method", "group", "value"] + _SHADOW_SUMMARY_METRICS
     summary_rows = [summary_header] + [
-        [group, value] + [_round_stat(m, g[m]) for m in _SHADOW_SUMMARY_METRICS] for group, value, g in groups
+        [method, group, value] + [_round_stat(m, g[m]) for m in _SHADOW_SUMMARY_METRICS]
+        for method, group, value, g in groups
     ]
     summary_ws = _worksheet(sh, "Shadow Summary")
     summary_ws.clear()

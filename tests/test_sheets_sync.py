@@ -288,11 +288,13 @@ def test_shadow_summary_has_one_row_per_group_with_win_rate_and_expectancy():
 
     rows = client.opened.worksheets["Shadow Summary"].updated_rows
     header = rows[0]
-    by_group = {(r[0], r[1]): dict(zip(header, r)) for r in rows[1:]}
-    assert by_group[("all", "")]["total_signals"] == 3
-    assert by_group[("skip_reason", "rr_below_min")]["win_rate"] == 0.5
-    assert by_group[("skip_reason", "rr_below_min")]["expectancy_rr"] == round(0.5 * 0.8 + 0.5 * -1.0, 2)
-    assert by_group[("service_error", "price_drift_exceeded")]["wins"] == 1
+    by_group = {(r[0], r[1], r[2]): dict(zip(header, r)) for r in rows[1:]}
+    m = shadows[0].method
+    assert by_group[("(all methods)", "all", "")]["total_signals"] == 3
+    assert by_group[(m, "all", "")]["total_signals"] == 3
+    assert by_group[(m, "skip_reason", "rr_below_min")]["win_rate"] == 0.5
+    assert by_group[(m, "skip_reason", "rr_below_min")]["expectancy_rr"] == round(0.5 * 0.8 + 0.5 * -1.0, 2)
+    assert by_group[(m, "service_error", "price_drift_exceeded")]["wins"] == 1
     for row in rows:
         assert not any(isinstance(cell, (dict, list)) for cell in row), row
 
@@ -306,7 +308,7 @@ def test_shadow_sync_truncates_rows_but_summary_counts_everything():
     rows = client.opened.worksheets["Shadow"].updated_rows
     assert [r[0] for r in rows[1:]] == [4, 5]
     summary = client.opened.worksheets["Shadow Summary"].updated_rows
-    assert summary[1][2] == 5  # "all" row, total_signals
+    assert summary[1][3] == 5  # "all methods" row, total_signals
 
 
 
@@ -478,3 +480,18 @@ def test_open_single_tp_trades_show_their_stage():
     rec.tp1_hit_at = 1
     assert _display_status(rec) == "ACTIVE · 3R"
     assert {"ACTIVE · SL entry", "ACTIVE · 3R", "CLOSED_BE"} <= set(_STATUS_COLORS)
+
+
+def test_shadow_summary_never_blends_two_methods():
+    from service.sheets_sync import sync_shadow_to_sheet
+
+    client = _shadow_client()
+    a = _FakeShadow(id=1, status="CLOSED_WIN", outcome_rr=2.0)
+    b = _FakeShadow(id=2, status="CLOSED_LOSS", outcome_rr=-1.0)
+    b.method = "liquidity-sweep"
+    sync_shadow_to_sheet("sheet-123", [a, b], client=client)
+    rows = client.opened.worksheets["Shadow Summary"].updated_rows
+    header = rows[0]
+    by = {(r[0], r[1], r[2]): dict(zip(header, r)) for r in rows[1:]}
+    assert by[(a.method, "skip_reason", "rr_below_min")]["wins"] == 1
+    assert by[("liquidity-sweep", "skip_reason", "rr_below_min")]["losses"] == 1

@@ -301,7 +301,13 @@ def build_snapshot(exchange, symbol: str, cfg: AppConfig, method: ResolvedMethod
     h1_bars = {b["ts"]: b for b in h1_all}
     setups = latest_setups(h4, h1, m15, cfg)
     ts15 = m15["ts"].to_numpy(np.int64)
-    best = next((s for s in setups if s["choch"] is not None), setups[0] if setups else None)
+    # Same choice as screen_symbol: a CHoCH on the last FRESH_CHOCH_BARS bars
+    # first, so the snapshot describes the setup the screener picked.
+    fresh_from = len(m15) - FRESH_CHOCH_BARS
+    best = next(
+        (s for s in setups if s["choch"] is not None and s["choch"].m15 >= fresh_from),
+        next((s for s in setups if s["choch"] is not None), setups[0] if setups else None),
+    )
     choch = None
     if best is not None:
         ch = best["choch"]

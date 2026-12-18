@@ -91,6 +91,9 @@ Hiện có `liquidity-sweep` (preset `sweep`: H4 pool / H1 cú quét / M15 CHoCH
 `1,16,31,46`), đang **shadow** vì replay cơ học không thấy lợi thế
 ([`docs/research/liquidity-sweep.md`](./docs/research/liquidity-sweep.md)); fact ở `toolkit/liquidity.py`
 (dùng chung với replay) + `toolkit/sweep.py`. Chuyển `live` là quyết định của người dùng.
+Chặn trùng theo nến (`find_by_candle`) xét theo từng method, nhưng ràng buộc DB `uq_signal_candle`
+vẫn là (symbol, direction, candle_ts): trước khi cho method thứ hai chạy `live` phải migrate ràng
+buộc này để gồm cả `method` (SQLite phải dựng lại bảng). Tab `Shadow Summary` tách theo method.
 
 Các candidate được phân tích **song song** (`agent.max_parallel` thread, mỗi thread 1 instance ccxt
 riêng; log từng candidate in thành 1 khối khi xong). Mỗi request OpenRouter có timeout
