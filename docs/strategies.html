@@ -374,7 +374,7 @@ Reasons:
    </div>
    <div>
     <div class="rows" id="sweepfacts"></div>
-    <p class="small">liquidity-sweep, Validation (hai dòng phiên: trên luật cũ). Hai luật bắt buộc mới (CHoCH ≥ 5 nến, volume ≥ 1.7×) giúp rõ nhất; nhóm độ tin cậy ≥ 0.75 tốt nhất. Phiên 14–21h UTC+7 lại là phiên tệ nhất. Chi tiết: <code>docs/research/strategies-review-replay.md</code>.</p>
+    <p class="small">liquidity-sweep, SL/TP/quản lý mới, Validation (Dev ở dòng phụ). Hai luật bắt buộc mới (CHoCH ≥ 5 nến, volume ≥ 1.7×) giúp rõ nhất; nhóm độ tin cậy ≥ 0.75 tốt nhất. Phiên 14–21h UTC+7 lại là phiên tệ nhất. Chi tiết: <code>docs/research/strategies-review-replay.md</code>.</p>
    </div>
   </div>
 
@@ -462,8 +462,8 @@ document.getElementById('anatomy').innerHTML=ANAT.map(([n,d,v,h])=>`<div class="
 
 const neg=(rows,max)=>rows.map(([n,sub,v,good])=>`<div class="row"><div class="lab">${n}<small>${sub}</small></div><div class="neg">${v.toFixed(3)}<span class="b ${good?'good':''}" style="width:${Math.abs(v)/max*100}%"></span></div></div>`).join('');
 document.getElementById('choch').innerHTML=neg([['CHoCH ≤ 4 nến M15','2 năm · 1,313 lệnh',-0.265],['CHoCH > 4 nến M15','2 năm · 1,509 lệnh',-0.079,1],['CHoCH ≤ 4 nến M15','holdout · 218 lệnh',-0.122],['CHoCH > 4 nến M15','holdout · 225 lệnh',-0.033,1]],0.3);
-document.getElementById('review').innerHTML=neg([['trend · luật cũ','Dev −0.096',-0.055],['trend · bộ luật chốt','Dev −0.043',-0.010,1],['sweep · luật cũ','Dev −0.226',-0.068],['sweep · bộ luật chốt','Dev −0.098',-0.042,1],['sweep · toàn bộ bản rà soát','Dev +0.195 · ~1 lệnh/tuần',-0.255]],0.3);
-document.getElementById('sweepfacts').innerHTML=neg([['Không lọc','82–97 lệnh/tuần',-0.060],['CHoCH ≥ 5 + volume ≥ 1.7×','21–27 lệnh/tuần',-0.049,1],['Độ tin cậy ≥ 0.75','13–14 lệnh/tuần',0.015,1],['Phiên 14–21h UTC+7','luật cũ, Dev −0.198',-0.096],['Phiên 0–7h UTC+7','luật cũ, Dev −0.064',-0.007,1]],0.3);
+document.getElementById('review').innerHTML=neg([['trend · luật cũ','Dev −0.096',-0.055],['trend · bộ luật chốt','Dev −0.043',-0.011,1],['sweep · luật cũ','Dev −0.226',-0.068],['sweep · bộ luật chốt','Dev −0.098',-0.042,1],['sweep · toàn bộ bản rà soát','Dev +0.195 · ~1 lệnh/tuần',-0.255]],0.3);
+document.getElementById('sweepfacts').innerHTML=neg([['Không lọc','82–97 lệnh/tuần',-0.060],['CHoCH ≥ 5 + volume ≥ 1.7×','21–27 lệnh/tuần',-0.049,1],['Độ tin cậy ≥ 0.75','13–14 lệnh/tuần',0.015,1],['Phiên 14–21h UTC+7','30.6 lệnh/tuần · Dev −0.198',-0.096],['Phiên 0–7h UTC+7','21.8 lệnh/tuần · Dev −0.067',-0.009,1]],0.3);
 document.getElementById('whatif').innerHTML=neg([['Luật gốc','winrate 37%',-0.108],['Thoát khi M15 đóng lại vượt pool','winrate 35%',-0.086,1],['Nới SL thêm 1 ATR','winrate 45%',-0.090],['Chốt nửa ở 1R','winrate 47%',-0.097],['Chỉ 1 TP ở 1R','winrate 47%',-0.113],['Lệnh chờ ở pool (retest)','winrate 11%',-0.323]],0.34);
 }
 </script>

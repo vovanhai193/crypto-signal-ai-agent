@@ -30,7 +30,7 @@ Từng điều kiện riêng lẻ (luật cũ + 1 điều kiện): volume ≥ 1.
 −0.024), confidence ≥ 0.70 (−0.094 / −0.046) giúp; **điểm pool ≥ 2.5 (−0.262 / −0.094) và entry ≤ 1.8
 ATR từ pool (−0.270 / −0.067) làm tệ hơn**; râu ≥ 0.35 ATR, khoảng tới pool ≥ 1.4R trung tính.
 Fact: OI giảm ≥ 0.8% sau cú quét không khác nhóm chung; phiên 14–21h UTC+7 **tệ nhất** (−0.198 /
-−0.096), 0–7h tốt nhất (−0.064 / −0.007) — ngược giả định của bản rà soát; ATR% H1 trong/ngoài khoảng
+−0.096), 0–7h tốt nhất (−0.067 / −0.009) — ngược giả định của bản rà soát; ATR% H1 trong/ngoài khoảng
 không khác.
 
 ## trend-pullback (R/lệnh sau phí)
@@ -48,7 +48,7 @@ không khác.
 
 Từng điều kiện (luật cũ + 1 điều kiện): **điểm OB ≥ 3.5 làm tệ hơn** (−0.134 / −0.091); độ mạnh xu
 hướng không giúp (−0.114 / −0.047); phản ứng ≥ 2/3 giúp nhẹ ở dev (−0.068 / −0.049); ATR% và
-funding+OI gần như không đổi (lọc rất ít lệnh: OI đủ cho 39% sự kiện, "quá đông" chỉ 0.1%). Fact:
+funding+OI gần như không đổi (lọc rất ít lệnh: OI đủ cho 100% sự kiện, "quá đông" chỉ 0.2%). Fact:
 OB ≥ 4 điểm validation +0.054 nhưng dev −0.099 (không ổn định); breaker block −0.012 / −0.034.
 
 Số lệnh/tuần ở đây là của luật cơ học (mỗi nến H1 đạt điều kiện là 1 setup); agent live gửi ít hơn
@@ -77,8 +77,14 @@ tới pool thành fact cho High-Q. SL tối đa 3.5 ATR cho cả hai.
 
 | Bộ luật chốt | Lệnh/tuần | Dev | Validation | So với luật cũ |
 |---|---|---|---|---|
-| trend-pullback | 56–69 | −0.043 ± 0.054 | −0.010 ± 0.049 | −0.096 / −0.055 |
+| trend-pullback | 56–69 | −0.043 ± 0.054 | −0.011 ± 0.049 | −0.096 / −0.055 |
 | liquidity-sweep | 17–22 | −0.098 ± 0.051 | −0.042 ± 0.049 | −0.226 / −0.068 |
 | liquidity-sweep, High-Q | 0.4–0.5 | +0.162 | −0.446 | (mẫu quá nhỏ) |
+| liquidity-sweep, + `confidence` ≥ 0.75 | 8 | −0.072 ± 0.063 | +0.005 ± 0.060 | (đúng mục tiêu 7–10/tuần) |
 
 Cả hai tốt hơn luật cũ ở cả dev lẫn validation, vẫn chưa dương sau phí; số setup vẫn đủ cho scanner.
+
+Các dòng `CHOSEN` nằm sẵn trong `report sweep|trend` (`scripts/research/review_replay.py`). OI đã tải
+đủ cho mọi ngày có sự kiện (`days` → `fetch_orderflow oi data/research/hist/review/oi_days.csv`);
+trend: "quá đông" (funding + OI 4h) chỉ gặp ở 0.2% sự kiện nên gần như không lọc gì. sweep: OI tăng ≥ 2%
+sau cú quét tệ ở Validation (−0.185), OI giảm ≥ 0.8% chỉ nhỉnh hơn nhóm chung (−0.019 vs −0.060).

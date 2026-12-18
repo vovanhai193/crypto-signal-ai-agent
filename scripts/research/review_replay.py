@@ -409,6 +409,13 @@ def report_sweep(ev: pd.DataFrame) -> list[dict]:
        "new_review")
     go("  same, + no-harm checks (all but pool score, entry dist)",
        ok("c_wick", "c_sweep_volume", "c_choch_bars", "c_room", "c_confidence"), "new_review")
+    # The rules chosen on 2026-12-19 (docs/research/strategies-review-replay.md):
+    # mandatory CHoCH >= 5, sweep volume >= 1.7x, conf >= 0.40, SL 0.5-3.5 ATR.
+    chosen = ok("c_choch_bars", "c_sweep_volume") & (ev.confidence >= 0.40).to_numpy() \
+        & ev.new_sl_atr.between(0.5, 3.5).to_numpy()
+    go("CHOSEN rules (2026-12-19)", chosen, "new_review")
+    go("  CHOSEN, High-Q", chosen & ev.high_q.fillna(False).astype(bool).to_numpy(), "new_review")
+    go("  CHOSEN, conf >= 0.75", chosen & (ev.confidence >= 0.75).to_numpy(), "new_review")
     go("Conservative entry (50% CHoCH body), all checks", ok(*checks, "c_confidence"), "cons")
     go("Conservative entry, no entry filter", np.ones(len(ev), bool), "cons")
     print("\nBy fact (new geometry + management, no entry filter)")
@@ -485,6 +492,10 @@ def report_trend(ev: pd.DataFrame) -> list[dict]:
     go("ALL of the review, SL <= 3.5 ATR", ev.touched_new.astype(bool) & ok(*checks) & (ev.new_sl_atr <= 3.5).to_numpy(),
        "new_review")
     go("High-Q only", ev.high_q.fillna(False).astype(bool), "new_review")
+    # The rules chosen on 2026-12-19: every review check but the OB score, SL <= 3.5 ATR.
+    chosen_checks = [c for c in checks if c != "c_ob_score"]
+    go("CHOSEN rules (2026-12-19)", ev.touched_new.astype(bool).to_numpy() & ok(*chosen_checks)
+       & (ev.new_sl_atr <= 3.5).to_numpy(), "new_review")
     print("\nBy fact (new geometry + management, deployed entry rules)")
     for name, mask in [
         ("OB score >= 3.5", ev.ob_score >= 3.5), ("OB score < 3.5", ev.ob_score < 3.5),

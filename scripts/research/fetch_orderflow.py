@@ -128,6 +128,9 @@ def oi(days_csv: str) -> None:
         coin, g = item
         path = OUT / f"{coin}_oi.pkl"
         have = pd.read_pickle(path) if path.exists() else pd.DataFrame(columns=["ts", "oi"])
+        if len(have):  # older files stored seconds (object dtype): normalise to ms
+            ts = have.ts.astype("int64")
+            have = have.assign(ts=ts.where(ts > 10**11, ts * 1000), oi=have.oi.astype(float))
         seen = set(pd.to_datetime(have.ts, unit="ms", utc=True).dt.strftime("%Y-%m-%d")) if len(have) else set()
         days = sorted(set(g.day) - seen)
         if days:
