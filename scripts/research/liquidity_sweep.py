@@ -146,6 +146,9 @@ def scan(args):
             info = dict(sym=sym, side=side, ts=end_ts, depth=sw.depth_atr, number=sw.number,
                         touches=sw.pool.touches, pools=sw.pools_swept, age=sw.pool_age_h4, atr_pct=atr_pct)
             if mode == "core":
+                vol = h1["volume"].to_numpy(float)
+                info["rel_vol"] = vol[j] / np.median(vol[j - 20:j]) if np.median(vol[j - 20:j]) > 0 else np.nan
+                info["bias"] = _bias(H4h, H4l, k4, r.swing)
                 c0 = hc[j]
                 fwd = {f"f{k}": (c0 - hc[j + k]) / a1[j] if j + k < len(hc) else np.nan for k in (4, 8, 24)}
                 rows.append(dict(info, fee_atr=FEE * abs(c0) / a1[j], **fwd))
@@ -282,6 +285,20 @@ def _dedupe_open(d):
     return d.loc[keep]
 
 
+def _bias(h, l, k4, swing):
+    """H4 structure at bar k4 in SHORT orientation (toolkit.sweep._structure):
+    'with' = the swept high is against a down-structure (LH+LL: the sweep is
+    a pullback into a falling market, reversal = with the trend), 'against' =
+    up-structure (HH+HL), else 'range'."""
+    hs = [i for i in range(swing, k4 - swing + 1) if h[i] == h[i - swing:i + swing + 1].max()][-2:]
+    ls = [i for i in range(swing, k4 - swing + 1) if l[i] == l[i - swing:i + swing + 1].min()][-2:]
+    if len(hs) < 2 or len(ls) < 2:
+        return "range"
+    up = h[hs[1]] > h[hs[0]] and l[ls[1]] > l[ls[0]]
+    down = h[hs[1]] < h[hs[0]] and l[ls[1]] < l[ls[0]]
+    return "against" if up else "with" if down else "range"
+
+
 def run(data, r, mode, procs):
     out = procs.map(scan, [(s, data[s], r, mode) for s in data])
     return pd.DataFrame([x for rows in out for x in rows])
@@ -312,11 +329,12 @@ def core(data, procs):
     for name, part in zip(("DEV", "VALIDATION"), split(d)):
         print(f"\n{name}  (forward move in the reversal direction, H1 ATR, from the sweep bar close)")
         print(f"  median fee {part.fee_atr.median():.3f} ATR")
-        for label, g in [("all", part)] + [(f"{c}={v}", gg) for c in ("side", "number_b", "depth_b", "touch_b")
+        for label, g in [("all", part)] + [(f"{c}={v}", gg) for c in ("side", "number_b", "depth_b", "touch_b", "vol_b", "bias")
                                            for v, gg in part.assign(
                                                number_b=np.where(part.number > 1, "repeat", "first"),
                                                depth_b=pd.cut(part.depth, [0, .25, .5, 1, 99]).astype(str),
-                                               touch_b=np.where(part.touches > 0, "equal", "single")).groupby(c)]:
+                                               touch_b=np.where(part.touches > 0, "equal", "single"),
+                                               vol_b=pd.cut(part.rel_vol, [0, 1, 1.5, 2.5, 1e9]).astype(str)).groupby(c)]:
             s = " ".join(f"{k}h {g[f'f{k}'].mean():+.3f}±{se_by_day(g[f'f{k}'], g.ts):.3f}" for k in (4, 8, 24))
             print(f"  {label:22s} n={len(g):6d} {s}")
 

@@ -48,7 +48,17 @@ mọi số học** (RR, phía SL/TP, độ lệch giá) — không tin số agen
 dedupe theo `(symbol, direction, candle_ts)` → lấy giá live Binance → `validate_signal` → lưu DB →
 gửi Telegram. Telegram chỉ bắn nếu lưu DB thành công, và lưu DB chỉ xảy ra nếu validate pass.
 
-Server tự ghi 1 dòng vào bảng `agent_runs` (`outcome = "ACCEPTED"` hoặc `"REJECTED"`) mỗi lần gọi
+Trước tất cả, service kiểm `method` có trong config (`method.active` hoặc `method.methods`) và
+`htf`/`ltf` khớp preset của method đó (lỗi `unknown_method` / `timeframe_mismatch`, `422`). ATR cho
+check độ lệch giá lấy theo `ltf` của chính tín hiệu.
+
+**Method ở `mode: shadow`** (`method.methods.<tên>.mode`): chạy cùng guardrail, trừ dedupe/trần số
+lệnh. Hợp lệ thì lưu thành shadow `skip_reason: method_shadow_mode`, không vào `signals`, không gửi
+Telegram, không chiếm chỗ. Response `201` (`200` nếu đã có shadow ACTIVE cùng symbol/direction/method):
+`{"accepted": true, "mode": "shadow", "shadow": {...}, "notified": false}`. `agent_runs.outcome =
+"SHADOW"`. Không hợp lệ thì `422` như thường, kèm `"shadow"`.
+
+Server tự ghi 1 dòng vào bảng `agent_runs` (`outcome = "ACCEPTED"`, `"SHADOW"` hoặc `"REJECTED"`) mỗi lần gọi
 endpoint này — trừ trường hợp trùng (`200 duplicate`). Agent không cần biết hay làm gì thêm cho
 việc này; xem mục `POST /agent-runs` bên dưới để biết nhánh kết luận còn lại (`NO_SETUP`).
 
@@ -141,6 +151,8 @@ Không phải lỗi của signal — agent nên thử lại ở run sau, không 
 | `duplicate_recent_signal` | Đã có signal cùng `symbol` + `direction` mở trong vòng `signals.dedupe_hours` giờ qua | |
 | `max_active_per_symbol_exceeded` | Symbol này đã có ≥ `signals.max_active_per_symbol` signal đang mở | |
 | `max_active_total_exceeded` | Toàn hệ thống đã có ≥ `signals.max_active_total` signal đang mở | |
+| `unknown_method` | `method` không có trong `method.active`/`method.methods` (kiểm trước mọi thứ, không sinh shadow) | ✓ |
+| `timeframe_mismatch` | `htf`/`ltf` khác preset của method (kiểm trước mọi thứ, không sinh shadow) | ✓ |
 
 Tất cả ngưỡng (`min_rr`, `min_rr_tp2`, `max_rr`, `max_price_drift_atr`, `max_price_drift_pct`, `dedupe_hours`, `max_active_per_symbol`,
 `max_active_total`) đọc từ `config/config.yaml`, không hardcode — xem giá trị hiện tại trong
@@ -232,7 +244,8 @@ confidence thấp...). Service theo dõi nó bằng đúng luật của tracker 
 
 Body giống `SignalPayload` nhưng **không có `rr`** (service tự tính từ hình học, theo TP cuối),
 `confidence` tùy chọn, thêm `skip_reason`: `rr_below_min` | `rr_above_max` | `sl_out_of_range` |
-`low_confidence` | `pullback_not_reached` (luật đã bỏ 15/12/2026, agent không còn gửi) | `pullback_too_young` | `no_order_block_touch` | `no_ltf_reaction` | `rejected_by_service` | `other`.
+`low_confidence` | `pullback_not_reached` (luật đã bỏ 15/12/2026, agent không còn gửi) | `pullback_too_young` | `no_order_block_touch` | `no_ltf_reaction` | `no_order_flow_confluence` (liquidity-sweep) | `rejected_by_service` | `method_shadow_mode` (hai mã cuối do service đặt) | `other`.
+Mỗi (symbol, direction, **method**) chỉ có 1 shadow ACTIVE.
 
 Signal bị `POST /signals` từ chối (`422`) cũng được service **tự** lưu thành shadow với
 `skip_reason: rejected_by_service` và `errors` của guardrail — trừ khi sai hình học

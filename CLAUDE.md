@@ -79,7 +79,18 @@ bị `validate.py` từ chối (service tự lưu, `skip_reason=rejected_by_serv
 chấm chúng bằng đúng luật của signal thật (`run_shadow_tracker`). Không Telegram, không tính vào
 trần/chặn trùng/`GET /stats` mặc định — agent **không** đọc được; người đọc qua
 `GET /stats?source=shadow` (có `by_skip_reason`) để biết quy tắc nào trong SKILL.md đang quá
-chặt hay đang đúng. Mỗi (symbol, direction) chỉ có 1 shadow ACTIVE.
+chặt hay đang đúng. Mỗi (symbol, direction, method) chỉ có 1 shadow ACTIVE.
+
+**Nhiều method song song** (`method.methods.<tên>` trong config): mỗi method một dòng cron
+(`local_run --method <tên>`, khoá `.agent-<tên>.lock`, log `agent_<tên>.log`), skill, screener,
+snapshot và preset khung giờ riêng. Service kiểm `method` + `htf`/`ltf` khớp preset
+(`unknown_method`/`timeframe_mismatch`). Tracker đếm hết hạn theo `ltf` của từng lệnh và
+`expire_after_bars` của method. `mode: shadow`: tín hiệu hợp lệ của method đó thành shadow
+`method_shadow_mode` (không Telegram, không chiếm trần; `agent_runs.outcome = SHADOW`).
+Hiện có `liquidity-sweep` (preset `sweep`: H4 pool / H1 cú quét / M15 CHoCH, cron
+`1,16,31,46`), đang **shadow** vì replay cơ học không thấy lợi thế
+([`docs/research/liquidity-sweep.md`](./docs/research/liquidity-sweep.md)); fact ở `toolkit/liquidity.py`
+(dùng chung với replay) + `toolkit/sweep.py`. Chuyển `live` là quyết định của người dùng.
 
 Các candidate được phân tích **song song** (`agent.max_parallel` thread, mỗi thread 1 instance ccxt
 riêng; log từng candidate in thành 1 khối khi xong). Mỗi request OpenRouter có timeout
@@ -119,6 +130,9 @@ chỉ đổi sang domain thật khi làm dashboard public (Caddy + TLS, chưa x�
 uv run pytest
 uv run python -m toolkit.screener                       # candidates hiện tại
 uv run python -m toolkit.market snapshot BTC/USDT:USDT  # fact dạng JSON
+uv run python -m toolkit.sweep screen                   # candidates liquidity-sweep
+uv run python -m toolkit.sweep snapshot ETH/USDT:USDT   # fact liquidity-sweep
+uv run python -m scripts.research.liquidity_sweep core  # replay (cần data/research/)
 uv run python -m service.tracker     # chạy 1 lần (local, cần DATABASE_URL đã export trong shell)
 # Trên VPS thật: KHÔNG chạy `uv run` trần ngoài container — service/app.py và
 # docker-compose.yml trỏ DATABASE_URL vào /app/data/signals.db bên trong volume,
@@ -134,6 +148,7 @@ uv run python -m scripts.local_run <symbol> --dry-run   # 1 symbol, không POST 
 uv run python -m scripts.local_run <symbol>              # 1 symbol, POST thật lên service
 uv run python -m scripts.local_run --dry-run             # bỏ trống symbol -> chạy toolkit.screener
 uv run python -m scripts.local_run                        # đúng lệnh cron chạy trên VPS
+uv run python -m scripts.local_run --method liquidity-sweep --dry-run   # method khác
 
 # Tắt tạm agent + tracker trên VPS (service vẫn chạy)
 sudo rm /etc/cron.d/crypto-futures-signal               # bật lại: chạy lại deploy/provision.sh
@@ -177,7 +192,8 @@ và `scripts/local_run.py`.
 | Danh sách cặp trade | `universe` — `mode`, `limit`, `include`, `exclude`, `underlying_types` (`[COIN]`: loại perp cổ phiếu/hàng hoá/FX của Binance theo `underlyingType`), `min_depth_usd`/`depth_band_pct` (lệnh chờ ±2% quanh giá, phía mỏng hơn ≥ $300k — loại coin rác/wash-trade; đọc order book lần lượt theo volume tới khi đủ `limit`), `min_listing_days` (90). `include` bỏ qua mọi bộ lọc |
 | Công thức SL/RR tính sẵn | `setup_geometry` — `leg_lookback_bars`, `sl_buffer_atr`, `htf_level_swing_lookback`. Điều kiện vào lệnh `trend-pullback` (15/12/2026): nhịp hồi ≥ `min_pullback_bars` nến LTF, râu đã chạm order block H1 hoặc H4 (`order_block_touch`, `toolkit/order_blocks.py`, tham số `order_block_*`) và có `pullback_reaction` (nuốt > 50% nến hồi có thân thật gần nhất, bỏ qua nến lưỡng lự, hoặc 3 nến thân ngắn theo `small_body_atr`/`long_wick_ratio`) — code tính, SKILL đọc; thiếu thì shadow `pullback_too_young`/`no_order_block_touch`/`no_ltf_reaction`. Chọn bằng replay cơ học: [`docs/research/sl-geometry.md`](./docs/research/sl-geometry.md) (script `scripts/research/sl_geometry.py`) |
 | Cặp khung giờ | `timeframes.active` → preset (`swing` H4–H1, `intraday` H1–M15, `scalp` M15–M5, `position` D1–H4). Cron agent trên VPS **không** tự đổi theo — sửa tay `/etc/cron.d/crypto-futures-signal`, và cân nhắc `signals.expire_after_bars` (tính theo số nến LTF). |
-| Phương pháp trade | `method.active` → trỏ tới `.claude/skills/<tên>/SKILL.md` |
+| Phương pháp trade | `method.active` → trỏ tới `.claude/skills/<tên>/SKILL.md`; method thêm: `method.methods.<tên>` (`mode`, `timeframes`, `max_candidates_per_run`, `expire_after_bars`) + 1 dòng cron |
+| Fact của liquidity-sweep | `liquidity` — swing pool, tuổi pool, độ sâu râu tối đa, cửa sổ CHoCH, buffer SL |
 | Tỷ lệ RR và guardrail | `risk` — `min_rr` (TP1 hoặc TP duy nhất), `min_rr_tp2` (từ TP2), `max_rr`; toolkit chọn sẵn TP theo luật này (`setup_geometry.tp_plan`; đỉnh/đáy nơi nhịp hồi bắt đầu thành TP1 nếu ≥ `min_rr`, gần hơn TP1 cũ và còn TP2 phía sau), `validate.py` kiểm lại; `max_price_drift_atr` (ngưỡng lệch chính, theo ATR LTF do service tự tính), `max_price_drift_pct` (trần cứng %) |
 | Độ chặt của bộ lọc / chi phí | `screener`, `method.max_candidates_per_run` |
 | Song song / timeout của agent | `agent.max_parallel`, `agent.request_timeout_seconds`, `agent.max_retries` |

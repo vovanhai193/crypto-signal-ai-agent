@@ -76,6 +76,10 @@ class SkipReason(str, Enum):
     PULLBACK_TOO_YOUNG = "pullback_too_young"
     NO_ORDER_BLOCK_TOUCH = "no_order_block_touch"
     NO_LTF_REACTION = "no_ltf_reaction"
+    # liquidity-sweep: a confirmed sweep + CHoCH with entry/SL/TP, dropped for
+    # lacking order-flow evidence (taker, OI, funding, book) — the comparison
+    # group that tells whether that filter is worth anything.
+    NO_ORDER_FLOW_CONFLUENCE = "no_order_flow_confluence"
     REJECTED_BY_SERVICE = "rejected_by_service"
     # The method runs in `mode: shadow` (config method.methods): the service
     # stores its valid signals here instead of sending them.

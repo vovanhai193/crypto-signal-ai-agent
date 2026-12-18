@@ -42,6 +42,16 @@ order flow, OI, order book và phán đoán của agent không replay được; 
 | Validation | 10 936 | −0.087 ± 0.045 | −0.175 ± 0.078 | −0.277 ± 0.181 |
 | Đối chứng: nến H1 bất kỳ có râu trên ≥ 0.25 ATR, đóng ở nửa dưới (dev) | 222 627 | −0.035 | −0.036 | −0.042 |
 
+Theo volume tương đối của nến quét (÷ trung vị 20 nến H1 trước) và cấu trúc H4 lúc quét, 8h:
+
+| Nhóm | Dev | Validation |
+|---|---|---|
+| rel_volume ≤ 1 / 1–1.5 / 1.5–2.5 / > 2.5 | −0.33 / −0.22 / −0.21 / −0.36 | −0.23 / −0.13 / −0.24 / −0.13 |
+| Cấu trúc H4 ngược hướng đảo chiều / range / thuận | −0.17 / **−0.35** / −0.27 | −0.19 / **−0.26** / −0.03 |
+
+Không nhóm nào đảo chiều ở cả hai nửa dữ liệu. Bộ lọc `rel_volume ≥ 1.5` của SKILL nháp không giúp
+gì, và `range` (bản nháp gọi là môi trường tốt nhất) lại là nhóm tệ nhất.
+
 Phí ≈ 0.07 ATR. Kết quả **ngược với giả thuyết**: sau khi quét pool H4 rồi đóng lại bên trong, trung
 bình giá **đi tiếp** qua pool, không đảo chiều. Cùng hình dạng nến nhưng không ở pool thì gần như
 không có tác động, nên chính pool là thứ quan trọng. Điều này khớp với Osler: stop-loss bị chạm làm giá
@@ -83,9 +93,12 @@ cũng như kết quả NQ ở trên. Không triển khai luật này.
 
 ## Hệ quả cho thiết kế
 
-- Không có ngưỡng nào từ replay đủ tốt để đưa vào SKILL như một "luật có lợi thế". SKILL giữ nguyên
-  cấu trúc nhưng nói rõ: trong replay, cú quét trơn có xu hướng đi tiếp. Muốn vào lệnh đảo chiều thì phải
-  có thêm bằng chứng mà replay không đo được: hấp thụ taker, OI giảm, funding nghiêng, order book.
+- Không có ngưỡng nào từ replay đủ tốt để đưa vào SKILL như một "luật có lợi thế". SKILL viết lại
+  ngày 19/12 nói rõ: cú quét trơn có xu hướng đi tiếp, nên mặc định là không gửi. Chỉ gửi khi có ít
+  nhất 2 bằng chứng order flow (hấp thụ taker, OI giảm, funding nghiêng ngược, order book, cạn lực).
+  Các bộ lọc đo được bằng nến (volume, range, đỉnh bằng nhau) đã bị bỏ khỏi điều kiện vào lệnh.
+- Setup có đủ entry/SL/TP nhưng thiếu order flow được ghi shadow `no_order_flow_confluence`. So nhóm
+  này với nhóm agent gửi (`method_shadow_mode`) là phép thử trực tiếp cho giả thuyết order flow.
 - Phương pháp chạy `mode: shadow`. Sau ~4–6 tuần: so R/lệnh shadow theo `skip_reason` và theo yếu tố
   tầng 2 với các con số replay ở trên (−0.1 tới −0.24R). Chỉ khi phần agent thêm vào làm kết quả tốt
   hơn rõ ràng mới bàn tới chuyện bật `live`.
