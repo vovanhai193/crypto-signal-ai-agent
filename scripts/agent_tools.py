@@ -11,17 +11,19 @@ from pydantic import ValidationError
 
 from shared.schemas import ShadowSetupPayload, SignalPayload, SkipReason
 
-# Not offered to the agent: rejected_by_service is set by the service itself;
+# Not offered to the agent: rejected_by_service and method_shadow_mode are set by the service itself;
 # pullback_not_reached belonged to a rule removed on 2026-12-15 (the service
 # still accepts it).
-_NOT_AGENT_SKIP_REASONS = {SkipReason.REJECTED_BY_SERVICE, SkipReason.PULLBACK_NOT_REACHED}
+_NOT_AGENT_SKIP_REASONS = {
+    SkipReason.REJECTED_BY_SERVICE, SkipReason.PULLBACK_NOT_REACHED, SkipReason.METHOD_SHADOW_MODE,
+}
 
 TOOL_SCHEMAS = [
     {
         "type": "function",
         "function": {
             "name": "get_market_snapshot",
-            "description": "Lấy snapshot thị trường (EMA, ATR, RSI, nearest support/resistance, funding, orderbook) cho cả HTF và LTF của 1 symbol.",
+            "description": "Lấy snapshot thị trường (fact JSON) của 1 symbol theo đúng mục 'Dữ liệu có sẵn' của phương pháp đang chạy, kèm hình học SL/TP do code tính sẵn.",
             "parameters": {
                 "type": "object",
                 "properties": {"symbol": {"type": "string", "description": "vd BTC/USDT:USDT"}},
@@ -154,10 +156,16 @@ TOOL_SCHEMAS = [
 ]
 
 
-def get_market_snapshot_tool(symbol: str, exchange, cfg) -> dict:
-    from toolkit.market import build_snapshot
-
+def get_market_snapshot_tool(symbol: str, exchange, cfg, method=None) -> dict:
+    """The running method's snapshot: each method has its own data contract
+    (the "Dữ liệu có sẵn" part of its SKILL.md)."""
     try:
+        if method is not None and method.name == "liquidity-sweep":
+            from toolkit.sweep import build_snapshot as sweep_snapshot
+
+            return sweep_snapshot(exchange, symbol, cfg, method)
+        from toolkit.market import build_snapshot
+
         return build_snapshot(exchange, symbol, cfg)
     except Exception as exc:
         return {"error": str(exc)}

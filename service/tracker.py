@@ -19,7 +19,7 @@ import pandas as pd
 from loguru import logger
 
 from service.store import SignalRecord, SignalStore
-from shared.config import AppConfig
+from shared.config import AppConfig, ConfigError
 from shared.schemas import Direction
 from service.sizing import PARTIAL_FRACTION, breakeven_trigger, partial_tp, r_multiple
 
@@ -193,6 +193,13 @@ class Evaluation:
     be_hit_at: object
 
 
+def _expire_after_bars(cfg: AppConfig, method: str) -> int:
+    try:
+        return cfg.resolve_method(method).expire_after_bars
+    except ConfigError:
+        return cfg.signals.expire_after_bars
+
+
 def _evaluate(record, cfg: AppConfig, exchange) -> Evaluation:
     """Fetch the candles one open record needs and score it. Works on live
     signals and shadow setups alike (same fields, same rules). Also returns
@@ -200,14 +207,17 @@ def _evaluate(record, cfg: AppConfig, exchange) -> Evaluation:
     be forming) — display only, no extra request."""
     from toolkit.binance_client import _timeframe_to_ms, fetch_ohlcv
 
-    preset = cfg.timeframes.presets[cfg.timeframes.active]
-    ltf_ms = _timeframe_to_ms(preset.ltf)
+    # The record's own LTF (each method has its own timeframes) and its
+    # method's expiry; a method no longer in config falls back to the globals.
+    ltf = record.ltf
+    expire_after_bars = _expire_after_bars(cfg, record.method)
+    ltf_ms = _timeframe_to_ms(ltf)
     hit_tf = cfg.signals.tracker_timeframe
     hit_tf_ms = _timeframe_to_ms(hit_tf)
 
     # Window = expire_after_bars LTF candles after the confirmation
     # candle at candle_ts; it ends when the Nth one closes.
-    window_end_ms = record.candle_ts * 1000 + (cfg.signals.expire_after_bars + 1) * ltf_ms
+    window_end_ms = record.candle_ts * 1000 + (expire_after_bars + 1) * ltf_ms
     # SL/TP touches: finer candles from the one containing created_at
     # (not from candle_ts — the first LTF bar after it also holds
     # price action from before the signal existed), forming one included.
@@ -221,8 +231,8 @@ def _evaluate(record, cfg: AppConfig, exchange) -> Evaluation:
 
     since_ms = record.candle_ts * 1000
     candles = fetch_ohlcv(
-        exchange, record.symbol, preset.ltf,
-        limit=cfg.signals.expire_after_bars + 5, since=since_ms,
+        exchange, record.symbol, ltf,
+        limit=expire_after_bars + 5, since=since_ms,
     )
     # fetch_ohlcv's `timestamp` column is tz-aware pandas.Timestamp;
     # candle_ts is a plain epoch-second int — compare in the same
@@ -235,7 +245,7 @@ def _evaluate(record, cfg: AppConfig, exchange) -> Evaluation:
 
     window_end = pd.Timestamp(window_end_ms, unit="ms", tz="UTC")
     outcome, walk = scan_trade(
-        record, candles, cfg.signals.expire_after_bars,
+        record, candles, expire_after_bars,
         hit_candles=hit_candles, window_end=window_end,
     )
     last_price = float(hit_candles.iloc[-1].close) if len(hit_candles) else None

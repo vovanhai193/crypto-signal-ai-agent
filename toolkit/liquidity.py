@@ -89,6 +89,26 @@ class Sweep:
     pool_age_h4: float  # H4 bars from the swing bar to the sweep
 
 
+def _walk_pool(p: Pool, h, c, ts, max_age_h4: int, upto: int | None = None):
+    """H1 bars after `p` is known, up to `upto` (exclusive): its sweeps as
+    (index, number, extreme so far), and its state at the end: "intact",
+    "swept", "broken" (an H1 close beyond it) or "expired"."""
+    start = int(np.searchsorted(ts, p.confirmed_ts))  # first H1 bar opening after confirmation
+    end_ts = p.confirmed_ts + max_age_h4 * H4_MS
+    stop = len(h) if upto is None else upto
+    events, extreme, number = [], -np.inf, 0
+    for j in range(start, stop):
+        if ts[j] >= end_ts:
+            return events, "expired"
+        if c[j] > p.level:
+            return events, "broken"
+        if h[j] > p.level:
+            number += 1
+            extreme = max(extreme, h[j])
+            events.append((j, number, float(extreme)))
+    return events, "swept" if events else "intact"
+
+
 def find_sweeps(
     h1: pd.DataFrame,
     pools: list[Pool],
@@ -102,18 +122,8 @@ def find_sweeps(
     ts = h1["ts"].to_numpy(np.int64)
     found: dict[int, list[tuple[Pool, int, float]]] = {}
     for p in pools:
-        start = int(np.searchsorted(ts, p.confirmed_ts))  # first H1 bar opening after confirmation
-        end_ts = p.confirmed_ts + max_age_h4 * H4_MS
-        extreme, number = -np.inf, 0
-        for j in range(start, len(h)):
-            if ts[j] >= end_ts:
-                break
-            if c[j] > p.level:
-                break
-            if h[j] > p.level:
-                number += 1
-                extreme = max(extreme, h[j])
-                found.setdefault(j, []).append((p, number, extreme))
+        for j, number, extreme in _walk_pool(p, h, c, ts, max_age_h4)[0]:
+            found.setdefault(j, []).append((p, number, extreme))
     out = []
     for j in sorted(found):
         p, number, extreme = max(found[j], key=lambda x: x[0].level)
@@ -121,6 +131,21 @@ def find_sweeps(
             h1=j, pool=p, depth_atr=float((h[j] - p.level) / a[j]), number=number, extreme=float(extreme),
             pools_swept=len(found[j]), pool_age_h4=float((ts[j] - p.formed_ts) / H4_MS),
         ))
+    return out
+
+
+def pool_states(h1: pd.DataFrame, pools: list[Pool], direction: str, max_age_h4: int = 60) -> list[dict]:
+    """Pools still in play after the last H1 bar: intact or swept (never
+    closed through, not expired), with how often they were swept."""
+    _, h, _, c = oriented(h1, direction)
+    ts = h1["ts"].to_numpy(np.int64)
+    out = []
+    for p in pools:
+        if p.confirmed_ts > ts[-1] + H1_MS:
+            continue
+        events, state = _walk_pool(p, h, c, ts, max_age_h4)
+        if state in ("intact", "swept"):
+            out.append({"pool": p, "status": state, "sweeps": len(events)})
     return out
 
 

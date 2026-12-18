@@ -34,7 +34,7 @@ def client(store, monkeypatch):
     monkeypatch.setenv("TELEGRAM_CHAT_ID", "chat1")
     app.dependency_overrides[get_store] = lambda: store
     app.dependency_overrides[get_price_fetcher] = lambda: (lambda symbol: 50000.0)
-    app.dependency_overrides[get_atr_fetcher] = lambda: (lambda symbol: 1000.0)
+    app.dependency_overrides[get_atr_fetcher] = lambda: (lambda symbol, timeframe=None: 1000.0)
     with respx.mock:
         respx.post(url__regex=r"https://api\.telegram\.org/.*").mock(
             return_value=httpx.Response(200, json={"ok": True})

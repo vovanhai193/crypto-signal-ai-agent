@@ -90,14 +90,14 @@ def evaluate_host(disk_used_pct: float, disk_free_gb: float, mem_available_mb: f
     return checks
 
 
-def evaluate_agent_log(text: str, now: datetime, window: timedelta, cfg) -> Check:
+def evaluate_agent_log(text: str, now: datetime, window: timedelta, cfg, name: str = "Agent cron") -> Check:
     """Freshness + errors of the agent cron, from agent_run.log. Only run
     start/skip lines carry timestamps, so errors are counted in the sections
     of runs that started inside the window."""
     starts = [(m.start(), datetime.fromisoformat(m.group(1)).replace(tzinfo=timezone.utc))
               for m in _RUN_START.finditer(text)]
     if not starts:
-        return Check("Agent cron", "fail", "agent_run.log chưa có lượt nào")
+        return Check(name, "fail", "log agent chưa có lượt nào")
     last_age = now - starts[-1][1]
     since = now - window
     in_window = [(pos, ts) for pos, ts in starts if ts >= since]
@@ -111,8 +111,8 @@ def evaluate_agent_log(text: str, now: datetime, window: timedelta, cfg) -> Chec
     if errors:
         detail += f", {errors} dòng lỗi"
     if last_age > timedelta(minutes=cfg.agent_stale_minutes):
-        return Check("Agent cron", "fail", detail)
-    return Check("Agent cron", "warn" if errors or skipped else "ok", detail)
+        return Check(name, "fail", detail)
+    return Check(name, "warn" if errors or skipped else "ok", detail)
 
 
 _TRACKER_DATED_ERROR = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\S* \+00:00 \| (?:ERROR|CRITICAL)", re.M)
@@ -170,6 +170,8 @@ def evaluate_agent_runs(runs: list[dict] | None, now: datetime, window: timedelt
     counts = Counter(r["outcome"] for r in recent)
     models = Counter(r.get("model") or "?" for r in recent)
     parts = [f"{counts.get(k, 0)} {k}" for k in ("ACCEPTED", "REJECTED", "NO_SETUP")]
+    if counts.get("SHADOW"):  # signals of a method in mode: shadow
+        parts.append(f"{counts['SHADOW']} SHADOW")
     detail = ", ".join(parts)
     if any(m != "?" for m in models):
         detail += " · model: " + ", ".join(f"{m.split('/')[-1]}×{n}" for m, n in models.most_common())
@@ -288,6 +290,10 @@ def gather(cfg, now: datetime) -> list[Check]:
     agent_log = _REPO_ROOT / "agent_run.log"
     # Window plus margin: errors are only counted inside runs that started in it.
     checks.append(evaluate_agent_log(_tail(agent_log, 8_000_000), now, window, mcfg))
+    # Each extra method (method.methods) has its own cron and log: agent_<method>.log.
+    for name in cfg.method_names()[1:]:
+        log_path = _REPO_ROOT / f"agent_{name}.log"
+        checks.append(evaluate_agent_log(_tail(log_path, 8_000_000), now, window, mcfg, name=f"Agent cron ({name})"))
     tracker_log = _REPO_ROOT / "tracker.log"
     mtime = (datetime.fromtimestamp(tracker_log.stat().st_mtime, tz=timezone.utc)
              if tracker_log.exists() else None)

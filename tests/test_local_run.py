@@ -875,3 +875,50 @@ def test_empty_answer_is_nudged_without_sending_an_empty_assistant_message(monke
     second = calls[1]
     assert not any(m["role"] == "assistant" and not m.get("content") and not m.get("tool_calls") for m in second)
     assert second[-1]["role"] == "user"
+
+
+# --- several methods (--method) ---------------------------------------------
+
+def test_system_prompt_for_another_method_uses_its_skill_and_timeframes():
+    cfg = load_config("config/config.yaml")
+    sweep = cfg.resolve_method("liquidity-sweep")
+    prompt = _build_system_prompt(cfg, sweep)
+    assert "method=liquidity-sweep" in prompt
+    assert "quét thanh khoản" in prompt  # from that SKILL.md, not trend-pullback's
+    assert "SL phải nằm ở nơi mà nếu giá chạm tới" not in prompt
+    assert "htf = 4h, mid = 1h, ltf = 15m" in prompt
+
+
+def test_run_with_method_uses_that_methods_screener_cap_and_tools(monkeypatch):
+    import scripts.local_run as local_run_module
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    monkeypatch.setenv("SIGNAL_API_TOKEN", "test-token")
+    monkeypatch.setattr(local_run_module, "check_openrouter_usage", lambda api_key: {"error": "skip in test"})
+    monkeypatch.setattr("toolkit.screener.run_screener", lambda cfg: (_ for _ in ()).throw(AssertionError("trend screener")))
+    seen_method = []
+    monkeypatch.setattr("toolkit.sweep.run_screener",
+                        lambda cfg, method: seen_method.append(method.name) or [_FakeCandidate(f"S{i}/USDT:USDT") for i in range(9)])
+    monkeypatch.setattr("toolkit.binance_client.make_exchange", lambda: object())
+    monkeypatch.setattr("openai.OpenAI", lambda *a, **k: object())
+    analyzed = []
+
+    def _fake(symbol, dry_run, cfg, client, tool_fns, base_url, token, method=None, **kwargs):
+        analyzed.append((symbol, method.name))
+
+    monkeypatch.setattr(local_run_module, "_analyze_symbol", _fake)
+    local_run_module.run(None, True, "liquidity-sweep")
+    cap = load_config("config/config.yaml").resolve_method("liquidity-sweep").max_candidates_per_run
+    assert seen_method == ["liquidity-sweep"]
+    assert len(analyzed) == cap and {m for _, m in analyzed} == {"liquidity-sweep"}
+
+
+def test_snapshot_tool_dispatches_on_method(monkeypatch):
+    from scripts.agent_tools import get_market_snapshot_tool
+
+    cfg = load_config("config/config.yaml")
+    monkeypatch.setattr("toolkit.sweep.build_snapshot", lambda ex, sym, cfg, method: {"kind": "sweep"})
+    monkeypatch.setattr("toolkit.market.build_snapshot", lambda ex, sym, cfg: {"kind": "trend"})
+    assert get_market_snapshot_tool("X", object(), cfg, cfg.resolve_method("liquidity-sweep")) == {"kind": "sweep"}
+    assert get_market_snapshot_tool("X", object(), cfg, cfg.resolve_method()) == {"kind": "trend"}
+    assert get_market_snapshot_tool("X", object(), cfg) == {"kind": "trend"}

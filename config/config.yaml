@@ -23,10 +23,17 @@ timeframes:                    # ===== cặp khung giờ theo dõi =====
     intraday: { htf: 1h,  ltf: 15m, htf_bars: 500, ltf_bars: 600 }
     scalp:    { htf: 15m, ltf: 5m,  htf_bars: 500, ltf_bars: 600 }
     position: { htf: 1d,  ltf: 4h,  htf_bars: 400, ltf_bars: 500 }
+    sweep:    { htf: 4h,  mid: 1h, ltf: 15m, htf_bars: 400, mid_bars: 500, ltf_bars: 300 }   # liquidity-sweep: H4 pool, H1 cú quét, M15 CHoCH
 
 method:                        # ===== phương pháp trade =====
   active: trend-pullback       # trỏ tới .claude/skills/<tên>/SKILL.md
   max_candidates_per_run: 10   # trần chi phí: phân tích sâu tối đa N coin mỗi run (~$0.002–0.005/coin)
+  methods:                     # method chạy song song (mỗi method 1 dòng cron: local_run --method <tên>); trường bỏ trống = giá trị toàn cục
+    liquidity-sweep:
+      mode: shadow             # live | shadow — shadow: chỉ chấm điểm, không Telegram, không chiếm trần (replay 19/12: chưa có lợi thế, xem docs/research/liquidity-sweep.md)
+      timeframes: sweep
+      max_candidates_per_run: 4
+      expire_after_bars: 96    # 96 × 15m = 24h, như replay
 
 setup_geometry:                # ===== SL/RR tính sẵn trong snapshot (fact, agent vẫn tự quyết) — xem docs/research/sl-geometry.md =====
   leg_lookback_bars: 30        # số nến LTF tìm ngược đỉnh/đáy xu hướng mà nhịp hồi bắt đầu từ đó
@@ -38,6 +45,15 @@ setup_geometry:                # ===== SL/RR tính sẵn trong snapshot (fact, a
   order_block_break_bars: 10   # OB = nến ngược màu cuối cùng trước cú đóng cửa phá đáy/đỉnh N nến trước
   order_block_max_age_htf: 60  # OB quá N nến HTF thì bỏ
   order_block_max_age_ltf: 120 # OB quá N nến LTF thì bỏ
+
+liquidity:                     # ===== fact của liquidity-sweep (toolkit/liquidity.py) — mặc định = luật base của replay =====
+  pool_swing: 5                # đỉnh/đáy H4: ±N nến (chỉ biết được sau N nến bên phải đã đóng)
+  pool_max_age_htf: 60         # pool quá N nến H4 thì bỏ
+  equal_tol_atr: 0.1           # "đỉnh/đáy bằng nhau": cách nhau ≤ N × ATR H4
+  max_depth_atr: 1.5           # râu vượt pool sâu hơn N × ATR H1 = không phải cú quét
+  choch_fractal: 2             # swing M15: ±N nến
+  choch_window_bars: 16        # chờ CHoCH tối đa N nến M15 sau giờ quét (4h)
+  sl_buffer_atr: 0.1           # SL = đỉnh/đáy cụm quét ± N × ATR H1
 
 screener:                      # bộ lọc thô — quyết định một run có tốn tiền hay không
   require_htf_trend: true

@@ -12,7 +12,18 @@ cd "$(dirname "$0")/.."
 # từng bị tạo bởi user khác (vd lỡ chạy bằng sudo 1 lần -> root, 0644), user
 # deploy vẫn đọc được — flock(2) chạy trên fd đọc — thay vì "Permission
 # denied" ở mọi lượt cron sau đó.
-LOCK_FILE="${AGENT_LOCK_FILE:-$PWD/.agent.lock}"
+# Mỗi method (`--method <tên>`) một khoá riêng: lượt của method này không chặn
+# lượt của method kia (mỗi method một dòng cron, xem deploy/provision.sh).
+METHOD=""
+prev=""
+for arg in "$@"; do
+  [ "$prev" = "--method" ] && METHOD="$arg"
+  case "$arg" in --method=*) METHOD="${arg#--method=}" ;; esac
+  prev="$arg"
+done
+DEFAULT_LOCK="$PWD/.agent.lock"
+[ -n "$METHOD" ] && DEFAULT_LOCK="$PWD/.agent-$METHOD.lock"
+LOCK_FILE="${AGENT_LOCK_FILE:-$DEFAULT_LOCK}"
 [ -e "$LOCK_FILE" ] || : > "$LOCK_FILE"
 exec 9<"$LOCK_FILE"
 if ! flock -n 9; then

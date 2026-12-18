@@ -24,7 +24,7 @@ from service.stats import compute_shadow_stats, compute_stats
 from service.store import SignalStore
 from service.telegram import TELEGRAM_TIMEOUT, format_signal_message, send_error_alert, send_telegram
 from service.validate import geometry_errors, geometry_rr, validate_signal
-from shared.config import load_config
+from shared.config import ConfigError, load_config
 from shared.schemas import AgentRunPayload, ShadowSetupPayload, SignalPayload, SkipReason
 
 cfg = load_config()
@@ -79,15 +79,16 @@ def get_price_fetcher() -> Callable[[str], float]:
     return get_live_price
 
 
-def get_ltf_atr(symbol: str) -> float:
-    """Real implementation: ATR(risk.atr_period) of the active preset's LTF,
-    on closed candles, from Binance public data — computed here, never taken
-    from the agent's payload."""
+def get_ltf_atr(symbol: str, timeframe: str | None = None) -> float:
+    """Real implementation: ATR(risk.atr_period) of the signal's LTF (default:
+    the active preset's), on closed candles, from Binance public data —
+    computed here, never taken from the agent's payload. The timeframe itself
+    is checked against the method's preset before this is called."""
     from toolkit.binance_client import fetch_ohlcv, make_exchange
     from toolkit.indicators import atr
 
-    preset = cfg.timeframes.presets[cfg.timeframes.active]
-    candles = fetch_ohlcv(make_exchange(), symbol, preset.ltf, cfg.risk.atr_period * 10)
+    timeframe = timeframe or cfg.timeframes.presets[cfg.timeframes.active].ltf
+    candles = fetch_ohlcv(make_exchange(), symbol, timeframe, cfg.risk.atr_period * 10)
     return float(atr(candles, cfg.risk.atr_period).iloc[-1])
 
 
@@ -124,17 +125,18 @@ def _record_shadow(
     store: SignalStore, payload: ShadowSetupPayload, errors: list | None = None
 ) -> tuple[int, dict]:
     """Shared by POST /shadow-setups and the REJECTED branch of POST /signals.
-    Never notifies anyone. One ACTIVE shadow per (symbol, direction), and none
-    while a live signal on it is ACTIVE — a setup re-found hour after hour is
-    one trade, not many, and counting each would inflate the sample."""
+    Never notifies anyone. One ACTIVE shadow per (symbol, direction, method),
+    and none while a live signal of that method on it is ACTIVE — a setup
+    re-found hour after hour is one trade, not many, and counting each would
+    inflate the sample."""
     geometry = geometry_errors(payload.direction, payload.entry, payload.stop_loss, payload.take_profits)
     if geometry:
         return 422, {"recorded": False, "errors": geometry}
     live_active = any(
-        r.symbol == payload.symbol and r.direction == payload.direction
-        for r in store.list_open_info()
+        r.symbol == payload.symbol and r.direction == payload.direction.value and r.method == payload.method
+        for r in store.list_open()
     )
-    if live_active or store.has_active_shadow(payload.symbol, payload.direction):
+    if live_active or store.has_active_shadow(payload.symbol, payload.direction, payload.method):
         return 200, {"duplicate": True}
     rr = geometry_rr(payload.entry, payload.stop_loss, payload.take_profits)
     record = store.save_shadow(payload, rr=rr, errors=errors)
@@ -153,6 +155,19 @@ def create_signal(
     price_fetcher: Callable[[str], float] = Depends(get_price_fetcher),
     atr_fetcher: Callable[[str], float] = Depends(get_atr_fetcher),
 ):
+    try:
+        method = cfg.resolve_method(payload.method)
+    except ConfigError:
+        method = None
+    method_errors = (
+        ["unknown_method"] if method is None
+        else ["timeframe_mismatch"] if (payload.htf, payload.ltf) != (method.preset.htf, method.preset.ltf)
+        else []
+    )
+    if method_errors:
+        _journal(store, payload, "REJECTED", errors=method_errors)
+        return JSONResponse(status_code=422, content={"accepted": False, "errors": method_errors})
+
     existing = store.find_by_candle(payload.symbol, payload.direction, payload.candle_ts)
     if existing is not None:
         return JSONResponse(status_code=200, content={"duplicate": True, "id": existing.id})
@@ -169,13 +184,16 @@ def create_signal(
         )
 
     try:
-        ltf_atr = atr_fetcher(payload.symbol)
+        ltf_atr = atr_fetcher(payload.symbol, payload.ltf)
     except Exception:
         ltf_atr = float("nan")
     if not _usable(ltf_atr):
         return JSONResponse(
             status_code=503, content={"accepted": False, "errors": ["live_atr_unavailable"]}
         )
+
+    if method.mode == "shadow":
+        return _shadow_mode_signal(store, payload, live_price, ltf_atr)
 
     with _SIGNAL_WRITE_LOCK:
         result = validate_signal(
@@ -251,6 +269,31 @@ def create_signal(
     except Exception:
         logger.exception("mark_notified thất bại cho signal id={}", record.id)
     return {"accepted": True, "id": record.id, "notified": notified}
+
+
+def _journal(store: SignalStore, payload: SignalPayload, outcome: str, **kw) -> None:
+    try:
+        store.record_agent_run(payload.symbol, payload.method, outcome, model=payload.model, **kw)
+    except Exception:
+        logger.exception("record_agent_run ({}) thất bại cho symbol={}", outcome, payload.symbol)
+
+
+def _shadow_mode_signal(store: SignalStore, payload: SignalPayload, live_price: float, ltf_atr: float):
+    """A method in `mode: shadow`: the same guardrail checks as a live signal,
+    minus the live caps/dedupe (it takes no slot), then stored as a shadow
+    setup — scored by the tracker, never sent to Telegram."""
+    result = validate_signal(payload, cfg.risk, cfg.signals, live_price, [], ltf_atr=ltf_atr)
+    skip = SkipReason.METHOD_SHADOW_MODE if result.accepted else SkipReason.REJECTED_BY_SERVICE
+    shadow = ShadowSetupPayload.from_signal(payload, skip)
+    if "price_drift_exceeded" in result.errors:
+        shadow = shadow.model_copy(update={"entry": live_price})  # see the REJECTED branch below
+    status, body = _record_shadow(store, shadow, errors=result.errors or None)
+    _journal(store, payload, "SHADOW" if result.accepted else "REJECTED", errors=result.errors or None,
+             summary=f"mode=shadow, shadow={body}")
+    if not result.accepted:
+        return JSONResponse(status_code=422, content={"accepted": False, "errors": result.errors, "shadow": body})
+    return JSONResponse(status_code=201 if status == 201 else 200,
+                        content={"accepted": True, "mode": "shadow", "shadow": body, "notified": False})
 
 
 @app.post("/agent-runs", status_code=201, dependencies=[Depends(require_api_token)])

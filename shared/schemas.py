@@ -77,6 +77,9 @@ class SkipReason(str, Enum):
     NO_ORDER_BLOCK_TOUCH = "no_order_block_touch"
     NO_LTF_REACTION = "no_ltf_reaction"
     REJECTED_BY_SERVICE = "rejected_by_service"
+    # The method runs in `mode: shadow` (config method.methods): the service
+    # stores its valid signals here instead of sending them.
+    METHOD_SHADOW_MODE = "method_shadow_mode"
     OTHER = "other"
 
 

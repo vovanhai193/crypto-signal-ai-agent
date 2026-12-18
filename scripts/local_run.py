@@ -65,18 +65,21 @@ FREE_QUOTA_WARN_THRESHOLD = 5
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
-def _build_system_prompt(cfg) -> str:
-    skill_path = _REPO_ROOT / ".claude" / "skills" / cfg.method.active / "SKILL.md"
+def _build_system_prompt(cfg, method=None) -> str:
+    method = method or cfg.resolve_method()
+    skill_path = _REPO_ROOT / ".claude" / "skills" / method.name / "SKILL.md"
     skill_text = skill_path.read_text(encoding="utf-8")
-    preset = cfg.timeframes.presets[cfg.timeframes.active]
+    preset = method.preset
+    mid = f", mid = {preset.mid}" if preset.mid else ""
     return (
         f"Bạn là một nhà phân tích tín hiệu trading crypto futures, áp dụng đúng phương pháp "
-        f"sau đây (method={cfg.method.active}, htf={preset.htf}, ltf={preset.ltf}):\n\n"
+        f"sau đây (method={method.name}, htf={preset.htf}{mid}, ltf={preset.ltf}):\n\n"
         f"{skill_text}\n\n"
         # Agent không có cách đọc config/config.yaml — các con số service sẽ
         # enforce phải nằm ngay trong prompt, nếu không agent sẽ đoán.
         "Giá trị cấu hình đang chạy (từ config/config.yaml — service enforce đúng các số này):\n"
-        f"  - htf = {preset.htf}, ltf = {preset.ltf}\n"
+        f"  - method = {method.name}; htf = {preset.htf}{mid}, ltf = {preset.ltf} "
+        "(field `method`/`htf`/`ltf` của tín hiệu phải đúng các giá trị này)\n"
         f"  - risk.min_rr = {cfg.risk.min_rr} (RR tối thiểu của TP1 hoặc TP duy nhất), "
         f"risk.min_rr_tp2 = {cfg.risk.min_rr_tp2} (RR tối thiểu của mọi TP từ TP2)\n"
         f"  - risk.max_rr = {cfg.risk.max_rr}; field `rr` tính theo phần tử CUỐI của take_profits\n"
@@ -105,7 +108,7 @@ def _build_system_prompt(cfg) -> str:
     )
 
 
-def _resolve_symbols(symbol: str | None, cfg, screener_fn) -> tuple[list[str], int]:
+def _resolve_symbols(symbol: str | None, cfg, screener_fn, limit: int | None = None) -> tuple[list[str], int]:
     """Explicit symbol bypasses the screener entirely (debug mode — analyze
     exactly one coin). An empty string is treated the same as no symbol
     (final review, Minor #5) — a typo'd `""` must not silently become "the
@@ -118,7 +121,7 @@ def _resolve_symbols(symbol: str | None, cfg, screener_fn) -> tuple[list[str], i
     if symbol:
         return [symbol], 1
     candidates = screener_fn(cfg)
-    capped = candidates[: cfg.method.max_candidates_per_run]
+    capped = candidates[: limit or cfg.method.max_candidates_per_run]
     return [c.symbol for c in capped], len(candidates)
 
 
@@ -155,7 +158,7 @@ def _call_tool(name: str, raw_arguments: str, tool_fns: dict) -> dict:
 
 def _log_no_setup(
     symbol: str, cfg, summary: str, base_url: str, token: str, dry_run: bool, out=print,
-    model: str | None = None,
+    model: str | None = None, method: str | None = None,
 ) -> None:
     """Reports the NO_SETUP conclusion, unless dry_run — a dry run must not
     write to the real service journal any more than it POSTs a real signal
@@ -165,7 +168,7 @@ def _log_no_setup(
     if dry_run:
         out(f"(dry-run: sẽ gọi POST /agent-runs cho {symbol} [model={model}] — summary: {summary})")
         return
-    result = log_no_setup_tool(symbol, cfg.method.active, summary, base_url, token, model=model)
+    result = log_no_setup_tool(symbol, method or cfg.method.active, summary, base_url, token, model=model)
     if "error" in result:
         out(f"CẢNH BÁO: không ghi được NO_SETUP cho {symbol}: {result['error']}")
 
@@ -220,14 +223,14 @@ def _warn_if_shadow_missing(symbol: str, conclusion: str, shadow_recorded: bool,
 
 def _analyze_symbol(
     symbol: str, dry_run: bool, cfg, client, tool_fns: dict, base_url: str, token: str,
-    out=print, stop: threading.Event | None = None,
+    out=print, stop: threading.Event | None = None, method=None,
 ) -> None:
     """One candidate's tool-calling conversation. `out` receives every log
     line (run() buffers them so parallel candidates don't interleave);
     `stop` is set by run() after a 429 anywhere — checked before each LLM
     call, since every further request would 429 too."""
     messages = [
-        {"role": "system", "content": _build_system_prompt(cfg)},
+        {"role": "system", "content": _build_system_prompt(cfg, method)},
         {"role": "user", "content": f"Phân tích symbol {symbol} ngay bây giờ."},
     ]
     emitted = False
@@ -273,7 +276,7 @@ def _analyze_symbol(
                 _warn_if_shadow_missing(symbol, message.content or "", shadow_recorded, out=out)
                 _log_no_setup(
                     symbol, cfg, message.content or "(không có nội dung)", base_url, token, dry_run, out=out,
-                    model=answered_by,
+                    model=answered_by, method=method.name if method else None,
                 )
             return
 
@@ -313,18 +316,30 @@ def _analyze_symbol(
     if not emitted:
         _log_no_setup(
             symbol, cfg, "Dừng ở giới hạn vòng lặp, chưa có kết luận rõ ràng.", base_url, token, dry_run,
-            out=out, model=answered_by,
+            out=out, model=answered_by, method=method.name if method else None,
         )
     out(f"(dừng: đã tới giới hạn {MAX_TURNS} vòng lặp)")
 
 
-def run(symbol: str | None, dry_run: bool) -> None:
+def _screener_for(method):
+    """The method's own screener (only excludes; CLAUDE.md rule 3)."""
+    if method.name == "liquidity-sweep":
+        from toolkit import sweep
+
+        return lambda cfg: sweep.run_screener(cfg, method)
+    from toolkit import screener
+
+    return lambda cfg: screener.run_screener(cfg)
+
+
+def run(symbol: str | None, dry_run: bool, method_name: str | None = None) -> None:
     from openai import OpenAI, RateLimitError
     from toolkit.binance_client import make_exchange
-    from toolkit.screener import run_screener
 
     load_dotenv()
     cfg = load_config()
+    method = cfg.resolve_method(method_name)
+    print(f"Method: {method.name} (mode={method.mode}, timeframes={method.preset_name})")
 
     # Kiểm tra trước khi quét thị trường — thiếu key là lỗi .env 1 dòng,
     # không đáng để chờ hết một lượt quét cả universe rồi mới báo
@@ -360,7 +375,7 @@ def run(symbol: str | None, dry_run: bool) -> None:
                     bot_token, chat_id,
                 )
 
-    symbols, total_found = _resolve_symbols(symbol, cfg, run_screener)
+    symbols, total_found = _resolve_symbols(symbol, cfg, _screener_for(method), method.max_candidates_per_run)
     if not symbols:
         print("Screener không tìm thấy candidate nào — kết thúc.")
         return
@@ -400,9 +415,9 @@ def run(symbol: str | None, dry_run: bool) -> None:
             # Mỗi thread 1 instance ccxt riêng — instance ccxt (session
             # requests, bộ đếm rate-limit) không được thiết kế để dùng chung
             # giữa các thread.
-            tool_fns = _make_tool_fns(cfg, make_exchange(), base_url, token, dry_run)
+            tool_fns = _make_tool_fns(cfg, make_exchange(), base_url, token, dry_run, method)
             _analyze_symbol(sym, dry_run, cfg, client, tool_fns, base_url, token,
-                            out=lines.append, stop=stop)
+                            out=lines.append, stop=stop, method=method)
         except RateLimitError as exc:
             if not _is_daily_rate_limit(exc, api_key=os.environ["OPENROUTER_API_KEY"]):
                 # 429 theo phút / của provider upstream (model trả phí): SDK
@@ -458,12 +473,12 @@ def _is_daily_rate_limit(exc: Exception, api_key: str | None = None) -> bool:
     return remaining is not None and remaining <= 0
 
 
-def _make_tool_fns(cfg, exchange, base_url: str, token: str, dry_run: bool) -> dict:
+def _make_tool_fns(cfg, exchange, base_url: str, token: str, dry_run: bool, method=None) -> dict:
     """Mỗi lambda chỉ nhận đúng tên tham số mà TOOL_SCHEMAS khai báo cho tool
     đó — base_url/token/cfg/exchange nằm trong closure, model không có cách
     nào đặt tên một argument để ghi đè chúng (Important #1)."""
     return {
-        "get_market_snapshot": lambda symbol: get_market_snapshot_tool(symbol, exchange=exchange, cfg=cfg),
+        "get_market_snapshot": lambda symbol: get_market_snapshot_tool(symbol, exchange=exchange, cfg=cfg, method=method),
         "get_recent_candles": lambda symbol, timeframe, limit=10: get_recent_candles_tool(
             symbol, timeframe, exchange=exchange, limit=limit
         ),
@@ -485,5 +500,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("symbol", nargs="?", default=None, help="Bỏ trống để tự quét bằng toolkit.screener")
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--method", default=None, help="Tên method (mặc định method.active); xem method.methods")
     parsed = parser.parse_args()
-    run(parsed.symbol, parsed.dry_run)
+    run(parsed.symbol, parsed.dry_run, parsed.method)

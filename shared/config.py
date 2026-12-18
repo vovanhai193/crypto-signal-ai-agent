@@ -12,6 +12,8 @@ from pathlib import Path
 import yaml
 from typing import Literal
 
+from dataclasses import dataclass
+
 from pydantic import BaseModel, Field
 
 
@@ -44,6 +46,9 @@ class TimeframePreset(BaseModel):
     ltf: str
     htf_bars: int
     ltf_bars: int
+    # Optional middle frame (liquidity-sweep: H4 context, H1 sweep, M15 entry).
+    mid: str | None = None
+    mid_bars: int = 0
 
 
 class TimeframesConfig(BaseModel):
@@ -51,13 +56,40 @@ class TimeframesConfig(BaseModel):
     presets: dict[str, TimeframePreset]
 
 
+class MethodOverride(BaseModel):
+    """Per-method settings under `method.methods.<skill name>`. Unset fields
+    fall back to the global ones, so a method with no entry here behaves
+    exactly as before multi-method support."""
+
+    # shadow: every signal of this method is stored as a shadow setup
+    # (skip_reason=method_shadow_mode) — scored, never sent to Telegram, never
+    # counted against the live caps/dedupe.
+    mode: Literal["live", "shadow"] = "live"
+    timeframes: str | None = None  # a preset name in timeframes.presets
+    max_candidates_per_run: int | None = Field(default=None, gt=0)
+    expire_after_bars: int | None = Field(default=None, gt=0)  # in this method's LTF bars
+
+
 class MethodConfig(BaseModel):
-    active: str
+    active: str  # the method `scripts.local_run` runs without --method
     # scripts/local_run.py slices a candidate list with this (candidates[:n])
     # — non-positive truncates from the wrong end or silently empties the
     # list, so it must be rejected here rather than produce a misleading
     # "no candidates found" downstream.
     max_candidates_per_run: int = Field(gt=0)
+    methods: dict[str, MethodOverride] = Field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class ResolvedMethod:
+    """Everything that differs per method, with the global fallbacks applied."""
+
+    name: str
+    mode: str
+    preset_name: str
+    preset: TimeframePreset
+    max_candidates_per_run: int
+    expire_after_bars: int
 
 
 class ScreenerConfig(BaseModel):
@@ -149,6 +181,21 @@ class SetupGeometryConfig(BaseModel):
     order_block_max_age_ltf: int = Field(default=120, ge=1)
 
 
+class LiquidityConfig(BaseModel):
+    """Parameters of the liquidity-sweep facts (toolkit/liquidity.py) and its
+    screener. Defaults = the base rules of the replay in
+    docs/research/liquidity-sweep.md (which found no edge; the method runs in
+    shadow mode)."""
+
+    pool_swing: int = Field(default=5, ge=2)          # H4 bars each side of a pool
+    pool_max_age_htf: int = Field(default=60, ge=1)   # pool lifetime, H4 bars
+    equal_tol_atr: float = Field(default=0.1, ge=0)   # "equal highs" tolerance, H4 ATR
+    max_depth_atr: float = Field(default=1.5, gt=0)   # deeper wick = not a sweep, H1 ATR
+    choch_fractal: int = Field(default=2, ge=1)       # M15 swing low/high: ±N bars
+    choch_window_bars: int = Field(default=16, ge=1)  # M15 bars after the sweep hour
+    sl_buffer_atr: float = Field(default=0.1, ge=0)   # beyond the extreme, H1 ATR
+
+
 class MonitorConfig(BaseModel):
     """Thresholds for scripts/monitor.py (cron health report)."""
 
@@ -176,7 +223,31 @@ class AppConfig(BaseModel):
     service: ServiceConfig
     sheets: SheetsConfig
     setup_geometry: SetupGeometryConfig = Field(default_factory=SetupGeometryConfig)
+    liquidity: LiquidityConfig = Field(default_factory=LiquidityConfig)
     monitor: MonitorConfig = Field(default_factory=MonitorConfig)
+
+    def method_names(self) -> list[str]:
+        return [self.method.active] + [m for m in self.method.methods if m != self.method.active]
+
+    def resolve_method(self, name: str | None = None) -> ResolvedMethod:
+        """Settings of method `name` (default: method.active). Raises ConfigError
+        for a method that is neither method.active nor under method.methods."""
+        name = name or self.method.active
+        if name != self.method.active and name not in self.method.methods:
+            raise ConfigError(
+                f"method '{name}' chưa được khai báo: thêm vào method.methods trong config.yaml "
+                f"(đang có: {', '.join(self.method_names())})"
+            )
+        o = self.method.methods.get(name, MethodOverride())
+        preset_name = o.timeframes or self.timeframes.active
+        return ResolvedMethod(
+            name=name,
+            mode=o.mode,
+            preset_name=preset_name,
+            preset=self.timeframes.presets[preset_name],
+            max_candidates_per_run=o.max_candidates_per_run or self.method.max_candidates_per_run,
+            expire_after_bars=o.expire_after_bars or self.signals.expire_after_bars,
+        )
 
 
 def load_config(path: str | Path = "config/config.yaml") -> AppConfig:
@@ -222,12 +293,16 @@ def load_config(path: str | Path = "config/config.yaml") -> AppConfig:
     # not literally at <repo_root>/config/config.yaml, including every
     # tmp_path-based test config.
     repo_root = Path(__file__).resolve().parent.parent
-    skill_path = repo_root / ".claude" / "skills" / cfg.method.active / "SKILL.md"
-    if not skill_path.exists():
-        raise ConfigError(
-            f"method.active '{cfg.method.active}' has no SKILL.md at "
-            f"expected path {skill_path}"
-        )
+    for name in cfg.method_names():
+        skill_path = repo_root / ".claude" / "skills" / name / "SKILL.md"
+        if not skill_path.exists():
+            label = "method.active" if name == cfg.method.active else "method.methods"
+            raise ConfigError(f"{label} '{name}' has no SKILL.md at expected path {skill_path}")
+        preset_name = cfg.method.methods.get(name, MethodOverride()).timeframes
+        if preset_name is not None and preset_name not in cfg.timeframes.presets:
+            raise ConfigError(
+                f"method.methods.{name}.timeframes '{preset_name}' is not a known preset"
+            )
 
     # The following three checks reject config values the schema accepts
     # but the code does not yet implement any behavior for (Phase 0). A

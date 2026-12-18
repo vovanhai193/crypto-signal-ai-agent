@@ -273,9 +273,12 @@ class SignalStore:
     def list_all_shadows(self) -> list[ShadowSignalRecord]:
         return self._query_shadows(None)
 
-    def has_active_shadow(self, symbol: str, direction: Direction) -> bool:
+    def has_active_shadow(self, symbol: str, direction: Direction, method: str | None = None) -> bool:
+        """One ACTIVE shadow per (symbol, direction) — per method when `method`
+        is given, so two methods' shadows don't block each other."""
         return any(
-            r.symbol == symbol and r.direction == direction.value for r in self.list_open_shadows()
+            r.symbol == symbol and r.direction == direction.value and (method is None or r.method == method)
+            for r in self.list_open_shadows()
         )
 
     def close_shadow(self, shadow_id: int, status: str, outcome_rr: float, closed_at: datetime) -> None:

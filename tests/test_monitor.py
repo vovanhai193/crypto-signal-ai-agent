@@ -155,3 +155,12 @@ def test_sheet_cron_check_reads_the_last_dated_result():
 def test_tracker_is_stale_after_four_missed_five_minute_runs():
     assert evaluate_tracker_log(NOW - timedelta(minutes=19), "", NOW, W, CFG).level == "ok"
     assert evaluate_tracker_log(NOW - timedelta(minutes=21), "", NOW, W, CFG).level == "fail"
+
+
+def test_agent_runs_summary_shows_shadow_mode_signals_only_when_present():
+    runs = [{"outcome": "SHADOW", "ran_at": "2026-12-15T10:00:00", "model": None}]
+    assert evaluate_agent_runs(runs, NOW, W).detail.endswith("1 SHADOW")
+
+
+def test_agent_log_check_is_named_per_method():
+    assert evaluate_agent_log("", NOW, W, CFG, name="Agent cron (liquidity-sweep)").name == "Agent cron (liquidity-sweep)"

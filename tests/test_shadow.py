@@ -43,7 +43,7 @@ def client(store, monkeypatch):
     monkeypatch.setenv("TELEGRAM_CHAT_ID", "chat1")
     app.dependency_overrides[get_store] = lambda: store
     app.dependency_overrides[get_price_fetcher] = lambda: (lambda symbol: 50000.0)
-    app.dependency_overrides[get_atr_fetcher] = lambda: (lambda symbol: 1000.0)
+    app.dependency_overrides[get_atr_fetcher] = lambda: (lambda symbol, timeframe=None: 1000.0)
     with TestClient(app) as c:
         yield c
     app.dependency_overrides.clear()
@@ -225,7 +225,7 @@ def test_drift_rejected_shadow_is_reanchored_to_the_live_price(client, store):
     # scoring the shadow at it would credit fills that could never happen.
     # The honest counterfactual is "entered at market, now".
     app.dependency_overrides[get_price_fetcher] = lambda: (lambda symbol: 50400.0)
-    app.dependency_overrides[get_atr_fetcher] = lambda: (lambda symbol: 1000.0)
+    app.dependency_overrides[get_atr_fetcher] = lambda: (lambda symbol, timeframe=None: 1000.0)
     response = client.post("/signals", json=LIVE, headers=AUTH)  # 0.4 ATR drift
     assert "price_drift_exceeded" in response.json()["errors"]
     [shadow] = store.list_all_shadows()

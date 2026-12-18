@@ -661,3 +661,26 @@ def test_a_stage_already_seen_on_the_forming_candle_is_not_undone_by_a_later_sl_
     [row] = store.list_all()
     assert row.status == status and row.outcome_rr == pytest.approx(rr)
     assert row.mfe_r == pytest.approx((high - 100) / 5)
+
+
+def test_tracker_uses_each_methods_own_ltf_and_expiry(store):
+    # liquidity-sweep signals are on M15 with their own expire_after_bars:
+    # the tracker must count the window in that method's bars, not the
+    # global preset's H1 bars.
+    from service.tracker import run_tracker
+    from shared.config import load_config
+
+    cfg = load_config("config/config.yaml")
+    sweep = cfg.resolve_method("liquidity-sweep")
+    record = _record(store, method="liquidity-sweep", htf="4h", ltf="15m")
+
+    calls = []
+
+    class RecordingExchange:
+        def fetch_ohlcv(self, symbol, timeframe, since=None, limit=None):
+            calls.append((timeframe, since, limit))
+            return []
+
+    run_tracker(cfg, store, RecordingExchange())
+    ltf_calls = [c for c in calls if c[1] == record.candle_ts * 1000]
+    assert ltf_calls == [("15m", record.candle_ts * 1000, sweep.expire_after_bars + 5)]
