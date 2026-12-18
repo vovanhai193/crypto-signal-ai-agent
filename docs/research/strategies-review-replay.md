@@ -67,3 +67,18 @@ nhiều.
 
 Chạy lại: `events sweep|trend` (cache từng coin ở `data/research/hist/review/parts/`), `days` +
 `fetch_orderflow oi <csv>` để tải OI, rồi `report sweep|trend`.
+
+## Bộ luật chốt (19/12/2026, theo quyết định của trader)
+
+Giữ SL/TP + quản lý lệnh mới; **bỏ** 3 luật làm tệ hơn khỏi điều kiện bắt buộc (điểm OB ≥ 3.5, điểm
+pool ≥ 2.5, entry ≤ 1.8 ATR từ pool — vẫn là fact trong snapshot). liquidity-sweep chỉ bắt buộc
+CHoCH ≥ 5 nến + volume nến quét ≥ 1.7× + không đóng lại vượt pool + `confidence` ≥ 0.40; râu và khoảng
+tới pool thành fact cho High-Q. SL tối đa 3.5 ATR cho cả hai.
+
+| Bộ luật chốt | Lệnh/tuần | Dev | Validation | So với luật cũ |
+|---|---|---|---|---|
+| trend-pullback | 56–69 | −0.043 ± 0.054 | −0.010 ± 0.049 | −0.096 / −0.055 |
+| liquidity-sweep | 17–22 | −0.098 ± 0.051 | −0.042 ± 0.049 | −0.226 / −0.068 |
+| liquidity-sweep, High-Q | 0.4–0.5 | +0.162 | −0.446 | (mẫu quá nhỏ) |
+
+Cả hai tốt hơn luật cũ ở cả dev lẫn validation, vẫn chưa dương sau phí; số setup vẫn đủ cho scanner.

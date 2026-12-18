@@ -128,8 +128,11 @@ chất lượng cú quét, điểm tin cậy (`toolkit/liquidity.py::sweep_confi
 (`toolkit/filters.py`, config `filters`): ATR% H1, phiên (UTC+7), funding + OI. SKILL chép
 `quality_tier` ("high_q"/"standard"; Telegram ⭐, Sheet Summary có cột High-Q, `GET /stats` có
 `by_quality_tier`/`by_close_reason`) và (sweep) `invalidation_level` = pool. Setup thiếu điều kiện
-nào thì shadow với mã riêng (`weak_trend`, `low_ob_score`, `weak_reaction`, `low_pool_score`,
-`weak_sweep`, `choch_too_fast`...). Replay A/B: `scripts/research/review_replay.py`, kết quả ở
+nào thì shadow với mã riêng (`weak_trend`, `weak_reaction`, `weak_sweep`, `choch_too_fast`...).
+Sau replay, 3 luật làm tệ hơn **không còn bắt buộc**, chỉ là fact: điểm OB ≥ 3.5 (trend), điểm pool
+≥ 2.5 và entry ≤ 1.8 ATR từ pool (sweep, cùng khoảng tới pool ≥ 1.4R và râu ≥ 0.35 ATR — nằm ở
+`review.flags`, dùng cho High-Q); sweep chỉ bắt buộc CHoCH ≥ 5 nến + volume nến quét ≥ 1.7× + không
+đóng lại vượt pool + `confidence` ≥ 0.40. Replay A/B: `scripts/research/review_replay.py`, kết quả ở
 [`docs/research/strategies-review-replay.md`](./docs/research/strategies-review-replay.md).
 
 **Thêm một chiến lược**: (1) `.claude/skills/<tên>/SKILL.md`; (2) module toolkit có 2 hàm trên;

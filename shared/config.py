@@ -286,7 +286,7 @@ class SetupGeometryConfig(BaseModel):
     max_htf_close_to_ema_atr: float = Field(default=2.2, gt=0)
     order_block_breakers: bool = False   # breaker blocks count as touched blocks too
     # The review's mandatory bars, shown in the snapshot's `checks`.
-    min_ob_score: float = 3.5
+    min_ob_score: float = 3.5   # fact only (`ob_score`): not a mandatory bar since the 2026-12-19 replay
     min_reaction_count: int = Field(default=2, ge=0, le=3)
     # High-Q label (all must hold).
     high_q_ob_score: float = 4.0
@@ -335,7 +335,9 @@ class LiquidityConfig(BaseModel):
     # Sweep quality: aggressive buyers' share (SHORT; 1 − it for LONG) that a
     # rejected sweep candle "absorbed".
     taker_absorbed: float = 0.55
-    # The review's mandatory conditions, shown as `checks` in the snapshot.
+    # The review's bars. Mandatory (`checks`): min_choch_bars, min_sweep_volume,
+    # fail_close_back_bars, min_confidence. The rest are facts (`flags`,
+    # High-Q): the 2026-12-19 replay found pool score / entry distance harmful.
     min_pool_score: float = 2.5
     min_wick_atr: float = 0.35           # wick beyond the pool, H1 ATR
     min_sweep_volume: float = 1.7        # sweep bar volume / median of the 20 H1 before
@@ -356,7 +358,7 @@ class LiquidityConfig(BaseModel):
     conf_funding_penalty: float = 0.10   # funding extreme in the breakout's direction
     conf_extreme_volume: float = 3.5     # this volume AND OI up: one more penalty
     conf_extreme_volume_penalty: float = 0.05
-    min_confidence: float = 0.70
+    min_confidence: float = 0.40  # send floor; was the review's 0.70 (see docs/research/strategies-review-replay.md)
     # High-Q label.
     high_q_confidence: float = 0.75
     high_q_choch_bars: int = 6

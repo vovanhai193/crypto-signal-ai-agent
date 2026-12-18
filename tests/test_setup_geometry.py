@@ -122,7 +122,8 @@ def test_snapshot_carries_geometry_for_the_htf_trend_direction():
     }
     review = snap["review"]
     assert set(review) == {"trend_strength", "ob_score", "reaction_quality", "filters", "checks", "high_q"}
-    assert review["ob_score"] is None and review["checks"]["ob_score"] is False and not review["high_q"]["passed"]
+    assert review["ob_score"] is None and "ob_score" not in review["checks"]  # a fact, not a bar
+    assert review["high_q"]["ob_score"] is False and not review["high_q"]["passed"]
     assert geo["pullback_reaction"] is None and geo["order_block_touch"] is None
 
 

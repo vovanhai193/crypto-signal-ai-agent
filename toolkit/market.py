@@ -491,9 +491,11 @@ def review_facts(htf: dict, ltf: dict, htf_df, ltf_df, geometry: dict | None, cf
     ob_score = out["ob_score"]["score"] if out["ob_score"] else None
     count = out["reaction_quality"]["count"] if out["reaction_quality"] else 0
     crowded = out["filters"]["crowding"]["crowded"]
+    # Mandatory bars. The OB score is not one: the replay (docs/research/
+    # strategies-review-replay.md) found score >= 3.5 made results worse; it
+    # stays a fact and a High-Q condition.
     out["checks"] = {
         "trend_strength": out["trend_strength"]["ok"],
-        "ob_score": ob_score is not None and ob_score >= params.min_ob_score,
         "reaction": count >= params.min_reaction_count,
         "volatility": out["filters"]["volatility"]["ok"],
         "not_crowded": crowded is not True,

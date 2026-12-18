@@ -69,7 +69,7 @@ setup_geometry:                # ===== SL/RR tính sẵn trong snapshot (fact, a
   order_block_max_age_ltf: 120 # OB quá N nến LTF thì bỏ
   # --- docs/strategies-review.md (19/12/2026). Fact + checks trong snapshot (`review`), SKILL quyết.
   order_block_breakers: true   # breaker block cũng tính là vùng chạm
-  min_ob_score: 3.5            # điểm OB tối thiểu (toolkit/order_blocks.py::score_order_block, 0..5.5)
+  min_ob_score: 3.5            # điểm OB (toolkit/order_blocks.py::score_order_block, 0..5.5) — chỉ là fact, KHÔNG bắt buộc (replay 19/12: ≥ 3.5 làm tệ hơn)
   min_reaction_count: 2        # phản ứng: ≥ 2/3 (đóng qua EMA20 + nuốt ≥ 60% / volume ≥ 1.4× / engulfing|pinbar)
   sl_regime: [[1.2, 0.6], [2.0, 0.8], [1000, 1.0]]  # buffer SL theo ATR% H1: <1.2% → 0.6 ATR, <2% → 0.8, còn lại 1.0
   sl_leg_share: 0.35           # ...hoặc 0.35 × (entry − đáy hồi) nếu lớn hơn
@@ -93,9 +93,10 @@ liquidity:                     # ===== fact của liquidity-sweep (toolkit/liqui
   sl_min_atr: 0.45             # SL = cụm quét + max(0.45 ATR H1, 0.3 × râu nến quét); râu > 1.5 ATR thì +0.3 ATR
   tp1_r: 1.7                   # TP1 = 1.7R cố định; TP2 = pool H4 đối diện ≥ tp2_min_r
   tp2_min_r: 2.4
-  # Ngưỡng bắt buộc / điểm tin cậy / High-Q: mặc định trong shared/config.py::LiquidityConfig
-  # (min_pool_score 2.5, râu ≥ 0.35 ATR, volume ≥ 1.7×, CHoCH ≥ 5 nến, entry ≤ 1.8 ATR từ pool,
-  #  khoảng tới pool ≥ 1.4R, độ tin cậy ≥ 0.70).
+  # Bắt buộc (review.checks): CHoCH ≥ 5 nến, volume nến quét ≥ 1.7×, không đóng lại vượt pool,
+  # độ tin cậy ≥ min_confidence (0.40). Chỉ là fact (review.flags, High-Q): điểm pool ≥ 2.5, râu ≥ 0.35 ATR,
+  # entry ≤ 1.8 ATR từ pool, khoảng tới pool ≥ 1.4R. Mặc định ở shared/config.py::LiquidityConfig;
+  # vì sao: docs/research/strategies-review-replay.md.
 
 filters:                       # ===== lọc chung cả 2 method (fact trong snapshot `review.filters`) =====
   atr_pct_h1: [0.8, 2.8]       # ATR H1 / giá, %

@@ -115,10 +115,13 @@ Một lần gọi `snapshot <symbol>` trả về (giá thật, timestamp là ms 
     nến quét ≥ 1.8×; +0.08 nến quét đóng trong 25% cuối phía ngược râu; +0.10 OI giảm ≥ 0.8% sau cú
     quét; −0.15 OI **tăng** ≥ 2% sau cú quét; −0.10 funding cực đoan cùng hướng cú phá; −0.05 volume
     cực lớn kèm OI tăng (dấu hiệu breakout thật).
-  - `checks` — từng điều kiện bắt buộc đã đạt chưa: `pool_score`, `wick`, `sweep_volume`, `choch_bars`,
-    `entry_near_pool`, `no_close_back`, `room`, `confidence`.
+  - `checks` — các điều kiện **bắt buộc**: `no_close_back`, `choch_bars`, `sweep_volume`, `confidence`.
+  - `flags` — các tiêu chí khác của bản rà soát, **chỉ là dữ kiện** (không chặn setup): `pool_score`
+    (điểm pool ≥ 2.5), `wick` (râu vượt pool ≥ 0.35 ATR H1), `entry_near_pool` (entry ≤ 1.8 ATR H1 từ
+    pool), `room` (pool đối diện ≥ 1.4R). Replay 19/12/2026: điểm pool cao và entry gần pool còn làm kết
+    quả **tệ hơn** (`docs/research/strategies-review-replay.md`) — không coi là điểm cộng.
   - `high_q` = `{..., passed}` — nhãn **High-Q**: mọi `checks` đạt, `confidence` ≥ 0.75, CHoCH ≥ 6 nến,
-    volume ≥ 2×, RR1 ≥ 1.6.
+    volume ≥ 2×, RR1 ≥ 1.6, `flags.wick` và `flags.room` đạt.
   - `invalidation_level` (= mức pool) và `invalidation_bars`: mức để hệ thống thoát sớm.
   - `filters` = `{volatility, session, crowding}` — như trend-pullback; chỉ để ghi trong `reasons`.
 - **`replay_note`**: tóm tắt kết quả replay.
@@ -179,15 +182,14 @@ Từ `review.checks`, xét đúng thứ tự dưới đây. Điều kiện đầ
 | `checks.*` | Nghĩa | `skip_reason` |
 |---|---|---|
 | `no_close_back` | Không nến M15 nào sau CHoCH đóng lại vượt pool (fail cứng) | `closed_back_beyond_pool` |
-| `pool_score` | Điểm pool ≥ `min_pool_score` (2.5) | `low_pool_score` |
-| `wick` + `sweep_volume` | Râu vượt pool ≥ 0.35 ATR H1 **và** volume nến quét ≥ 1.7× | `weak_sweep` |
 | `choch_bars` | CHoCH sau ≥ 5 nến M15 kể từ hết giờ quét | `choch_too_fast` |
-| `entry_near_pool` | Entry cách pool ≤ 1.8 ATR H1 | `entry_far_from_pool` |
-| `room` | Pool đối diện gần nhất cách ≥ 1.4R | `no_room_to_pool` |
-| `confidence` | `review.confidence.score` ≥ `min_confidence` (0.70) | `low_confidence` |
+| `sweep_volume` | Volume nến quét ≥ 1.7× trung vị 20 nến H1 trước | `weak_sweep` |
+| `confidence` | `review.confidence.score` ≥ 0.40 | `low_confidence` |
 
-Mọi `checks` đạt → **gửi**. Không tự bỏ qua một điều kiện vì setup "trông đẹp", và không gửi setup
-thiếu điều kiện.
+Đây là hai luật replay thấy giúp rõ nhất (CHoCH chậm, volume quét lớn), cộng fail cứng và sàn độ tin
+cậy. Mọi `checks` đạt → **gửi**, kèm `confidence` để trader lọc; `flags` không đạt thì nêu trong
+`reasons` như một rủi ro, không phải lý do bỏ. Không tự bỏ qua một điều kiện bắt buộc vì setup "trông
+đẹp", và không gửi setup thiếu điều kiện bắt buộc.
 
 ## `confidence`
 
@@ -196,7 +198,7 @@ thiếu điều kiện.
 - −0.1 khi lịch sử gần đây của đúng coin + hướng này là chuỗi thua (mục "Đọc lại lịch sử").
 - −0.05 khi cú quét sau **mạnh hơn** cú trước trong cùng cụm (volume và phe đuổi đều tăng).
 
-Hạ xong mà < 0.70 → không gửi, shadow `low_confidence`.
+Hạ xong mà < 0.40 → không gửi, shadow `low_confidence`. Từ 0.75 trở lên là nhóm tốt nhất trong replay.
 
 `quality_tier` = `"high_q"` khi `review.high_q.passed` là `true` (và chưa phải hạ confidence),
 ngược lại `"standard"`.

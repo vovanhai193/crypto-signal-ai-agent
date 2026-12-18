@@ -303,22 +303,29 @@ def review_facts(s: dict, h4, h1, m15, cfg: AppConfig, geometry: dict, taker: di
     confidence = L.sweep_confidence(d, ch.bars if ch else None, quality, oi_after_pct, funding_rate, p, cfg.filters)
     rr1 = geometry.get("rr1") or geometry.get("rr")
     room = geometry.get("room_to_first_pool_r")
+    # Mandatory: the two bars the replay found useful (late CHoCH, heavy sweep
+    # volume), the fail-hard rule and a confidence floor. The rest of the
+    # review's bars are facts (`flags`) feeding High-Q; pool score and entry
+    # distance made results worse (docs/research/strategies-review-replay.md).
     checks = {
+        "no_close_back": not closed_back,
+        "choch_bars": ch is not None and ch.bars >= p.min_choch_bars,
+        "sweep_volume": quality["rel_volume"] is not None and quality["rel_volume"] >= p.min_sweep_volume,
+        "confidence": confidence["score"] >= p.min_confidence,
+    }
+    flags = {
         "pool_score": score["score"] >= p.min_pool_score,
         "wick": quality["wick_beyond_pool_atr"] >= p.min_wick_atr,
-        "sweep_volume": quality["rel_volume"] is not None and quality["rel_volume"] >= p.min_sweep_volume,
-        "choch_bars": ch is not None and ch.bars >= p.min_choch_bars,
         "entry_near_pool": entry_to_pool is not None and entry_to_pool <= p.max_entry_to_pool_atr,
-        "no_close_back": not closed_back,
         "room": room is not None and room >= p.min_room_r,
-        "confidence": confidence["score"] >= p.min_confidence,
     }
     hq = {
         "confidence": confidence["score"] >= p.high_q_confidence,
         "choch_bars": ch is not None and ch.bars >= p.high_q_choch_bars,
         "sweep_volume": quality["rel_volume"] is not None and quality["rel_volume"] >= p.high_q_volume,
         "rr1": rr1 is not None and rr1 >= p.high_q_min_rr1,
-        "no_close_back": not closed_back,
+        "wick": flags["wick"],
+        "room": flags["room"],
     }
     hq["passed"] = all(hq.values()) and all(checks.values())
     quality = {k: v for k, v in quality.items() if k not in ("wick", "atr_h1")}
@@ -331,6 +338,7 @@ def review_facts(s: dict, h4, h1, m15, cfg: AppConfig, geometry: dict, taker: di
         "oi_change_after_sweep_pct": None if oi_after_pct is None else round(oi_after_pct, 3),
         "confidence": confidence,
         "checks": checks,
+        "flags": flags,
         "high_q": hq,
         "invalidation_level": L.real_price(sw.pool.level, d),
         "invalidation_bars": p.fail_close_back_bars,

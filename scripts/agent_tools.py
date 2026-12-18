@@ -12,10 +12,11 @@ from pydantic import ValidationError
 from shared.schemas import ShadowSetupPayload, SignalPayload, SkipReason
 
 # Not offered to the agent: rejected_by_service and method_shadow_mode are set by the service itself;
-# pullback_not_reached belonged to a rule removed on 2026-12-15 (the service
-# still accepts it).
+# pullback_not_reached belonged to a rule removed on 2026-12-15, and the four
+# below to gates dropped after the 2026-12-19 replay (the service still accepts them).
 _NOT_AGENT_SKIP_REASONS = {
     SkipReason.REJECTED_BY_SERVICE, SkipReason.PULLBACK_NOT_REACHED, SkipReason.METHOD_SHADOW_MODE,
+    SkipReason.LOW_OB_SCORE, SkipReason.LOW_POOL_SCORE, SkipReason.ENTRY_FAR_FROM_POOL, SkipReason.NO_ROOM_TO_POOL,
 }
 
 TOOL_SCHEMAS = [

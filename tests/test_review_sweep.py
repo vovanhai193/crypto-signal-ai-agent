@@ -147,6 +147,7 @@ def test_review_facts_for_the_test_chart(flip):
     facts = S.review_facts(setup, h4, h1, m15, cfg, geo, {}, None, None)
     assert facts["invalidation_level"] == (90.0 if flip else 110.0)
     assert facts["choch_bars"] == setup["choch"].bars and facts["closed_back_within_fail_bars"] is False
-    assert set(facts["checks"]) == {"pool_score", "wick", "sweep_volume", "choch_bars", "entry_near_pool",
-                                    "no_close_back", "room", "confidence"}
+    # mandatory since the replay: CHoCH timing, sweep volume, fail-hard, confidence floor
+    assert set(facts["checks"]) == {"no_close_back", "choch_bars", "sweep_volume", "confidence"}
+    assert set(facts["flags"]) == {"pool_score", "wick", "entry_near_pool", "room"}
     assert facts["confidence"]["score"] >= 0.5 and facts["high_q"]["passed"] is False

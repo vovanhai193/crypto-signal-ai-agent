@@ -55,6 +55,8 @@ và **`review`** — các dữ kiện của bản rà soát chiến lược (`do
 - `ob_score` = `{score, parts, ...}` — điểm của vùng đã chạm, 0–5.5: thân nến OB lớn (+1 / +0.5),
   volume nến OB cao (+1 / +0.5), vị trí hợp lý so với đỉnh/đáy xu hướng (+1 / +0.5), **chưa bị
   test** từ lúc hình thành (+1.5), gần EMA20 LTF (+1 / +0.5). `null` khi chưa chạm vùng nào.
+  **Không phải điều kiện bắt buộc**: replay 19/12/2026 cho thấy lọc điểm ≥ 3.5 làm kết quả tệ hơn
+  (`docs/research/strategies-review-replay.md`). Dùng để mô tả vùng trong `reasons` và cho nhãn High-Q.
 - `reaction_quality` = `{close_beyond_ema_engulf, volume_ok, pattern, count, ...}` — 3 dấu hiệu
   phản ứng mạnh trên nến vừa đóng: (a) đóng qua EMA20 LTF **và** lấy lại ≥ 60% thân nến hồi gần
   nhất; (b) volume ≥ 1.4× trung vị 12 nến trước; (c) `pattern` = `"engulfing"` hoặc `"pinbar"`
@@ -66,7 +68,7 @@ và **`review`** — các dữ kiện của bản rà soát chiến lược (`do
     `funding_long_max` **và** OI 4h tăng ≥ `oi_up_pct` %; SHORT với funding < `funding_short_min`
     và OI tăng. `null` khi thiếu dữ liệu.
 - `checks` — từng điều kiện bắt buộc của bản rà soát đã đạt chưa (`true`/`false`):
-  `trend_strength`, `ob_score`, `reaction`, `volatility`, `not_crowded`.
+  `trend_strength`, `reaction`, `volatility`, `not_crowded`.
 - `high_q` = `{..., passed}` — nhãn **High-Q**: mọi `checks` đạt, OB ≥ 4 điểm, phản ứng ≥ 2/3,
   RR1 ≥ 1.8, funding không cực đoan.
 
@@ -150,7 +152,6 @@ thời điểm vào lệnh hợp lệ nữa. Vượt ngưỡng này → bỏ set
   giá vừa tạo đỉnh/đáy xong, nhịp hồi mới bắt đầu. Không có mức trần: nhịp hồi lâu vẫn hợp lệ.
 - **Đã chạm order block**: `order_block_touch` khác `null` (OB hoặc breaker). Chạm vùng EMA
   **không** thay được điều kiện này, và không tự tìm OB bằng mắt.
-- **Vùng đủ tốt**: `review.checks.ob_score` là `true` (`ob_score.score ≥ params.min_ob_score`).
 - **Có phản ứng**: `pullback_reaction` khác `null`:
   - `"swallow50"` — nến vừa đóng **cùng chiều lệnh** và lấy lại hơn 50% nến hồi có thân thật gần
     nhất (tính cả râu; nến lưỡng lự ở giữa được bỏ qua).
@@ -164,7 +165,7 @@ Thiếu một điều → **bỏ setup**, kể cả khi mọi yếu tố khác �
 các dữ kiện này, không bù bằng `confidence`. Nếu `setup_geometry` có `stop_loss` và `tp_plan`
 khác `null` thì **vẫn phải gọi `record_shadow_setup`** trước khi kết luận, `skip_reason` theo
 điều kiện thiếu đầu tiên, đúng thứ tự: `pullback_too_young` → `no_order_block_touch` →
-`low_ob_score` → `no_ltf_reaction` → `weak_reaction`.
+`no_ltf_reaction` → `weak_reaction`.
 
 **Điều kiện bắt buộc 4 — thị trường phù hợp** (từ `review.checks`):
 - `volatility` là `true` — không thì shadow `volatility_out_of_band`.
@@ -343,7 +344,6 @@ thì lệnh đó thắng hay thua, để biết quy tắc vừa loại nó có �
 - `weak_trend` — `review.checks.trend_strength` là `false`.
 - `pullback_too_young` — nhịp hồi chưa đủ `params.min_pullback_bars` nến.
 - `no_order_block_touch` — đủ tuổi nhưng `order_block_touch` là `null`.
-- `low_ob_score` — đã chạm vùng nhưng `review.checks.ob_score` là `false`.
 - `no_ltf_reaction` — `pullback_reaction` là `null`.
 - `weak_reaction` — `review.checks.reaction` là `false`.
 - `volatility_out_of_band` — `review.checks.volatility` là `false`.
