@@ -7,6 +7,7 @@ to depend on the other's code.
 from __future__ import annotations
 
 from enum import Enum
+from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -31,6 +32,13 @@ class SignalPayload(BaseModel):
     candle_ts: int
     # Stamped by scripts/local_run.py (not a tool-schema field the LLM fills).
     model: str | None = None
+    # The snapshot's High-Q label (all of the method's High-Q facts hold),
+    # copied by the agent; display and per-tier stats only.
+    quality_tier: Literal["high_q", "standard"] | None = None
+    # A close back beyond this level early in the trade ends it (the method's
+    # management.invalidation_bars; liquidity-sweep: the swept pool). Must lie
+    # between entry and the stop side (service/validate.py).
+    invalidation_level: float | None = None
 
     @field_validator("candle_ts")
     @classmethod
@@ -110,6 +118,8 @@ class ShadowSetupPayload(BaseModel):
     candle_ts: int
     skip_reason: SkipReason
     model: str | None = None
+    quality_tier: Literal["high_q", "standard"] | None = None
+    invalidation_level: float | None = None
 
     _non_empty_tps = field_validator("take_profits")(SignalPayload.take_profits_non_empty.__func__)
     _candle_ts_seconds = field_validator("candle_ts")(SignalPayload.candle_ts_in_seconds.__func__)

@@ -8,16 +8,9 @@ import time
 import httpx
 from loguru import logger
 
-from service.sizing import (
-    BREAKEVEN_AT_R,
-    PARTIAL_FRACTION,
-    SINGLE_TP_PARTIAL_R,
-    breakeven_trigger,
-    partial_tp,
-    r_multiple,
-    suggested_notional_usdt,
-    suggested_volume,
-)
+from service.management import Exit, Plan, plan_for
+from service.sizing import r_multiple, suggested_notional_usdt, suggested_volume
+from shared.config import ManagementConfig
 from shared.schemas import SignalPayload
 
 
@@ -29,7 +22,9 @@ def _code(value: object) -> str:
     return f"<code>{value}</code>"
 
 
-def format_signal_message(payload: SignalPayload, risk_per_trade_usd: float) -> str:
+def format_signal_message(payload: SignalPayload, risk_per_trade_usd: float, plan: Plan | None = None) -> str:
+    """`plan`: the management plan stored with the signal (service/app.py
+    resolves it from the method's config); None = the legacy rules."""
     take_profit_lines = "\n".join(
         f"  TP{i + 1}: {_code(tp)} ({_rr_at(payload, tp):.2f}R)" for i, tp in enumerate(payload.take_profits)
     )
@@ -42,14 +37,14 @@ def format_signal_message(payload: SignalPayload, risk_per_trade_usd: float) -> 
     # Strategy first: several run side by side and the trader decides per
     # strategy. Confidence is the agent's own grade (its SKILL.md explains it).
     return (
-        f"<b>{html.escape(payload.method)}</b>\n"
+        f"<b>{html.escape(payload.method)}</b>{' · ⭐ High-Q' if payload.quality_tier == 'high_q' else ''}\n"
         f"{html.escape(payload.symbol)} {payload.direction.value} · độ tin cậy {payload.confidence:.2f}\n"
         f"Entry: {_code(payload.entry)}\n"
         f"SL: {_code(_round_price(payload.stop_loss))}\n"
         f"{take_profit_lines}\n"
         f"Volume gợi ý: {_code(f'{volume:.6g}')} (~{_code(f'${notional_usdt:.6g}')} USDT) "
         f"(rủi ro ${risk_per_trade_usd:g}/lệnh)\n"
-        f"{_management_lines(payload)}"
+        f"{_management_lines(payload, plan, payload.ltf)}"
         f"Reasons:\n{reasons_lines}"
     )
 
@@ -176,23 +171,9 @@ def _levels(signal) -> tuple[str, float, float, list[float]]:
     return str(getattr(signal.direction, "value", signal.direction)), signal.entry, signal.stop_loss, signal.take_profits
 
 
-def _partial_label(take_profits: list[float]) -> str:
-    return "TP1" if len(take_profits) > 1 else f"{SINGLE_TP_PARTIAL_R:g}R"
-
-
-def _management_lines(payload: SignalPayload) -> str:
-    """What to do on the way to the TP (service/sizing.py), for the signal message."""
-    partial, trigger = partial_tp(*_levels(payload)), breakeven_trigger(*_levels(payload))
-    two_tps = len(payload.take_profits) > 1
-    if two_tps and trigger is None:
-        return f"TP1 chạm: chốt {PARTIAL_FRACTION:.0%}, dời SL về entry\n" if partial is not None else ""
-    lines = ""
-    if trigger is not None:
-        lines += f"Chạm {BREAKEVEN_AT_R:g}R {_price(trigger)}: dời SL về entry\n"
-    if partial is not None:
-        level = "TP1" if two_tps else f"{SINGLE_TP_PARTIAL_R:g}R {_price(partial)}"
-        lines += f"Chạm {level}: chốt {PARTIAL_FRACTION:.0%}\n"
-    return lines
+def _plan(signal) -> Plan:
+    """The record's stored plan (service/management.py), else the legacy one."""
+    return plan_for(signal, ManagementConfig())
 
 
 def _rr_at(record, level: float) -> float:
@@ -200,37 +181,93 @@ def _rr_at(record, level: float) -> float:
     return r_multiple(direction, entry, stop_loss, level)
 
 
+def _stop_text(record, plan: Plan, price: float) -> str:
+    if abs(price - record.entry) < 1e-12:
+        return "entry"
+    return f"{_price(price)} (entry {_signed_r(_rr_at(record, price))})"
+
+
+def _exit_text(e: Exit) -> str:
+    return e.label if e.label in ("TP", "TP1") else f"{e.label} {_price(e.price)}"
+
+
+def _management_lines(payload, plan: Plan | None = None, ltf: str | None = None) -> str:
+    """What to do on the way to the TP (service/management.py), for the signal
+    message: partial exits and the stop moves in price order, the runner, the
+    early exit."""
+    plan = plan or _plan(payload)
+    steps = [(_rr_at(payload, e.price), "exit", e) for e in plan.exits]
+    if plan.lock_trigger is not None:
+        steps.append((_rr_at(payload, plan.lock_trigger), "lock", None))
+    steps.sort(key=lambda x: x[0])
+    lines, moved = "", False
+    for _, kind, e in steps:
+        if kind == "lock":
+            lines += (f"Chạm {plan.lock_label} {_price(plan.lock_trigger)}: dời SL về "
+                      f"{_stop_text(payload, plan, plan.lock_stop)}\n")
+            moved = True
+            continue
+        move = ", dời SL về entry" if plan.stop_to_entry_after_exit and not moved else ""
+        moved = moved or bool(move)
+        lines += f"Chạm {_exit_text(e)}: chốt {e.fraction:.0%}{move}\n"
+    rest = 1 - sum(e.fraction for e in plan.exits)
+    if plan.exits and rest > 1e-9 and plan.trail:
+        where = "tới TP cuối" if plan.final is not None else "tới khi hết hạn"
+        lines += f"{rest:.0%} còn lại: SL kéo theo đáy/đỉnh swing {ltf or 'LTF'} gần nhất, {where}\n"
+    if plan.invalidation_level is not None:
+        lines += (f"Thoát sớm nếu nến 15' đóng lại vượt {_price(plan.invalidation_level)} "
+                  f"trong {plan.invalidation_bars} nến đầu\n")
+    return lines
+
+
 def format_be_message(record) -> str:
-    """A live signal reached 2R before its first target: stop moved to entry. Sent once by
-    the tracker as a reply to the original signal message."""
-    partial = partial_tp(*_levels(record))
+    """A live signal reached the lock level: stop moved to entry (or beyond).
+    Sent once by the tracker as a reply to the original signal message."""
+    plan = _plan(record)
     lines = [
-        f"🛡 <b>Đạt {BREAKEVEN_AT_R:g}R</b> · {html.escape(record.symbol)} {record.direction} (#{record.id})",
-        f"Chạm {_price(breakeven_trigger(*_levels(record)))}: dời SL về entry {_price(record.entry)}",
+        f"🛡 <b>Đạt {plan.lock_label}</b> · {html.escape(record.symbol)} {record.direction} (#{record.id})",
+        f"Chạm {_price(plan.lock_trigger)}: dời SL về "
+        + (f"entry {_price(record.entry)}" if abs(plan.lock_stop - record.entry) < 1e-12
+           else f"{_price(plan.lock_stop)} (entry {_signed_r(_rr_at(record, plan.lock_stop))})"),
     ]
-    if partial is not None:
-        lines.append(f"Chạm {_partial_label(record.take_profits)} {_price(partial)}: chốt {PARTIAL_FRACTION:.0%}")
+    for e in plan.exits:
+        lines.append(f"Chạm {e.label} {_price(e.price)}: chốt {e.fraction:.0%}")
     lines.append(f"TP cuối {_code(record.take_profits[-1])}")
     return "\n".join(lines)
 
 
 def format_tp1_message(record, risk_per_trade_usd: float) -> str:
-    """Partial level (TP1, or 3R with a single TP) touched on an open live
-    signal: half taken, stop at entry. Sent once by the tracker as a reply to
-    the original signal message."""
-    tp1, label = partial_tp(*_levels(record)), _partial_label(record.take_profits)
-    banked = PARTIAL_FRACTION * _rr_at(record, tp1)
-    # With a 2R stage the stop should already be at entry, but its message is
-    # skipped when both levels are crossed between two tracker runs.
-    move_stop = (f"SL dời về entry {_code(record.entry)}" if breakeven_trigger(*_levels(record)) is None
+    """The first partial exit (TP1, or an R level) touched on an open live
+    signal. Sent once by the tracker as a reply to the original signal message."""
+    plan = _plan(record)
+    first = plan.exits[0]
+    banked = first.fraction * _rr_at(record, first.price)
+    lock_first = plan.lock_trigger is not None and _rr_at(record, plan.lock_trigger) < _rr_at(record, first.price)
+    # With a lock stage before it the stop should already be moved, but its
+    # message is skipped when both levels are crossed between two tracker runs.
+    move_stop = ("" if not plan.stop_to_entry_after_exit
+                 else f"SL dời về entry {_code(record.entry)}" if not lock_first
                  else f"Dời SL về entry {_code(record.entry)} nếu chưa dời")
+    rest = 1 - first.fraction
+    if plan.final is not None:
+        tail = f"{rest:.0%} còn lại chạy tới TP {_code(record.take_profits[-1])}"
+    else:
+        tail = f"{rest:.0%} còn lại chạy tiếp, SL kéo theo swing"
+    if len(plan.exits) > 1:
+        tail += " (chốt tiếp ở " + ", ".join(f"{e.label} {_price(e.price)}" for e in plan.exits[1:]) + ")"
     return "\n".join([
-        f"🎯 {label} · {html.escape(record.symbol)} {record.direction} (#{record.id})",
-        f"Chạm {label} {_price(tp1)} · chốt {PARTIAL_FRACTION:.0%}: "
+        f"🎯 {first.label} · {html.escape(record.symbol)} {record.direction} (#{record.id})",
+        f"Chạm {first.label} {_price(first.price)} · chốt {first.fraction:.0%}: "
         f"<b>{_signed_usd(banked, risk_per_trade_usd)}</b> ({_signed_r(banked)})",
-        f"{move_stop} — {1 - PARTIAL_FRACTION:.0%} còn lại chạy tới TP "
-        f"{_code(record.take_profits[-1])}",
+        f"{move_stop} — {tail}" if move_stop else tail,
     ])
+
+
+def _taken(record, plan: Plan) -> tuple[Exit, ...]:
+    k = getattr(record, "partials_hit", None)
+    if k is None:
+        k = 1 if getattr(record, "tp1_hit_at", None) is not None and plan.exits else 0
+    return plan.exits[:k]
 
 
 def format_close_message(record, risk_per_trade_usd: float) -> str:
@@ -240,20 +277,37 @@ def format_close_message(record, risk_per_trade_usd: float) -> str:
     icon, outcome = _CLOSE_HEAD[record.status]
     head = (f"{icon} <b>{outcome} {_signed_usd(record.outcome_rr, risk_per_trade_usd)}</b> · "
             f"{html.escape(record.symbol)} {record.direction} (#{record.id})")
-    tp1, label = partial_tp(*_levels(record)), _partial_label(record.take_profits)
-    after_tp1 = getattr(record, "tp1_hit_at", None) is not None and tp1 is not None
-    full_win = PARTIAL_FRACTION * _rr_at(record, tp1) + (1 - PARTIAL_FRACTION) * _rr_at(
-        record, record.take_profits[-1]) if after_tp1 else None
-    if after_tp1 and record.status == "CLOSED_WIN" and abs(record.outcome_rr - full_win) < 1e-3:
-        how = f"{label} {_price(tp1)} + TP cuối {_code(record.take_profits[-1])}"
-    elif after_tp1 and record.status == "CLOSED_WIN":
-        how = f"chốt 50% ở {label} {_price(tp1)}, 50% còn lại về entry"
-    elif after_tp1:
-        how = f"chốt 50% ở {label} {_price(tp1)}, 50% còn lại đóng theo giá cuối cửa sổ"
+    plan = _plan(record)
+    taken = _taken(record, plan)
+    banked = sum(e.fraction * _rr_at(record, e.price) for e in taken)
+    rest = 1 - sum(e.fraction for e in taken)
+    reason = getattr(record, "close_reason", None)
+    final = record.take_profits[-1]
+    full = banked + rest * _rr_at(record, final)
+    hit_final = plan.final is not None and abs(record.outcome_rr - full) < 1e-3
+    left_at = (record.outcome_rr - banked) / rest if rest > 1e-9 else 0.0
+    level = getattr(record, "invalidation_level", None)
+    if reason == "INVALIDATED":
+        early = f"nến 15' đóng lại vượt {_price(level)}: thoát sớm" if level is not None else "thoát sớm"
+        how = (", ".join(f"chốt {e.fraction:.0%} ở {e.label} {_price(e.price)}" for e in taken) + f", {rest:.0%} còn lại: "
+               + early) if taken else early
+    elif taken:
+        part = ", ".join(f"chốt {e.fraction:.0%} ở {e.label} {_price(e.price)}" for e in taken)
+        if record.status == "EXPIRED" or reason == "EXPIRED":
+            how = f"{part}, {rest:.0%} còn lại đóng theo giá cuối cửa sổ"
+        elif rest <= 1e-9 or (reason in (None, "TP") and hit_final):
+            how = " + ".join(f"{e.label} {_price(e.price)}" for e in taken) + (
+                f" + TP cuối {_code(final)}" if rest > 1e-9 else "")
+        elif abs(left_at) < 0.01:
+            how = f"{part}, {rest:.0%} còn lại về entry"
+        else:
+            how = f"{part}, {rest:.0%} còn lại dừng ở SL đã dời ({_signed_r(left_at)})"
+    elif record.status == "CLOSED_WIN" and (reason == "TP" or hit_final):
+        how = f"chạm TP {_code(final)}"
     elif record.status == "CLOSED_WIN":
-        how = f"chạm TP {_code(record.take_profits[-1])}"
+        how = f"đạt {plan.lock_label} rồi dừng ở SL đã dời ({_signed_r(record.outcome_rr)})"
     elif record.status == "CLOSED_BE":
-        how = f"đạt {BREAKEVEN_AT_R:g}R rồi về entry"
+        how = f"đạt {plan.lock_label or '2R'} rồi về entry"
     elif record.status == "CLOSED_LOSS":
         how = f"chạm SL {_code(_round_price(record.stop_loss))}"
     else:

@@ -58,12 +58,23 @@ class SignalRecord(Base):
     # candle) and when — display only (Sheet / GET /signals current_r).
     last_price: Mapped[float | None] = mapped_column(Float, nullable=True, default=None)
     price_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
-    # First time the partial level was touched (TP1, or 3R for a single TP
-    # beyond it — service/sizing.py::partial_tp): 50% closed. Set once by the
-    # tracker; also what makes its Telegram note go out only once.
+    # First time the first partial exit of the management plan was taken
+    # (service/management.py; legacy: TP1, or 3R for a single TP beyond it).
+    # Set once by the tracker; also what makes its Telegram note go out only once.
     tp1_hit_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
-    # Same, for reaching 2R before the first target (stop moved to entry).
+    # Same, for the plan's lock level (legacy: 2R before the first target; stop moved to entry).
     be_hit_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
+    # Trade management resolved when stored (service/management.py::Plan.to_json,
+    # absolute prices). NULL = stored before plans existed: legacy rules.
+    management: Mapped[dict | None] = mapped_column(JSON, nullable=True, default=None)
+    # Partial exits taken so far (tracker), for the open P&L.
+    partials_hit: Mapped[int | None] = mapped_column(Integer, nullable=True, default=None)
+    # How it closed: STOP | TP | INVALIDATED | EXPIRED (tracker).
+    close_reason: Mapped[str | None] = mapped_column(String, nullable=True, default=None)
+    # "high_q" | "standard" — the snapshot's High-Q label the agent copied.
+    quality_tier: Mapped[str | None] = mapped_column(String, nullable=True, default=None)
+    # A close back beyond it early in the trade ends it (liquidity-sweep: the pool).
+    invalidation_level: Mapped[float | None] = mapped_column(Float, nullable=True, default=None)
     # Whether send_telegram_message actually succeeded — previously computed
     # in service/app.py and returned to the caller as `notified`, but never
     # persisted, so a failed notification left no trace to audit later.
@@ -142,9 +153,20 @@ class ShadowSignalRecord(Base):
     # candle) and when — display only (Sheet / GET /signals current_r).
     last_price: Mapped[float | None] = mapped_column(Float, nullable=True, default=None)
     price_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
-    # First time the partial level was touched (TP1, or 3R for a single TP
-    # beyond it — service/sizing.py::partial_tp): 50% closed. Set once by the
-    # tracker; also what makes its Telegram note go out only once.
+    # First time the first partial exit of the management plan was taken
+    # (service/management.py; legacy: TP1, or 3R for a single TP beyond it).
+    # Set once by the tracker; also what makes its Telegram note go out only once.
     tp1_hit_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
-    # Same, for reaching 2R before the first target (stop moved to entry).
+    # Same, for the plan's lock level (legacy: 2R before the first target; stop moved to entry).
     be_hit_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
+    # Trade management resolved when stored (service/management.py::Plan.to_json,
+    # absolute prices). NULL = stored before plans existed: legacy rules.
+    management: Mapped[dict | None] = mapped_column(JSON, nullable=True, default=None)
+    # Partial exits taken so far (tracker), for the open P&L.
+    partials_hit: Mapped[int | None] = mapped_column(Integer, nullable=True, default=None)
+    # How it closed: STOP | TP | INVALIDATED | EXPIRED (tracker).
+    close_reason: Mapped[str | None] = mapped_column(String, nullable=True, default=None)
+    # "high_q" | "standard" — the snapshot's High-Q label the agent copied.
+    quality_tier: Mapped[str | None] = mapped_column(String, nullable=True, default=None)
+    # A close back beyond it early in the trade ends it (liquidity-sweep: the pool).
+    invalidation_level: Mapped[float | None] = mapped_column(Float, nullable=True, default=None)

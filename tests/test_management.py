@@ -1,0 +1,180 @@
+"""service/management.py: resolving plans from config, scoring paths in R."""
+
+from __future__ import annotations
+
+import math
+from types import SimpleNamespace
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from service.management import (
+    Plan, open_r, plan_for, resolve, status_of, to_r, trail_levels, walk_r,
+)
+from shared.config import ManagementConfig
+
+LEGACY = ManagementConfig()
+# docs/strategies-review.md values, as config/config.yaml sets them.
+TREND = ManagementConfig(partials_two_tp=[("tp1", 0.4), (2.5, 0.4)], partials_one_tp=[("tp", 0.7)],
+                         one_tp_runner=True, lock_at_r=None, trail="ltf_swing")
+SWEEP = ManagementConfig(partials_two_tp=[("tp1", 0.4)], partials_one_tp=[], lock_at_r=1.3, lock_stop_r=0.15,
+                         lock_only_before_first_target=False, invalidation_bars=4)
+
+
+def _first_exit(direction, entry, sl, tps, cfg=LEGACY):
+    plan = resolve(direction, entry, sl, tps, cfg)
+    return plan.exits[0].price if plan.exits else None
+
+
+# --- the legacy rules (were service/sizing.py partial_tp / breakeven_trigger) --
+
+def test_legacy_partial_is_tp1_between_entry_and_the_final_tp():
+    assert _first_exit("LONG", 100.0, 95.0, [105.0, 110.0]) == 105.0
+    assert _first_exit("SHORT", 57.06, 58.17, [55.93, 51.74]) == 55.93
+    assert _first_exit("LONG", 100.0, 95.0, [110.0]) is None
+    assert _first_exit("LONG", 100.0, 95.0, [112.0, 110.0]) is None   # TP1 beyond final
+    assert _first_exit("LONG", 100.0, 95.0, [99.0, 110.0]) is None    # TP1 on the loss side
+
+
+def test_legacy_single_far_tp_takes_half_at_3r():
+    assert _first_exit("LONG", 100.0, 95.0, [120.0]) == pytest.approx(115.0)
+    assert _first_exit("SHORT", 100.0, 105.0, [80.0]) == pytest.approx(85.0)
+    assert _first_exit("LONG", 100.0, 95.0, [115.0]) is None  # exactly 3R: the TP itself
+
+
+def test_legacy_lock_is_2r_when_the_first_target_is_beyond_it():
+    def lock(direction, entry, sl, tps):
+        return resolve(direction, entry, sl, tps, LEGACY).lock_trigger
+
+    assert lock("LONG", 100.0, 95.0, [112.0]) == pytest.approx(110.0)
+    assert lock("SHORT", 100.0, 105.0, [80.0]) == pytest.approx(90.0)
+    assert lock("LONG", 100.0, 95.0, [110.0]) is None
+    assert lock("LONG", 100.0, 95.0, [105.0, 120.0]) is None  # TP1 comes first
+    assert lock("LONG", 100.0, 95.0, [112.0, 124.0]) == pytest.approx(110.0)
+    assert lock("SHORT", 100.0, 105.0, [80.0, 70.0]) == pytest.approx(90.0)
+    assert lock("LONG", 100.0, 100.0, [120.0]) is None
+
+
+def _rec(**kw):
+    base = dict(direction="LONG", entry=100.0, stop_loss=95.0, take_profits=[105.0, 110.0],
+                tp1_hit_at=None, partials_hit=None, management=None)
+    base.update(kw)
+    return SimpleNamespace(**base)
+
+
+def test_open_r_counts_partials_already_taken():
+    assert open_r(_rec(), 103.0, LEGACY) == pytest.approx(0.6)
+    assert open_r(_rec(tp1_hit_at=1), 103.0, LEGACY) == pytest.approx(0.5 + 0.3)
+    assert open_r(_rec(take_profits=[110.0], tp1_hit_at=1), 103.0, LEGACY) == pytest.approx(0.6)  # no partial
+    assert open_r(_rec(take_profits=[120.0], tp1_hit_at=1), 100.0, LEGACY) == pytest.approx(1.5)
+    stored = resolve("LONG", 100.0, 95.0, [107.5, 115.0], TREND).to_json()  # TP1 1.5R, 2.5R, TP2 3R
+    two = _rec(take_profits=[107.5, 115.0], management=stored, tp1_hit_at=1, partials_hit=2)
+    assert open_r(two, 110.0, LEGACY) == pytest.approx(0.4 * 1.5 + 0.4 * 2.5 + 0.2 * 2.0)
+
+
+# --- the review's plans -------------------------------------------------------
+
+def test_trend_plan_with_two_tps_takes_40_40_and_trails_the_rest():
+    plan = resolve("LONG", 100.0, 95.0, [107.5, 115.0], TREND)  # 1.5R, 3R
+    assert [(e.label, e.price, e.fraction) for e in plan.exits] == [("TP1", 107.5, 0.4), ("2.5R", 112.5, 0.4)]
+    assert plan.final == 115.0 and plan.trail and plan.lock_trigger is None
+
+
+def test_trend_plan_with_one_tp_takes_70_there_and_the_rest_runs():
+    plan = resolve("SHORT", 100.0, 105.0, [90.0], TREND)  # 2R
+    assert [(e.label, e.price, e.fraction) for e in plan.exits] == [("TP", 90.0, 0.7)]
+    assert plan.final is None and plan.trail
+
+
+def test_sweep_plan_locks_0_15r_at_1_3r_and_carries_the_invalidation_level():
+    plan = resolve("SHORT", 3016.0, 3064.0, [2934.4, 2895.0], SWEEP, invalidation_level=3050.0)
+    assert [(e.label, e.fraction) for e in plan.exits] == [("TP1", 0.4)]
+    assert plan.lock_trigger == pytest.approx(3016.0 - 1.3 * 48) and plan.lock_stop == pytest.approx(3016.0 - 0.15 * 48)
+    assert (plan.invalidation_level, plan.invalidation_bars) == (3050.0, 4)
+    assert resolve("SHORT", 3016.0, 3064.0, [2895.0], SWEEP).invalidation_level is None  # no level given
+
+
+def test_plan_round_trips_through_json():
+    plan = resolve("LONG", 100.0, 95.0, [107.5, 115.0], TREND)
+    assert Plan.from_json(plan.to_json()) == plan
+    assert plan_for(_rec(management=plan.to_json()), LEGACY) == plan
+
+
+def test_fractions_above_one_are_rejected_by_config():
+    with pytest.raises(ValueError):
+        ManagementConfig(partials_two_tp=[("tp1", 0.6), (2.0, 0.6)])
+
+
+# --- walk_r --------------------------------------------------------------------
+
+def _walk(plan, bars, **kw):
+    fav = np.array([b[0] for b in bars], float)
+    adv = np.array([b[1] for b in bars], float)
+    close = np.array([b[2] for b in bars], float)
+    return walk_r(to_r(plan, "LONG", 100.0, 95.0), fav, adv, close, **kw)
+
+
+def test_walk_takes_partials_then_trails_the_runner_to_its_stop():
+    plan = resolve("LONG", 100.0, 95.0, [107.5, 120.0], TREND)  # TP1 1.5R, 2.5R, TP2 4R
+    trail = np.array([np.nan, np.nan, 1.0, 1.0])
+    # bar0: 1.6R (TP1); bar1: 2.6R (2.5R); bar2: trail level 1R known; bar3: falls to 0.8R -> runner out at 1R
+    res = _walk(plan, [(1.6, -0.2, 1.4), (2.6, 1.2, 2.4), (2.7, 2.0, 2.2), (2.0, 0.8, 0.9)], trail=trail)
+    assert res.event == "STOP" and res.at == 3
+    assert res.r == pytest.approx(0.4 * 1.5 + 0.4 * 2.5 + 0.2 * 1.0)
+    assert status_of(res.r) == "CLOSED_WIN"
+
+
+def test_walk_stop_moved_inside_a_bar_waits_for_the_next_bar():
+    plan = resolve("LONG", 100.0, 95.0, [107.5, 120.0], TREND)
+    res = _walk(plan, [(1.6, -0.5, 0.0), (1.0, -0.1, 0.0)])
+    assert res.event == "STOP" and res.r == pytest.approx(0.4 * 1.5)  # rest stopped at entry on bar1
+
+
+def test_walk_lock_moves_the_stop_beyond_entry():
+    plan = resolve("LONG", 100.0, 95.0, [108.5, 115.0], SWEEP)  # TP1 1.7R
+    res = _walk(plan, [(1.35, -0.2, 1.2), (1.2, 0.1, 0.2)])
+    assert res.lock_at == 0 and res.event == "STOP" and res.r == pytest.approx(0.15)
+
+
+def test_walk_invalidation_closes_on_a_closed_bar_early_in_the_trade():
+    plan = resolve("LONG", 100.0, 95.0, [108.5, 115.0], SWEEP, invalidation_level=97.0)  # -0.6R
+    bars = [(0.3, -0.5, 0.1), (0.1, -0.8, -0.7), (0.0, -0.9, -0.8)]
+    res = _walk(plan, bars, closed=np.array([True, False, True]))
+    assert res.event == "INVALIDATED" and res.at == 2 and res.r == pytest.approx(-0.8)
+    # after `invalidation_bars` bars the rule no longer applies
+    late = _walk(plan, [(0.2, -0.1, 0.0)] * 4 + [(0.0, -0.8, -0.7)])
+    assert late.event is None
+
+
+def test_walk_one_tp_runner_keeps_30_percent_open_past_the_tp():
+    plan = resolve("LONG", 100.0, 95.0, [110.0], TREND)  # 2R, 70%
+    res = _walk(plan, [(2.1, 0.5, 2.0), (2.5, 1.5, 2.4)])
+    assert res.event is None and res.banked == pytest.approx(1.4) and res.remaining == pytest.approx(0.3)
+
+
+def test_trail_levels_use_swings_confirmed_by_then():
+    low = np.array([5, 4, 3, 4, 5, 6, 5, 4.5, 5, 6], float)
+    high = low + 1
+    close_ts = np.arange(10) * 10 + 10
+    bars = np.array([20, 50, 100])
+    out = trail_levels("LONG", high, low, close_ts, bars, 2, entry=4.0, risk=1.0)
+    assert math.isnan(out[0])          # swing at bar 2 confirmed when bar 4 closes (ts 50)
+    assert out[1] == pytest.approx(-1.0) and out[2] == pytest.approx(0.5)  # later the 4.5 swing low
+
+
+# --- through the tracker with a stored plan ----------------------------------
+
+def test_tracker_scores_a_stored_sweep_plan_with_invalidation():
+    from service.tracker import check_signal
+
+    plan = resolve("LONG", 100.0, 95.0, [108.5, 115.0], SWEEP, invalidation_level=97.0)
+    record = SimpleNamespace(direction="LONG", entry=100.0, stop_loss=95.0, take_profits=[108.5, 115.0],
+                             management=plan.to_json(), tp1_hit_at=None, be_hit_at=None)
+    ts = pd.date_range("2026-12-19", periods=3, freq="15min", tz="UTC")
+    candles = pd.DataFrame({"timestamp": ts, "open": [100, 99, 97], "high": [101, 99.5, 97.5],
+                            "low": [98, 96.8, 96], "close": [99, 96.9, 96.5], "volume": 1.0})
+    outcome = check_signal(record, candles, expire_after_bars=10, closed_until=ts[-1] + pd.Timedelta("15min"),
+                           hit_tf_ms=900_000)
+    assert outcome.status == "CLOSED_LOSS" and outcome.close_reason == "INVALIDATED"
+    assert outcome.outcome_rr == pytest.approx((96.9 - 100) / 5)

@@ -16,19 +16,23 @@ import os
 from loguru import logger
 from datetime import datetime, timedelta, timezone
 
-from service.sizing import position_r, suggested_notional_usdt, suggested_volume
+from service.management import open_r, plan_for
+from service.sizing import suggested_notional_usdt, suggested_volume
+from shared.config import ManagementConfig
 from service.stats import compute_shadow_stats, compute_stats
 
 _SIGNALS_HEADER = [
     "id", "created_at", "symbol", "direction", "entry", "stop_loss", "take_profits",
     "rr", "confidence", "method", "status", "closed_at",
-    "outcome_rr", "suggested_volume", "suggested_volume_usdt", "model", "mfe_r", "mae_r",
+    "outcome_rr", "suggested_volume", "suggested_volume_usdt", "quality_tier", "close_reason",
+    "model", "mfe_r", "mae_r",
     "last_price", "current_r", "price_at", "tp1_hit_at",
 ]
 
 _SHADOW_HEADER = [
     "id", "created_at", "symbol", "direction", "skip_reason", "errors", "entry", "stop_loss",
-    "take_profits", "rr", "confidence", "method", "status", "closed_at", "outcome_rr", "model",
+    "take_profits", "rr", "confidence", "method", "status", "closed_at", "outcome_rr",
+    "quality_tier", "close_reason", "model",
     "mfe_r", "mae_r", "last_price", "current_r", "price_at", "tp1_hit_at",
 ]
 
@@ -117,15 +121,31 @@ def _style_header(ws, num_cols: int) -> None:
 
 
 def _display_status(r) -> str:
-    """Status as shown on the Sheet: an open trade past its partial level (50%
-    taken, stop at entry) reads "ACTIVE · TP1" ("ACTIVE · 3R" with a single
-    TP); one past 2R before that reads "ACTIVE · SL entry". Display only — the DB status stays ACTIVE,
-    which is what the tracker, caps and dedupe key on."""
-    if r.status == "ACTIVE" and getattr(r, "tp1_hit_at", None) is not None:
-        return "ACTIVE · TP1" if len(r.take_profits) > 1 else "ACTIVE · 3R"
-    if r.status == "ACTIVE" and getattr(r, "be_hit_at", None) is not None:
-        return "ACTIVE · SL entry"
+    """Status as shown on the Sheet: an open trade past its first partial exit
+    reads "ACTIVE · <its label>" ("TP1", "3R", "2.5R"...); one past the lock
+    level before that "ACTIVE · SL entry" (or "SL +0.15R"). Display only — the
+    DB status stays ACTIVE, which is what the tracker, caps and dedupe key on."""
+    if r.status != "ACTIVE":
+        return r.status
+    plan = plan_for(r, ManagementConfig())
+    if getattr(r, "tp1_hit_at", None) is not None and plan.exits:
+        taken = getattr(r, "partials_hit", None) or 1
+        return f"ACTIVE · {plan.exits[min(taken, len(plan.exits)) - 1].label}"
+    if getattr(r, "be_hit_at", None) is not None and plan.lock_stop is not None:
+        risk = abs(r.entry - r.stop_loss)
+        lock_r = abs(plan.lock_stop - r.entry) / risk if risk else 0.0
+        return "ACTIVE · SL entry" if lock_r < 1e-9 else f"ACTIVE · SL +{lock_r:g}R"
     return r.status
+
+
+def _status_color(status: str):
+    if status in _STATUS_COLORS:
+        return _STATUS_COLORS[status]
+    if status.startswith("ACTIVE · SL"):
+        return _STATUS_COLORS["ACTIVE · SL entry"]
+    if status.startswith("ACTIVE · "):
+        return _STATUS_COLORS["ACTIVE · TP1"]
+    return None
 
 
 def _color_rows_by_status(ws, records: list, num_cols: int) -> None:
@@ -138,7 +158,7 @@ def _color_rows_by_status(ws, records: list, num_cols: int) -> None:
     last_col = rowcol_to_a1(1, num_cols).rstrip("0123456789")
     formats = []
     for i, r in enumerate(records):
-        color = _STATUS_COLORS.get(_display_status(r))
+        color = _status_color(_display_status(r))
         if color is None:
             continue
         row_num = i + 2  # dòng 1 là header
@@ -188,7 +208,7 @@ def _current_cells(r) -> list:
         return ["", "", "", _format_ts(tp1_at)]
     return [
         _round_price(price),
-        _round_r(position_r(r.direction, r.entry, r.stop_loss, r.take_profits, price, tp1_at is not None)),
+        _round_r(open_r(r, price, ManagementConfig())),
         _format_ts(getattr(r, "price_at", None)),
         _format_ts(tp1_at),
     ]
@@ -228,6 +248,7 @@ def sync_to_sheet(
             _round_r(r.outcome_rr),
             _round_sig(suggested_volume(r.entry, r.stop_loss, risk_per_trade_usd), _VOLUME_SIG),
             round(suggested_notional_usdt(r.entry, r.stop_loss, risk_per_trade_usd), 2),
+            getattr(r, "quality_tier", None) or "", getattr(r, "close_reason", None) or "",
             getattr(r, "model", None) or "",
             _round_r(getattr(r, "mfe_r", None)),
             _round_r(getattr(r, "mae_r", None)),
@@ -249,9 +270,16 @@ def sync_to_sheet(
     # which tracker.py's catch-all then silently freezes this tab forever
     # on) or writes garbage.
     methods = sorted({r.method for r in records})
-    per_method = [compute_stats([r for r in records if r.method == m]) for m in methods]
-    summary_rows = [["Metric", "Value"] + methods] + [
-        [key, _round_stat(key, value)] + [_round_stat(key, s[key]) for s in per_method]
+    columns = [(m, [r for r in records if r.method == m]) for m in methods]
+    # High-Q only (docs/strategies-review.md): the label the snapshot gave.
+    high_q = [r for r in records if getattr(r, "quality_tier", None) == "high_q"]
+    if high_q:
+        columns.append(("High-Q", high_q))
+        columns += [(f"{m} · High-Q", [r for r in high_q if r.method == m]) for m in methods
+                    if any(r.method == m for r in high_q)]
+    per_column = [compute_stats(group) for _, group in columns]
+    summary_rows = [["Metric", "Value"] + [name for name, _ in columns]] + [
+        [key, _round_stat(key, value)] + [_round_stat(key, s[key]) for s in per_column]
         for key, value in stats.items() if not isinstance(value, (dict, list))
     ]
     _write(summary_ws, summary_rows)
@@ -278,6 +306,7 @@ def sync_shadow_to_sheet(spreadsheet_id: str, shadows: list, client=None, max_ro
             ", ".join(r.errors or []), _round_price(r.entry), _round_price(r.stop_loss),
             _tp_text(r.take_profits), _round_r(r.rr), _round_r(r.confidence), r.method,
             _display_status(r), _format_ts(r.closed_at), _round_r(r.outcome_rr),
+            getattr(r, "quality_tier", None) or "", getattr(r, "close_reason", None) or "",
             getattr(r, "model", None) or "",
             _round_r(getattr(r, "mfe_r", None)),
             _round_r(getattr(r, "mae_r", None)),

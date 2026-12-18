@@ -19,12 +19,13 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
 from loguru import logger
 
-from service.sizing import position_r, suggested_notional_usdt, suggested_volume
+from service.management import Plan, open_r, resolve
+from service.sizing import suggested_notional_usdt, suggested_volume
 from service.stats import compute_shadow_stats, compute_stats
 from service.store import SignalStore
 from service.telegram import TELEGRAM_TIMEOUT, format_signal_message, send_error_alert, send_telegram
 from service.validate import geometry_errors, geometry_rr, validate_signal
-from shared.config import ConfigError, load_config
+from shared.config import ConfigError, ManagementConfig, load_config
 from shared.schemas import AgentRunPayload, ShadowSetupPayload, SignalPayload, SkipReason
 
 cfg = load_config()
@@ -121,6 +122,18 @@ def require_api_token(authorization: str = Header(None)) -> None:
         raise HTTPException(status_code=401, detail="invalid or missing token")
 
 
+def _plan_json(payload) -> dict:
+    """The management plan stored with a signal/shadow (service/management.py):
+    its method's rules, or the legacy ones for a method no longer in config."""
+    try:
+        rules = cfg.resolve_method(payload.method).management
+    except ConfigError:
+        rules = ManagementConfig()
+    plan = resolve(payload.direction.value, payload.entry, payload.stop_loss, payload.take_profits,
+                   rules, payload.invalidation_level)
+    return plan.to_json()
+
+
 def _record_shadow(
     store: SignalStore, payload: ShadowSetupPayload, errors: list | None = None
 ) -> tuple[int, dict]:
@@ -139,7 +152,7 @@ def _record_shadow(
     if live_active or store.has_active_shadow(payload.symbol, payload.direction, payload.method):
         return 200, {"duplicate": True}
     rr = geometry_rr(payload.entry, payload.stop_loss, payload.take_profits)
-    record = store.save_shadow(payload, rr=rr, errors=errors)
+    record = store.save_shadow(payload, rr=rr, errors=errors, management=_plan_json(payload))
     return 201, {"id": record.id}
 
 
@@ -202,7 +215,7 @@ def create_signal(
     with _SIGNAL_WRITE_LOCK:
         result = validate_signal(
             payload, cfg.risk, cfg.signals, live_price, store.list_open_info(), ltf_atr=ltf_atr,
-            method_max_active=method.max_active,
+            method_max_active=method.max_active, min_rr=method.min_rr, min_rr_tp2=method.min_rr_tp2,
         )
 
         if not result.accepted:
@@ -228,7 +241,7 @@ def create_signal(
             )
 
         try:
-            record = store.save(payload)
+            record = store.save(payload, management=_plan_json(payload))
         except Exception:
             # Concurrent identical POSTs can both miss find_by_candle above; the
             # unique constraint on (symbol, direction, method, candle_ts) is what
@@ -249,7 +262,7 @@ def create_signal(
     bot_token = os.environ["TELEGRAM_BOT_TOKEN"]
     chat_id = os.environ["TELEGRAM_CHAT_ID"]
     message_id = send_telegram(
-        format_signal_message(payload, cfg.risk.risk_per_trade_usd),
+        format_signal_message(payload, cfg.risk.risk_per_trade_usd, Plan.from_json(record.management)),
         bot_token,
         chat_id,
         client=telegram_client,
@@ -287,7 +300,9 @@ def _shadow_mode_signal(store: SignalStore, payload: SignalPayload, live_price: 
     """A method in `mode: shadow`: the same guardrail checks as a live signal,
     minus the live caps/dedupe (it takes no slot), then stored as a shadow
     setup — scored by the tracker, never sent to Telegram."""
-    result = validate_signal(payload, cfg.risk, cfg.signals, live_price, [], ltf_atr=ltf_atr)
+    method = cfg.resolve_method(payload.method)
+    result = validate_signal(payload, cfg.risk, cfg.signals, live_price, [], ltf_atr=ltf_atr,
+                             min_rr=method.min_rr, min_rr_tp2=method.min_rr_tp2)
     skip = SkipReason.METHOD_SHADOW_MODE if result.accepted else SkipReason.REJECTED_BY_SERVICE
     shadow = ShadowSetupPayload.from_signal(payload, skip)
     if "price_drift_exceeded" in result.errors:
@@ -339,12 +354,14 @@ def list_signals(store: SignalStore = Depends(get_store)):
             "mfe_r": r.mfe_r,
             "mae_r": r.mae_r,
             "last_price": r.last_price,
-            "current_r": position_r(
-                r.direction, r.entry, r.stop_loss, r.take_profits, r.last_price, r.tp1_hit_at is not None,
-            ),
+            "current_r": open_r(r, r.last_price, ManagementConfig()),
             "price_at": r.price_at.isoformat() if r.price_at else None,
             "tp1_hit_at": r.tp1_hit_at.isoformat() if r.tp1_hit_at else None,
             "be_hit_at": r.be_hit_at.isoformat() if r.be_hit_at else None,
+            "partials_hit": r.partials_hit,
+            "quality_tier": r.quality_tier,
+            "invalidation_level": r.invalidation_level,
+            "management": r.management,
             "suggested_volume": suggested_volume(r.entry, r.stop_loss, cfg.risk.risk_per_trade_usd),
             "suggested_volume_usdt": suggested_notional_usdt(
                 r.entry, r.stop_loss, cfg.risk.risk_per_trade_usd

@@ -107,6 +107,10 @@ TOOL_SCHEMAS = [
                     "htf": {"type": "string"},
                     "ltf": {"type": "string"},
                     "candle_ts": {"type": "integer"},
+                    "quality_tier": {"type": "string", "enum": ["high_q", "standard"],
+                                     "description": "chép từ snapshot (high_q.passed): high_q nếu true, standard nếu false"},
+                    "invalidation_level": {"type": "number",
+                                           "description": "chỉ khi SKILL yêu cầu (liquidity-sweep: mức pool bị quét); bỏ trống nếu không"},
                 },
                 "required": [
                     "symbol", "direction", "entry", "stop_loss", "take_profits", "rr",
@@ -140,6 +144,8 @@ TOOL_SCHEMAS = [
                     "htf": {"type": "string"},
                     "ltf": {"type": "string"},
                     "candle_ts": {"type": "integer"},
+                    "quality_tier": {"type": "string", "enum": ["high_q", "standard"]},
+                    "invalidation_level": {"type": "number"},
                     "skip_reason": {
                         "type": "string",
                         "enum": [r.value for r in SkipReason if r not in _NOT_AGENT_SKIP_REASONS],

@@ -12,7 +12,7 @@ from pathlib import Path
 import yaml
 from typing import Literal
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -56,6 +56,44 @@ class TimeframesConfig(BaseModel):
     presets: dict[str, TimeframePreset]
 
 
+class ManagementConfig(BaseModel):
+    """Trade management of one method (service/management.py), resolved into
+    prices when a signal is stored. Defaults = the rules every method used
+    before 2026-12-19 ("legacy"): half at TP1 (two TPs) or at 3R (one TP
+    beyond it), stop to entry there, or at 2R when the first target is
+    further. Records stored before plans existed are scored with these."""
+
+    # (level, fraction): level "tp1" / "tp" or an R multiple. Two or more TPs:
+    # the rest closes at the final TP. One TP: "tp" is the TP itself.
+    partials_two_tp: list[tuple[str | float, float]] = Field(default_factory=lambda: [("tp1", 0.5)])
+    partials_one_tp: list[tuple[str | float, float]] = Field(default_factory=lambda: [(3.0, 0.5)])
+    # One TP: the rest does not close at the TP, it runs on (trailing/expiry).
+    one_tp_runner: bool = False
+    stop_to_entry_after_partial: bool = True
+    # Once price reaches lock_at_r, the stop moves to lock_stop_r (0 = entry).
+    lock_at_r: float | None = Field(default=2.0, gt=0)
+    lock_stop_r: float = Field(default=0.0, ge=0)
+    lock_only_before_first_target: bool = True
+    # Runner after the last partial: stop trails the latest confirmed LTF swing.
+    trail: Literal["none", "ltf_swing"] = "none"
+    trail_fractal: int = Field(default=2, ge=1)
+    # A close (tracker timeframe) back beyond the signal's invalidation_level
+    # within this many bars after entry closes the trade at that close.
+    invalidation_bars: int | None = Field(default=None, ge=1)
+
+    @field_validator("partials_two_tp", "partials_one_tp")
+    @classmethod
+    def _levels(cls, value: list) -> list:
+        for at, fraction in value:
+            if isinstance(at, str) and at not in ("tp1", "tp"):
+                raise ValueError(f"partial level '{at}' must be 'tp1', 'tp' or a number of R")
+            if not 0 < fraction <= 1:
+                raise ValueError(f"partial fraction {fraction} must be in (0, 1]")
+        if sum(f for _, f in value) > 1 + 1e-9:
+            raise ValueError("partial fractions add up to more than 1")
+        return value
+
+
 class MethodSettings(BaseModel):
     """Per-method settings under `method.methods.<skill name>`. Unset fields
     fall back to the global ones. The method's code is registered in
@@ -76,6 +114,12 @@ class MethodSettings(BaseModel):
     # signals.max_active_total/per_symbol — keeps a frequent method from
     # taking every slot. None = only the shared caps.
     max_active: int | None = Field(default=None, gt=0)
+    # Trade management of this method's signals; None = the legacy rules.
+    management: ManagementConfig | None = None
+    # Stricter RR floors for this method (service/validate.py). May only
+    # tighten risk.min_rr / risk.min_rr_tp2 (load_config checks).
+    min_rr: float | None = Field(default=None, gt=0)
+    min_rr_tp2: float | None = Field(default=None, gt=0)
 
     @field_validator("cron")
     @classmethod
@@ -109,6 +153,9 @@ class ResolvedMethod:
     cron: str | None = None
     max_active: int | None = None
     is_default: bool = False  # = method.active, run when local_run gets no --method
+    management: ManagementConfig = field(default_factory=ManagementConfig)
+    min_rr: float = 1.0
+    min_rr_tp2: float = 2.0
 
     @property
     def log_file(self) -> str:
@@ -204,6 +251,38 @@ class SetupGeometryConfig(BaseModel):
     order_block_max_age_htf: int = Field(default=60, ge=1)
     order_block_max_age_ltf: int = Field(default=120, ge=1)
 
+    # --- docs/strategies-review.md (2026-12-19). Facts in the snapshot; the
+    # thresholds that decide are SKILL.md's, these only shape the numbers.
+    # Order-block score (toolkit/order_blocks.py::score_order_block), 0..5.5.
+    ob_score_body_atr: tuple[float, float] = (0.6, 0.4)          # body >= full / half, ATR
+    ob_score_volume: tuple[float, float] = (1.4, 1.2)            # volume / median of 20 before
+    ob_score_from_extreme_atr: tuple[float, float, float, float] = (0.8, 2.2, 0.5, 2.8)  # full band, half band
+    ob_score_untested_bars: int = Field(default=10, ge=1)        # no close beyond the block in N bars
+    ob_score_ema_atr: tuple[float, float] = (1.0, 1.5)           # block's near edge to EMA20
+    # Reaction quality (toolkit/market.py::reaction_quality), 3 conditions.
+    reaction_engulf: float = Field(default=0.6, gt=0, le=1)      # of the last pullback body
+    reaction_volume: float = Field(default=1.4, gt=0)            # x median of 12 bars
+    reaction_volume_bars: int = Field(default=12, ge=3)
+    reaction_pin_wick_body: float = Field(default=1.5, gt=0)     # wick against the pullback >= N x body
+    # Stop: pullback extreme ∓ max(buffer by ATR% regime, share x leg), floor.
+    # Defaults = the old fixed sl_buffer_atr; config.yaml sets the review's values.
+    sl_regime: list[tuple[float, float]] = Field(default_factory=list)  # (ATR% of LTF close below, buffer ATR)
+    sl_leg_share: float = Field(default=0.0, ge=0)               # x |entry − pullback extreme|
+    sl_min_atr: float = Field(default=0.0, ge=0)                 # stop never closer than this, ATR
+    # Targets: TP1 = fixed R, or a high-volume swing nearer than tp1_volume_max_r.
+    tp1_r: float | None = Field(default=None, gt=0)              # None = the old structural plan
+    tp1_volume_max_r: float = Field(default=2.0, gt=0)
+    tp1_volume_ratio: float = Field(default=1.3, gt=0)           # swing candle volume / median 20
+    tp1_swing_fractal: int = Field(default=2, ge=1)
+    tp2_min_r: float = Field(default=2.8, gt=0)                  # HTF swing at least this far
+    one_tp_r: float = Field(default=2.0, gt=0)                   # no TP2: one TP here
+    # Trend strength (HTF).
+    min_htf_ema_gap_atr: float = Field(default=0.5, ge=0)
+    max_htf_close_to_ema_atr: float = Field(default=2.2, gt=0)
+    # High-Q label (all must hold).
+    high_q_ob_score: float = 4.0
+    high_q_min_rr1: float = 1.8
+
 
 class LiquidityConfig(BaseModel):
     """Parameters of the liquidity-sweep facts (toolkit/liquidity.py) and its
@@ -218,6 +297,47 @@ class LiquidityConfig(BaseModel):
     choch_fractal: int = Field(default=2, ge=1)       # M15 swing low/high: ±N bars
     choch_window_bars: int = Field(default=16, ge=1)  # M15 bars after the sweep hour
     sl_buffer_atr: float = Field(default=0.1, ge=0)   # beyond the extreme, H1 ATR
+
+    # --- docs/strategies-review.md (2026-12-19). Defaults reproduce the rules
+    # before it; config.yaml sets the review's values.
+    # Previous day / week high-low as pools too ("pdh", "pwh"...).
+    period_pools: bool = False
+    # Pool score (toolkit/liquidity.py::pool_score).
+    score_equal_atr: float = 0.25        # another swing within N ATR H4: +1
+    score_tight_atr: float = 0.15        # ... within N ATR: +0.5 more
+    score_tests: int = 3                 # >= N tests of the zone in score_test_bars H4 bars: +1
+    score_test_bars: int = 20
+    score_period_atr: float = 0.25       # matches PDH/PDL/PWH/PWL within N ATR H4: +1.5
+    score_poc_atr: float = 0.5           # volume-profile POC within N ATR H4: +1
+    score_poc_bars: int = 20             # H4 bars of the profile
+    # Stop: cluster extreme + max(sl_min_atr, sl_wick_share x sweep wick), H1 ATR;
+    # + sl_long_wick_extra_atr when the wick is longer than sl_long_wick_atr.
+    sl_min_atr: float | None = None      # None = the old fixed sl_buffer_atr
+    sl_wick_share: float = 0.3
+    sl_long_wick_atr: float = 1.5
+    sl_long_wick_extra_atr: float = 0.3
+    # Targets: TP1 at a fixed R (None = old: nearest opposite pool >= min_rr),
+    # TP2 = first opposite pool at least tp2_min_r away; without one, a single
+    # TP at the nearest pool.
+    tp1_r: float | None = None
+    tp2_min_r: float = 2.4
+    # Order flow window after the sweep bar, H1 bars, for the OI change.
+    oi_after_bars: int = 2
+
+
+class FiltersConfig(BaseModel):
+    """Filters the review applies to both methods (docs/strategies-review.md,
+    "Filter chung"). Facts in each snapshot; SKILL.md decides."""
+
+    # ATR of the entry-side H1 frame / close, % (outside = too quiet / too wild).
+    atr_pct_h1: tuple[float, float] = (0.8, 2.8)
+    # Sessions, hours in UTC+7 as the review wrote them: [start, end).
+    session_prime_utc7: tuple[int, int] = (14, 21)
+    session_thin_utc7: tuple[int, int] = (0, 7)
+    # Crowded futures: funding beyond these with open interest up >= oi_up_pct (4h).
+    funding_long_max: float = 0.0005     # 0.05%
+    funding_short_min: float = -0.0004   # -0.04%
+    oi_up_pct: float = 2.0
 
 
 class MonitorConfig(BaseModel):
@@ -248,6 +368,7 @@ class AppConfig(BaseModel):
     sheets: SheetsConfig
     setup_geometry: SetupGeometryConfig = Field(default_factory=SetupGeometryConfig)
     liquidity: LiquidityConfig = Field(default_factory=LiquidityConfig)
+    filters: FiltersConfig = Field(default_factory=FiltersConfig)
     monitor: MonitorConfig = Field(default_factory=MonitorConfig)
 
     def method_names(self) -> list[str]:
@@ -274,6 +395,9 @@ class AppConfig(BaseModel):
             cron=o.cron,
             max_active=o.max_active,
             is_default=name == self.method.active,
+            management=o.management or ManagementConfig(),
+            min_rr=o.min_rr if o.min_rr is not None else self.risk.min_rr,
+            min_rr_tp2=o.min_rr_tp2 if o.min_rr_tp2 is not None else self.risk.min_rr_tp2,
         )
 
     def resolved_methods(self) -> list[ResolvedMethod]:
@@ -328,10 +452,28 @@ def load_config(path: str | Path = "config/config.yaml") -> AppConfig:
         if not skill_path.exists():
             label = "method.active" if name == cfg.method.active else "method.methods"
             raise ConfigError(f"{label} '{name}' has no SKILL.md at expected path {skill_path}")
-        preset_name = cfg.method.methods.get(name, MethodSettings()).timeframes
+        settings = cfg.method.methods.get(name, MethodSettings())
+        preset_name = settings.timeframes
         if preset_name is not None and preset_name not in cfg.timeframes.presets:
             raise ConfigError(
                 f"method.methods.{name}.timeframes '{preset_name}' is not a known preset"
+            )
+        # Guardrails only get stricter per method (CLAUDE.md: never loosen risk).
+        if settings.min_rr is not None and settings.min_rr < cfg.risk.min_rr:
+            raise ConfigError(
+                f"method.methods.{name}.min_rr ({settings.min_rr}) is below risk.min_rr "
+                f"({cfg.risk.min_rr}): a method may only tighten it"
+            )
+        if settings.min_rr_tp2 is not None and settings.min_rr_tp2 < cfg.risk.min_rr_tp2:
+            raise ConfigError(
+                f"method.methods.{name}.min_rr_tp2 ({settings.min_rr_tp2}) is below risk.min_rr_tp2 "
+                f"({cfg.risk.min_rr_tp2}): a method may only tighten it"
+            )
+        resolved = cfg.resolve_method(name)
+        if not resolved.min_rr <= resolved.min_rr_tp2 < cfg.risk.max_rr:
+            raise ConfigError(
+                f"method {name}: min_rr ({resolved.min_rr}) <= min_rr_tp2 ({resolved.min_rr_tp2}) "
+                f"< risk.max_rr ({cfg.risk.max_rr}) does not hold"
             )
 
     # The following three checks reject config values the schema accepts

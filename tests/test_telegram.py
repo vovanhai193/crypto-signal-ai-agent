@@ -288,7 +288,7 @@ def test_signal_message_states_the_tp1_rule_only_with_two_tps():
     from service.telegram import format_signal_message
 
     two = format_signal_message(PAYLOAD.model_copy(update={"take_profits": [51000.0, 52000.0]}), 20.0)
-    assert "TP1 chạm: chốt 50%, dời SL về entry" in two
+    assert "Chạm TP1: chốt 50%, dời SL về entry" in two
     one = format_signal_message(PAYLOAD.model_copy(update={"take_profits": [52000.0]}), 20.0)
     assert "chốt 50%" not in one
 

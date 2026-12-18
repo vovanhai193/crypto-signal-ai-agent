@@ -135,7 +135,7 @@ class SignalStore:
     def _old_key_in(row) -> bool:
         return row is not None and "uq_signal_candle_method" not in (row[0] or "")
 
-    def save(self, payload: SignalPayload) -> SignalRecord:
+    def save(self, payload: SignalPayload, management: dict | None = None) -> SignalRecord:
         record = SignalRecord(
             symbol=payload.symbol,
             direction=payload.direction.value,
@@ -150,6 +150,9 @@ class SignalStore:
             ltf=payload.ltf,
             candle_ts=payload.candle_ts,
             model=payload.model,
+            management=management,
+            quality_tier=payload.quality_tier,
+            invalidation_level=payload.invalidation_level,
         )
         with Session(self._engine) as session:
             session.add(record)
@@ -217,12 +220,14 @@ class SignalStore:
 
     def close_signal(
         self, signal_id: int, status: str, outcome_rr: float, closed_at: datetime,
+        close_reason: str | None = None,
     ) -> SignalRecord:
         with Session(self._engine) as session:
             record = session.get(SignalRecord, signal_id)
             record.status = status
             record.outcome_rr = outcome_rr
             record.closed_at = closed_at
+            record.close_reason = close_reason
             session.commit()
             session.refresh(record)
             session.expunge(record)
@@ -232,6 +237,7 @@ class SignalStore:
         self, record_id: int, mfe_r: float, mae_r: float, shadow: bool = False,
         last_price: float | None = None, price_at: datetime | None = None,
         tp1_hit_at: datetime | None = None, be_hit_at: datetime | None = None,
+        partials_hit: int | None = None,
     ):
         """Per-run tracker progress on an open record; returns it updated.
         tp1_hit_at / be_hit_at are only ever set once (first time seen)."""
@@ -247,6 +253,8 @@ class SignalStore:
                 record.tp1_hit_at = tp1_hit_at
             if be_hit_at is not None and record.be_hit_at is None:
                 record.be_hit_at = be_hit_at
+            if partials_hit is not None:
+                record.partials_hit = max(partials_hit, record.partials_hit or 0)
             session.commit()
             session.refresh(record)
             session.expunge(record)
@@ -308,7 +316,8 @@ class SignalStore:
     # --- shadow setups (own table; see ShadowSignalRecord) ------------------
 
     def save_shadow(
-        self, payload: ShadowSetupPayload, rr: float, errors: list | None = None
+        self, payload: ShadowSetupPayload, rr: float, errors: list | None = None,
+        management: dict | None = None,
     ) -> ShadowSignalRecord:
         record = ShadowSignalRecord(
             symbol=payload.symbol,
@@ -326,6 +335,9 @@ class SignalStore:
             skip_reason=payload.skip_reason.value,
             errors=errors,
             model=payload.model,
+            management=management,
+            quality_tier=payload.quality_tier,
+            invalidation_level=payload.invalidation_level,
         )
         with Session(self._engine) as session:
             session.add(record)
@@ -357,10 +369,14 @@ class SignalStore:
             for r in self.list_open_shadows()
         )
 
-    def close_shadow(self, shadow_id: int, status: str, outcome_rr: float, closed_at: datetime) -> None:
+    def close_shadow(
+        self, shadow_id: int, status: str, outcome_rr: float, closed_at: datetime,
+        close_reason: str | None = None,
+    ) -> None:
         with Session(self._engine) as session:
             record = session.get(ShadowSignalRecord, shadow_id)
             record.status = status
             record.outcome_rr = outcome_rr
             record.closed_at = closed_at
+            record.close_reason = close_reason
             session.commit()

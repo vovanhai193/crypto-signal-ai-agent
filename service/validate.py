@@ -61,6 +61,8 @@ def validate_signal(
     *,
     ltf_atr: float,
     method_max_active: int | None = None,
+    min_rr: float | None = None,
+    min_rr_tp2: float | None = None,
 ) -> ValidationResult:
     """`ltf_atr` must be computed server-side from exchange candles — never
     taken from the payload, or the agent could talk its way past check 7.
@@ -69,7 +71,9 @@ def validate_signal(
     method's own cap, method.methods.<name>.max_active) count only signals of
     the payload's method — another strategy agreeing on a coin is a separate
     idea, not a repeat. The per-symbol and total caps count every method:
-    they bound the trader's exposure, whichever strategy found the trade."""
+    they bound the trader's exposure, whichever strategy found the trade.
+    `min_rr` / `min_rr_tp2`: the method's floors (config only lets a method
+    tighten them); default the global risk ones."""
     reference_now = now or datetime.now(timezone.utc)
     errors: list[str] = []
 
@@ -90,12 +94,22 @@ def validate_signal(
 
     # 5-6. RR band: the first (or only) TP needs min_rr, every later one
     # min_rr_tp2; max_rr applies to the final TP.
-    if abs(payload.take_profits[0] - payload.entry) / risk < risk_cfg.min_rr:
+    floor1 = risk_cfg.min_rr if min_rr is None else max(min_rr, risk_cfg.min_rr)
+    floor2 = risk_cfg.min_rr_tp2 if min_rr_tp2 is None else max(min_rr_tp2, risk_cfg.min_rr_tp2)
+    if abs(payload.take_profits[0] - payload.entry) / risk < floor1 - 1e-9:
         errors.append("rr_below_min")
-    if any(abs(tp - payload.entry) / risk < risk_cfg.min_rr_tp2 for tp in payload.take_profits[1:]):
+    if any(abs(tp - payload.entry) / risk < floor2 - 1e-9 for tp in payload.take_profits[1:]):
         errors.append("tp2_rr_below_min")
     if recomputed_rr > risk_cfg.max_rr:
         errors.append("rr_above_max")
+
+    # 6b. The invalidation level sits between entry and the stop: beyond the
+    # stop it never triggers, on the profit side it ends the trade at once.
+    level = payload.invalidation_level
+    if level is not None:
+        lo, hi = sorted((payload.entry, payload.stop_loss))
+        if not lo < level < hi:
+            errors.append("invalid_invalidation_level")
 
     # 7. Price drift — measured in LTF ATR units so the same limit means the
     # same thing on a 1%-ATR coin and an 8%-ATR one; the % limit stays as a
