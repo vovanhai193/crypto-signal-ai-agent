@@ -436,3 +436,16 @@ def test_signal_path_client_uses_the_telegram_timeouts():
 
     client = get_telegram_client()
     assert client.timeout.read == TELEGRAM_TIMEOUT.read == 20.0 and client.timeout.connect == 5.0
+
+
+def test_signal_message_leads_with_the_strategy_and_confidence():
+    from shared.schemas import SignalPayload
+
+    payload = SignalPayload(
+        symbol="ETH/USDT:USDT", direction="SHORT", entry=3000.0, stop_loss=3030.0, take_profits=[2950.0],
+        rr=50 / 30, confidence=0.55, reasons=["r"], method="liquidity-sweep", htf="4h", ltf="15m",
+        candle_ts=1_700_000_000,
+    )
+    first, second = format_signal_message(payload, 20.0).split("\n")[:2]
+    assert first == "<b>liquidity-sweep</b>"
+    assert second == "ETH/USDT:USDT SHORT · độ tin cậy 0.55"

@@ -231,7 +231,7 @@ def test_sync_adds_metric_value_header_to_summary_tab():
     stats = compute_stats([_FakeRecord()])
     sync_to_sheet("sheet-123", [_FakeRecord()], stats, risk_per_trade_usd=20.0, client=client)
     summary_rows = client.opened.worksheets["Summary"].updated_rows
-    assert summary_rows[0] == ["Metric", "Value"]
+    assert summary_rows[0] == ["Metric", "Value", _FakeRecord().method]
 
 
 # --- Shadow tabs -------------------------------------------------------------
@@ -363,10 +363,10 @@ def test_signal_row_numbers_are_rounded():
     assert get("stop_loss") == 0.0480503 and get("take_profits") == "0.04591"
     assert get("rr") == 2.01 and get("outcome_rr") == 3.09 and get("confidence") == 0.68
     assert get("suggested_volume") == 28160 and get("suggested_volume_usdt") == 1332.96
-    summary = dict(map(tuple, client.opened.worksheets["Summary"].updated_rows[1:]))
-    for key, value in summary.items():
-        if isinstance(value, float):
-            assert value == round(value, 3), (key, value)
+    for key, *values in client.opened.worksheets["Summary"].updated_rows[1:]:
+        for value in values:
+            if isinstance(value, float):
+                assert value == round(value, 3), (key, value)
 
 
 def test_sync_all_writes_live_and_shadow_tabs_and_isolates_failures(monkeypatch):
@@ -495,3 +495,16 @@ def test_shadow_summary_never_blends_two_methods():
     by = {(r[0], r[1], r[2]): dict(zip(header, r)) for r in rows[1:]}
     assert by[(a.method, "skip_reason", "rr_below_min")]["wins"] == 1
     assert by[("liquidity-sweep", "skip_reason", "rr_below_min")]["losses"] == 1
+
+
+def test_summary_has_one_column_per_method():
+    a, b = _FakeRecord(), _FakeRecord()
+    b.method = "liquidity-sweep"
+    a.status, a.outcome_rr = "CLOSED_WIN", 2.0
+    b.status, b.outcome_rr = "CLOSED_LOSS", -1.0
+    client = _FakeClient()
+    sync_to_sheet("s", [a, b], compute_stats([a, b]), risk_per_trade_usd=20.0, client=client)
+    header, *rows = client.opened.worksheets["Summary"].updated_rows
+    assert header == ["Metric", "Value", "liquidity-sweep", a.method]
+    by = {row[0]: row for row in rows}
+    assert by["wins"][1:] == [1, 0, 1] and by["losses"][1:] == [1, 1, 0]

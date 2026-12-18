@@ -60,9 +60,16 @@ def validate_signal(
     now: datetime | None = None,
     *,
     ltf_atr: float,
+    method_max_active: int | None = None,
 ) -> ValidationResult:
     """`ltf_atr` must be computed server-side from exchange candles — never
-    taken from the payload, or the agent could talk its way past check 7."""
+    taken from the payload, or the agent could talk its way past check 7.
+
+    Several methods run side by side: dedupe and `method_max_active` (the
+    method's own cap, method.methods.<name>.max_active) count only signals of
+    the payload's method — another strategy agreeing on a coin is a separate
+    idea, not a repeat. The per-symbol and total caps count every method:
+    they bound the trader's exposure, whichever strategy found the trade."""
     reference_now = now or datetime.now(timezone.utc)
     errors: list[str] = []
 
@@ -99,9 +106,10 @@ def validate_signal(
     if drift_pct > risk_cfg.max_price_drift_pct or drift_atr > risk_cfg.max_price_drift_atr:
         errors.append("price_drift_exceeded")
 
-    # 8. Dedupe recent signals on the same symbol + direction.
+    # 8. Dedupe recent signals of the same method on the same symbol + direction.
+    same_method = [s for s in open_signals if s.method == payload.method]
     dedupe_window = timedelta(hours=signals_cfg.dedupe_hours)
-    for open_signal in open_signals:
+    for open_signal in same_method:
         if (
             open_signal.symbol == payload.symbol
             and open_signal.direction == payload.direction
@@ -110,14 +118,18 @@ def validate_signal(
             errors.append("duplicate_recent_signal")
             break
 
-    # 9. Per-symbol cap.
+    # 9. Per-symbol cap (all methods).
     same_symbol_count = sum(1 for s in open_signals if s.symbol == payload.symbol)
     if same_symbol_count >= signals_cfg.max_active_per_symbol:
         errors.append("max_active_per_symbol_exceeded")
 
-    # 10. Total cap.
+    # 10. Total cap (all methods).
     if len(open_signals) >= signals_cfg.max_active_total:
         errors.append("max_active_total_exceeded")
+
+    # 11. The method's own cap.
+    if method_max_active is not None and len(same_method) >= method_max_active:
+        errors.append("max_active_method_exceeded")
 
     return ValidationResult(
         accepted=not errors,

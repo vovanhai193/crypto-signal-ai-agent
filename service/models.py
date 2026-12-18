@@ -19,12 +19,15 @@ def _utcnow() -> datetime:
 class SignalRecord(Base):
     __tablename__ = "signals"
     __table_args__ = (
-        # A candle only closes once — two genuinely distinct signals can
-        # never legitimately share (symbol, direction, candle_ts). This is
-        # the DB-level backstop for concurrent identical POSTs that both
-        # miss the application-level find_by_candle check (a client retry
-        # that fires before the first request has committed).
-        UniqueConstraint("symbol", "direction", "candle_ts", name="uq_signal_candle"),
+        # A candle only closes once — one method can never send two genuinely
+        # distinct signals on the same (symbol, direction, candle_ts). Per
+        # method: an M15 candle on the hour shares its timestamp with an H1
+        # one, and two strategies agreeing is not a repeat. The DB-level
+        # backstop for concurrent identical POSTs that both miss the
+        # application-level find_by_candle check (a client retry that fires
+        # before the first request has committed). Older databases had
+        # (symbol, direction, candle_ts): SignalStore._migrate_candle_key.
+        UniqueConstraint("symbol", "direction", "method", "candle_ts", name="uq_signal_candle_method"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)

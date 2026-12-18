@@ -157,16 +157,13 @@ TOOL_SCHEMAS = [
 
 
 def get_market_snapshot_tool(symbol: str, exchange, cfg, method=None) -> dict:
-    """The running method's snapshot: each method has its own data contract
-    (the "Dữ liệu có sẵn" part of its SKILL.md)."""
+    """The running method's snapshot (toolkit/strategies.py): each method has
+    its own data contract, the "Dữ liệu có sẵn" part of its SKILL.md."""
+    from toolkit.strategies import get_strategy
+
     try:
-        if method is not None and method.name == "liquidity-sweep":
-            from toolkit.sweep import build_snapshot as sweep_snapshot
-
-            return sweep_snapshot(exchange, symbol, cfg, method)
-        from toolkit.market import build_snapshot
-
-        return build_snapshot(exchange, symbol, cfg)
+        method = method or cfg.resolve_method()
+        return get_strategy(method.name).build_snapshot(exchange, symbol, cfg, method)
     except Exception as exc:
         return {"error": str(exc)}
 

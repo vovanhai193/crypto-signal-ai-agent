@@ -321,24 +321,15 @@ def _analyze_symbol(
     out(f"(dừng: đã tới giới hạn {MAX_TURNS} vòng lặp)")
 
 
-def _screener_for(method):
-    """The method's own screener (only excludes; CLAUDE.md rule 3)."""
-    if method.name == "liquidity-sweep":
-        from toolkit import sweep
-
-        return lambda cfg: sweep.run_screener(cfg, method)
-    from toolkit import screener
-
-    return lambda cfg: screener.run_screener(cfg)
-
-
 def run(symbol: str | None, dry_run: bool, method_name: str | None = None) -> None:
     from openai import OpenAI, RateLimitError
     from toolkit.binance_client import make_exchange
+    from toolkit.strategies import get_strategy
 
     load_dotenv()
     cfg = load_config()
     method = cfg.resolve_method(method_name)
+    strategy = get_strategy(method.name)  # fail before any paid call
     print(f"Method: {method.name} (mode={method.mode}, timeframes={method.preset_name})")
 
     # Kiểm tra trước khi quét thị trường — thiếu key là lỗi .env 1 dòng,
@@ -375,7 +366,9 @@ def run(symbol: str | None, dry_run: bool, method_name: str | None = None) -> No
                     bot_token, chat_id,
                 )
 
-    symbols, total_found = _resolve_symbols(symbol, cfg, _screener_for(method), method.max_candidates_per_run)
+    symbols, total_found = _resolve_symbols(
+        symbol, cfg, lambda cfg: strategy.screen(cfg, method), method.max_candidates_per_run
+    )
     if not symbols:
         print("Screener không tìm thấy candidate nào — kết thúc.")
         return

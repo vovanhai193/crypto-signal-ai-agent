@@ -39,15 +39,17 @@ def format_signal_message(payload: SignalPayload, risk_per_trade_usd: float) -> 
     reasons_lines = "\n".join(f"  - {html.escape(reason)}" for reason in payload.reasons)
     volume = suggested_volume(payload.entry, payload.stop_loss, risk_per_trade_usd)
     notional_usdt = suggested_notional_usdt(payload.entry, payload.stop_loss, risk_per_trade_usd)
+    # Strategy first: several run side by side and the trader decides per
+    # strategy. Confidence is the agent's own grade (its SKILL.md explains it).
     return (
-        f"{html.escape(payload.symbol)} {payload.direction.value}\n"
+        f"<b>{html.escape(payload.method)}</b>\n"
+        f"{html.escape(payload.symbol)} {payload.direction.value} · độ tin cậy {payload.confidence:.2f}\n"
         f"Entry: {_code(payload.entry)}\n"
         f"SL: {_code(_round_price(payload.stop_loss))}\n"
         f"{take_profit_lines}\n"
         f"Volume gợi ý: {_code(f'{volume:.6g}')} (~{_code(f'${notional_usdt:.6g}')} USDT) "
         f"(rủi ro ${risk_per_trade_usd:g}/lệnh)\n"
         f"{_management_lines(payload)}"
-        f"Method: {html.escape(payload.method)}\n"
         f"Reasons:\n{reasons_lines}"
     )
 

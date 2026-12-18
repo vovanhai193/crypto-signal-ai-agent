@@ -13,9 +13,12 @@ from dataclasses import dataclass
 
 import pandas as pd
 
-from shared.config import AppConfig, ScreenerConfig, load_config
+from shared.config import AppConfig, ResolvedMethod, ScreenerConfig, load_config
 from shared.schemas import Direction
 from toolkit.indicators import atr, ema
+
+
+METHOD = "trend-pullback"
 
 
 @dataclass(frozen=True)
@@ -84,12 +87,13 @@ def rank_candidates(candidates: list[Candidate]) -> list[Candidate]:
     return sorted(candidates, key=lambda c: c.distance_to_ema_atr)
 
 
-def run_screener(cfg: AppConfig) -> list[Candidate]:
-    """CLI glue: resolve the universe and screen every symbol. Not unit tested."""
+def run_screener(cfg: AppConfig, method: ResolvedMethod | None = None) -> list[Candidate]:
+    """CLI glue: resolve the universe and screen every symbol on the method's
+    timeframes (toolkit/strategies.py signature). Not unit tested."""
     from toolkit.binance_client import fetch_ohlcv, fetch_top_symbols, make_exchange
 
     exchange = make_exchange()
-    preset = cfg.timeframes.presets[cfg.timeframes.active]
+    preset = (method or cfg.resolve_method(METHOD)).preset
     symbols = fetch_top_symbols(exchange, cfg.universe)
 
     candidates: list[Candidate] = []

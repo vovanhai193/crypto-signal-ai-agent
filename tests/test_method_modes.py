@@ -44,13 +44,26 @@ def client(store, monkeypatch):
     app.dependency_overrides.clear()
 
 
+@pytest.fixture
+def sweep_in_shadow(monkeypatch):
+    """liquidity-sweep switched to mode: shadow on the service's config."""
+    import service.app as service_app
+
+    shadowed = service_app.cfg.model_copy(deep=True)
+    shadowed.method.methods["liquidity-sweep"].mode = "shadow"
+    monkeypatch.setattr(service_app, "cfg", shadowed)
+
+
 def test_config_resolves_each_method():
     cfg = load_config()
     tp = cfg.resolve_method("trend-pullback")
     assert (tp.mode, tp.preset.ltf, tp.expire_after_bars) == ("live", "1h", cfg.signals.expire_after_bars)
     ls = cfg.resolve_method("liquidity-sweep")
-    assert (ls.mode, ls.preset.htf, ls.preset.mid, ls.preset.ltf) == ("shadow", "4h", "1h", "15m")
+    assert (ls.mode, ls.preset.htf, ls.preset.mid, ls.preset.ltf) == ("live", "4h", "1h", "15m")
+    assert (tp.cron, ls.cron) == ("2 * * * *", "1,16,31,46 * * * *")
+    assert (tp.log_file, ls.log_file) == ("agent_run.log", "agent_liquidity-sweep.log")
     assert cfg.resolve_method() == tp
+    assert [m.name for m in cfg.resolved_methods()] == ["trend-pullback", "liquidity-sweep"]
     with pytest.raises(ConfigError):
         cfg.resolve_method("nope")
 
@@ -64,7 +77,7 @@ def test_unknown_preset_for_a_method_is_a_config_error(tmp_path):
 
 
 @respx.mock
-def test_shadow_mode_signal_is_stored_as_shadow_and_not_sent(client, store):
+def test_shadow_mode_signal_is_stored_as_shadow_and_not_sent(client, store, sweep_in_shadow):
     telegram = respx.post(url__regex=r"https://api\.telegram\.org/.*").respond(200, json={"ok": True})
     r = client.post("/signals", json=SWEEP, headers=AUTH)
     assert r.status_code == 201, r.json()
@@ -79,7 +92,7 @@ def test_shadow_mode_signal_is_stored_as_shadow_and_not_sent(client, store):
 
 
 @respx.mock
-def test_shadow_mode_takes_no_live_slot_and_does_not_block_other_methods(client, store):
+def test_shadow_mode_takes_no_live_slot_and_does_not_block_other_methods(client, store, sweep_in_shadow):
     respx.post(url__regex=r"https://api\.telegram\.org/.*").respond(200, json={"ok": True, "result": {"message_id": 1}})
     assert client.post("/signals", json=SWEEP, headers=AUTH).status_code == 201
     live = client.post("/signals", json=PULLBACK, headers=AUTH)
@@ -90,7 +103,7 @@ def test_shadow_mode_takes_no_live_slot_and_does_not_block_other_methods(client,
     assert len(store.list_open_shadows()) == 1
 
 
-def test_shadow_mode_still_runs_the_guardrail(client, store):
+def test_shadow_mode_still_runs_the_guardrail(client, store, sweep_in_shadow):
     bad = {**SWEEP, "stop_loss": 2990.0}  # SL on the wrong side
     r = client.post("/signals", json=bad, headers=AUTH)
     assert r.status_code == 422 and "invalid_sl_side" in r.json()["errors"]
@@ -124,11 +137,46 @@ def test_candle_ts_in_milliseconds_is_rejected_by_the_schema():
 
 
 @respx.mock
-def test_sweep_on_the_same_candle_as_a_live_pullback_is_not_a_duplicate(client, store):
-    # Same symbol/direction/candle_ts as a live trend-pullback signal (an M15
-    # candle on the hour equals an H1 one): still scored as its own shadow.
+def test_both_strategies_live_on_the_same_candle(client, store):
+    # trend-pullback and liquidity-sweep agree on ETH SHORT at the same
+    # timestamp (an M15 candle on the hour = an H1 one): two signals, two
+    # Telegram messages, neither a duplicate of the other.
+    telegram = respx.post(url__regex=r"https://api\.telegram\.org/.*").respond(
+        200, json={"ok": True, "result": {"message_id": 1}})
+    a = client.post("/signals", json=PULLBACK, headers=AUTH)
+    b = client.post("/signals", json=SWEEP, headers=AUTH)
+    assert (a.status_code, b.status_code) == (201, 201), (a.json(), b.json())
+    assert a.json()["accepted"] and b.json()["accepted"]
+    assert sorted(r.method for r in store.list_open()) == ["liquidity-sweep", "trend-pullback"]
+    assert telegram.call_count == 2
+    # a repeat of one method is still a repeat
+    again = client.post("/signals", json={**SWEEP, "candle_ts": SWEEP["candle_ts"] + 900}, headers=AUTH)
+    assert again.status_code == 422 and "duplicate_recent_signal" in again.json()["errors"]
+
+
+@respx.mock
+def test_a_methods_own_cap(client, store):
     respx.post(url__regex=r"https://api\.telegram\.org/.*").respond(200, json={"ok": True, "result": {"message_id": 1}})
-    assert client.post("/signals", json=PULLBACK, headers=AUTH).status_code == 201
-    r = client.post("/signals", json=SWEEP, headers=AUTH)
-    assert r.status_code == 201, r.json()
-    assert r.json()["mode"] == "shadow"
+    cap = load_config().resolve_method("liquidity-sweep").max_active
+    for i in range(cap):
+        r = client.post("/signals", json={**SWEEP, "symbol": f"C{i}/USDT:USDT"}, headers=AUTH)
+        assert r.status_code == 201, r.json()
+    full = client.post("/signals", json={**SWEEP, "symbol": "Z/USDT:USDT"}, headers=AUTH)
+    assert full.status_code == 422 and full.json()["errors"] == ["max_active_method_exceeded"]
+    other = client.post("/signals", json={**PULLBACK, "symbol": "Z/USDT:USDT"}, headers=AUTH)
+    assert other.status_code == 201  # trend-pullback still has room
+
+
+def test_candle_ts_in_milliseconds_is_rejected_by_the_schema():
+    import pytest
+    from pydantic import ValidationError
+
+    from shared.schemas import ShadowSetupPayload, SignalPayload
+
+    base = dict(symbol="BTC/USDT:USDT", direction="LONG", entry=100.0, stop_loss=99.0,
+                take_profits=[103.0], reasons=["x"], method="trend-pullback", htf="4h", ltf="1h")
+    with pytest.raises(ValidationError):
+        SignalPayload(**base, rr=3.0, confidence=0.6, candle_ts=1_766_131_200_000)
+    with pytest.raises(ValidationError):
+        ShadowSetupPayload(**base, skip_reason="other", candle_ts=1_766_131_200_000)
+    assert SignalPayload(**base, rr=3.0, confidence=0.6, candle_ts=1_766_131_200).candle_ts == 1_766_131_200

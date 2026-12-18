@@ -66,7 +66,7 @@ def test_price_drift_exceeded_rejected():
 
 def test_duplicate_recent_signal_rejected():
     recent_open = [OpenSignalInfo(symbol="BTC/USDT:USDT", direction=Direction.LONG,
-                                   opened_at=NOW - timedelta(hours=1))]
+                                   opened_at=NOW - timedelta(hours=1), method="trend-pullback")]
     result = validate_signal(_long(), RISK, SIGNALS, ltf_atr=1000.0, live_price=50000.0, open_signals=recent_open, now=NOW)
     assert result.accepted is False
     assert "duplicate_recent_signal" in result.errors
@@ -74,7 +74,8 @@ def test_duplicate_recent_signal_rejected():
 
 def test_max_active_total_exceeded_rejected():
     open_signals = [
-        OpenSignalInfo(symbol=f"SYM{i}/USDT:USDT", direction=Direction.LONG, opened_at=NOW - timedelta(days=1))
+        OpenSignalInfo(symbol=f"SYM{i}/USDT:USDT", direction=Direction.LONG, opened_at=NOW - timedelta(days=1),
+                       method="trend-pullback")
         for i in range(SIGNALS.max_active_total)
     ]
     result = validate_signal(_long(), RISK, SIGNALS, ltf_atr=1000.0, live_price=50000.0, open_signals=open_signals, now=NOW)
@@ -132,7 +133,7 @@ def test_max_active_per_symbol_exceeded_rejected():
     # from duplicate_recent_signal.
     open_signals = [
         OpenSignalInfo(symbol="BTC/USDT:USDT", direction=Direction.SHORT,
-                        opened_at=NOW - timedelta(days=30))
+                        opened_at=NOW - timedelta(days=30), method="trend-pullback")
     ]
     result = validate_signal(_long(), RISK, SIGNALS, ltf_atr=1000.0, live_price=50000.0, open_signals=open_signals, now=NOW)
     assert result.accepted is False
@@ -188,3 +189,34 @@ def test_two_tps_need_1r_then_2r():
 
 def test_every_tp_after_the_first_needs_the_tp2_minimum():
     assert _tps(51000.0, 51500.0, 53000.0).errors == ["tp2_rr_below_min"]
+
+
+def _open(symbol="BTC/USDT:USDT", direction=Direction.LONG, method="trend-pullback", hours=1):
+    return OpenSignalInfo(symbol=symbol, direction=direction, opened_at=NOW - timedelta(hours=hours), method=method)
+
+
+def test_dedupe_is_per_method():
+    # Another strategy already long BTC: a separate idea, not a repeat.
+    roomy = SIGNALS.model_copy(update={"max_active_per_symbol": 2})
+    other = [_open(method="liquidity-sweep")]
+    result = validate_signal(_long(), RISK, roomy, ltf_atr=1000.0, live_price=50000.0, open_signals=other, now=NOW)
+    assert result.accepted is True, result.errors
+    same = [_open()]
+    result = validate_signal(_long(), RISK, roomy, ltf_atr=1000.0, live_price=50000.0, open_signals=same, now=NOW)
+    assert result.errors == ["duplicate_recent_signal"]
+
+
+def test_per_symbol_cap_counts_every_method():
+    other = [_open(method="liquidity-sweep")]
+    result = validate_signal(_long(), RISK, SIGNALS, ltf_atr=1000.0, live_price=50000.0, open_signals=other, now=NOW)
+    assert result.errors == ["max_active_per_symbol_exceeded"]
+
+
+def test_method_cap_counts_only_that_method():
+    opened = [_open(symbol=f"S{i}/USDT:USDT", method="liquidity-sweep", hours=30) for i in range(3)]
+    sweep = _long(method="liquidity-sweep", htf="4h", ltf="15m")
+    kw = dict(ltf_atr=1000.0, live_price=50000.0, open_signals=opened, now=NOW)
+    assert validate_signal(sweep, RISK, SIGNALS, method_max_active=3, **kw).errors == ["max_active_method_exceeded"]
+    assert validate_signal(sweep, RISK, SIGNALS, method_max_active=4, **kw).accepted is True
+    assert validate_signal(_long(), RISK, SIGNALS, method_max_active=3, **kw).accepted is True
+    assert validate_signal(sweep, RISK, SIGNALS, **kw).accepted is True  # no cap configured

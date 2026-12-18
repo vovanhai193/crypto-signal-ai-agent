@@ -202,6 +202,7 @@ def create_signal(
     with _SIGNAL_WRITE_LOCK:
         result = validate_signal(
             payload, cfg.risk, cfg.signals, live_price, store.list_open_info(), ltf_atr=ltf_atr,
+            method_max_active=method.max_active,
         )
 
         if not result.accepted:
@@ -230,9 +231,9 @@ def create_signal(
             record = store.save(payload)
         except Exception:
             # Concurrent identical POSTs can both miss find_by_candle above; the
-            # unique constraint on (symbol, direction, candle_ts) is what actually
-            # prevents a double-fire under a race, not this check-then-insert.
-            existing = store.find_by_candle(payload.symbol, payload.direction, payload.candle_ts)
+            # unique constraint on (symbol, direction, method, candle_ts) is what
+            # actually prevents a double-fire under a race, not this check-then-insert.
+            existing = store.find_by_candle(payload.symbol, payload.direction, payload.candle_ts, payload.method)
             if existing is not None:
                 return JSONResponse(status_code=200, content={"duplicate": True, "id": existing.id})
             raise

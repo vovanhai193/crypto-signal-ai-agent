@@ -11,7 +11,7 @@ import json
 import sys
 from datetime import datetime
 
-from shared.config import AppConfig, load_config
+from shared.config import AppConfig, ResolvedMethod, load_config
 from toolkit.indicators import atr, ema, rsi, swing_highs, swing_lows
 from toolkit.order_blocks import touched_order_block
 
@@ -310,15 +310,21 @@ def _snapshot_geometry(htf: dict, ltf: dict, htf_df, ltf_df, cfg: AppConfig) -> 
     return geometry
 
 
+METHOD = "trend-pullback"
+
+
 def build_snapshot(
     exchange,
     symbol: str,
     cfg: AppConfig,
+    method: ResolvedMethod | None = None,
     now: datetime | None = None,
 ) -> dict:
+    """The trend-pullback data contract (toolkit/strategies.py signature), on
+    the method's timeframes."""
     from toolkit.binance_client import fetch_ohlcv
 
-    preset = cfg.timeframes.presets[cfg.timeframes.active]
+    preset = (method or cfg.resolve_method(METHOD)).preset
     htf_df = fetch_ohlcv(exchange, symbol, preset.htf, preset.htf_bars, now=now)
     ltf_df = fetch_ohlcv(exchange, symbol, preset.ltf, preset.ltf_bars, now=now)
 

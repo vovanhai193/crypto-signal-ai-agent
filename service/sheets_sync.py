@@ -241,16 +241,21 @@ def sync_to_sheet(
 
     summary_ws = _worksheet(sh, "Summary")
     summary_ws.clear()
+    # "Value" = every method (the `stats` passed in), then one column per
+    # method: each strategy is judged on its own numbers.
     # Excludes by_method (dict) and recent_outcomes (list of dicts) — a
     # Sheets cell can only hold a scalar; gspread performs no client-side
     # validation, so an object value either gets rejected by the API (400,
     # which tracker.py's catch-all then silently freezes this tab forever
     # on) or writes garbage.
-    summary_rows = [["Metric", "Value"]] + [
-        [key, _round_stat(key, value)] for key, value in stats.items() if not isinstance(value, (dict, list))
+    methods = sorted({r.method for r in records})
+    per_method = [compute_stats([r for r in records if r.method == m]) for m in methods]
+    summary_rows = [["Metric", "Value"] + methods] + [
+        [key, _round_stat(key, value)] + [_round_stat(key, s[key]) for s in per_method]
+        for key, value in stats.items() if not isinstance(value, (dict, list))
     ]
     _write(summary_ws, summary_rows)
-    _style_header(summary_ws, 2)
+    _style_header(summary_ws, len(summary_rows[0]))
 
 
 def sync_shadow_to_sheet(spreadsheet_id: str, shadows: list, client=None, max_rows: int = 500) -> None:

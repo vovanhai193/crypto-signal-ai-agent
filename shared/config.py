@@ -14,7 +14,7 @@ from typing import Literal
 
 from dataclasses import dataclass
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class ConfigError(Exception):
@@ -56,10 +56,10 @@ class TimeframesConfig(BaseModel):
     presets: dict[str, TimeframePreset]
 
 
-class MethodOverride(BaseModel):
+class MethodSettings(BaseModel):
     """Per-method settings under `method.methods.<skill name>`. Unset fields
-    fall back to the global ones, so a method with no entry here behaves
-    exactly as before multi-method support."""
+    fall back to the global ones. The method's code is registered in
+    toolkit/strategies.py, its rules live in .claude/skills/<name>/SKILL.md."""
 
     # shadow: every signal of this method is stored as a shadow setup
     # (skip_reason=method_shadow_mode) — scored, never sent to Telegram, never
@@ -68,6 +68,22 @@ class MethodOverride(BaseModel):
     timeframes: str | None = None  # a preset name in timeframes.presets
     max_candidates_per_run: int | None = Field(default=None, gt=0)
     expire_after_bars: int | None = Field(default=None, gt=0)  # in this method's LTF bars
+    # Cron schedule (5 fields) of this method's agent run; deploy/provision.sh
+    # writes one cron line per method from it (scripts/deploy_cron.py). None =
+    # no cron, run by hand only.
+    cron: str | None = None
+    # Cap on this method's ACTIVE live signals, on top of the shared
+    # signals.max_active_total/per_symbol — keeps a frequent method from
+    # taking every slot. None = only the shared caps.
+    max_active: int | None = Field(default=None, gt=0)
+
+    @field_validator("cron")
+    @classmethod
+    def _five_fields(cls, value: str | None) -> str | None:
+        if value is not None and len(value.split()) != 5:
+            raise ValueError(f"cron '{value}' must have 5 fields (minute hour day month weekday)")
+        return value
+
 
 
 class MethodConfig(BaseModel):
@@ -77,7 +93,7 @@ class MethodConfig(BaseModel):
     # list, so it must be rejected here rather than produce a misleading
     # "no candidates found" downstream.
     max_candidates_per_run: int = Field(gt=0)
-    methods: dict[str, MethodOverride] = Field(default_factory=dict)
+    methods: dict[str, MethodSettings] = Field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -90,6 +106,14 @@ class ResolvedMethod:
     preset: TimeframePreset
     max_candidates_per_run: int
     expire_after_bars: int
+    cron: str | None = None
+    max_active: int | None = None
+    is_default: bool = False  # = method.active, run when local_run gets no --method
+
+    @property
+    def log_file(self) -> str:
+        """Its cron log (repo root). The default method keeps the original name."""
+        return "agent_run.log" if self.is_default else f"agent_{self.name}.log"
 
 
 class ScreenerConfig(BaseModel):
@@ -184,8 +208,8 @@ class SetupGeometryConfig(BaseModel):
 class LiquidityConfig(BaseModel):
     """Parameters of the liquidity-sweep facts (toolkit/liquidity.py) and its
     screener. Defaults = the base rules of the replay in
-    docs/research/liquidity-sweep.md (which found no edge; the method runs in
-    shadow mode)."""
+    docs/research/liquidity-sweep.md (mechanically slightly negative after
+    fees; the method is a scanner for the trader, see its SKILL.md)."""
 
     pool_swing: int = Field(default=5, ge=2)          # H4 bars each side of a pool
     pool_max_age_htf: int = Field(default=60, ge=1)   # pool lifetime, H4 bars
@@ -238,7 +262,7 @@ class AppConfig(BaseModel):
                 f"method '{name}' chưa được khai báo: thêm vào method.methods trong config.yaml "
                 f"(đang có: {', '.join(self.method_names())})"
             )
-        o = self.method.methods.get(name, MethodOverride())
+        o = self.method.methods.get(name, MethodSettings())
         preset_name = o.timeframes or self.timeframes.active
         return ResolvedMethod(
             name=name,
@@ -247,7 +271,13 @@ class AppConfig(BaseModel):
             preset=self.timeframes.presets[preset_name],
             max_candidates_per_run=o.max_candidates_per_run or self.method.max_candidates_per_run,
             expire_after_bars=o.expire_after_bars or self.signals.expire_after_bars,
+            cron=o.cron,
+            max_active=o.max_active,
+            is_default=name == self.method.active,
         )
+
+    def resolved_methods(self) -> list[ResolvedMethod]:
+        return [self.resolve_method(name) for name in self.method_names()]
 
 
 def load_config(path: str | Path = "config/config.yaml") -> AppConfig:
@@ -298,7 +328,7 @@ def load_config(path: str | Path = "config/config.yaml") -> AppConfig:
         if not skill_path.exists():
             label = "method.active" if name == cfg.method.active else "method.methods"
             raise ConfigError(f"{label} '{name}' has no SKILL.md at expected path {skill_path}")
-        preset_name = cfg.method.methods.get(name, MethodOverride()).timeframes
+        preset_name = cfg.method.methods.get(name, MethodSettings()).timeframes
         if preset_name is not None and preset_name not in cfg.timeframes.presets:
             raise ConfigError(
                 f"method.methods.{name}.timeframes '{preset_name}' is not a known preset"

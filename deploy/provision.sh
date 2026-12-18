@@ -135,19 +135,21 @@ docker compose -f "$APP_DIR/service/docker-compose.yml" up -d --build
 #      thì lượt này bỏ qua, không ghi log (-E 0, im lặng) — để monitor vẫn
 #      thấy tracker.log cũ dần và báo nếu một lượt bị treo.
 #    - Google Sheet mỗi 30' (:08, :38 — sau lượt agent :02): chỉ đọc DB.
-#    - agent mỗi giờ phút :02 (khớp timeframes.active=swing/ltf=1h; đổi
-#      timeframes.active thì SỬA TAY dòng cron agent bên dưới).
-#    - agent liquidity-sweep (method.methods, mode shadow) mỗi 15' phút
-#      1,16,31,46 (ltf 15m), khoá + log riêng (agent_liquidity-sweep.log).
+#    - agent: 1 dòng mỗi method có `cron` trong config (method.methods.<tên>),
+#      sinh bởi scripts/deploy_cron.py — thêm/đổi method chỉ cần sửa config
+#      rồi chạy lại script này. Mỗi method khoá + log riêng.
 #    - monitor mỗi 4h.
 # ---------------------------------------------------------------------------
 log "Ghi /etc/cron.d/crypto-futures-signal..."
+cd "$APP_DIR"
+AGENT_CRON="$(sudo -u "$DEPLOY_USER" "$UV_BIN" run python -m scripts.deploy_cron lines --user "$DEPLOY_USER" --app-dir "$APP_DIR")"
+AGENT_LOGS="$(sudo -u "$DEPLOY_USER" "$UV_BIN" run python -m scripts.deploy_cron logs --app-dir "$APP_DIR")"
+[ -n "$AGENT_CRON" ] || { echo "Không sinh được dòng cron agent nào (thiếu method.methods.<tên>.cron?)" >&2; exit 1; }
 cat > /etc/cron.d/crypto-futures-signal <<EOF
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$DEPLOY_HOME/.local/bin
 */5 * * * * $DEPLOY_USER cd $APP_DIR && docker compose -f $APP_DIR/service/docker-compose.yml exec -T app flock -n -E 0 /tmp/tracker.lock uv run python -m service.tracker >> $APP_DIR/tracker.log 2>&1
 8,38 * * * * $DEPLOY_USER cd $APP_DIR && docker compose -f $APP_DIR/service/docker-compose.yml exec -T app uv run python -m service.sheets_sync >> $APP_DIR/sheets_sync.log 2>&1
-2 * * * * $DEPLOY_USER $APP_DIR/deploy/run_agent.sh >> $APP_DIR/agent_run.log 2>&1
-1,16,31,46 * * * * $DEPLOY_USER $APP_DIR/deploy/run_agent.sh --method liquidity-sweep >> $APP_DIR/agent_liquidity-sweep.log 2>&1
+$AGENT_CRON
 40 */4 * * * $DEPLOY_USER cd $APP_DIR && uv run python -m scripts.monitor >> $APP_DIR/monitor.log 2>&1
 EOF
 chmod 644 /etc/cron.d/crypto-futures-signal
@@ -156,7 +158,7 @@ chmod 644 /etc/cron.d/crypto-futures-signal
 # 9. Logrotate — các file log cron ghi append mãi mãi, không tự dọn.
 # ---------------------------------------------------------------------------
 cat > /etc/logrotate.d/crypto-futures-signal <<EOF
-$APP_DIR/tracker.log $APP_DIR/agent_run.log $APP_DIR/agent_liquidity-sweep.log $APP_DIR/monitor.log $APP_DIR/sheets_sync.log {
+$APP_DIR/tracker.log $AGENT_LOGS $APP_DIR/monitor.log $APP_DIR/sheets_sync.log {
   weekly
   rotate 8
   compress

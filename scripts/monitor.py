@@ -287,13 +287,12 @@ def gather(cfg, now: datetime) -> list[Check]:
     checks += evaluate_host(disk.used / disk.total * 100, disk.free / 1e9, mem, swap, load15,
                             os.cpu_count() or 1, mcfg)
 
-    agent_log = _REPO_ROOT / "agent_run.log"
+    # Each method with a cron has its own log (ResolvedMethod.log_file).
     # Window plus margin: errors are only counted inside runs that started in it.
-    checks.append(evaluate_agent_log(_tail(agent_log, 8_000_000), now, window, mcfg))
-    # Each extra method (method.methods) has its own cron and log: agent_<method>.log.
-    for name in cfg.method_names()[1:]:
-        log_path = _REPO_ROOT / f"agent_{name}.log"
-        checks.append(evaluate_agent_log(_tail(log_path, 8_000_000), now, window, mcfg, name=f"Agent cron ({name})"))
+    for m in cfg.resolved_methods():
+        if m.cron:
+            log = _tail(_REPO_ROOT / m.log_file, 8_000_000)
+            checks.append(evaluate_agent_log(log, now, window, mcfg, name=f"Agent cron ({m.name})"))
     tracker_log = _REPO_ROOT / "tracker.log"
     mtime = (datetime.fromtimestamp(tracker_log.stat().st_mtime, tz=timezone.utc)
              if tracker_log.exists() else None)

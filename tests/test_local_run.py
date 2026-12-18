@@ -162,7 +162,7 @@ def test_run_continues_to_next_symbol_after_one_analysis_fails(monkeypatch):
     monkeypatch.setattr(local_run_module, "check_openrouter_usage", lambda api_key: {"error": "skip in test"})
 
     fake_candidates = [_FakeCandidate(f"S{i}/USDT:USDT") for i in range(3)]
-    monkeypatch.setattr("toolkit.screener.run_screener", lambda cfg: fake_candidates)
+    monkeypatch.setattr("toolkit.screener.run_screener", lambda cfg, method: fake_candidates)
     monkeypatch.setattr("toolkit.binance_client.make_exchange", lambda: object())
     monkeypatch.setattr("openai.OpenAI", lambda *a, **k: object())
 
@@ -196,7 +196,7 @@ def test_run_prints_both_pre_cap_and_post_cap_candidate_counts(monkeypatch):
     monkeypatch.setattr(local_run_module, "check_openrouter_usage", lambda api_key: {"error": "skip in test"})
 
     fake_candidates = [_FakeCandidate(f"S{i}/USDT:USDT") for i in range(7)]
-    monkeypatch.setattr("toolkit.screener.run_screener", lambda cfg: fake_candidates)
+    monkeypatch.setattr("toolkit.screener.run_screener", lambda cfg, method: fake_candidates)
     monkeypatch.setattr("toolkit.binance_client.make_exchange", lambda: object())
     monkeypatch.setattr("openai.OpenAI", lambda *a, **k: object())
     monkeypatch.setattr(local_run_module, "_analyze_symbol", lambda *a, **k: None)
@@ -257,7 +257,7 @@ def test_run_sends_warning_alert_when_quota_low_but_still_proceeds(monkeypatch):
         lambda api_key: {"free_model_daily_requests": {"used": 47, "limit": 50, "remaining": 3}},
     )
     screener_called = []
-    monkeypatch.setattr("toolkit.screener.run_screener", lambda cfg: screener_called.append(True) or [])
+    monkeypatch.setattr("toolkit.screener.run_screener", lambda cfg, method: screener_called.append(True) or [])
 
     alerts = []
     monkeypatch.setattr(
@@ -290,7 +290,7 @@ def test_run_breaks_loop_and_alerts_on_rate_limit_error(monkeypatch):
     monkeypatch.setattr(local_run_module, "load_config", lambda: cfg)
 
     fake_candidates = [_FakeCandidate(f"S{i}/USDT:USDT") for i in range(3)]
-    monkeypatch.setattr("toolkit.screener.run_screener", lambda cfg: fake_candidates)
+    monkeypatch.setattr("toolkit.screener.run_screener", lambda cfg, method: fake_candidates)
     monkeypatch.setattr("toolkit.binance_client.make_exchange", lambda: object())
     monkeypatch.setattr("openai.OpenAI", lambda *a, **k: object())
 
@@ -592,7 +592,7 @@ def _patch_run_basics(monkeypatch, local_run_module, n_candidates, max_parallel)
     cfg.method.max_candidates_per_run = n_candidates
     monkeypatch.setattr(local_run_module, "load_config", lambda: cfg)
     fake_candidates = [_FakeCandidate(f"S{i}/USDT:USDT") for i in range(n_candidates)]
-    monkeypatch.setattr("toolkit.screener.run_screener", lambda cfg: fake_candidates)
+    monkeypatch.setattr("toolkit.screener.run_screener", lambda cfg, method: fake_candidates)
     monkeypatch.setattr("toolkit.binance_client.make_exchange", lambda: object())
     return cfg
 
@@ -895,7 +895,7 @@ def test_run_with_method_uses_that_methods_screener_cap_and_tools(monkeypatch):
     monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
     monkeypatch.setenv("SIGNAL_API_TOKEN", "test-token")
     monkeypatch.setattr(local_run_module, "check_openrouter_usage", lambda api_key: {"error": "skip in test"})
-    monkeypatch.setattr("toolkit.screener.run_screener", lambda cfg: (_ for _ in ()).throw(AssertionError("trend screener")))
+    monkeypatch.setattr("toolkit.screener.run_screener", lambda cfg, method: (_ for _ in ()).throw(AssertionError("trend screener")))
     seen_method = []
     monkeypatch.setattr("toolkit.sweep.run_screener",
                         lambda cfg, method: seen_method.append(method.name) or [_FakeCandidate(f"S{i}/USDT:USDT") for i in range(9)])
@@ -917,8 +917,10 @@ def test_snapshot_tool_dispatches_on_method(monkeypatch):
     from scripts.agent_tools import get_market_snapshot_tool
 
     cfg = load_config("config/config.yaml")
-    monkeypatch.setattr("toolkit.sweep.build_snapshot", lambda ex, sym, cfg, method: {"kind": "sweep"})
-    monkeypatch.setattr("toolkit.market.build_snapshot", lambda ex, sym, cfg: {"kind": "trend"})
+    monkeypatch.setattr("toolkit.sweep.build_snapshot", lambda ex, sym, cfg, method, now=None: {"kind": "sweep"})
+    monkeypatch.setattr("toolkit.market.build_snapshot",
+                        lambda ex, sym, cfg, method, now=None: {"kind": "trend", "tf": method.preset_name})
     assert get_market_snapshot_tool("X", object(), cfg, cfg.resolve_method("liquidity-sweep")) == {"kind": "sweep"}
-    assert get_market_snapshot_tool("X", object(), cfg, cfg.resolve_method()) == {"kind": "trend"}
-    assert get_market_snapshot_tool("X", object(), cfg) == {"kind": "trend"}
+    trend = {"kind": "trend", "tf": cfg.resolve_method().preset_name}
+    assert get_market_snapshot_tool("X", object(), cfg, cfg.resolve_method()) == trend
+    assert get_market_snapshot_tool("X", object(), cfg) == trend

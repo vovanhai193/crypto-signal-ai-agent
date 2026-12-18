@@ -81,19 +81,45 @@ trần/chặn trùng/`GET /stats` mặc định — agent **không** đọc đư
 `GET /stats?source=shadow` (có `by_skip_reason`) để biết quy tắc nào trong SKILL.md đang quá
 chặt hay đang đúng. Mỗi (symbol, direction, method) chỉ có 1 shadow ACTIVE.
 
-**Nhiều method song song** (`method.methods.<tên>` trong config): mỗi method một dòng cron
-(`local_run --method <tên>`, khoá `.agent-<tên>.lock`, log `agent_<tên>.log`), skill, screener,
-snapshot và preset khung giờ riêng. Service kiểm `method` + `htf`/`ltf` khớp preset
-(`unknown_method`/`timeframe_mismatch`). Tracker đếm hết hạn theo `ltf` của từng lệnh và
-`expire_after_bars` của method. `mode: shadow`: tín hiệu hợp lệ của method đó thành shadow
-`method_shadow_mode` (không Telegram, không chiếm trần; `agent_runs.outcome = SHADOW`).
-Hiện có `liquidity-sweep` (preset `sweep`: H4 pool / H1 cú quét / M15 CHoCH, cron
-`1,16,31,46`), đang **shadow** vì replay cơ học không thấy lợi thế
-([`docs/research/liquidity-sweep.md`](./docs/research/liquidity-sweep.md)); fact ở `toolkit/liquidity.py`
-(dùng chung với replay) + `toolkit/sweep.py`. Chuyển `live` là quyết định của người dùng.
-Chặn trùng theo nến (`find_by_candle`) xét theo từng method, nhưng ràng buộc DB `uq_signal_candle`
-vẫn là (symbol, direction, candle_ts): trước khi cho method thứ hai chạy `live` phải migrate ràng
-buộc này để gồm cả `method` (SQLite phải dựng lại bảng). Tab `Shadow Summary` tách theo method.
+**Nhiều chiến lược chạy song song** (`trend-pullback` + `liquidity-sweep`, cả hai `live`).
+Một method = 3 thứ, không có `if method == ...` ở chỗ nào khác:
+- **Code**: `toolkit/strategies.py` (registry) trỏ tới screener (`run_screener(cfg, method)`, chỉ
+  loại) và snapshot (`build_snapshot(exchange, symbol, cfg, method, now=None)`) của nó.
+  `scripts/local_run.py` và tool `get_market_snapshot` chỉ gọi qua registry.
+- **Lời**: `.claude/skills/<tên>/SKILL.md`.
+- **Config**: `method.methods.<tên>`: `mode` (live|shadow), `timeframes` (preset), `cron`,
+  `max_candidates_per_run`, `expire_after_bars`, `max_active`. `ResolvedMethod`
+  (`cfg.resolve_method(tên)`) gom sẵn giá trị đã áp mặc định toàn cục.
+
+Mỗi method một dòng cron (`run_agent.sh --method <tên>`, khoá `.agent-<tên>.lock`, log
+`ResolvedMethod.log_file`: method mặc định giữ `agent_run.log`, còn lại `agent_<tên>.log`), sinh
+từ config bởi `scripts/deploy_cron.py`. Service kiểm `method` + `htf`/`ltf` khớp preset
+(`unknown_method`/`timeframe_mismatch`), lấy ATR theo `ltf` của tín hiệu. Tracker đếm hết hạn theo
+`ltf` + `expire_after_bars` của từng method.
+
+Luật giữa các method (`service/validate.py`):
+- Chặn trùng (`duplicate_recent_signal`, và `uq_signal_candle_method` (symbol, direction, method,
+  candle_ts) trong DB) **theo từng method**: hai chiến lược cùng đồng ý một coin là 2 tín hiệu.
+- Trần `signals.max_active_per_symbol`/`max_active_total` **dùng chung**: giới hạn rủi ro của
+  trader, bất kể chiến lược nào tìm ra lệnh.
+- `max_active` của method: trần riêng (`max_active_method_exceeded`), để method chạy dày
+  (liquidity-sweep, 15'/lần) không chiếm hết chỗ.
+
+Telegram ghi tên chiến lược ở dòng đầu kèm `confidence`. Tab `Summary` có 1 cột mỗi method,
+`Shadow Summary` tách theo method. `mode: shadow`: tín hiệu hợp lệ thành shadow
+`method_shadow_mode` (không Telegram, không chiếm trần; `agent_runs.outcome = SHADOW`). DB cũ có
+khoá (symbol, direction, candle_ts) được `SignalStore._migrate_candle_key` dựng lại bảng một lần
+khi mở.
+
+liquidity-sweep: preset `sweep` (H4 pool / H1 cú quét / M15 CHoCH); fact ở `toolkit/liquidity.py`
+(dùng chung với replay) + `toolkit/sweep.py`. Replay cơ học hơi lỗ sau phí; SKILL là **scanner cho
+trader** (gửi setup kèm độ tin cậy và rủi ro chính, trader quyết định):
+[`docs/research/liquidity-sweep.md`](./docs/research/liquidity-sweep.md).
+
+**Thêm một chiến lược**: (1) `.claude/skills/<tên>/SKILL.md`; (2) module toolkit có 2 hàm trên;
+(3) 1 dòng `Strategy(...)` trong `toolkit/strategies.py`; (4) `method.methods.<tên>` trong config
+(có `cron`); (5) trên VPS chạy lại `deploy/provision.sh` để sinh cron. Test
+`tests/test_strategies.py` bắt method có config mà thiếu code.
 
 Các candidate được phân tích **song song** (`agent.max_parallel` thread, mỗi thread 1 instance ccxt
 riêng; log từng candidate in thành 1 khối khi xong). Mỗi request OpenRouter có timeout
@@ -119,9 +145,10 @@ Deploy lên EC2 (service + agent loop chạy chung 1 máy, qua `localhost`): `de
   `agent_run.log`/`tracker.log`), số kết luận agent trong 4h (`GET /agent-runs`), hạn mức key +
   số dư credits OpenRouter. Chỉ đọc, không tự sửa gì. Ngưỡng ở `monitor` trong config
   (`notify: always|problems`). Thử: `uv run python -m scripts.monitor --dry-run`.
-- agent `deploy/run_agent.sh` (bọc `uv run python -m scripts.local_run` bằng `flock` — lượt trước
-  chưa xong thì lượt sau tự bỏ qua) mỗi giờ phút `:02` (khớp preset `swing`, LTF 1h) —
-  **cố định**, đổi `timeframes.active` thì phải sửa tay dòng cron này.
+- agent: mỗi method một dòng `deploy/run_agent.sh --method <tên>` (bọc `uv run python -m
+  scripts.local_run` bằng `flock` — lượt trước chưa xong thì lượt sau tự bỏ qua), lịch lấy từ
+  `method.methods.<tên>.cron` (`scripts/deploy_cron.py`): trend-pullback `:02` mỗi giờ,
+  liquidity-sweep `1,16,31,46`. Đổi lịch/khung giờ = sửa config rồi chạy lại `provision.sh`.
 
 `service.base_url` trong `config/config.yaml` trỏ `http://localhost:8000` theo đúng kiến trúc này —
 chỉ đổi sang domain thật khi làm dashboard public (Caddy + TLS, chưa xây).
@@ -194,8 +221,8 @@ và `scripts/local_run.py`.
 |---|---|
 | Danh sách cặp trade | `universe` — `mode`, `limit`, `include`, `exclude`, `underlying_types` (`[COIN]`: loại perp cổ phiếu/hàng hoá/FX của Binance theo `underlyingType`), `min_depth_usd`/`depth_band_pct` (lệnh chờ ±2% quanh giá, phía mỏng hơn ≥ $300k — loại coin rác/wash-trade; đọc order book lần lượt theo volume tới khi đủ `limit`), `min_listing_days` (90). `include` bỏ qua mọi bộ lọc |
 | Công thức SL/RR tính sẵn | `setup_geometry` — `leg_lookback_bars`, `sl_buffer_atr`, `htf_level_swing_lookback`. Điều kiện vào lệnh `trend-pullback` (15/12/2026): nhịp hồi ≥ `min_pullback_bars` nến LTF, râu đã chạm order block H1 hoặc H4 (`order_block_touch`, `toolkit/order_blocks.py`, tham số `order_block_*`) và có `pullback_reaction` (nuốt > 50% nến hồi có thân thật gần nhất, bỏ qua nến lưỡng lự, hoặc 3 nến thân ngắn theo `small_body_atr`/`long_wick_ratio`) — code tính, SKILL đọc; thiếu thì shadow `pullback_too_young`/`no_order_block_touch`/`no_ltf_reaction`. Chọn bằng replay cơ học: [`docs/research/sl-geometry.md`](./docs/research/sl-geometry.md) (script `scripts/research/sl_geometry.py`) |
-| Cặp khung giờ | `timeframes.active` → preset (`swing` H4–H1, `intraday` H1–M15, `scalp` M15–M5, `position` D1–H4). Cron agent trên VPS **không** tự đổi theo — sửa tay `/etc/cron.d/crypto-futures-signal`, và cân nhắc `signals.expire_after_bars` (tính theo số nến LTF). |
-| Phương pháp trade | `method.active` → trỏ tới `.claude/skills/<tên>/SKILL.md`; method thêm: `method.methods.<tên>` (`mode`, `timeframes`, `max_candidates_per_run`, `expire_after_bars`) + 1 dòng cron |
+| Cặp khung giờ | `method.methods.<tên>.timeframes` → preset (`swing` H4–H1, `intraday` H1–M15, `scalp` M15–M5, `position` D1–H4, `sweep` H4–H1–M15); `timeframes.active` chỉ là mặc định khi method không khai. Đổi khung thì đổi luôn `cron` của method đó và cân nhắc `expire_after_bars` (tính theo số nến LTF), rồi chạy lại `provision.sh`. |
+| Phương pháp trade | `method.methods.<tên>` (`mode`, `timeframes`, `cron`, `max_candidates_per_run`, `expire_after_bars`, `max_active`) + code ở `toolkit/strategies.py`; `method.active` = method chạy khi `local_run` không có `--method` |
 | Fact của liquidity-sweep | `liquidity` — swing pool, tuổi pool, độ sâu râu tối đa, cửa sổ CHoCH, buffer SL |
 | Tỷ lệ RR và guardrail | `risk` — `min_rr` (TP1 hoặc TP duy nhất), `min_rr_tp2` (từ TP2), `max_rr`; toolkit chọn sẵn TP theo luật này (`setup_geometry.tp_plan`; đỉnh/đáy nơi nhịp hồi bắt đầu thành TP1 nếu ≥ `min_rr`, gần hơn TP1 cũ và còn TP2 phía sau), `validate.py` kiểm lại; `max_price_drift_atr` (ngưỡng lệch chính, theo ATR LTF do service tự tính), `max_price_drift_pct` (trần cứng %) |
 | Độ chặt của bộ lọc / chi phí | `screener`, `method.max_candidates_per_run` |
@@ -234,7 +261,7 @@ file này vào system prompt mỗi lần phân tích 1 symbol. SKILL.md gọi h�
 (`snapshot <symbol>`, `fetch_ohlcv`, `GET /stats`...) — prompt có bảng map sang tool thật; thêm
 tool mới thì nhớ cập nhật bảng đó.
 
-Thêm phương pháp mới = thêm thư mục skill + đổi `method.active`. Mỗi skill phải nêu rõ:
+Thêm phương pháp mới: xem "Thêm một chiến lược" ở trên. Mỗi skill phải nêu rõ:
 **khi nào KHÔNG dùng được**, cách đọc HTF, vùng entry, cách chấm confluence, cách đặt SL/TP, và
 danh sách thông tin bắt buộc phải có trong tín hiệu.
 

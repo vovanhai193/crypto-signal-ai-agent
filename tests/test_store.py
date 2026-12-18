@@ -210,3 +210,58 @@ def test_find_by_candle_can_be_scoped_to_one_method(store):
     store.save(_payload(candle_ts=1_700_000_000))
     assert store.find_by_candle("BTC/USDT:USDT", Direction.LONG, 1_700_000_000, "trend-pullback") is not None
     assert store.find_by_candle("BTC/USDT:USDT", Direction.LONG, 1_700_000_000, "liquidity-sweep") is None
+
+
+def test_unique_key_is_per_method(store):
+    from sqlalchemy.exc import IntegrityError
+
+    store.save(_payload(candle_ts=42))
+    store.save(_payload(candle_ts=42, method="liquidity-sweep", ltf="15m"))  # another strategy, same candle
+    with pytest.raises(IntegrityError):
+        store.save(_payload(candle_ts=42, method="liquidity-sweep", ltf="15m"))
+
+
+def _old_schema_db(path):
+    """A signals.db as created before several methods ran side by side:
+    unique (symbol, direction, candle_ts), one row in it."""
+    import sqlite3
+
+    db = sqlite3.connect(path)
+    db.execute("""CREATE TABLE signals (
+        id INTEGER NOT NULL PRIMARY KEY, symbol VARCHAR NOT NULL, direction VARCHAR NOT NULL,
+        entry FLOAT NOT NULL, stop_loss FLOAT NOT NULL, take_profits JSON NOT NULL, rr FLOAT NOT NULL,
+        confidence FLOAT NOT NULL, reasons JSON NOT NULL, method VARCHAR NOT NULL, htf VARCHAR NOT NULL,
+        ltf VARCHAR NOT NULL, candle_ts INTEGER NOT NULL, status VARCHAR NOT NULL, created_at DATETIME,
+        telegram_notified BOOLEAN NOT NULL,
+        CONSTRAINT uq_signal_candle UNIQUE (symbol, direction, candle_ts))""")
+    db.execute("""INSERT INTO signals VALUES (7, 'BTC/USDT:USDT', 'LONG', 100, 99, '[103]', 3, 0.6, '["r"]',
+        'trend-pullback', '4h', '1h', 42, 'ACTIVE', '2026-12-01 00:00:00', 1)""")
+    db.commit()
+    db.close()
+
+
+def test_old_database_is_migrated_once_and_keeps_its_rows(tmp_path):
+    import sqlite3
+
+    path = tmp_path / "old.db"
+    _old_schema_db(path)
+    store = SignalStore(f"sqlite:///{path}")
+    [row] = store.list_open()
+    assert (row.id, row.symbol, row.candle_ts, row.take_profits, row.telegram_notified) == (7, "BTC/USDT:USDT", 42, [103], True)
+    ddl = sqlite3.connect(path).execute("SELECT sql FROM sqlite_master WHERE name = 'signals'").fetchone()[0]
+    assert "uq_signal_candle_method" in ddl
+    # the same candle from another method now fits; a new row gets a fresh id
+    other = store.save(_payload(candle_ts=42, method="liquidity-sweep", ltf="15m"))
+    assert other.id == 8
+    SignalStore(f"sqlite:///{path}")  # reopening is a no-op
+    assert len(SignalStore(f"sqlite:///{path}").list_open()) == 2
+
+
+def test_concurrent_stores_migrate_once(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+
+    path = tmp_path / "old.db"
+    _old_schema_db(path)
+    with ThreadPoolExecutor(8) as pool:
+        stores = list(pool.map(lambda _: SignalStore(f"sqlite:///{path}"), range(8)))
+    assert [r.id for r in stores[0].list_open()] == [7]

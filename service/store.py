@@ -9,8 +9,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-from sqlalchemy import create_engine
+from sqlalchemy import MetaData, create_engine
 from sqlalchemy.exc import OperationalError
+from sqlalchemy.schema import CreateTable
 from sqlalchemy.orm import Session
 
 from service.models import AgentRunRecord, Base, ShadowSignalRecord, SignalRecord
@@ -22,6 +23,7 @@ class OpenSignalInfo:
     symbol: str
     direction: Direction
     opened_at: datetime
+    method: str
 
 
 def _add_column_if_missing(conn, table: str, column: str, col_type: str) -> None:
@@ -35,11 +37,42 @@ def _add_column_if_missing(conn, table: str, column: str, col_type: str) -> None
             raise
 
 
+_SIGNALS_DDL_SQL = "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'signals'"
+
+
+def _copy_expr(column) -> str:
+    """Column value to copy into the rebuilt table. A column that
+    _ensure_columns added later is nullable in the old table (ALTER TABLE ADD
+    COLUMN cannot add NOT NULL without a default), so old rows may hold NULL
+    where the new table says NOT NULL: fill those with the model's default."""
+    default = column.default
+    if column.nullable or default is None or not default.is_scalar:
+        return column.name
+    value = default.arg
+    literal = str(int(value)) if isinstance(value, bool) else repr(value) if isinstance(value, (int, float)) \
+        else "'" + str(value).replace("'", "''") + "'"
+    return f"COALESCE({column.name}, {literal})"
+
+
 class SignalStore:
     def __init__(self, database_url: str):
         self._engine = create_engine(database_url)
-        Base.metadata.create_all(self._engine)
+        self._create_tables()
         self._ensure_columns()
+        self._migrate_candle_key()
+
+    def _create_tables(self) -> None:
+        # create_all checks then creates: stores opened at once (one per
+        # request) can both find a table missing. The loser retries; each try
+        # sees at least one more table, so this ends.
+        for _ in range(len(Base.metadata.tables)):
+            try:
+                Base.metadata.create_all(self._engine)
+                return
+            except OperationalError as exc:
+                if "already exists" not in str(exc).lower():
+                    raise
+        Base.metadata.create_all(self._engine)
 
     def _ensure_columns(self) -> None:
         # create_all only creates missing TABLES, never missing COLUMNS on a
@@ -60,6 +93,47 @@ class SignalStore:
                         _add_column_if_missing(
                             conn, table.name, column.name, column.type.compile(conn.dialect)
                         )
+
+    def _migrate_candle_key(self) -> None:
+        """Older databases key `signals` on (symbol, direction, candle_ts); it
+        is now per method (models.py). SQLite cannot alter a constraint, so
+        the table is rebuilt once: create the new table, copy, drop, rename.
+        BEGIN IMMEDIATE takes the write lock before re-checking, so stores
+        opened concurrently (one per request, plus the tracker and the Sheet
+        sync in other processes) never run it twice or see half a table."""
+        if self._engine.dialect.name != "sqlite" or not self._has_old_candle_key():
+            return
+        new = SignalRecord.__table__.to_metadata(MetaData(), name="signals_new")
+        ddl = str(CreateTable(new).compile(self._engine))
+        cols = SignalRecord.__table__.columns
+        columns = ", ".join(c.name for c in cols)
+        values = ", ".join(_copy_expr(c) for c in cols)
+        raw = self._engine.raw_connection()
+        try:
+            db = raw.driver_connection
+            db.isolation_level = None  # explicit BEGIN/COMMIT below
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                if self._old_key_in(db.execute(_SIGNALS_DDL_SQL).fetchone()):
+                    db.execute("DROP TABLE IF EXISTS signals_new")
+                    db.execute(ddl)
+                    db.execute(f"INSERT INTO signals_new ({columns}) SELECT {values} FROM signals")
+                    db.execute("DROP TABLE signals")
+                    db.execute("ALTER TABLE signals_new RENAME TO signals")
+                db.execute("COMMIT")
+            except Exception:
+                db.execute("ROLLBACK")
+                raise
+        finally:
+            raw.close()
+
+    def _has_old_candle_key(self) -> bool:
+        with self._engine.connect() as conn:
+            return self._old_key_in(conn.exec_driver_sql(_SIGNALS_DDL_SQL).fetchone())
+
+    @staticmethod
+    def _old_key_in(row) -> bool:
+        return row is not None and "uq_signal_candle_method" not in (row[0] or "")
 
     def save(self, payload: SignalPayload) -> SignalRecord:
         record = SignalRecord(
@@ -114,6 +188,7 @@ class SignalStore:
                 symbol=record.symbol,
                 direction=Direction(record.direction),
                 opened_at=record.created_at,
+                method=record.method,
             )
             for record in self.list_open()
         ]

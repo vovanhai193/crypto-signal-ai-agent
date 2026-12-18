@@ -28,12 +28,18 @@ timeframes:                    # ===== cặp khung giờ theo dõi =====
 method:                        # ===== phương pháp trade =====
   active: trend-pullback       # trỏ tới .claude/skills/<tên>/SKILL.md
   max_candidates_per_run: 10   # trần chi phí: phân tích sâu tối đa N coin mỗi run (~$0.002–0.005/coin)
-  methods:                     # method chạy song song (mỗi method 1 dòng cron: local_run --method <tên>); trường bỏ trống = giá trị toàn cục
+  methods:                     # mọi method chạy song song; code đăng ký ở toolkit/strategies.py; trường bỏ trống = giá trị toàn cục
+    trend-pullback:
+      mode: live               # live | shadow — shadow: chỉ chấm điểm, không Telegram, không chiếm trần
+      timeframes: swing
+      cron: "2 * * * *"        # lượt agent: mỗi giờ phút :02 (sau khi nến 1h đóng) — provision.sh sinh dòng cron từ đây
     liquidity-sweep:
-      mode: shadow             # live | shadow — shadow: chỉ chấm điểm, không Telegram, không chiếm trần (replay 19/12: chưa có lợi thế, xem docs/research/liquidity-sweep.md)
+      mode: live
       timeframes: sweep
+      cron: "1,16,31,46 * * * *"   # mỗi 15' (sau khi nến 15m đóng)
       max_candidates_per_run: 4
       expire_after_bars: 96    # 96 × 15m = 24h, như replay
+      max_active: 5            # trần lệnh mở riêng của method này (ngoài trần chung signals.*) — chạy 15'/lần, không để nó chiếm hết chỗ
 
 setup_geometry:                # ===== SL/RR tính sẵn trong snapshot (fact, agent vẫn tự quyết) — xem docs/research/sl-geometry.md =====
   leg_lookback_bars: 30        # số nến LTF tìm ngược đỉnh/đáy xu hướng mà nhịp hồi bắt đầu từ đó

@@ -185,8 +185,13 @@ Kết quả, giới hạn trong 0.0–1.0:
 ## Đọc lại lịch sử
 
 Gọi `get_agent_run_history` cho symbol + method này. Nếu đúng cụm quét này vừa bị `REJECTED` vì một
-lý do chưa khắc phục, đừng gửi lại. `GET /stats` của method này hiện gần như rỗng (method chạy
-shadow); lỗi hoặc rỗng thì bỏ qua.
+lý do chưa khắc phục, đừng gửi lại. Hỏi `GET /stats?method=liquidity-sweep&symbol=<symbol>&direction=<direction>`:
+chuỗi thua gần đây trên đúng coin + hướng này thì hạ `confidence` 0.1 và ghi vào `reasons`. Lỗi
+hoặc rỗng thì bỏ qua.
+
+Chạy song song với trend-pullback: tín hiệu của method này chỉ bị chặn trùng với **chính nó**. Hai
+chiến lược cùng đồng ý một coin là thông tin cho trader, không phải trùng lặp. Không cần xét tín
+hiệu của method khác.
 
 ## Đặt SL
 
