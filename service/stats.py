@@ -83,6 +83,11 @@ def compute_stats(records: list, recent_limit: int = 5) -> dict:
         bucket["overall_avg_rr"] = bucket.pop("sum_rr") / bucket["resolved"] if bucket["resolved"] else None
         del bucket["resolved"]
 
+    by_quality_tier = _counts(records, lambda r: getattr(r, "quality_tier", None) or "unlabelled")
+    # How closed trades ended (service/management.py): STOP / TP / INVALIDATED / EXPIRED.
+    by_close_reason = _counts([r for r in records if r.status != "ACTIVE"],
+                              lambda r: getattr(r, "close_reason", None) or "unknown")
+
     return {
         "total_signals": len(records),
         "active": len(active),
@@ -99,8 +104,29 @@ def compute_stats(records: list, recent_limit: int = 5) -> dict:
         "expectancy_rr": expectancy_rr,
         "by_method": by_method,
         "by_model": by_model,
+        "by_quality_tier": by_quality_tier,
+        "by_close_reason": by_close_reason,
         "recent_outcomes": recent_outcomes,
     }
+
+
+def _counts(records: list, key) -> dict[str, dict]:
+    """total / wins / losses / win_rate / overall_avg_rr per key(record)."""
+    out: dict[str, dict] = {}
+    for record in records:
+        b = out.setdefault(key(record), {"total": 0, "wins": 0, "losses": 0, "_rr": [], "win_rate": None,
+                                         "overall_avg_rr": None})
+        b["total"] += 1
+        b["wins"] += record.status == "CLOSED_WIN"
+        b["losses"] += record.status == "CLOSED_LOSS"
+        if record.status in ("CLOSED_WIN", "CLOSED_LOSS", "CLOSED_BE", "EXPIRED") and record.outcome_rr is not None:
+            b["_rr"].append(record.outcome_rr)
+    for b in out.values():
+        decided = b["wins"] + b["losses"]
+        b["win_rate"] = b["wins"] / decided if decided else None
+        rr = b.pop("_rr")
+        b["overall_avg_rr"] = sum(rr) / len(rr) if rr else None
+    return out
 
 
 def compute_shadow_stats(records: list) -> dict:

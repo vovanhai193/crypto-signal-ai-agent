@@ -115,8 +115,14 @@ def test_snapshot_carries_geometry_for_the_htf_trend_direction():
     assert geo["params"] == {
         "leg_lookback_bars": cfg.setup_geometry.leg_lookback_bars,
         "sl_buffer_atr": cfg.setup_geometry.sl_buffer_atr,
+        "sl_buffer_used_atr": geo["params"]["sl_buffer_used_atr"],
         "min_pullback_bars": cfg.setup_geometry.min_pullback_bars,
+        "min_ob_score": cfg.setup_geometry.min_ob_score,
+        "min_reaction_count": cfg.setup_geometry.min_reaction_count,
     }
+    review = snap["review"]
+    assert set(review) == {"trend_strength", "ob_score", "reaction_quality", "filters", "checks", "high_q"}
+    assert review["ob_score"] is None and review["checks"]["ob_score"] is False and not review["high_q"]["passed"]
     assert geo["pullback_reaction"] is None and geo["order_block_touch"] is None
 
 
@@ -346,7 +352,7 @@ def test_snapshot_reports_the_reaction_of_the_last_closed_candle():
     cfg = load_config("config/config.yaml")
     closes = [200.0 - i for i in range(60)] + [143.0, 145.0, 147.0, 143.5]   # low, three up candles, then a swallow
     opens = [closes[0]] + closes[:-1]
-    df = pd.DataFrame({"open": opens, "close": closes})
+    df = pd.DataFrame({"open": opens, "close": closes, "volume": 1.0})
     df["high"], df["low"] = df[["open", "close"]].max(axis=1) + 0.2, df[["open", "close"]].min(axis=1) - 0.2
     df["timestamp"] = pd.date_range("2026-01-01", periods=len(df), freq="h", tz="UTC")
     htf = {"last_close": 140.0, "ema_fast": 150.0, "ema_slow": 160.0, "support_levels": [120.0], "resistance_levels": []}

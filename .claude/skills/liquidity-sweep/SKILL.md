@@ -1,6 +1,6 @@
 ---
 name: liquidity-sweep
-description: Tìm setup đảo chiều sau khi giá quét thanh khoản tại pool đỉnh/đáy H4 và M15 đã CHoCH; chấm độ tin cậy theo tốc độ CHoCH và order flow. Entry/SL/TP chỉ là tham khảo, trader quyết định. Không dùng MA/RSI.
+description: Tìm setup đảo chiều sau khi giá quét thanh khoản tại pool đỉnh/đáy H4 hoặc đỉnh/đáy ngày/tuần trước và M15 đã CHoCH; độ tin cậy do code chấm theo CHoCH, volume, order flow. Entry/SL/TP chỉ là tham khảo, trader quyết định. Không dùng MA/RSI.
 ---
 
 Đây là phương pháp **đảo chiều sau cú quét thanh khoản** (liquidity sweep / swing-failure).
@@ -13,10 +13,10 @@ ngược lại.
 Việc của bạn là **tìm và trình bày một setup tiềm năng** để trader xem xét. Trader là người quyết
 định vào lệnh hay không; `entry`, `stop_loss`, `take_profits` chỉ là **mức tham khảo**. Vì vậy:
 
-- Setup đủ điều kiện kỹ thuật (mục "Tầng 1") thì **gửi**, kèm `confidence` trung thực và **rủi ro
-  chính** viết rõ trong `reasons`. Không giấu setup chỉ vì nó không hoàn hảo; chỉ dừng khi setup
-  đã bị vô hiệu hoặc `confidence` quá thấp.
-- `confidence` phải phản ánh đúng thống kê bên dưới, không lạc quan. Trader dựa vào nó để lọc.
+- Setup đạt mọi điều kiện bắt buộc (mục "Điều kiện bắt buộc") thì **gửi**, kèm `confidence` và **rủi
+  ro chính** viết rõ trong `reasons`. Setup không đạt thì **ghi shadow** với đúng lý do: hệ thống chấm
+  nó như lệnh thật, để biết luật nào đang quá chặt.
+- `confidence` do code chấm (`review.confidence.score`), không tự nâng. Trader dựa vào nó để lọc.
 
 ## Thống kê replay: lệnh thua vì đâu
 
@@ -47,9 +47,13 @@ này (CHoCH M15, SL sau râu, TP pool đối diện). Trung bình **hơi lỗ sa
 5. **Vào lệnh chờ khi giá hồi về pool là tệ nhất** (winrate 8–11%): giá quay lại pool thường là
    breakout đang tiếp diễn. Không khuyên trader chờ retest.
 6. Những thứ **không** phân biệt được thắng/thua: độ sâu râu, quét lần đầu hay lặp, đỉnh/đáy bằng
-   nhau, volume nến quét, cấu trúc H4, phiên giao dịch. Ghi lại cho trader, không cộng/trừ điểm.
-7. **Order flow** (taker, OI, funding, order book) chưa kiểm được trong replay (không có dữ liệu
-   lịch sử). Dùng như yếu tố cộng/trừ `confidence`, nói rõ là chưa được kiểm chứng.
+   nhau, cấu trúc H4, OI giảm sau cú quét, taker bị hấp thụ.
+7. **Replay luật của bản rà soát** (`docs/research/strategies-review-replay.md`, 19/12/2026, có taker,
+   funding, OI lịch sử): CHoCH ≥ 5 nến **và** volume nến quét ≥ 1.7× là hai luật giúp rõ nhất (≈ −0.15R
+   → −0.07R/lệnh); `confidence` ≥ 0.75 là nhóm tốt nhất (validation ≈ 0R). Điểm pool cao và entry gần
+   pool **không** giúp. Áp đủ mọi điều kiện chỉ còn ~1 lệnh/tuần và **không** có lợi thế ở dữ liệu
+   validation. Phiên 14–21h UTC+7 là phiên tệ nhất. Không bộ luật nào dương sau phí trên cả hai giai
+   đoạn: `confidence` là để xếp hạng, không phải lời hứa thắng.
 
 **Không dùng EMA, SMA hay RSI.** ATR chỉ là **đơn vị đo** (độ sâu râu, khoảng cách SL), không phải
 tín hiệu.
@@ -69,7 +73,8 @@ Prompt ghi tên khung thật (`htf`, `mid`, `ltf`). Ở đây gọi theo vai tr�
 Một lần gọi `snapshot <symbol>` trả về (giá thật, timestamp là ms giờ mở nến, trừ `candle_ts`):
 
 - **`context_4h`**: `atr`, `last_closed_ts`,
-  - `liquidity_pools`: tối đa 8 pool gần giá nhất. Mỗi pool: `side` (`high`/`low`), `level`,
+  - `liquidity_pools`: tối đa 8 pool gần giá nhất. Mỗi pool: `side` (`high`/`low`), `kind` (`swing` =
+    đỉnh/đáy H4; `day` / `week` = đỉnh/đáy của ngày / tuần trước, UTC), `level`,
     `ts` (nến swing), `touches` (số đỉnh/đáy cũ cách ≤ 0.1 ATR H4), `equal` (`touches > 0`),
     `status` (`intact` = chưa bị chạm, `swept` = đã bị râu đâm qua nhưng chưa có nến H1 nào đóng
     vượt), `sweeps` (số lần bị quét). Pool đã bị đóng vượt (`broken`) hoặc quá
@@ -83,7 +88,7 @@ Một lần gọi `snapshot <symbol>` trả về (giá thật, timestamp là ms 
   - `sweeps`: các cú quét còn trong cửa sổ CHoCH, mới nhất trước. Mỗi cú: `direction` (hướng lệnh
     đảo chiều), `pool_side`, `pool_level`, `bar_ts`, `wick_extreme` (râu xa nhất **của cả cụm** tới
     nến này), `wick_depth_atr`, `closed_back_inside`, `sweep_index` (lần quét thứ mấy của pool đó),
-    `pool_touches`, `pool_age_h4`, `rel_volume`, `taker_buy_ratio` của nến quét.
+    `pool_touches`, `pool_kind`, `pool_age_h4`, `rel_volume`, `taker_buy_ratio` của nến quét.
 - **`trigger_15m`**: `atr`, `last_closed_ts`, `bars` (16 nến, cùng field như H1), và `choch`:
   `direction`, `level`, `confirmed`, `confirm_bar_ts`, `bars_since_sweep` (số nến M15 từ hết giờ quét
   tới CHoCH), `closed_back_beyond_pool` (đã có nến M15 sau CHoCH đóng lại vượt pool chưa).
@@ -95,6 +100,27 @@ Một lần gọi `snapshot <symbol>` trả về (giá thật, timestamp là ms 
   `entry_reference`, `stop_loss`, `sl_distance_atr` (ATR H1), `sl_pct`, `valid_geometry`, `targets`
   (`[{level, rr}]`, pool H4 phía đối diện, gần → xa), `take_profits` và `rr` (đã chọn theo công
   thức RR của hệ thống, `null` nếu không có mức nào hợp lệ), `candle_ts`, `params`.
+  Thêm: `rr1` (RR của TP1), `room_to_first_pool_r` (RR tới pool đối diện gần nhất),
+  `sl_buffer_atr_used` (buffer SL đã dùng, ATR H1).
+- **`review`** (`null` nếu không có cú quét) — dữ kiện của bản rà soát (`docs/strategies-review.md`), code tính:
+  - `pool_score` = `{score, parts, tests, poc}` — điểm pool: có đỉnh/đáy swing khác cách ≤ 0.25 ATR H4
+    (+1, sát ≤ 0.15 ATR thêm +0.5), ≥ 3 nến H4 trong 20 nến gần nhất đã test vùng này (+1), trùng
+    đỉnh/đáy ngày hoặc tuần trước (+1.5), POC volume profile H1 gần đó (+1).
+  - `sweep_quality` = `{wick_beyond_pool_atr, wick_atr, rel_volume, close_position,
+    taker_aggressor_share, absorbed}` — `close_position`: 0 = nến quét đóng ở đầu xa râu (hấp thụ tốt);
+    `absorbed`: phe đuổi theo chiếm ≥ 55% volume mà nến vẫn đóng ở nửa ngược lại.
+  - `choch_bars`, `entry_to_pool_atr`, `closed_back_within_fail_bars`,
+    `oi_change_after_sweep_pct` (OI đổi bao nhiêu % trong `oi_after_bars` giờ sau cú quét).
+  - `confidence` = `{score, base, parts}` — điểm tin cậy: gốc 0.5; +0.12 CHoCH ≥ 5 nến; +0.10 volume
+    nến quét ≥ 1.8×; +0.08 nến quét đóng trong 25% cuối phía ngược râu; +0.10 OI giảm ≥ 0.8% sau cú
+    quét; −0.15 OI **tăng** ≥ 2% sau cú quét; −0.10 funding cực đoan cùng hướng cú phá; −0.05 volume
+    cực lớn kèm OI tăng (dấu hiệu breakout thật).
+  - `checks` — từng điều kiện bắt buộc đã đạt chưa: `pool_score`, `wick`, `sweep_volume`, `choch_bars`,
+    `entry_near_pool`, `no_close_back`, `room`, `confidence`.
+  - `high_q` = `{..., passed}` — nhãn **High-Q**: mọi `checks` đạt, `confidence` ≥ 0.75, CHoCH ≥ 6 nến,
+    volume ≥ 2×, RR1 ≥ 1.6.
+  - `invalidation_level` (= mức pool) và `invalidation_bars`: mức để hệ thống thoát sớm.
+  - `filters` = `{volatility, session, crowding}` — như trend-pullback; chỉ để ghi trong `reasons`.
 - **`replay_note`**: tóm tắt kết quả replay.
 
 **Dùng thẳng số trong `sweep_geometry`. Không tự tính lại SL, TP hay RR.** Đó là phép tính tất định;
@@ -118,8 +144,8 @@ Kết luận `NO_SETUP`, không ghi shadow, khi:
 
 ## Đọc khung Context (H4)
 
-- Pool là nơi stop tụ lại. `equal: true` hay `touches` cao nghĩa là nhiều stop hơn. Replay cho thấy
-  điều đó **không** làm cú quét đảo chiều tốt hơn, nên chỉ ghi lại trong `reasons`, không cộng điểm.
+- Pool là nơi stop tụ lại. Độ "đậm" của pool (đỉnh/đáy bằng nhau, test nhiều lần, trùng đỉnh/đáy
+  ngày/tuần, POC) đã gom vào `review.pool_score` — điều kiện bắt buộc, không chấm lại bằng mắt.
 - `structure.bias` cũng chỉ là bối cảnh. Replay: `range` là nhóm tệ nhất, không phải tốt nhất.
 - Pool phía bị quét phải còn đúng phía giá hiện tại (LONG: pool `low` còn dưới giá M15 mới nhất).
 
@@ -131,8 +157,9 @@ Cú quét hợp lệ do code xác định: râu nến H1 vượt pool, nến **�
 Crypto hay quét một vùng 2–3 lần. Đọc **cả cụm** (các cú có cùng `pool_level` trong `sweeps`):
 
 - **Cạn lực** (LONG; SHORT đối xứng): cú quét sau râu sâu hơn cú trước, nhưng `rel_volume` **thấp
-  hơn**, và `taker_buy_ratio` **cao hơn** (bán chủ động yếu đi). Đây là một yếu tố Tầng 2.
-- **Cú sau mạnh hơn cú trước** (volume và bán chủ động đều tăng): phe kia đang thắng. Không vào.
+  hơn**, và `taker_buy_ratio` **cao hơn** (bán chủ động yếu đi). Nêu trong `reasons`.
+- **Cú sau mạnh hơn cú trước** (volume và bán chủ động đều tăng): phe kia đang thắng — hạ
+  `confidence` (mục "`confidence`").
 - SL luôn theo `cluster_extreme`, tức râu sâu nhất cả cụm. Code đã làm sẵn.
 
 ## Xác nhận (M15) và entry
@@ -145,42 +172,34 @@ giờ quét kết thúc** (với LONG là đỉnh swing của nhịp giảm vào
 giá nào khác. Service từ chối nếu entry lệch giá live quá `risk.max_price_drift_atr` ATR M15 hoặc
 `risk.max_price_drift_pct` %.
 
-## Chấm `confidence`
+## Điều kiện bắt buộc
 
-### Tầng 1: điều kiện để gửi
+Từ `review.checks`, xét đúng thứ tự dưới đây. Điều kiện đầu tiên không đạt là `skip_reason` của shadow:
 
-Pool hợp lệ, cú quét đóng lại bên trong, CHoCH đã xác nhận và còn mới, không rơi vào mục "KHÔNG dùng
-được", SL/TP đạt (mục "Đặt SL", "Đặt TP"). Đủ thì setup **được gửi** cho trader.
-
-### Tầng 2: điểm, bắt đầu từ 0.5
-
-| Yếu tố | Điểm | Căn cứ |
+| `checks.*` | Nghĩa | `skip_reason` |
 |---|---|---|
-| CHoCH sau > 4 nến M15 (`bars_since_sweep > 4`) | **+0.1** | Replay, đã kiểm trên dữ liệu chưa dùng |
-| CHoCH trong ≤ 2 nến M15 | **−0.1** | Replay: nhóm tệ nhất |
-| `sl_distance_atr < 1.25` | **−0.1** | Replay: SL sát dễ bị quét lần hai |
-| TP1 RR ≤ 1.5 | +0.05 | Replay: TP gần chạm thường hơn |
-| Mỗi yếu tố order flow thuận (bảng dưới), tối đa 2 | +0.1 | **Chưa kiểm chứng** |
-| Mỗi yếu tố order flow nghịch | −0.1 | **Chưa kiểm chứng** |
+| `no_close_back` | Không nến M15 nào sau CHoCH đóng lại vượt pool (fail cứng) | `closed_back_beyond_pool` |
+| `pool_score` | Điểm pool ≥ `min_pool_score` (2.5) | `low_pool_score` |
+| `wick` + `sweep_volume` | Râu vượt pool ≥ 0.35 ATR H1 **và** volume nến quét ≥ 1.7× | `weak_sweep` |
+| `choch_bars` | CHoCH sau ≥ 5 nến M15 kể từ hết giờ quét | `choch_too_fast` |
+| `entry_near_pool` | Entry cách pool ≤ 1.8 ATR H1 | `entry_far_from_pool` |
+| `room` | Pool đối diện gần nhất cách ≥ 1.4R | `no_room_to_pool` |
+| `confidence` | `review.confidence.score` ≥ `min_confidence` (0.70) | `low_confidence` |
 
-Order flow (ví dụ cho LONG; SHORT đối xứng):
+Mọi `checks` đạt → **gửi**. Không tự bỏ qua một điều kiện vì setup "trông đẹp", và không gửi setup
+thiếu điều kiện.
 
-| Yếu tố thuận | Điều kiện |
-|---|---|
-| **Taker bị hấp thụ** | Nến quét: `taker_buy_ratio ≤ 0.45` mà `close_position ≥ 0.5` |
-| **OI giảm** | `open_interest_change.1h ≤ −1` (%) hoặc `4h ≤ −2` |
-| **Funding nghiêng ngược** | LONG: `funding_rate ≤ 0`. SHORT: `funding_rate ≥ 0.0001` |
-| **Order book nghiêng về mình** | LONG: `imbalance_1pct ≥ 1.3`. SHORT: `≤ 0.77` |
-| **Cạn lực** | `sweep_index ≥ 2`, râu sâu hơn cú trước nhưng `rel_volume` thấp hơn và `taker_buy_ratio` cao hơn |
+## `confidence`
 
-Yếu tố nghịch: funding cực đoan cùng hướng lệnh (LONG mà `funding_rate > 0.0003`); OI **tăng** > 2%
-trong 1h sau cú quét; cú quét sau **mạnh hơn** cú trước (volume và bán chủ động đều tăng). Field
-`null` thì yếu tố đó vắng mặt.
+**`confidence = review.confidence.score`** — code chấm theo bảng ở "Dữ liệu có sẵn". Chỉ được **hạ**
+(không nâng):
+- −0.1 khi lịch sử gần đây của đúng coin + hướng này là chuỗi thua (mục "Đọc lại lịch sử").
+- −0.05 khi cú quét sau **mạnh hơn** cú trước trong cùng cụm (volume và phe đuổi đều tăng).
 
-Kết quả, giới hạn trong 0.0–1.0:
-- **≥ 0.6**: setup sạch theo thống kê.
-- **0.4–0.6**: setup bình thường; nêu rõ rủi ro chính.
-- **< 0.4 → không gửi**, ghi shadow `low_confidence`.
+Hạ xong mà < 0.70 → không gửi, shadow `low_confidence`.
+
+`quality_tier` = `"high_q"` khi `review.high_q.passed` là `true` (và chưa phải hạ confidence),
+ngược lại `"standard"`.
 
 ## Đọc lại lịch sử
 
@@ -195,30 +214,26 @@ hiệu của method khác.
 
 ## Đặt SL
 
-**`stop_loss = sweep_geometry.stop_loss`** = `cluster_extreme` ∓ `sl_buffer_atr` × ATR H1. Nếu giá
-quay lại vượt râu sâu nhất của cụm thì giả thuyết đã sai.
+**`stop_loss = sweep_geometry.stop_loss`** = `cluster_extreme` ∓ max(0.45 ATR H1, 0.3 × râu nến quét);
+râu nến quét dài hơn 1.5 ATR thì nới thêm 0.3 ATR. Nếu giá quay lại vượt râu sâu nhất của cụm (cộng
+buffer) thì giả thuyết đã sai.
 
-Khoảng cho phép: `sl_distance_atr` trong **0.5–3.0**.
-- Dưới 0.5: SL nằm trong vùng nhiễu, phí ăn phần lớn R.
-- Trên 3.0: CHoCH đến muộn, giá đã chạy xa khỏi râu.
-- Ngoài khoảng → không gửi, ghi shadow `sl_out_of_range`.
-
-Đừng nắn SL cho vừa khoảng.
+Khoảng cho phép: `sl_distance_atr` trong **0.5–3.5** ATR H1. Ngoài khoảng → không gửi, shadow
+`sl_out_of_range`. Đừng nắn SL cho vừa khoảng.
 
 ## Đặt TP
 
-**`take_profits = sweep_geometry.take_profits`, `rr = sweep_geometry.rr`.** TP là pool H4 phía đối
-diện, tức thanh khoản bên kia. Code đã chọn theo đúng công thức của hệ thống:
-- TP1 = mức gần nhất có RR ≥ `risk.min_rr`.
-- TP2 = mức kế tiếp có RR ≥ `risk.min_rr_tp2`, bỏ nếu > `risk.max_rr`.
+**`take_profits = sweep_geometry.take_profits`, `rr = sweep_geometry.rr`:**
+- TP1 = **1.7R** cố định (`rr1`).
+- TP2 = pool H4 phía đối diện gần nhất cách ≥ **2.4R** (≤ `risk.max_rr`); không có thì chỉ 1 TP.
 
-Không bao giờ dùng bội số R tùy ý. Nếu `take_profits` là `null`:
-- Mọi mức trong `targets` < `risk.min_rr` → shadow `rr_below_min`, TP = mức có RR cao nhất trong
-  `targets`.
-- Mức gần nhất đạt min lại > `risk.max_rr` → shadow `rr_above_max`.
-- `targets` rỗng → `NO_SETUP`, không shadow.
+Chép nguyên, không thêm, bớt hay đổi mức.
 
-Hệ thống quản lý lệnh: chạm TP1 thì chốt 50% và SL về entry (TP1 > 2R: SL về entry ở 2R).
+**Hệ thống quản lý lệnh** (tự làm, Telegram tự in):
+- Chạm 1.3R: SL dời về entry + 0.15R.
+- Chạm TP1: chốt 40%; 60% còn lại tới TP2. Chỉ có 1 TP thì đóng hết ở TP1.
+- **Thoát sớm**: trong 4 nến M15 đầu, một nến **đóng** lại vượt pool (`invalidation_level`) thì đóng
+  lệnh ngay ở giá đóng cửa đó — đây là dấu hiệu breakout thật, rủi ro số 1 của phương pháp.
 
 ## Bắt buộc trong mỗi tín hiệu
 
@@ -227,19 +242,21 @@ Hệ thống quản lý lệnh: chạm TP1 thì chốt 50% và SL về entry (TP
 
 - `method` = `"liquidity-sweep"`; `htf` = khung Context, `ltf` = khung Trigger, **đúng như prompt
   ghi** (service từ chối nếu sai: `timeframe_mismatch`).
+- `invalidation_level` = `review.invalidation_level` (mức pool). Bắt buộc: hệ thống dùng nó để thoát sớm.
+- `quality_tier` như mục "`confidence`".
 - `candle_ts` = `sweep_geometry.candle_ts`, không bao giờ dùng giờ hiện tại.
 - `direction` = `sweep_geometry.direction`.
 
 `reasons`: 4–6 câu ngắn, tiếng Việt dễ hiểu, viết cho trader đọc trên điện thoại:
 1. Pool nào bị quét (mức, `side`, `equal`/`touches`), lần quét thứ mấy, râu sâu bao nhiêu ATR.
 2. CHoCH ở mức nào, **sau bao nhiêu nến M15** kể từ giờ quét.
-3. Order flow: yếu tố thuận/nghịch kèm số liệu (taker, OI, funding, imbalance), ghi "chưa kiểm
-   chứng".
+3. Điểm tin cậy: các mục cộng/trừ chính của `review.confidence.parts` kèm số liệu (volume, OI,
+   funding), và điểm pool.
 4. SL (`cluster_extreme`, `sl_distance_atr`) và TP (RR từng mức).
 5. **Rủi ro chính** của setup này theo bảng thống kê (ví dụ: "CHoCH đến nhanh, nhóm hay là breakout
    thật"; "SL sát, dễ bị quét lần hai"; "TP xa").
-6. **Dấu hiệu setup hỏng**: một nến M15 đóng lại vượt pool `<mức>`. Gợi ý cho trader: cân nhắc thoát
-   sớm khi thấy dấu hiệu đó thay vì chờ SL.
+6. **Dấu hiệu setup hỏng**: một nến M15 đóng lại vượt pool `<mức>` trong 4 nến đầu — hệ thống tự
+   tính là thoát ở đó; trader cân nhắc thoát theo thay vì chờ SL.
 
 ## Ghi lại setup bị bỏ (shadow)
 
@@ -247,15 +264,15 @@ Khi đã có **`entry`, `stop_loss` và ít nhất một TP** (tức `sweep_geom
 nhận và còn mới) nhưng quyết định **không** gửi, gọi `record_shadow_setup` **đúng 1 lần** trước khi
 kết luận. Chọn lý do **đầu tiên** đã loại setup:
 
-- `sl_out_of_range`: `sl_distance_atr` ngoài 0.5–3.0.
-- `rr_below_min` / `rr_above_max`: như mục "Đặt TP".
-- `low_confidence`: `confidence` < 0.4.
+- Các mã ở bảng "Điều kiện bắt buộc", theo đúng thứ tự của bảng.
+- `sl_out_of_range`: `sl_distance_atr` ngoài 0.5–3.5.
 - `other`: lý do khác, giải thích trong `reasons`.
 
 Số liệu ghi đúng như snapshot, **không sửa cho đẹp**:
 - `entry` = `entry_reference`, `stop_loss` = `stop_loss`, kể cả khi ngoài khoảng.
 - `take_profits` = `sweep_geometry.take_profits`, hoặc mức gần nhất trong `targets` nếu `null`.
-- `method`/`htf`/`ltf`/`candle_ts` như tín hiệu thật; `confidence` đúng như đã chấm.
+- `method`/`htf`/`ltf`/`candle_ts`/`quality_tier`/`invalidation_level` như tín hiệu thật; `confidence`
+  đúng như đã chấm.
 
 `reasons`: 1–3 câu: lý do bỏ, các điểm cộng/trừ, `sl_distance_atr`, RR.
 

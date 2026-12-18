@@ -9,11 +9,14 @@ from __future__ import annotations
 
 import json
 import sys
+
+import pandas as pd
 from datetime import datetime
 
 from shared.config import AppConfig, ResolvedMethod, load_config
 from toolkit.indicators import atr, ema, rsi, swing_highs, swing_lows
-from toolkit.order_blocks import touched_order_block
+from toolkit.filters import crowding, oi_change, session, volatility
+from toolkit.order_blocks import score_order_block, touched_order_block
 
 # Descriptive context only (not a trading guardrail) — how many bars on each
 # side define a swing point for the S/R summary. Not promoted to config.yaml
@@ -206,15 +209,35 @@ def pullback_zone_touch(df, ema_fast, ema_slow, atr_series, direction: str, wind
     }
 
 
+def stop_buffer(entry: float, atr: float, leg: dict | None, params) -> tuple[float, float]:
+    """(buffer beyond the pullback extreme, minimum stop distance), in price.
+    `params` (SetupGeometryConfig): with `sl_regime` set (docs/strategies-review.md)
+    the buffer is max(regime ATR multiple by ATR% of the LTF close,
+    sl_leg_share × |entry − pullback extreme|) and the stop is at least
+    sl_min_atr ATR away; without it, the fixed sl_buffer_atr."""
+    if not params.sl_regime or leg is None:
+        return params.sl_buffer_atr * atr, params.sl_min_atr * atr
+    atr_pct = atr / entry * 100 if entry else 0.0
+    multiple = next((m for below, m in params.sl_regime if atr_pct < below), params.sl_regime[-1][1])
+    leg_part = params.sl_leg_share * abs(entry - leg["pullback_extreme"])
+    return max(multiple * atr, leg_part), params.sl_min_atr * atr
+
+
 def setup_geometry(
     direction: str, entry: float, atr: float, leg: dict | None, htf_levels: list[float], buffer_atr: float,
+    *, buffer_price: float | None = None, min_distance: float = 0.0,
 ) -> dict:
     """Facts only — SL by the configured formula and the RR each HTF level
-    would give. Whether those numbers make a setup is SKILL.md's call."""
+    would give. Whether those numbers make a setup is SKILL.md's call.
+    `buffer_price` (stop_buffer) replaces buffer_atr × atr when given;
+    `min_distance` pushes a closer stop out to that distance from entry."""
     long = direction == "LONG"
     stop_loss = None
+    buffer = buffer_atr * atr if buffer_price is None else buffer_price
     if leg is not None:
-        candidate = leg["pullback_extreme"] - buffer_atr * atr if long else leg["pullback_extreme"] + buffer_atr * atr
+        candidate = leg["pullback_extreme"] - buffer if long else leg["pullback_extreme"] + buffer
+        if min_distance > 0 and abs(entry - candidate) < min_distance and ((long and candidate < entry) or (not long and candidate > entry)):
+            candidate = entry - min_distance if long else entry + min_distance
         if (long and candidate < entry) or (not long and candidate > entry):
             stop_loss = candidate
     risk = abs(entry - stop_loss) if stop_loss is not None else None
@@ -270,6 +293,103 @@ def take_profit_plan(
     }
 
 
+def reaction_quality(df, direction: str, atr: float, ema_fast_last: float, bars_since_extreme: int, params) -> dict:
+    """The review's stronger reaction (docs/strategies-review.md), three facts on
+    the latest closed LTF bar:
+    - `close_beyond_ema_engulf`: it closes beyond the LTF EMA20 (above for
+      LONG) and takes back at least `reaction_engulf` of the body of the latest
+      real pullback candle (body > small_body_atr, dojis skipped);
+    - `volume_ratio` vs the median of the `reaction_volume_bars` bars before;
+    - `pattern`: "engulfing" (its body covers the previous candle's, which went
+      against the trade) or "pinbar" (wick against the pullback at least
+      `reaction_pin_wick_body` × its body), else None.
+    `count` = how many of the three hold."""
+    long = direction == "LONG"
+    sign = 1 if long else -1
+    last = df.iloc[-1]
+    body = (last["close"] - last["open"]) * sign
+    prev = None
+    for i in range(2, min(bars_since_extreme + 1, len(df)) + 1):
+        bar = df.iloc[-i]
+        if (bar["open"] - bar["close"]) * sign > params.small_body_atr * atr:
+            prev = bar
+            break
+    taken = None
+    if prev is not None:
+        prev_body = (prev["open"] - prev["close"]) * sign
+        taken = (last["close"] - prev["close"]) * sign / prev_body
+    beyond_ema = (last["close"] - ema_fast_last) * sign > 0
+    cond_a = bool(beyond_ema and body > 0 and taken is not None and taken >= params.reaction_engulf)
+
+    vol = df["volume"].to_numpy(float)
+    window = vol[-1 - params.reaction_volume_bars:-1]
+    med = float(pd.Series(window).median()) if len(window) else float("nan")
+    ratio = vol[-1] / med if med and med > 0 else float("nan")
+    cond_b = bool(ratio >= params.reaction_volume)
+
+    p1 = df.iloc[-2]
+    p1_against = (p1["open"] - p1["close"]) * sign > 0
+    engulfing = bool(body > 0 and p1_against and max(last["open"], last["close"]) >= max(p1["open"], p1["close"])
+                     and min(last["open"], last["close"]) <= min(p1["open"], p1["close"]))
+    body_size = abs(last["close"] - last["open"])
+    wick = (min(last["open"], last["close"]) - last["low"]) if long else (last["high"] - max(last["open"], last["close"]))
+    pinbar = bool(wick > 0 and wick >= params.reaction_pin_wick_body * body_size)
+    pattern = "engulfing" if engulfing else "pinbar" if pinbar else None
+    return {
+        "close_beyond_ema_engulf": cond_a,
+        "engulfed_share": None if taken is None else round(float(taken), 3),
+        "volume_ratio": None if ratio != ratio else round(float(ratio), 3),
+        "volume_ok": cond_b,
+        "pattern": pattern,
+        "count": int(cond_a) + int(cond_b) + int(pattern is not None),
+    }
+
+
+def volume_swing_levels(df, direction: str, fractal: int, ratio: float) -> list[float]:
+    """Confirmed LTF swing highs (LONG; lows for SHORT) whose candle traded at
+    least `ratio` × the median volume of the 20 candles before it — the
+    "đỉnh có volume cao" TP1 candidates of the review."""
+    side = "high" if direction == "LONG" else "low"
+    mask = (swing_highs if direction == "LONG" else swing_lows)(df[side], fractal)
+    vol = df["volume"].to_numpy(float)
+    med = pd.Series(vol).shift(1).rolling(20, min_periods=5).median().to_numpy()
+    out = []
+    for i in [int(x) for x in mask.to_numpy().nonzero()[0]]:
+        if i + fractal >= len(df) or not med[i] > 0:
+            continue
+        if vol[i] >= ratio * med[i]:
+            out.append(float(df[side].iloc[i]))
+    return out
+
+
+def review_tp_plan(direction: str, entry: float, stop_loss: float | None, htf_levels: list[float],
+                   volume_levels: list[float], params, min_rr: float, max_rr: float) -> dict | None:
+    """Targets by docs/strategies-review.md: TP1 = the nearest high-volume LTF
+    swing worth between min_rr and tp1_volume_max_r, else a fixed tp1_r; TP2 =
+    the nearest HTF level at least tp2_min_r away (≤ max_rr). Without a TP2,
+    one TP at one_tp_r (the management takes 70% there, the rest runs)."""
+    if stop_loss is None:
+        return None
+    long = direction == "LONG"
+    risk = abs(entry - stop_loss)
+    if risk <= 0:
+        return None
+
+    def rr(x: float) -> float:
+        return (x - entry) / risk if long else (entry - x) / risk
+
+    def at(r: float) -> float:
+        return entry + r * risk if long else entry - r * risk
+
+    vols = sorted((x for x in volume_levels if min_rr <= rr(x) < params.tp1_volume_max_r), key=rr)
+    tp1, source = (vols[0], "volume_swing") if vols else (at(params.tp1_r), "fixed_r")
+    tp2 = next((x for x in sorted(htf_levels, key=rr) if params.tp2_min_r <= rr(x) <= max_rr and rr(x) > rr(tp1)), None)
+    if tp2 is not None:
+        return {"take_profits": [tp1, tp2], "rr": rr(tp2), "rr1": rr(tp1), "tp1_source": source, "one_tp": False}
+    one = at(params.one_tp_r)
+    return {"take_profits": [one], "rr": params.one_tp_r, "rr1": params.one_tp_r, "tp1_source": "one_tp", "one_tp": True}
+
+
 def _snapshot_geometry(htf: dict, ltf: dict, htf_df, ltf_df, cfg: AppConfig, preset) -> dict | None:
     """Geometry for the direction the HTF EMA order points to (null when it
     points nowhere — no trend, nothing to compute)."""
@@ -282,11 +402,20 @@ def _snapshot_geometry(htf: dict, ltf: dict, htf_df, ltf_df, cfg: AppConfig, pre
     params = cfg.setup_geometry
     leg = pullback_leg(ltf_df, direction, params.leg_lookback_bars)
     levels = htf["resistance_levels"] if direction == "LONG" else htf["support_levels"]
-    geometry = setup_geometry(direction, ltf["last_close"], ltf["atr"], leg, levels, params.sl_buffer_atr)
-    geometry["tp_plan"] = take_profit_plan(
-        geometry["targets"], cfg.risk.min_rr, cfg.risk.min_rr_tp2, cfg.risk.max_rr,
-        trend_extreme=geometry["trend_extreme_target"],
-    )
+    buffer, floor = stop_buffer(ltf["last_close"], ltf["atr"], leg, params)
+    geometry = setup_geometry(direction, ltf["last_close"], ltf["atr"], leg, levels, params.sl_buffer_atr,
+                              buffer_price=buffer, min_distance=floor)
+    if params.tp1_r is None:
+        geometry["tp_plan"] = take_profit_plan(
+            geometry["targets"], cfg.risk.min_rr, cfg.risk.min_rr_tp2, cfg.risk.max_rr,
+            trend_extreme=geometry["trend_extreme_target"],
+        )
+    else:
+        geometry["tp_plan"] = review_tp_plan(
+            direction, ltf["last_close"], geometry["stop_loss"], levels,
+            volume_swing_levels(ltf_df, direction, params.tp1_swing_fractal, params.tp1_volume_ratio),
+            params, cfg.risk.min_rr, cfg.risk.max_rr,
+        )
     geometry["pullback_reaction"] = pullback_reaction(
         ltf_df, direction, ltf["atr"], leg["bars_since_trend_extreme"],
         params.small_body_atr, params.long_wick_ratio,
@@ -295,6 +424,7 @@ def _snapshot_geometry(htf: dict, ltf: dict, htf_df, ltf_df, cfg: AppConfig, pre
         {preset.htf: htf_df, preset.ltf: ltf_df}, ltf_df, direction, leg["bars_since_trend_extreme"],
         params.order_block_break_bars,
         {preset.htf: params.order_block_max_age_htf, preset.ltf: params.order_block_max_age_ltf},
+        include_breakers=params.order_block_breakers,
     ) if leg is not None else None
     close = ltf_df["close"]
     geometry.update(pullback_zone_touch(
@@ -304,9 +434,88 @@ def _snapshot_geometry(htf: dict, ltf: dict, htf_df, ltf_df, cfg: AppConfig, pre
     geometry["params"] = {
         "leg_lookback_bars": params.leg_lookback_bars,
         "sl_buffer_atr": params.sl_buffer_atr,
+        "sl_buffer_used_atr": round(buffer / ltf["atr"], 3) if ltf["atr"] else None,
         "min_pullback_bars": params.min_pullback_bars,
+        "min_ob_score": params.min_ob_score,
+        "min_reaction_count": params.min_reaction_count,
     }
     return geometry
+
+
+def review_facts(htf: dict, ltf: dict, htf_df, ltf_df, geometry: dict | None, cfg: AppConfig, preset,
+                 funding_rate: float | None, oi: dict | None) -> dict | None:
+    """docs/strategies-review.md facts for the trend-pullback snapshot: the
+    order-block score, the reaction quality, the shared filters, the HTF
+    trend strength, which of the review's mandatory conditions hold
+    (`checks`) and the High-Q label. Facts: SKILL.md decides."""
+    if geometry is None:
+        return None
+    params, f = cfg.setup_geometry, cfg.filters
+    direction = geometry["direction"]
+    sign = 1 if direction == "LONG" else -1
+    leg = geometry["pullback_leg"]
+    ltf_close = ltf["last_close"]
+    out: dict = {}
+
+    gap = sign * htf["ema_gap_atr"]
+    from_ema = sign * (ltf_close - htf["ema_fast"]) / htf["atr"] if htf["atr"] else float("nan")
+    out["trend_strength"] = {
+        "htf_ema_gap_atr": round(gap, 3), "min": params.min_htf_ema_gap_atr,
+        "close_to_htf_ema_fast_atr": round(from_ema, 3), "max": params.max_htf_close_to_ema_atr,
+        "ok": bool(gap >= params.min_htf_ema_gap_atr and from_ema <= params.max_htf_close_to_ema_atr),
+    }
+
+    block = geometry.get("order_block_touch")
+    if block is not None and leg is not None:
+        frame = htf_df if block["timeframe"] == preset.htf else ltf_df
+        frame_atr = float(atr(frame, cfg.risk.atr_period).iloc[block["index"]])
+        out["ob_score"] = score_order_block(
+            frame, block["index"], frame_atr, direction, ltf_df,
+            len(ltf_df) - 1 - leg["bars_since_trend_extreme"], ltf["atr"], ltf["ema_fast"],
+            leg["trend_extreme"], params, formed_index=block["formed_index"],
+        )
+    else:
+        out["ob_score"] = None
+    out["reaction_quality"] = reaction_quality(
+        ltf_df, direction, ltf["atr"], ltf["ema_fast"], leg["bars_since_trend_extreme"], params,
+    ) if leg is not None else None
+
+    close_ms = int(ltf_df["timestamp"].iloc[-1].timestamp() * 1000) + _bar_ms(ltf_df)
+    oi4 = oi.get("4h") if oi else None
+    out["filters"] = {
+        "volatility": volatility(ltf["atr"], ltf_close, f.atr_pct_h1),
+        "session": session(close_ms, f.session_prime_utc7, f.session_thin_utc7),
+        "crowding": crowding(direction, funding_rate, oi4, f),
+        "open_interest_change": oi,
+    }
+    ob_score = out["ob_score"]["score"] if out["ob_score"] else None
+    count = out["reaction_quality"]["count"] if out["reaction_quality"] else 0
+    crowded = out["filters"]["crowding"]["crowded"]
+    out["checks"] = {
+        "trend_strength": out["trend_strength"]["ok"],
+        "ob_score": ob_score is not None and ob_score >= params.min_ob_score,
+        "reaction": count >= params.min_reaction_count,
+        "volatility": out["filters"]["volatility"]["ok"],
+        "not_crowded": crowded is not True,
+    }
+    plan = geometry.get("tp_plan")
+    rr1 = plan.get("rr1", plan["rr"]) if plan else None
+    extreme_funding = funding_rate is not None and not f.funding_short_min <= funding_rate <= f.funding_long_max
+    hq = {
+        "ob_score": ob_score is not None and ob_score >= params.high_q_ob_score,
+        "reaction": count >= params.min_reaction_count,
+        "rr1": rr1 is not None and rr1 >= params.high_q_min_rr1,
+        "volatility": out["filters"]["volatility"]["ok"],
+        "funding_not_extreme": not extreme_funding,
+    }
+    hq["passed"] = all(hq.values()) and all(out["checks"].values())
+    out["high_q"] = hq
+    return out
+
+
+def _bar_ms(df) -> int:
+    ts = df["timestamp"]
+    return int((ts.iloc[-1] - ts.iloc[-2]).total_seconds() * 1000) if len(ts) > 1 else 0
 
 
 METHOD = "trend-pullback"
@@ -335,10 +544,13 @@ def build_snapshot(
         level_lookback=cfg.setup_geometry.htf_level_swing_lookback,
     )
     ltf = _summarize_timeframe(ltf_df, cfg)
+    geometry = _snapshot_geometry(htf, ltf, htf_df, ltf_df, cfg, preset)
+    review = review_facts(htf, ltf, htf_df, ltf_df, geometry, cfg, preset, funding_rate, oi_change(exchange, symbol))
     return {
         "symbol": symbol,
         "timeframes": {"htf": htf, "ltf": ltf},
-        "setup_geometry": _snapshot_geometry(htf, ltf, htf_df, ltf_df, cfg, preset),
+        "setup_geometry": geometry,
+        "review": review,
         "funding_rate": funding_rate,
         "orderbook": {
             "best_bid": float(order_book["bids"][0][0]),

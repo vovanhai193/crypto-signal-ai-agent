@@ -77,6 +77,8 @@ việc này; xem mục `POST /agent-runs` bên dưới để biết nhánh kết
 | `method` | string | ✓ | Tên phương pháp, ví dụ `trend-pullback` |
 | `htf` / `ltf` | string | ✓ | Khung giờ dùng, ví dụ `4h` / `1h` |
 | `candle_ts` | int | ✓ | Unix timestamp (giây) của nến xác nhận — dùng để dedupe và tránh double-fire |
+| `quality_tier` | `"high_q"` \| `"standard"` | | Nhãn High-Q chép từ snapshot (`review.high_q.passed`); Telegram hiện ⭐, Sheet `Summary` có cột High-Q riêng |
+| `invalidation_level` | float | | Mức mà một nến **đã đóng** quay lại vượt qua trong vài nến đầu thì lệnh hỏng (liquidity-sweep: chính pool bị quét). Phải nằm **giữa** `entry` và `stop_loss` (`invalid_invalidation_level`). Chỉ có tác dụng khi plan quản lý lệnh của method có `invalidation_bars` |
 
 Body sai kiểu/thiếu field (lỗi schema pydantic) trả **422** theo format chuẩn của FastAPI
 (`{"detail": [...]}`), khác với format `{"accepted": false, "errors": [...]}` ở dưới — đây là hai
@@ -90,10 +92,15 @@ Cũng có trên `shadow_signals` và các tab Sheet `Signals`/`Shadow`.
 Kèm `last_price` (giá gần nhất tracker thấy), `price_at` (lúc lấy giá, ISO giờ UTC không kèm offset — giống `created_at`, SQLite không lưu múi giờ) và `current_r`
 (lời/lỗ hiện tại theo R, có dấu theo hướng: `+0.8` = đang lời 0.8R, `-1` = đang ở SL) — `null`
 khi tracker chưa chạy tới. Chỉ để hiển thị, chậm tối đa 1 nhịp tracker (`*/5`; trên Google Sheet thêm tối đa 30 phút).
-`current_r` là cả vị thế: sau TP1 = 0.5×RR1 (đã chốt) + 0.5×giá hiện tại. `tp1_hit_at` = lần đầu
-chạm TP1 (signal có ≥ 2 TP: chốt 50%, SL về entry — xem CLAUDE.md), hoặc chạm 3R với signal 1 TP
-xa hơn 3R (chốt 50%); `null` nếu chưa. `be_hit_at` = lần đầu chạm 2R khi TP1 (hoặc TP duy nhất)
-xa hơn 2R, SL dời về entry; `null` nếu chưa.
+`current_r` là cả vị thế: phần đã chốt ở các mức chốt từng phần + phần còn lại theo giá hiện tại.
+
+Quản lý lệnh theo **plan lưu cùng lệnh** (`management`, JSON: `exits` [{price, fraction, label}],
+`final`, `stop_to_entry_after_exit`, `lock_trigger`/`lock_stop`, `trail`, `invalidation_level`/
+`invalidation_bars`) — giải từ `method.methods.<tên>.management` lúc service nhận lệnh
+(`service/management.py`); lệnh cũ không có plan dùng luật cũ (50% ở TP1 / 3R, SL về entry, 2R).
+`tp1_hit_at` = lần đầu chốt phần đầu tiên; `partials_hit` = số phần đã chốt; `be_hit_at` = lần đầu
+chạm mức khoá (SL dời về entry + `lock_stop`); `close_reason` (khi đã đóng) = `STOP` | `TP` |
+`INVALIDATED` | `EXPIRED`; `null` nếu chưa.
 
 `model` (tùy chọn, string): model OpenRouter **thực sự** sinh ra tín hiệu — `scripts/local_run.py`
 lấy từ response (kể cả khi OpenRouter chuyển sang `agent.fallback_models`) và tự gắn vào; không
@@ -154,6 +161,10 @@ Không phải lỗi của signal — agent nên thử lại ở run sau, không 
 | `max_active_method_exceeded` | Method này đã có ≥ `method.methods.<tên>.max_active` signal đang mở (chỉ khi có cấu hình) | |
 | `unknown_method` | `method` không có trong `method.active`/`method.methods` (kiểm trước mọi thứ, không sinh shadow) | ✓ |
 | `timeframe_mismatch` | `htf`/`ltf` khác preset của method (kiểm trước mọi thứ, không sinh shadow) | ✓ |
+| `invalid_invalidation_level` | Có `invalidation_level` nhưng nó không nằm giữa `entry` và `stop_loss` | |
+
+`min_rr`/`min_rr_tp2` có thể đặt riêng cho từng method (`method.methods.<tên>.min_rr`, `min_rr_tp2`),
+chỉ được **chặt hơn** giá trị chung `risk.*` (config bị từ chối lúc load nếu lỏng hơn).
 
 Tất cả ngưỡng (`min_rr`, `min_rr_tp2`, `max_rr`, `max_price_drift_atr`, `max_price_drift_pct`, `dedupe_hours`, `max_active_per_symbol`,
 `max_active_total`) đọc từ `config/config.yaml`, không hardcode — xem giá trị hiện tại trong
@@ -245,7 +256,11 @@ confidence thấp...). Service theo dõi nó bằng đúng luật của tracker 
 
 Body giống `SignalPayload` nhưng **không có `rr`** (service tự tính từ hình học, theo TP cuối),
 `confidence` tùy chọn, thêm `skip_reason`: `rr_below_min` | `rr_above_max` | `sl_out_of_range` |
-`low_confidence` | `pullback_not_reached` (luật đã bỏ 15/12/2026, agent không còn gửi) | `pullback_too_young` | `no_order_block_touch` | `no_ltf_reaction` | `rejected_by_service` | `method_shadow_mode` (hai mã cuối do service đặt) | `other`.
+`low_confidence` | `pullback_not_reached` (luật đã bỏ 15/12/2026, agent không còn gửi) | `pullback_too_young` | `no_order_block_touch` | `no_ltf_reaction` |
+luật từ `docs/strategies-review.md` (19/12/2026): `weak_trend` | `low_ob_score` | `weak_reaction` |
+`volatility_out_of_band` | `crowded_futures` | `low_pool_score` | `weak_sweep` | `choch_too_fast` |
+`entry_far_from_pool` | `closed_back_beyond_pool` | `no_room_to_pool` |
+`rejected_by_service` | `method_shadow_mode` (hai mã cuối do service đặt) | `other`.
 Mỗi (symbol, direction, **method**) chỉ có 1 shadow ACTIVE.
 
 Signal bị `POST /signals` từ chối (`422`) cũng được service **tự** lưu thành shadow với
@@ -285,7 +300,11 @@ hiệu quả quá khứ (đó là `GET /stats`).
     "status": "ACTIVE",
     "created_at": "2026-12-13T06:50:45.519071+00:00",
     "suggested_volume": 0.02,
-    "suggested_volume_usdt": 1000.0
+    "suggested_volume_usdt": 1000.0,
+    "quality_tier": "standard",
+    "invalidation_level": null,
+    "partials_hit": 0,
+    "management": {"exits": [{"price": 51500.0, "fraction": 0.4, "label": "TP1"}], "final": 52500.0, "...": "..."}
   }
 ]
 ```

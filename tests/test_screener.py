@@ -107,3 +107,14 @@ def test_rank_candidates_puts_closest_to_ema_first():
     assert [c.symbol for c in rank_candidates([far, near, mid])] == [
         "B/USDT:USDT", "C/USDT:USDT", "A/USDT:USDT",
     ]
+
+
+def test_trend_strength_excludes_weak_or_stretched_htf_trends():
+    htf, ltf = _trending_df(), _trending_df()
+    # steady ramp: EMA gap ~30 / ATR 1.0 — strong; close ~ 9.5 ATR above EMA20 — stretched
+    strong = SCREENER_CFG.model_copy(update={"min_htf_ema_gap_atr": 0.7})
+    assert screen_symbol("X", htf, ltf, strong, atr_period=14) is not None
+    too_weak = SCREENER_CFG.model_copy(update={"min_htf_ema_gap_atr": 100.0})
+    assert screen_symbol("X", htf, ltf, too_weak, atr_period=14) is None
+    stretched = SCREENER_CFG.model_copy(update={"max_close_to_htf_ema_atr": 2.2})
+    assert screen_symbol("X", htf, ltf, stretched, atr_period=14) is None

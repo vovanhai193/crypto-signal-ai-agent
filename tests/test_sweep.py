@@ -27,7 +27,10 @@ def mirror(df):
 
 @pytest.fixture
 def cfg():
-    return load_config()
+    """config.yaml with the stop and targets from before docs/strategies-review.md
+    (the review's rules: tests/test_review_sweep.py)."""
+    c = load_config()
+    return c.model_copy(update={"liquidity": c.liquidity.model_copy(update={"sl_min_atr": None, "tp1_r": None})})
 
 
 def chart(choch=True):

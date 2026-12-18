@@ -449,3 +449,27 @@ def test_signal_message_leads_with_the_strategy_and_confidence():
     first, second = format_signal_message(payload, 20.0).split("\n")[:2]
     assert first == "<b>liquidity-sweep</b>"
     assert second == "ETH/USDT:USDT SHORT · độ tin cậy 0.55"
+
+
+def test_signal_message_describes_each_method_plan():
+    from service.management import resolve
+    from shared.config import load_config
+    from shared.schemas import SignalPayload
+
+    cfg = load_config()
+
+    def message(method, tps, inv=None, tier=None):
+        rm = cfg.resolve_method(method)
+        p = SignalPayload(symbol="ETH/USDT:USDT", direction="LONG", entry=100.0, stop_loss=95.0, take_profits=tps,
+                          rr=(tps[-1] - 100) / 5, confidence=0.7, reasons=["a"], method=method, htf=rm.preset.htf,
+                          ltf=rm.preset.ltf, candle_ts=1, quality_tier=tier, invalidation_level=inv)
+        return format_signal_message(p, 20.0, resolve("LONG", 100, 95, tps, rm.management, invalidation_level=inv))
+
+    trend = message("trend-pullback", [107.5, 115.0], tier="high_q")
+    assert "⭐ High-Q" in trend and "Chạm TP1: chốt 40%, dời SL về entry" in trend
+    assert "Chạm 2.5R <code>112.5</code>: chốt 40%" in trend and "20% còn lại: SL kéo theo" in trend
+    runner = message("trend-pullback", [110.0])
+    assert "Chạm TP: chốt 70%" in runner and "30% còn lại" in runner and "tới khi hết hạn" in runner
+    sweep = message("liquidity-sweep", [108.5, 115.0], inv=97.0)
+    assert "dời SL về <code>100.75</code> (entry +0.15R)" in sweep and "Chạm TP1: chốt 40%\n" in sweep
+    assert "Thoát sớm nếu nến 15' đóng lại vượt <code>97</code> trong 4 nến đầu" in sweep

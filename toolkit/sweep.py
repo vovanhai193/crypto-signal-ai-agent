@@ -22,6 +22,7 @@ import pandas as pd
 
 from shared.config import AppConfig, ResolvedMethod, load_config
 from toolkit import liquidity as L
+from toolkit.filters import crowding, session, volatility
 from toolkit.market import take_profit_plan
 
 METHOD = "liquidity-sweep"
@@ -52,6 +53,15 @@ class SweepCandidate:
     touches: int
 
 
+def all_pools(h4, h1, direction: str, cfg: AppConfig) -> list[L.Pool]:
+    """H4 swing pools, plus previous day/week levels when liquidity.period_pools."""
+    p = cfg.liquidity
+    pools = L.find_pools(h4, direction, swing=p.pool_swing, eq_tol_atr=p.equal_tol_atr)
+    if p.period_pools:
+        pools = pools + L.period_pools(h1, direction)
+    return pools
+
+
 def latest_setups(h4, h1, m15, cfg: AppConfig) -> list[dict]:
     """Recent sweeps (both directions, newest first) with their CHoCH if any.
     A sweep counts while its CHoCH window is still open or its CHoCH happened.
@@ -63,19 +73,20 @@ def latest_setups(h4, h1, m15, cfg: AppConfig) -> list[dict]:
     ts1 = h1["ts"].to_numpy(np.int64)
     out = []
     for direction in ("LONG", "SHORT"):
-        pools = L.find_pools(h4, direction, swing=p.pool_swing, eq_tol_atr=p.equal_tol_atr)
+        pools = all_pools(h4, h1, direction, cfg)
         sweeps = L.find_sweeps(h1, pools, direction, max_age_h4=p.pool_max_age_htf)
-        seen_pools: set[int] = set()
+        seen_pools: set[tuple[str, int]] = set()
         for sw in reversed(sweeps):
             end_ts = int(ts1[sw.h1] + L.H1_MS)
             if end_ts < horizon:
                 break
-            if sw.pool.bar in seen_pools or sw.depth_atr > p.max_depth_atr:
+            key = (sw.pool.kind, sw.pool.bar)
+            if key in seen_pools or sw.depth_atr > p.max_depth_atr:
                 continue
-            seen_pools.add(sw.pool.bar)
+            seen_pools.add(key)
             choch = L.find_choch(m15, end_ts, sw.pool.level, sw.extreme, direction,
                                  fractal=p.choch_fractal, window=p.choch_window_bars)
-            out.append({"direction": direction, "sweep": sw, "choch": choch, "sweep_end_ts": end_ts})
+            out.append({"direction": direction, "sweep": sw, "choch": choch, "sweep_end_ts": end_ts, "pools": pools})
     out.sort(key=lambda x: x["sweep_end_ts"], reverse=True)
     return out
 
@@ -139,8 +150,7 @@ def _recent_sweep(h4, h1, cfg: AppConfig) -> bool:
     h4, h1 = _with_ts(h4), _with_ts(h1)
     horizon = int(h1["ts"].iloc[-1]) - p.choch_window_bars * L.M15_MS - L.H1_MS
     for direction in ("LONG", "SHORT"):
-        pools = L.find_pools(h4, direction, swing=p.pool_swing, eq_tol_atr=p.equal_tol_atr)
-        sweeps = L.find_sweeps(h1, pools, direction, max_age_h4=p.pool_max_age_htf)
+        sweeps = L.find_sweeps(h1, all_pools(h4, h1, direction, cfg), direction, max_age_h4=p.pool_max_age_htf)
         if sweeps and int(h1["ts"].iloc[sweeps[-1].h1]) >= horizon:
             return True
     return False
@@ -193,11 +203,11 @@ def _pools(h4, h1, cfg: AppConfig, price: float) -> list[dict]:
     p = cfg.liquidity
     out = []
     for direction, side in (("SHORT", "high"), ("LONG", "low")):
-        pools = L.find_pools(h4, direction, swing=p.pool_swing, eq_tol_atr=p.equal_tol_atr)
+        pools = all_pools(h4, h1, direction, cfg)
         for st in L.pool_states(h1, pools, direction, max_age_h4=p.pool_max_age_htf):
             pool = st["pool"]
             out.append({
-                "side": side, "level": L.real_price(pool.level, direction), "ts": pool.formed_ts,
+                "side": side, "kind": pool.kind, "level": L.real_price(pool.level, direction), "ts": pool.formed_ts,
                 "touches": pool.touches, "equal": pool.touches > 0, "status": st["status"], "sweeps": st["sweeps"],
             })
     return sorted(out, key=lambda x: abs(x["level"] - price))[:8]
@@ -212,30 +222,43 @@ def _sweep_fact(s: dict, h1: pd.DataFrame, h1_bars: dict[int, dict]) -> dict:
         "pool_level": L.real_price(sw.pool.level, d), "bar_ts": bar_ts,
         "wick_extreme": L.real_price(sw.extreme, d), "wick_depth_atr": round(sw.depth_atr, 3),
         "closed_back_inside": True, "sweep_index": sw.number, "pool_touches": sw.pool.touches,
+        "pool_kind": sw.pool.kind,
         "pool_age_h4": round(sw.pool_age_h4, 1),
         "rel_volume": bar.get("rel_volume"), "taker_buy_ratio": bar.get("taker_buy_ratio"),
     }
 
 
-def sweep_geometry(s: dict, h4, h1, m15, cfg: AppConfig) -> dict:
-    """Entry/SL/TP for one setup, the replay's base rules: entry = last closed
-    M15 close; SL = extreme of the sweep cluster up to the CHoCH ± sl_buffer_atr
-    × ATR H1; targets = opposite H4 pools, take-profits by the configured RR
-    formula (same as trend-pullback). Real prices."""
+def sweep_geometry(s: dict, h4, h1, m15, cfg: AppConfig, quality: dict | None = None) -> dict:
+    """Entry/SL/TP for one setup: entry = last closed M15 close; SL = extreme
+    of the sweep cluster up to the CHoCH + a buffer (toolkit.liquidity.review_stop:
+    the old fixed sl_buffer_atr × ATR H1, or the review's wick-based buffer);
+    targets = opposite H4 pools. Take-profits by the configured RR formula
+    (same as trend-pullback), or with liquidity.tp1_r the review's fixed TP1
+    + pool TP2 (review_targets). Real prices."""
     d, sw, ch = s["direction"], s["sweep"], s["choch"]
     p = cfg.liquidity
-    _, hh, hl, hc = L.oriented(h1, d)
-    a1 = float(L._atr(hh, hl, hc)[sw.h1])
+    quality = quality or L.sweep_quality(h1, sw, d, None, p)
+    a1 = quality["atr_h1"]
     _, _, _, mc = L.oriented(m15, d)
     entry_o = float(mc[-1])
     extreme_o = ch.extreme if ch is not None else sw.extreme
-    stop_o = extreme_o + p.sl_buffer_atr * a1
+    stop_o = L.review_stop(extreme_o, quality, p)
     risk = stop_o - entry_o
     last_close_ts = int(m15["ts"].iloc[-1]) + L.M15_MS
     levels = L.opposite_levels(h4, d, last_close_ts, swing=p.pool_swing, count=4)
     targets = [{"level": L.real_price(x, d), "rr": round((entry_o - x) / risk, 3) if risk > 0 else None}
                for x in levels if x < entry_o]
-    plan = take_profit_plan(targets, cfg.risk.min_rr, cfg.risk.min_rr_tp2, cfg.risk.max_rr) if risk > 0 else None
+    room_r = None
+    if risk <= 0:
+        plan = None
+    elif p.tp1_r is None:
+        plan = take_profit_plan(targets, cfg.risk.min_rr, cfg.risk.min_rr_tp2, cfg.risk.max_rr)
+    else:
+        raw = L.review_targets(entry_o, stop_o, levels, p, cfg.risk.min_rr, cfg.risk.max_rr)
+        room_r = raw["room_r"]
+        plan = {"take_profits": [L.real_price(x, d) for x in raw["take_profits"]], "rr": raw["rr"], "rr1": raw["rr1"]}
+    if plan is not None and room_r is None and targets:
+        room_r = min(t["rr"] for t in targets)
     entry = L.real_price(entry_o, d)
     return {
         "direction": d,
@@ -248,10 +271,82 @@ def sweep_geometry(s: dict, h4, h1, m15, cfg: AppConfig) -> dict:
         "targets": targets,
         "take_profits": plan["take_profits"] if plan else None,
         "rr": plan["rr"] if plan else None,
+        "rr1": (plan.get("rr1") if plan else None),
+        "room_to_first_pool_r": room_r,
+        "sl_buffer_atr_used": round((stop_o - extreme_o) / a1, 3) if a1 > 0 else None,
         "candle_ts": int(m15["ts"].iloc[-1]) // 1000,
         "params": {"sl_buffer_atr": p.sl_buffer_atr, "max_depth_atr": p.max_depth_atr,
                    "choch_window_bars": p.choch_window_bars, "pool_swing": p.pool_swing},
     }
+
+
+def review_facts(s: dict, h4, h1, m15, cfg: AppConfig, geometry: dict, taker: dict[int, float],
+                 oi_after_pct: float | None, funding_rate: float | None) -> dict:
+    """docs/strategies-review.md facts for one setup: pool score, sweep
+    quality, CHoCH timing, distance entry → pool, the fail-hard rule (an M15
+    close back beyond the pool within fail_close_back_bars after the CHoCH),
+    the confidence score, the review's mandatory `checks` and the High-Q
+    label. `invalidation_level` = the pool: an M15 close back beyond it early
+    in the trade ends it (the management plan reads it). Facts only."""
+    d, sw, ch = s["direction"], s["sweep"], s["choch"]
+    p = cfg.liquidity
+    sweep_ts = int(h1["ts"].iloc[sw.h1])
+    quality = L.sweep_quality(h1, sw, d, taker.get(sweep_ts), p)
+    score = L.pool_score(sw.pool, s.get("pools") or [sw.pool], h4, h1, sweep_ts, d, p)
+    _, _, _, mc = L.oriented(m15, d)
+    a1 = quality["atr_h1"]
+    entry_to_pool = abs(float(mc[-1]) - sw.pool.level) / a1 if a1 > 0 else None
+    closed_back = False
+    if ch is not None:
+        window = mc[ch.m15 + 1:ch.m15 + 1 + p.fail_close_back_bars]
+        closed_back = bool((window > sw.pool.level).any())
+    confidence = L.sweep_confidence(d, ch.bars if ch else None, quality, oi_after_pct, funding_rate, p, cfg.filters)
+    rr1 = geometry.get("rr1") or geometry.get("rr")
+    room = geometry.get("room_to_first_pool_r")
+    checks = {
+        "pool_score": score["score"] >= p.min_pool_score,
+        "wick": quality["wick_beyond_pool_atr"] >= p.min_wick_atr,
+        "sweep_volume": quality["rel_volume"] is not None and quality["rel_volume"] >= p.min_sweep_volume,
+        "choch_bars": ch is not None and ch.bars >= p.min_choch_bars,
+        "entry_near_pool": entry_to_pool is not None and entry_to_pool <= p.max_entry_to_pool_atr,
+        "no_close_back": not closed_back,
+        "room": room is not None and room >= p.min_room_r,
+        "confidence": confidence["score"] >= p.min_confidence,
+    }
+    hq = {
+        "confidence": confidence["score"] >= p.high_q_confidence,
+        "choch_bars": ch is not None and ch.bars >= p.high_q_choch_bars,
+        "sweep_volume": quality["rel_volume"] is not None and quality["rel_volume"] >= p.high_q_volume,
+        "rr1": rr1 is not None and rr1 >= p.high_q_min_rr1,
+        "no_close_back": not closed_back,
+    }
+    hq["passed"] = all(hq.values()) and all(checks.values())
+    quality = {k: v for k, v in quality.items() if k not in ("wick", "atr_h1")}
+    return {
+        "pool_score": {k: v for k, v in score.items() if k != "atr_h4"},
+        "sweep_quality": quality,
+        "choch_bars": ch.bars if ch else None,
+        "entry_to_pool_atr": None if entry_to_pool is None else round(entry_to_pool, 3),
+        "closed_back_within_fail_bars": closed_back,
+        "oi_change_after_sweep_pct": None if oi_after_pct is None else round(oi_after_pct, 3),
+        "confidence": confidence,
+        "checks": checks,
+        "high_q": hq,
+        "invalidation_level": L.real_price(sw.pool.level, d),
+        "invalidation_bars": p.fail_close_back_bars,
+    }
+
+
+def _oi_after_sweep(exchange, symbol: str, s: dict, now_ts: int, hours: int) -> float | None:
+    """OI change from the close of the sweep hour to `hours` later (or now)."""
+    try:
+        rows = exchange.fetch_open_interest_history(symbol, "5m", limit=500)
+        ts = np.array([int(r["timestamp"]) for r in rows], np.int64)
+        oi = np.array([float(r["openInterestAmount"]) for r in rows])
+    except Exception:
+        return None
+    start = s["sweep_end_ts"]
+    return L.oi_change_pct(ts, oi, start, min(start + hours * L.H1_MS, now_ts))
 
 
 def _taker_ratios(exchange, symbol: str, timeframe: str, limit: int) -> dict[int, float]:
@@ -292,7 +387,10 @@ REPLAY_NOTE = (
     "sau phí (-0.1..-0.2R/lệnh, winrate 33-37%). Thua chủ yếu vì 'sai từ đầu' (27-33% mọi lệnh: cú quét "
     "thật ra là breakout, giá đi tiếp ~4-5 ATR qua SL); bị quét SL rồi mới chạy đúng chỉ 9-16%. CHoCH "
     "trong <= 4 nến M15 sau giờ quét tệ hơn rõ (-0.27R so với -0.08R; holdout 7-12/2026 cùng chiều). "
-    "Nến M15 đóng lại vượt pool sau CHoCH = setup hỏng. Order flow chưa kiểm chứng."
+    "Nến M15 đóng lại vượt pool sau CHoCH = setup hỏng. Replay luật rà soát 19/12/2026 "
+    "(docs/research/strategies-review-replay.md): CHoCH >= 5 nến + volume quét >= 1.7x giúp rõ nhất "
+    "(~-0.07R); confidence >= 0.75 tốt nhất (~0R validation); đủ mọi điều kiện ~1 lệnh/tuần, không có "
+    "lợi thế ở validation."
 )
 
 
@@ -338,6 +436,21 @@ def build_snapshot(exchange, symbol: str, cfg: AppConfig, method: ResolvedMethod
         depth = _depth(exchange.fetch_order_book(symbol, limit=500))
     except Exception:
         depth = None
+    taker_h1 = {b["ts"]: b["taker_buy_ratio"] for b in h1_all if b["taker_buy_ratio"] is not None}
+    geometry = review = None
+    if best is not None:
+        quality = L.sweep_quality(h1, best["sweep"], best["direction"], taker_h1.get(int(h1["ts"].iloc[best["sweep"].h1])),
+                                  cfg.liquidity)
+        geometry = sweep_geometry(best, h4, h1, m15, cfg, quality)
+        now_ts = int(m15["ts"].iloc[-1]) + L.M15_MS
+        oi_after = _oi_after_sweep(exchange, symbol, best, now_ts, cfg.liquidity.oi_after_bars)
+        review = review_facts(best, h4, h1, m15, cfg, geometry, taker_h1, oi_after, funding)
+        oi = _oi_change(exchange, symbol)
+        review["filters"] = {
+            "volatility": volatility(_atr_last(h1), float(h1["close"].iloc[-1]), cfg.filters.atr_pct_h1),
+            "session": session(now_ts, cfg.filters.session_prime_utc7, cfg.filters.session_thin_utc7),
+            "crowding": crowding(best["direction"], funding, oi.get("4h") if oi else None, cfg.filters),
+        }
     return {
         "symbol": symbol,
         "method": method.name,
@@ -360,7 +473,8 @@ def build_snapshot(exchange, symbol: str, cfg: AppConfig, method: ResolvedMethod
         "orderbook_depth": depth,
         "funding_rate": funding,
         "open_interest_change": _oi_change(exchange, symbol),
-        "sweep_geometry": sweep_geometry(best, h4, h1, m15, cfg) if best is not None else None,
+        "sweep_geometry": geometry,
+        "review": review,
         "replay_note": REPLAY_NOTE,
     }
 

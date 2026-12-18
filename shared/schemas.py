@@ -93,6 +93,21 @@ class SkipReason(str, Enum):
     PULLBACK_TOO_YOUNG = "pullback_too_young"
     NO_ORDER_BLOCK_TOUCH = "no_order_block_touch"
     NO_LTF_REACTION = "no_ltf_reaction"
+    # docs/strategies-review.md (2026-12-19), trend-pullback: the review's
+    # mandatory bars, read from the snapshot's `review.checks`.
+    WEAK_TREND = "weak_trend"                    # EMA gap / stretch from the HTF EMA
+    LOW_OB_SCORE = "low_ob_score"                # order-block score < min_ob_score
+    WEAK_REACTION = "weak_reaction"              # < min_reaction_count of the 3 reaction facts
+    # Both methods.
+    VOLATILITY_OUT_OF_BAND = "volatility_out_of_band"
+    CROWDED_FUTURES = "crowded_futures"          # funding + OI against the trade
+    # liquidity-sweep.
+    LOW_POOL_SCORE = "low_pool_score"
+    WEAK_SWEEP = "weak_sweep"                    # wick or sweep volume below the bar
+    CHOCH_TOO_FAST = "choch_too_fast"
+    ENTRY_FAR_FROM_POOL = "entry_far_from_pool"
+    CLOSED_BACK_BEYOND_POOL = "closed_back_beyond_pool"
+    NO_ROOM_TO_POOL = "no_room_to_pool"
     REJECTED_BY_SERVICE = "rejected_by_service"
     # The method runs in `mode: shadow` (config method.methods): the service
     # stores its valid signals here instead of sending them.

@@ -24,6 +24,9 @@ import pandas as pd
 H1_MS = 3_600_000
 H4_MS = 14_400_000
 M15_MS = 900_000
+DAY_MS = 86_400_000
+WEEK_MS = 7 * DAY_MS
+_MONDAY = 4 * DAY_MS  # 1970-01-01 was a Thursday: weeks counted from Monday 00:00 UTC
 
 
 def _atr(h: np.ndarray, l: np.ndarray, c: np.ndarray, period: int = 14) -> np.ndarray:
@@ -58,6 +61,8 @@ class Pool:
     formed_ts: int      # ms: open time of the swing bar
     confirmed_ts: int   # ms: first moment it is known (close of bar + swing)
     touches: int        # earlier swing highs within the tolerance: "equal highs"
+    kind: str = "swing"  # "swing" (H4), "day" / "week" (previous period's high: PDH/PWH, PDL/PWL)
+    max_age_h4: int | None = None  # lifetime override (a period level lives one period)
 
 
 def find_pools(h4: pd.DataFrame, direction: str, swing: int = 5, eq_tol_atr: float = 0.1) -> list[Pool]:
@@ -94,7 +99,7 @@ def _walk_pool(p: Pool, h, c, ts, max_age_h4: int, upto: int | None = None):
     (index, number, extreme so far), and its state at the end: "intact",
     "swept", "broken" (an H1 close beyond it) or "expired"."""
     start = int(np.searchsorted(ts, p.confirmed_ts))  # first H1 bar opening after confirmation
-    end_ts = p.confirmed_ts + max_age_h4 * H4_MS
+    end_ts = p.confirmed_ts + (p.max_age_h4 or max_age_h4) * H4_MS
     stop = len(h) if upto is None else upto
     events, extreme, number = [], -np.inf, 0
     for j in range(start, stop):
@@ -216,3 +221,189 @@ def opposite_levels(h4: pd.DataFrame, direction: str, before_ts: int, swing: int
     price = c[last]
     below = sorted({x for x in out if x < price}, reverse=True)
     return below[:count]
+
+
+# ------------------------------------------------- docs/strategies-review.md
+
+def period_pools(h1: pd.DataFrame, direction: str) -> list[Pool]:
+    """Previous day's and week's high (SHORT orientation; lows for LONG), UTC
+    days and Monday weeks, as pools: known when the period closes, live for
+    the next period. Periods the frame does not cover from their start are
+    skipped (their high would be partial)."""
+    _, h, _, _ = oriented(h1, direction)
+    ts = h1["ts"].to_numpy(np.int64)
+    out: list[Pool] = []
+    for kind, span, offset, life in (("day", DAY_MS, 0, 6), ("week", WEEK_MS, _MONDAY, 42)):
+        key = (ts - offset) // span
+        for k in np.unique(key):
+            idx = np.nonzero(key == k)[0]
+            start, end = int(k) * span + offset, (int(k) + 1) * span + offset
+            if ts[idx[0]] > start or ts[idx[-1]] + H1_MS < end:
+                continue
+            i = int(idx[np.argmax(h[idx])])
+            out.append(Pool(bar=i, level=float(h[i]), formed_ts=int(ts[i]), confirmed_ts=end, touches=0,
+                            kind=kind, max_age_h4=life))
+    return out
+
+
+def _h4_last_closed(h4_ts: np.ndarray, at_ts: int) -> int:
+    return int(np.searchsorted(h4_ts, at_ts - H4_MS, side="right")) - 1
+
+
+def volume_poc(h1: pd.DataFrame, direction: str, start_ts: int, end_ts: int, bin_size: float) -> float | None:
+    """Point of control of the H1 volume profile between two times (closed
+    bars only), SHORT orientation: each bar's volume at its typical price,
+    in bins of `bin_size`."""
+    _, h, l, c = oriented(h1, direction)
+    ts = h1["ts"].to_numpy(np.int64)
+    mask = (ts >= start_ts) & (ts + H1_MS <= end_ts)
+    if not mask.any() or bin_size <= 0:
+        return None
+    typical = (h[mask] + l[mask] + c[mask]) / 3
+    vol = h1["volume"].to_numpy(float)[mask]
+    bins = np.floor(typical / bin_size).astype(np.int64)
+    uniq, inv = np.unique(bins, return_inverse=True)
+    weights = np.bincount(inv, weights=vol)
+    return float((uniq[int(np.argmax(weights))] + 0.5) * bin_size)
+
+
+def pool_score(pool: Pool, pools: list[Pool], h4: pd.DataFrame, h1: pd.DataFrame, at_ts: int, direction: str, cfg) -> dict:
+    """The review's pool score, known at `at_ts` (SHORT orientation in, real
+    prices out). `pools`: every pool (swing and period) to compare with.
+    +1 another swing within score_equal_atr ATR H4 (+0.5 more within
+    score_tight_atr); +1 at least score_tests H4 bars of the last
+    score_test_bars reached the zone; +1.5 a previous day/week level (or a
+    swing on one); +1 the H1 volume-profile POC of the last score_poc_bars
+    H4 bars within score_poc_atr ATR. `cfg`: LiquidityConfig."""
+    _, h, l, c = oriented(h4, direction)
+    ts4 = h4["ts"].to_numpy(np.int64)
+    last = _h4_last_closed(ts4, at_ts)
+    a4 = float(_atr(h, l, c)[last]) if last >= 0 else float("nan")
+    parts = {"equal": 0.0, "tight": 0.0, "tests": 0.0, "period": 0.0, "poc": 0.0}
+    if not a4 > 0:
+        return {"score": 0.0, "parts": parts, "tests": 0, "poc": None, "atr_h4": None}
+    known = [p for p in pools if p is not pool and p.confirmed_ts <= at_ts
+             and at_ts < p.confirmed_ts + (p.max_age_h4 or cfg.pool_max_age_htf) * H4_MS]
+    swings = [abs(p.level - pool.level) / a4 for p in known if p.kind == "swing"]
+    if any(d <= cfg.score_equal_atr for d in swings):
+        parts["equal"] = 1.0
+        if any(d <= cfg.score_tight_atr for d in swings):
+            parts["tight"] = 0.5
+    window = h[max(0, last - cfg.score_test_bars + 1):last + 1]
+    tests = int((window >= pool.level - cfg.score_equal_atr * a4).sum())
+    if tests >= cfg.score_tests:
+        parts["tests"] = 1.0
+    if pool.kind != "swing" or any(p.kind != "swing" and abs(p.level - pool.level) <= cfg.score_period_atr * a4
+                                   for p in known):
+        parts["period"] = 1.5
+    poc = volume_poc(h1, direction, at_ts - cfg.score_poc_bars * H4_MS, at_ts, 0.1 * a4)
+    if poc is not None and abs(poc - pool.level) <= cfg.score_poc_atr * a4:
+        parts["poc"] = 1.0
+    return {"score": sum(parts.values()), "parts": parts, "tests": tests,
+            "poc": None if poc is None else real_price(poc, direction), "atr_h4": a4}
+
+
+def sweep_quality(h1: pd.DataFrame, sw: Sweep, direction: str, taker_buy_ratio: float | None, cfg) -> dict:
+    """The sweep candle (H1 index sw.h1): wick beyond the pool and its whole
+    upper wick (lower for LONG) in H1 ATR, volume vs the median of the 20
+    bars before, where it closed in its range (0 = at the far end from the
+    wick: absorption), and whether aggressive buyers (sellers for LONG) were
+    absorbed: taker share >= taker_absorbed yet the close in the lower half."""
+    o, h, l, c = oriented(h1, direction)
+    a = _atr(h, l, c)
+    j = sw.h1
+    vol = h1["volume"].to_numpy(float)
+    med = float(np.median(vol[max(0, j - 20):j])) if j > 0 else float("nan")
+    rng = h[j] - l[j]
+    close_pos = float((c[j] - l[j]) / rng) if rng > 0 else None
+    aggressive = None
+    if taker_buy_ratio is not None:
+        aggressive = taker_buy_ratio if direction == "SHORT" else 1 - taker_buy_ratio
+    return {
+        "wick_beyond_pool_atr": round(float(sw.depth_atr), 3),
+        "wick_atr": round(float((h[j] - max(o[j], c[j])) / a[j]), 3),
+        "wick": float(h[j] - max(o[j], c[j])),
+        "atr_h1": float(a[j]),
+        "rel_volume": round(float(vol[j] / med), 3) if med > 0 else None,
+        "close_position": None if close_pos is None else round(close_pos, 3),
+        "taker_aggressor_share": None if aggressive is None else round(float(aggressive), 3),
+        "absorbed": None if aggressive is None or close_pos is None
+        else bool(aggressive >= cfg.taker_absorbed and close_pos <= 0.5),
+    }
+
+
+def oi_change_pct(oi_ts: np.ndarray, oi: np.ndarray, start_ts: int, end_ts: int) -> float | None:
+    """Open interest change, %, from the last value at or before `start_ts` to
+    the last at or before `end_ts`. None without data on both ends."""
+    i = int(np.searchsorted(oi_ts, start_ts, side="right")) - 1
+    k = int(np.searchsorted(oi_ts, end_ts, side="right")) - 1
+    if i < 0 or k <= i or not oi[i] > 0:
+        return None
+    if start_ts - oi_ts[i] > H1_MS or end_ts - oi_ts[k] > H1_MS:
+        return None
+    return float((oi[k] / oi[i] - 1) * 100)
+
+
+def sweep_confidence(direction: str, choch_bars: int | None, quality: dict, oi_after_pct: float | None,
+                     funding_rate: float | None, cfg, filters) -> dict:
+    """The review's confidence (docs/strategies-review.md): conf_base, plus
+    bonuses (late CHoCH, sweep volume, close at the far end, OI flushed after
+    the sweep), minus penalties for signs of a real breakout (OI building after
+    the sweep, funding extreme in the breakout's direction, extreme volume with
+    OI up). Clipped to 0..1. A number for the trader, not a decision.
+    `cfg`: LiquidityConfig, `filters`: FiltersConfig."""
+    parts: dict[str, float] = {}
+    if choch_bars is not None and choch_bars >= cfg.min_choch_bars:
+        parts["choch_late"] = cfg.conf_choch_bonus
+    vol = quality.get("rel_volume")
+    if vol is not None and vol >= cfg.conf_volume:
+        parts["sweep_volume"] = cfg.conf_volume_bonus
+    pos = quality.get("close_position")
+    if pos is not None and pos <= cfg.conf_close_extreme:
+        parts["close_extreme"] = cfg.conf_close_bonus
+    if oi_after_pct is not None and oi_after_pct <= -cfg.conf_oi_drop_pct:
+        parts["oi_flushed"] = cfg.conf_oi_bonus
+    oi_up = oi_after_pct is not None and oi_after_pct >= filters.oi_up_pct
+    if oi_up:
+        parts["oi_building"] = -cfg.conf_oi_up_penalty
+    # The sweep broke up (SHORT setup): crowded longs = funding above the long cap.
+    if funding_rate is not None and (
+        (direction == "SHORT" and funding_rate > filters.funding_long_max)
+        or (direction == "LONG" and funding_rate < filters.funding_short_min)
+    ):
+        parts["funding_with_breakout"] = -cfg.conf_funding_penalty
+    if oi_up and vol is not None and vol >= cfg.conf_extreme_volume:
+        parts["extreme_volume_oi_up"] = -cfg.conf_extreme_volume_penalty
+    score = min(1.0, max(0.0, cfg.conf_base + sum(parts.values())))
+    return {"score": round(score, 3), "base": cfg.conf_base, "parts": parts}
+
+
+def review_stop(extreme: float, quality: dict, cfg) -> float:
+    """Stop beyond the cluster extreme (SHORT orientation): max(sl_min_atr ATR
+    H1, sl_wick_share × the sweep candle's wick), + sl_long_wick_extra_atr ATR
+    when that wick is longer than sl_long_wick_atr ATR. The old fixed
+    sl_buffer_atr when sl_min_atr is None."""
+    a1 = quality["atr_h1"]
+    if cfg.sl_min_atr is None:
+        return extreme + cfg.sl_buffer_atr * a1
+    buffer = max(cfg.sl_min_atr * a1, cfg.sl_wick_share * quality["wick"])
+    if quality["wick_atr"] > cfg.sl_long_wick_atr:
+        buffer += cfg.sl_long_wick_extra_atr * a1
+    return extreme + buffer
+
+
+def review_targets(entry: float, stop: float, opposite: list[float], cfg, min_rr: float, max_rr: float) -> dict | None:
+    """SHORT orientation (levels below entry). TP1 at tp1_r; TP2 = the nearest
+    opposite pool at least tp2_min_r away (≤ max_rr); without one, the single
+    TP is TP1. `room_r` = RR to the nearest opposite pool (the review skips a
+    setup with less room than min_room_r)."""
+    risk = stop - entry
+    if risk <= 0:
+        return None
+    rr = [(entry - x) / risk for x in opposite if x < entry]
+    room = min(rr) if rr else None
+    tp1 = entry - cfg.tp1_r * risk
+    tp2 = next((entry - r * risk for r in sorted(rr) if cfg.tp2_min_r <= r <= max_rr and r > cfg.tp1_r), None)
+    tps = [tp1] if tp2 is None else [tp1, tp2]
+    return {"take_profits": tps, "rr": (entry - tps[-1]) / risk, "rr1": cfg.tp1_r,
+            "room_r": None if room is None else round(room, 3)}

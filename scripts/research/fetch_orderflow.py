@@ -88,7 +88,7 @@ def _oi(coin: str, days: list[str]) -> pd.DataFrame:
         df = _csv(f"{BASE}/daily/metrics/{sym}/{sym}-metrics-{d}.zip")
         if df is None or "sum_open_interest" not in df:
             continue
-        ts = pd.to_datetime(df.create_time, utc=True).astype("int64") // 1_000_000
+        ts = pd.to_datetime(df.create_time, utc=True).dt.as_unit("ms").astype("int64")
         parts.append(pd.DataFrame({"ts": ts, "oi": df.sum_open_interest.astype(float)}))
     if not parts:
         return pd.DataFrame(columns=["ts", "oi"])

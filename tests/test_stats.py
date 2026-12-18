@@ -117,3 +117,21 @@ def test_breakeven_is_neither_win_nor_loss_but_counts_in_the_overall_average():
     assert stats["breakeven"] == 1 and stats["closed"] == 2 and stats["win_rate"] == 0.5
     assert stats["overall_avg_rr"] == 1 / 3
     assert stats["by_model"]["unknown"]["breakeven"] == 1
+
+
+def test_stats_break_down_by_quality_tier_and_close_reason():
+    from types import SimpleNamespace
+    from datetime import datetime, timezone
+
+    from service.stats import compute_stats
+
+    def rec(status, rr, tier, reason):
+        return SimpleNamespace(status=status, outcome_rr=rr, quality_tier=tier, close_reason=reason, method="m",
+                               symbol="X", closed_at=datetime(2026, 12, 19, tzinfo=timezone.utc), model=None)
+
+    s = compute_stats([rec("CLOSED_WIN", 1.5, "high_q", "TP"), rec("CLOSED_LOSS", -1.0, "standard", "STOP"),
+                       rec("CLOSED_LOSS", -0.4, "high_q", "INVALIDATED"), rec("ACTIVE", None, None, None)])
+    assert s["by_quality_tier"]["high_q"] == {"total": 2, "wins": 1, "losses": 1, "win_rate": 0.5,
+                                              "overall_avg_rr": pytest.approx(0.55)}
+    assert s["by_quality_tier"]["unlabelled"]["total"] == 1
+    assert set(s["by_close_reason"]) == {"TP", "STOP", "INVALIDATED"}

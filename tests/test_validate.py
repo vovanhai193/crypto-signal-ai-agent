@@ -220,3 +220,26 @@ def test_method_cap_counts_only_that_method():
     assert validate_signal(sweep, RISK, SIGNALS, method_max_active=4, **kw).accepted is True
     assert validate_signal(_long(), RISK, SIGNALS, method_max_active=3, **kw).accepted is True
     assert validate_signal(sweep, RISK, SIGNALS, **kw).accepted is True  # no cap configured
+
+
+def test_invalidation_level_must_lie_between_entry_and_stop():
+    ok = validate_signal(_long(invalidation_level=49500.0), RISK, SIGNALS, ltf_atr=1000.0, live_price=50000.0,
+                         open_signals=[], now=NOW)
+    assert ok.accepted
+    for level in (48000.0, 50500.0, 49000.0):
+        bad = validate_signal(_long(invalidation_level=level), RISK, SIGNALS, ltf_atr=1000.0, live_price=50000.0,
+                              open_signals=[], now=NOW)
+        assert "invalid_invalidation_level" in bad.errors
+
+
+def test_method_min_rr_only_tightens_the_global_floor():
+    payload = _long(take_profits=[51600.0], rr=1.6)  # RR 1.6
+    loose = validate_signal(payload, RISK, SIGNALS, ltf_atr=1000.0, live_price=50000.0, open_signals=[], now=NOW,
+                            min_rr=1.0)
+    assert loose.accepted  # max(1.0, global 1.5)
+    tight = validate_signal(payload, RISK, SIGNALS, ltf_atr=1000.0, live_price=50000.0, open_signals=[], now=NOW,
+                            min_rr=1.8)
+    assert "rr_below_min" in tight.errors
+    two = _long(take_profits=[51600.0, 52500.0], rr=2.5)
+    assert "tp2_rr_below_min" in validate_signal(two, RISK, SIGNALS, ltf_atr=1000.0, live_price=50000.0,
+                                                 open_signals=[], now=NOW, min_rr_tp2=2.8).errors

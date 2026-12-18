@@ -173,6 +173,11 @@ class ScreenerConfig(BaseModel):
     # LTF EMA order must agree with the HTF direction (close > fast > slow for
     # LONG). Default False keeps older configs' behavior; config.yaml sets it.
     require_ltf_alignment: bool = False
+    # docs/strategies-review.md trend strength, as a cheap exclusion:
+    # |EMA fast − EMA slow| on the HTF in HTF ATR, and the last LTF close
+    # within this many HTF ATR of the HTF EMA fast. None = off (old behavior).
+    min_htf_ema_gap_atr: float | None = None
+    max_close_to_htf_ema_atr: float | None = None
 
 
 class RiskConfig(BaseModel):
@@ -279,6 +284,10 @@ class SetupGeometryConfig(BaseModel):
     # Trend strength (HTF).
     min_htf_ema_gap_atr: float = Field(default=0.5, ge=0)
     max_htf_close_to_ema_atr: float = Field(default=2.2, gt=0)
+    order_block_breakers: bool = False   # breaker blocks count as touched blocks too
+    # The review's mandatory bars, shown in the snapshot's `checks`.
+    min_ob_score: float = 3.5
+    min_reaction_count: int = Field(default=2, ge=0, le=3)
     # High-Q label (all must hold).
     high_q_ob_score: float = 4.0
     high_q_min_rr1: float = 1.8
@@ -323,6 +332,36 @@ class LiquidityConfig(BaseModel):
     tp2_min_r: float = 2.4
     # Order flow window after the sweep bar, H1 bars, for the OI change.
     oi_after_bars: int = 2
+    # Sweep quality: aggressive buyers' share (SHORT; 1 − it for LONG) that a
+    # rejected sweep candle "absorbed".
+    taker_absorbed: float = 0.55
+    # The review's mandatory conditions, shown as `checks` in the snapshot.
+    min_pool_score: float = 2.5
+    min_wick_atr: float = 0.35           # wick beyond the pool, H1 ATR
+    min_sweep_volume: float = 1.7        # sweep bar volume / median of the 20 H1 before
+    min_choch_bars: int = 5
+    max_entry_to_pool_atr: float = 1.8   # H1 ATR
+    fail_close_back_bars: int = 4        # M15 closes back beyond the pool within N bars = invalid
+    min_room_r: float = 1.4              # nearest opposite pool at least this far, R
+    # Confidence score (sweep_confidence): base + bonuses - breakout penalties.
+    conf_base: float = 0.5
+    conf_choch_bonus: float = 0.12       # CHoCH after >= min_choch_bars
+    conf_volume: float = 1.8
+    conf_volume_bonus: float = 0.10
+    conf_close_extreme: float = 0.25     # close in this share of the candle at the far end
+    conf_close_bonus: float = 0.08
+    conf_oi_drop_pct: float = 0.8        # OI down at least this % within oi_after_bars
+    conf_oi_bonus: float = 0.10
+    conf_oi_up_penalty: float = 0.15     # OI up >= filters.oi_up_pct after the sweep
+    conf_funding_penalty: float = 0.10   # funding extreme in the breakout's direction
+    conf_extreme_volume: float = 3.5     # this volume AND OI up: one more penalty
+    conf_extreme_volume_penalty: float = 0.05
+    min_confidence: float = 0.70
+    # High-Q label.
+    high_q_confidence: float = 0.75
+    high_q_choch_bars: int = 6
+    high_q_volume: float = 2.0
+    high_q_min_rr1: float = 1.6
 
 
 class FiltersConfig(BaseModel):

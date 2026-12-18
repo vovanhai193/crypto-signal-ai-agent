@@ -36,15 +36,39 @@ thứ tự EMA HTF đang chỉ (`null` nếu thứ tự EMA HTF không rõ):
 - `targets` = `[{level, rr}]` — các mức `resistance_levels` (LONG) / `support_levels` (SHORT)
   HTF nằm **đúng phía** `entry`, gần → xa, kèm RR theo `stop_loss` ở trên.
 - `trend_extreme_target` = `{level, rr}` — RR tới chính `trend_extreme` (nơi nhịp hồi bắt đầu).
-- `tp_plan` = `{take_profits, rr, tp1_is_trend_extreme}` — TP đã chọn sẵn theo luật ở "Đặt TP"; `null` nếu không có
+- `tp_plan` = `{take_profits, rr, rr1, tp1_source, one_tp}` — TP đã chọn sẵn theo luật ở "Đặt TP"; `null` nếu không có
   mức nào hợp lệ.
 - `pullback_reaction` — nến LTF vừa đóng đã cho thấy nhịp hồi đuối chưa: `"swallow50"`,
   `"small_bodies"`, hoặc `null` (chưa). Xem "Điều kiện bắt buộc 3".
-- `order_block_touch` = `{timeframe, low, high, candle_ts}` — order block (OB) HTF hoặc LTF mà râu
+- `order_block_touch` = `{timeframe, low, high, candle_ts, kind}` — order block (OB) HTF hoặc LTF mà râu
   nhịp hồi đã chạm: vùng cung (SHORT) / cầu (LONG), là nến ngược màu cuối cùng trước cú phá cấu
-  trúc. `null` = chưa chạm OB nào. Xem "Điều kiện bắt buộc 3".
+  trúc. `kind` = `"order_block"`, hoặc `"breaker"`: OB **phía bên kia** đã bị giá đóng cửa xuyên
+  qua, nay đổi vai (cung cũ thành cầu cho LONG). `null` = chưa chạm vùng nào. Xem "Điều kiện bắt buộc 3".
 - `zone_gap_atr`, `pullback_touch_after_extreme`, `bars_since_zone_touch` — giá đã về gần vùng EMA
   tới đâu. Chỉ để mô tả: không dùng để loại setup, không cộng/trừ `confidence`.
+
+và **`review`** — các dữ kiện của bản rà soát chiến lược (`docs/strategies-review.md`), code tính:
+
+- `trend_strength` = `{htf_ema_gap_atr, min, close_to_htf_ema_fast_atr, max, ok}` — khoảng cách
+  EMA20–EMA50 HTF theo ATR HTF (đã đổi dấu theo hướng lệnh) phải ≥ `min`, và giá không cách EMA20
+  HTF quá `max` ATR HTF (đuổi giá).
+- `ob_score` = `{score, parts, ...}` — điểm của vùng đã chạm, 0–5.5: thân nến OB lớn (+1 / +0.5),
+  volume nến OB cao (+1 / +0.5), vị trí hợp lý so với đỉnh/đáy xu hướng (+1 / +0.5), **chưa bị
+  test** từ lúc hình thành (+1.5), gần EMA20 LTF (+1 / +0.5). `null` khi chưa chạm vùng nào.
+- `reaction_quality` = `{close_beyond_ema_engulf, volume_ok, pattern, count, ...}` — 3 dấu hiệu
+  phản ứng mạnh trên nến vừa đóng: (a) đóng qua EMA20 LTF **và** lấy lại ≥ 60% thân nến hồi gần
+  nhất; (b) volume ≥ 1.4× trung vị 12 nến trước; (c) `pattern` = `"engulfing"` hoặc `"pinbar"`
+  (râu ngược nhịp hồi ≥ 1.5× thân). `count` = số dấu hiệu đạt.
+- `filters` = `{volatility, session, crowding, open_interest_change}`:
+  - `volatility.ok` — ATR H1 / giá trong `band` (%): ngoài khoảng là quá yên hoặc quá loạn.
+  - `session.label` — `prime` (14–21h UTC+7), `thin` (0–7h UTC+7, thanh khoản mỏng), `normal`.
+  - `crowding.crowded` — `true` khi phe cùng hướng lệnh đã quá đông: LONG với funding >
+    `funding_long_max` **và** OI 4h tăng ≥ `oi_up_pct` %; SHORT với funding < `funding_short_min`
+    và OI tăng. `null` khi thiếu dữ liệu.
+- `checks` — từng điều kiện bắt buộc của bản rà soát đã đạt chưa (`true`/`false`):
+  `trend_strength`, `ob_score`, `reaction`, `volatility`, `not_crowded`.
+- `high_q` = `{..., passed}` — nhãn **High-Q**: mọi `checks` đạt, OB ≥ 4 điểm, phản ứng ≥ 2/3,
+  RR1 ≥ 1.8, funding không cực đoan.
 
 **Dùng thẳng các số trong `setup_geometry`, không tự tính lại SL hay RR** — đây là phép tính
 tất định; tự làm lại bằng tay chỉ thêm sai số. Tên khung `htf`/`ltf`
@@ -69,9 +93,10 @@ tra tương quan BTC) đều được nói rõ là **tùy chọn**.
    dấu hiệu xu hướng HTF đã đổi từ lúc nến đó đóng, dữ liệu HTF đang cũ.
 3. Giá đã chạy quá xa, nhịp hồi còn quá non hoặc chưa chạm OB nào, hoặc LTF chưa có phản ứng theo hướng lệnh (xem
    "Vùng vào lệnh và nến xác nhận").
-4. SL (theo đáy/đỉnh nhịp hồi) rơi ra ngoài khoảng cho phép, hoặc không có mức cấu trúc nào
-   làm TP được (`tp_plan` là `null` — xem "Đặt SL"/"Đặt TP") — hệ thống sẽ từ chối, đừng gửi biết trước sẽ bị từ chối.
-5. `confidence` tính ra dưới 0.5 (xem "Bắt buộc trong mỗi tín hiệu") — chờ setup khác thay
+4. SL (theo đáy/đỉnh nhịp hồi) xa quá khoảng cho phép, hoặc `tp_plan` là `null` (xem "Đặt SL"/"Đặt TP").
+5. Thị trường không phù hợp: biến động ngoài khoảng, hoặc phe cùng hướng lệnh đã quá đông (xem
+   "Điều kiện bắt buộc 4").
+6. `confidence` tính ra dưới 0.5 (xem "Bắt buộc trong mỗi tín hiệu") — chờ setup khác thay
    vì gửi một tín hiệu yếu.
 
 ## Đọc xu hướng (HTF)
@@ -80,11 +105,10 @@ Tính từ một lần gọi snapshot trên HTF. Hai điều kiện dưới đâ
 
 - **Thứ tự EMA**: **TĂNG** nếu `last_close > ema_fast > ema_slow`; **GIẢM** nếu ngược lại.
   Không rõ ràng theo thứ tự này → dừng lại, không có setup.
-- **Độ tách biệt tối thiểu** (không phải độ dốc — đây là khoảng cách giữa hai EMA tại một
-  thời điểm, khác với chẩn đoán "nới rộng dần theo thời gian" ở dưới): `|ema_gap_atr| ≥ 0.5`
-  (HTF), tức `|ema_fast − ema_slow| ≥ 0.5× atr`. EMA20/EMA50 đi ngang hoặc chỉ mới tách nhau một chút (dưới ngưỡng này)
-  không phải xu hướng đủ rõ để theo, kể cả khi thứ tự đã đúng — loại ngay, đừng cố đi tiếp
-  với một xu hướng yếu.
+- **Xu hướng đủ mạnh**: `review.checks.trend_strength` là `true` — EMA20 và EMA50 HTF tách nhau
+  ≥ `review.trend_strength.min` ATR HTF, và giá chưa cách EMA20 HTF quá `review.trend_strength.max`
+  ATR HTF. EMA đi ngang / mới tách một chút không phải xu hướng đủ rõ; giá đã chạy quá xa EMA20
+  HTF là đang đuổi. Không đạt → bỏ setup (shadow `weak_trend` nếu đã có SL và TP cụ thể).
 
 **Dữ liệu HTF không được cũ hơn thực tế**: giá hiện tại vẫn phải nằm đúng phía `ema_slow`
 **HTF** theo hướng vừa xác định (trên với TĂNG, dưới với GIẢM) — ưu tiên dùng
@@ -119,29 +143,39 @@ Nếu không đúng thứ tự này → chưa có nến xác nhận, chưa vào 
 hơn 1 ATR, nến xác nhận này đã xảy ra từ lâu (hoặc giá đã chạy đuổi mất rồi), không phải
 thời điểm vào lệnh hợp lệ nữa. Vượt ngưỡng này → bỏ setup, không hạ xuống "chẩn đoán phụ".
 
-**Điều kiện bắt buộc 3 — nhịp hồi đủ tuổi, đã chạm order block và đã có phản ứng** (từ `setup_geometry`, code tính sẵn):
+**Điều kiện bắt buộc 3 — nhịp hồi đủ tuổi, đã chạm một vùng tốt và đã có phản ứng mạnh** (từ
+`setup_geometry` và `review`, code tính sẵn):
 
 - **Đủ tuổi**: `pullback_leg.bars_since_trend_extreme ≥ params.min_pullback_bars`. Ít hơn nghĩa là
   giá vừa tạo đỉnh/đáy xong, nhịp hồi mới bắt đầu. Không có mức trần: nhịp hồi lâu vẫn hợp lệ.
-- **Đã chạm order block**: `order_block_touch` khác `null`. Chạm vùng EMA **không** thay được điều
-  kiện này, và không tự tìm OB bằng mắt.
+- **Đã chạm order block**: `order_block_touch` khác `null` (OB hoặc breaker). Chạm vùng EMA
+  **không** thay được điều kiện này, và không tự tìm OB bằng mắt.
+- **Vùng đủ tốt**: `review.checks.ob_score` là `true` (`ob_score.score ≥ params.min_ob_score`).
 - **Có phản ứng**: `pullback_reaction` khác `null`:
   - `"swallow50"` — nến vừa đóng **cùng chiều lệnh** và lấy lại hơn 50% nến hồi có thân thật gần
     nhất (tính cả râu; nến lưỡng lự ở giữa được bỏ qua).
   - `"small_bodies"` — 3 nến liên tiếp thân ngắn (nến râu dài ngược chiều lệnh cũng tính): lực hồi
     đang cạn.
 
-Thiếu một trong ba → **bỏ setup**, kể cả khi mọi yếu tố khác đẹp. Không tự nhìn nến để thay cho
-các dữ kiện này, không bù bằng `confidence`. Nếu `setup_geometry` có `stop_loss` và ít nhất một
-mức trong `targets` thì **vẫn phải gọi `record_shadow_setup`** trước khi kết luận, `skip_reason` theo
-điều kiện thiếu đầu tiên, đúng thứ tự trên: `pullback_too_young` → `no_order_block_touch` →
-`no_ltf_reaction`.
+- **Phản ứng mạnh**: `review.checks.reaction` là `true` — ít nhất `params.min_reaction_count` trong 3
+  dấu hiệu của `review.reaction_quality`.
+
+Thiếu một điều → **bỏ setup**, kể cả khi mọi yếu tố khác đẹp. Không tự nhìn nến để thay cho
+các dữ kiện này, không bù bằng `confidence`. Nếu `setup_geometry` có `stop_loss` và `tp_plan`
+khác `null` thì **vẫn phải gọi `record_shadow_setup`** trước khi kết luận, `skip_reason` theo
+điều kiện thiếu đầu tiên, đúng thứ tự: `pullback_too_young` → `no_order_block_touch` →
+`low_ob_score` → `no_ltf_reaction` → `weak_reaction`.
+
+**Điều kiện bắt buộc 4 — thị trường phù hợp** (từ `review.checks`):
+- `volatility` là `true` — không thì shadow `volatility_out_of_band`.
+- `not_crowded` là `true` — phe cùng hướng lệnh chưa quá đông (funding + OI). Không thì shadow
+  `crowded_futures`.
 
 *Đồng bộ giữa hai lần gọi*: nến cuối cùng trong kết quả `fetch_ohlcv` phải có `timestamp`
 khớp với `last_closed_ts` (LTF) của snapshot. Nếu lệch (một nến mới đã đóng giữa hai lần
 gọi) — gọi lại `fetch_ohlcv` một lần nữa để lấy đúng nến xác nhận mới nhất, dùng kết quả đó.
 
-Đủ cả ba điều kiện trên mới được vào lệnh.
+Đủ cả bốn điều kiện trên (và xu hướng đủ mạnh ở phần HTF) mới được vào lệnh.
 
 **`entry` = `last_close` của chính nến LTF xác nhận này.** Đây là giá duy nhất được dùng
 làm `entry` trong tín hiệu — không phải một điểm nào khác trong vùng EMA. Lưu ý: hệ thống
@@ -169,6 +203,8 @@ thuộc cảm giác "cực đoan"/"bất thường" là bao nhiêu:
   đã chạy khá xa ngay tại thời điểm xác nhận — cùng nhóm rủi ro với "chưa chạy quá xa" ở
   trên, chỉ là chưa đủ để loại hẳn — hạ confidence. (Không phải "nhịp hồi chưa kết thúc":
   RSI cao lúc này là dấu hiệu đang đuổi giá, không phải dấu hiệu còn dư địa.)
+- **Phiên** (`review.filters.session.label`): `thin` (0–7h UTC+7, thanh khoản mỏng) → hạ
+  confidence; `prime` (14–21h UTC+7) → có thể nâng nhẹ. Không phải lý do loại setup.
 - **`funding_rate`**: field này là số thập phân thô (ví dụ `0.0001` nghĩa là 0.01%/8h, **không
   phải** số `0.01`). Ngưỡng: `funding_rate > 0.0001` khi đang định LONG, hoặc
   `funding_rate < -0.0001` khi đang định SHORT — dấu hiệu một phía đã quá đông, rủi ro bị
@@ -205,13 +241,15 @@ không được chặn việc ra tín hiệu.
 
 ## Đặt SL
 
-SL = điểm cực trị của **chính nhịp hồi đang xét**, cộng thêm buffer cố định để tránh bị quét
-bởi nhiễu giá ngay sát mức. Code đã tính sẵn: **`stop_loss = setup_geometry.stop_loss`**.
+SL = điểm cực trị của **chính nhịp hồi đang xét**, cộng thêm buffer **theo độ biến động** để tránh
+bị quét bởi nhiễu giá ngay sát mức. Code đã tính sẵn: **`stop_loss = setup_geometry.stop_loss`**.
 
 - Nhịp hồi = đoạn giá từ `pullback_leg.trend_extreme` (đỉnh xu hướng gần nhất với LONG, đáy với
   SHORT, trong `params.leg_lookback_bars` nến LTF) tới nến hiện tại.
-- **LONG**: `stop_loss = pullback_leg.pullback_extreme − params.sl_buffer_atr × atr` → **DƯỚI** `entry`.
-- **SHORT**: `stop_loss = pullback_leg.pullback_extreme + params.sl_buffer_atr × atr` → **TRÊN** `entry`.
+- Buffer = max(bội số ATR theo ATR% H1: < 1.2% → 0.6, 1.2–2% → 0.8, > 2% → 1.0; 0.35 × khoảng
+  entry → đáy/đỉnh hồi), và SL không bao giờ gần entry hơn 0.7 ATR. Buffer đã dùng:
+  `params.sl_buffer_used_atr`.
+- **LONG**: SL **DƯỚI** `entry`. **SHORT**: SL **TRÊN** `entry`.
 
 Vì sao không lấy cực trị của 10 nến cố định như trước: cửa sổ cố định hay kéo cả đoạn giá
 **trước** khi nhịp hồi bắt đầu, làm SL xa hơn cần thiết. Replay cơ học trên dữ liệu thật
@@ -221,45 +259,30 @@ Vì sao không lấy cực trị của 10 nến cố định như trước: cử
 (chưa có nhịp hồi nào), hoặc `stop_loss` là `null` (giá đã vượt qua đáy/đỉnh nhịp hồi — giả
 thuyết đã sai). Dừng, không ghi shadow.
 
-**Chặn khoảng cách**: `sl_distance_atr` phải nằm trong `0.5–2.5`. Ngoài khoảng này — quá gần
-(nằm trong vùng nhiễu bình thường) hoặc quá xa (nhịp hồi không còn gọn) — **bỏ hẳn setup**,
-đừng nắn buffer hay SL cho vừa khoảng. (Sàn 0.5×, không phải 1×: Điều kiện bắt buộc 2 đã giới
-hạn `entry` không cách `ema_fast` quá 1 ATR, nên với một nhịp hồi nông khoảng cách tự nhiên đã
-nhỏ; sàn 1× sẽ loại chính những entry đẹp nhất của phương pháp.)
+**Chặn khoảng cách**: `sl_distance_atr` phải ≤ `3.5`. Xa hơn — nhịp hồi không còn gọn — **bỏ hẳn
+setup**, đừng nắn buffer hay SL cho vừa khoảng. (Không còn sàn riêng: code đã ép SL ≥ 0.7 ATR.)
 
 Nhắc lại nguyên tắc cốt lõi: SL phải nằm ở nơi mà nếu giá chạm tới, giả thuyết trend-pullback
 đã sai — không đặt SL "cho đẹp RR".
 
 ## Đặt TP
 
-TP chỉ được lấy từ **mức cấu trúc thật**: `resistance_levels` (LONG) hoặc `support_levels` (SHORT)
-của snapshot **HTF** — các đỉnh/đáy swing theo râu nến, đã xếp từ gần tới xa — và đỉnh/đáy gần
-nhất của xu hướng, nơi nhịp hồi bắt đầu (`trend_extreme`), chỉ dùng làm TP1. **Không bao giờ** dùng một bội số RR tùy ý (ví dụ "2.5–3R") hay một con số tự nghĩ ra
-làm TP — một TP không gắn với cấu trúc giá thật là chính xác việc "nắn SL cho đẹp RR" mà
-nguyên tắc ở phần "Đặt SL" cấm, chỉ là làm ở phía TP.
+**Dùng thẳng `setup_geometry.tp_plan`** = `{take_profits, rr, rr1, tp1_source, one_tp}` — code đã
+chọn theo luật của bản rà soát:
+- **TP1** = đỉnh (LONG) / đáy (SHORT) swing LTF có **volume cao** (≥ 1.3× trung vị) nằm trong khoảng
+  `risk.min_rr` tới dưới 2R (`tp1_source = "volume_swing"`); không có thì TP1 = **1.5R**
+  (`"fixed_r"`).
+- **TP2** = mức swing HTF gần nhất (`targets`) cách entry ≥ **2.8R** (≤ `risk.max_rr`).
+- Không có TP2 → chỉ **1 TP ở 2R** (`one_tp = true`).
 
-**Luật RR**: TP1, hoặc TP duy nhất, phải ≥ `risk.min_rr`. Mọi TP từ TP2 trở đi phải ≥
-`risk.min_rr_tp2`. Hệ thống từ chối tín hiệu vi phạm.
+Chép nguyên `take_profits` và `rr` vào tín hiệu, đủ cả 2 TP nếu có. Không thêm, bớt hay đổi mức.
+`tp_plan` là `null` (không có SL) → không có setup.
 
-**Cách hệ thống chấm**:
-- 1 TP: chạm TP là thắng, chạm SL trước là thua. TP xa hơn 2R: giá đạt 2R thì SL dời về entry.
-  TP xa hơn 3R: giá đạt 3R thì chốt thêm 50%. Hệ thống tự làm, không đổi cách chọn TP.
-- 2 TP: chạm TP1 thì chốt 50% và dời SL về entry; nửa còn lại chạy tới TP2 hoặc về entry. Chạm
-  SL trước TP1 là thua, trừ khi TP1 xa hơn 2R và giá đã đạt 2R: lúc đó SL đã về entry.
-
-**Dùng thẳng `setup_geometry.tp_plan`** — code đã chọn từ `targets` (gần → xa) theo đúng luật:
-- TP1 = mức gần nhất có RR ≥ `risk.min_rr`.
-- TP2 = mức kế tiếp có RR ≥ `risk.min_rr_tp2`; không có thì tín hiệu chỉ có 1 TP.
-- Nếu `trend_extreme` đạt RR ≥ `risk.min_rr`, gần hơn TP1 ở trên, và phía sau nó còn mức đạt
-  `risk.min_rr_tp2` → nó thành TP1, mức phía sau thành TP2 (`tp1_is_trend_extreme` = `true`). Nó không
-  bao giờ cứu một setup mà `targets` không cho TP hợp lệ.
-
-Chép nguyên `take_profits` và `rr` của nó vào tín hiệu, đủ cả 2 TP nếu có. Không thêm, bớt hay đổi mức.
-
-**`tp_plan` là `null`** → bỏ setup, ghi shadow:
-- Không mức nào trong `targets` đạt `risk.min_rr` → `rr_below_min`.
-- Mức gần nhất đạt `risk.min_rr` lại có RR > `risk.max_rr` (nhiều khả năng SL quá sát) → `rr_above_max`.
-- `targets` rỗng → không có TP cụ thể nào nên cũng không ghi shadow.
+**Cách hệ thống quản lý lệnh** (tự làm, không đổi cách chọn TP — Telegram tự in các dòng này):
+- 2 TP: chạm TP1 chốt 40% và dời SL về entry; chạm 2.5R chốt thêm 40%; 20% còn lại chạy tới TP2,
+  SL kéo theo đáy/đỉnh swing LTF gần nhất đã xác nhận.
+- 1 TP: chạm TP (2R) chốt 70% và dời SL về entry; 30% còn lại không có TP, SL kéo theo swing LTF
+  tới khi chạm hoặc hết hạn.
 
 Mức trong `targets` nằm gần hơn TP1 là **chướng ngại**: nêu ngắn trong `reasons` và tính vào
 `confidence` (xem "Yếu tố phụ").
@@ -302,6 +325,9 @@ cần (giá vào, SL, TP, RR). Phần lập luận đầy đủ để ở câu t
   **và** không có hợp lưu nào khác bù lại (không có `nearest_support`/`nearest_resistance` LTF
   nằm gần vùng EMA, không yếu tố phụ nào thuận). Gặp một trong hai, chờ setup khác.
 
+`quality_tier` = `"high_q"` nếu `review.high_q.passed` là `true`, ngược lại `"standard"` — chép đúng
+dữ kiện, không tự nâng. Telegram hiện ⭐ High-Q và thống kê tách riêng nhóm này.
+
 `method` = `"trend-pullback"`. `htf`/`ltf` lấy theo preset đang chạy — dùng đúng vai trò,
 không hardcode tên khung giờ cụ thể. `candle_ts` = `last_closed_ts` của nến LTF xác nhận,
 lấy từ snapshot — không bao giờ dùng giờ hiện tại.
@@ -314,27 +340,26 @@ hiệu: không ai được báo, không tính vào thống kê thật — hệ t
 thì lệnh đó thắng hay thua, để biết quy tắc vừa loại nó có đúng không.
 
 `skip_reason` — chọn đúng lý do **đầu tiên** đã loại setup:
+- `weak_trend` — `review.checks.trend_strength` là `false`.
 - `pullback_too_young` — nhịp hồi chưa đủ `params.min_pullback_bars` nến.
 - `no_order_block_touch` — đủ tuổi nhưng `order_block_touch` là `null`.
-- `no_ltf_reaction` — đủ tuổi, đã chạm OB nhưng `pullback_reaction` là `null`.
-- `sl_out_of_range` — SL (sau buffer) ngoài `0.5×–2.5× atr`.
-- `rr_below_min` — không mức nào trong 3 mức cấu trúc đầu cho RR ≥ `risk.min_rr`.
-- `rr_above_max` — mức gần nhất đạt min_rr lại cho RR > `risk.max_rr`.
+- `low_ob_score` — đã chạm vùng nhưng `review.checks.ob_score` là `false`.
+- `no_ltf_reaction` — `pullback_reaction` là `null`.
+- `weak_reaction` — `review.checks.reaction` là `false`.
+- `volatility_out_of_band` — `review.checks.volatility` là `false`.
+- `crowded_futures` — `review.checks.not_crowded` là `false`.
+- `sl_out_of_range` — `sl_distance_atr` > 3.5.
 - `low_confidence` — mọi điều kiện đạt nhưng `confidence` < 0.5.
 - `other` — lý do khác, giải thích trong `reasons`.
 
 Số liệu ghi đúng như setup đã tính, **không sửa cho đẹp**: `entry` = `last_close` nến xác nhận,
 `stop_loss` = `setup_geometry.stop_loss` (kể cả khi `sl_distance_atr` nằm ngoài khoảng cho phép).
-TP lấy từ `setup_geometry.targets`:
-- `rr_below_min`: `take_profits` = [mức cấu trúc đầu tiên, mức có RR cao nhất trong các mức
-  đã xét] (gộp còn 1 phần tử nếu trùng).
-- Các lý do khác: `take_profits` = `tp_plan.take_profits`; nếu `tp_plan` là `null`, dùng mức
-  cấu trúc đầu tiên.
+`take_profits` = `tp_plan.take_profits`. `quality_tier` như tín hiệu thật.
 
 `confidence` bỏ trống nếu chưa chấm tới bước đó. `reasons` ngắn gọn, 1–3 ý: lý do bỏ + các con
 số chính (RR từng mức, khoảng cách SL theo `atr`).
 
-**Không** ghi shadow khi chưa có setup cụ thể (HTF không có xu hướng, chưa đạt điều kiện bắt buộc
-1 hoặc 2 trên LTF, `setup_geometry.stop_loss` là `null`, `targets` rỗng). Chỉ thiếu điều kiện bắt buộc
-3 thì **phải** ghi. Và **không** ghi khi đã gọi `emit_signal` — nếu
+**Không** ghi shadow khi chưa có setup cụ thể (HTF không có thứ tự EMA, chưa đạt điều kiện bắt buộc
+1 hoặc 2 trên LTF, `setup_geometry.stop_loss` hoặc `tp_plan` là `null`). Thiếu xu hướng đủ mạnh,
+điều kiện bắt buộc 3 hoặc 4 thì **phải** ghi. Và **không** ghi khi đã gọi `emit_signal` — nếu
 service từ chối tín hiệu, service tự lưu nó thành shadow.

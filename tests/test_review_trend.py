@@ -1,0 +1,145 @@
+"""trend-pullback facts added for docs/strategies-review.md (toolkit only: facts, no decision)."""
+
+from __future__ import annotations
+
+import pandas as pd
+import pytest
+
+from shared.config import FiltersConfig, SetupGeometryConfig
+from toolkit.filters import crowding, session, volatility
+from toolkit.market import reaction_quality, review_tp_plan, setup_geometry, stop_buffer, volume_swing_levels
+from toolkit.order_blocks import find_breaker_blocks, find_order_blocks, score_order_block
+
+REVIEW = SetupGeometryConfig(sl_regime=[(1.2, 0.6), (2.0, 0.8), (1e9, 1.0)], sl_leg_share=0.35, sl_min_atr=0.7,
+                             tp1_r=1.5)
+
+
+def _df(rows, volume=None):
+    ts = pd.date_range("2026-12-01", periods=len(rows), freq="1h", tz="UTC")
+    o, h, l, c = zip(*rows)
+    return pd.DataFrame({"timestamp": ts, "open": o, "high": h, "low": l, "close": c,
+                         "volume": volume or [100.0] * len(rows)})
+
+
+# --- stop -----------------------------------------------------------------------
+
+def test_stop_buffer_follows_the_atr_regime_and_the_leg():
+    leg = {"pullback_extreme": 98.0}
+    # ATR 1 on 100 = 1% -> 0.6 ATR; leg share 0.35 x 2 = 0.7 is larger
+    assert stop_buffer(100.0, 1.0, leg, REVIEW) == (pytest.approx(0.7), pytest.approx(0.7))
+    # ATR 1.5% -> 0.8 ATR = 1.2 > 0.35 x 1 = 0.35
+    assert stop_buffer(100.0, 1.5, {"pullback_extreme": 99.0}, REVIEW)[0] == pytest.approx(1.2)
+    # ATR 3% -> 1.0 ATR
+    assert stop_buffer(100.0, 3.0, {"pullback_extreme": 99.5}, REVIEW)[0] == pytest.approx(3.0)
+    # the old rule when no regime is configured
+    assert stop_buffer(100.0, 1.0, leg, SetupGeometryConfig()) == (pytest.approx(0.5), 0.0)
+
+
+def test_stop_is_never_closer_than_the_floor():
+    leg = {"trend_extreme": 105.0, "pullback_extreme": 99.9}
+    geo = setup_geometry("LONG", 100.0, 1.0, leg, [], 0.5, buffer_price=0.1, min_distance=0.7)
+    assert geo["stop_loss"] == pytest.approx(99.3) and geo["sl_distance_atr"] == pytest.approx(0.7)
+    short = setup_geometry("SHORT", 100.0, 1.0, {"trend_extreme": 95.0, "pullback_extreme": 100.1}, [], 0.5,
+                           buffer_price=0.1, min_distance=0.7)
+    assert short["stop_loss"] == pytest.approx(100.7)
+
+
+# --- targets --------------------------------------------------------------------
+
+def test_tp_plan_uses_a_high_volume_swing_nearer_than_2r_else_a_fixed_1_5r():
+    p = review_tp_plan("LONG", 100.0, 98.0, [104.0, 106.0], [103.0], REVIEW, 1.0, 10.0)
+    assert p["take_profits"] == [103.0, 106.0] and p["tp1_source"] == "volume_swing"  # 1.5R swing, TP2 3R
+    p = review_tp_plan("LONG", 100.0, 98.0, [106.0], [104.5], REVIEW, 1.0, 10.0)        # swing at 2.25R: too far
+    assert p["take_profits"] == [103.0, 106.0] and p["tp1_source"] == "fixed_r"
+    p = review_tp_plan("SHORT", 100.0, 102.0, [95.0], [], REVIEW, 1.0, 10.0)            # TP2 at 2.5R < 2.8R
+    assert p == {"take_profits": [96.0], "rr": 2.0, "rr1": 2.0, "tp1_source": "one_tp", "one_tp": True}
+    assert review_tp_plan("LONG", 100.0, None, [106.0], [], REVIEW, 1.0, 10.0) is None
+
+
+def test_volume_swing_levels_keep_swings_on_heavy_volume():
+    rows = [(10, 11, 9, 10)] * 25 + [(10, 13, 9, 12), (12, 12.5, 10, 11), (11, 11.5, 9, 10), (10, 11, 9, 10)]
+    vol = [100.0] * 25 + [300.0, 100.0, 100.0, 100.0]
+    assert volume_swing_levels(_df(rows, vol), "LONG", 2, 1.3) == [13.0]
+    assert volume_swing_levels(_df(rows), "LONG", 2, 1.3) == []
+
+
+# --- reaction ---------------------------------------------------------------------
+
+def test_reaction_quality_counts_ema_engulf_volume_and_pattern():
+    # pullback candle 104 -> 102 (body 2), then a green candle closing at 103.4 (70%) above EMA 103,
+    # body 102 -> 103.4 covers the previous body? no (needs >= 104). Long lower wick: pinbar.
+    rows = [(100, 101, 99, 100)] * 12 + [(104, 104.2, 101.9, 102.0), (102.0, 103.5, 99.0, 103.4)]
+    vol = [100.0] * 13 + [150.0]
+    q = reaction_quality(_df(rows, vol), "LONG", 1.0, 103.0, 3, SetupGeometryConfig())
+    assert q["close_beyond_ema_engulf"] and q["engulfed_share"] == pytest.approx(0.7)
+    assert q["volume_ok"] and q["volume_ratio"] == pytest.approx(1.5)
+    assert q["pattern"] == "pinbar" and q["count"] == 3
+    weak = reaction_quality(_df(rows), "LONG", 1.0, 104.0, 3, SetupGeometryConfig())
+    assert not weak["close_beyond_ema_engulf"] and not weak["volume_ok"] and weak["count"] == 1
+
+
+def test_reaction_quality_engulfing_for_a_short():
+    rows = [(100, 101, 99, 100)] * 12 + [(98.0, 99.5, 97.8, 99.4), (99.6, 99.7, 97.5, 97.6)]
+    q = reaction_quality(_df(rows), "SHORT", 1.0, 99.0, 3, SetupGeometryConfig())
+    assert q["pattern"] == "engulfing" and q["close_beyond_ema_engulf"]
+
+
+# --- order blocks ---------------------------------------------------------------
+
+def _ob_frame():
+    # LONG demand block: red candle at 5, then a break up above the 10 bars before (bar 11).
+    rows = [(100, 101, 99, 100)] * 5 + [(100.5, 100.8, 98.5, 98.8)] + [(99, 100, 98.9, 99.8)] * 5 \
+        + [(100, 103, 99.9, 102.8)] + [(102.8, 104, 102.5, 103.8), (103.8, 106, 103.5, 105.8)] \
+        + [(105.8, 106, 104, 104.2), (104.2, 104.4, 100.5, 101.0)]
+    vol = [100.0] * 5 + [180.0] + [100.0] * 10
+    return _df(rows, vol)
+
+
+def test_order_block_score_parts():
+    df = _ob_frame()
+    blocks = find_order_blocks(df, "LONG", 10)
+    assert [b["index"] for b in blocks] == [5]
+    cfg = SetupGeometryConfig()
+    # trend extreme 106 at bar 13; ATR 1.5; EMA20 at 99.5
+    out = score_order_block(df, 5, 2.0, "LONG", df, 13, 1.5, 99.5, 106.0, cfg, formed_index=11)
+    assert out["parts"]["body"] == 1.0          # body 1.7 >= 0.6 x 2
+    assert out["parts"]["volume"] == 1.0        # 180 / 100
+    assert out["from_extreme_atr"] == pytest.approx((106 - 98.5) / 1.5)  # 5.0: outside both bands
+    assert out["parts"]["position"] == 0.0
+    assert out["parts"]["untested"] == 1.5 and not out["tested_before"]
+    assert out["parts"]["ema"] == 1.0           # |98.5 - 99.5| / 1.5
+    assert out["score"] == 4.5
+
+
+def test_order_block_visited_before_the_pullback_is_tested():
+    df = _ob_frame()
+    df.loc[12, "low"] = 100.7  # a wick back into the zone (98.5-100.8) before the extreme
+    out = score_order_block(df, 5, 2.0, "LONG", df, 13, 1.5, 99.5, 106.0, SetupGeometryConfig(), formed_index=11)
+    assert out["tested_before"] and out["parts"]["untested"] == 0.0
+
+
+def test_breaker_block_is_a_broken_opposite_block():
+    # supply block (last green before a down-break), then a close above it: support for a LONG
+    rows = [(100, 101, 99, 100)] * 5 + [(100, 102, 99.8, 101.8)] + [(101, 101.5, 100.5, 101)] * 5 \
+        + [(100.5, 100.6, 97, 97.2)] + [(97.2, 99, 97, 98.8), (98.8, 103, 98.5, 102.8), (102.8, 104, 102.2, 103.5)]
+    df = _df(rows)
+    breakers = find_breaker_blocks(df, "LONG", 10)
+    assert len(breakers) == 1 and breakers[0]["index"] == 5 and breakers[0]["formed_index"] == 13
+    assert breakers[0]["kind"] == "breaker"
+    assert find_breaker_blocks(df.iloc[:13], "LONG", 10) == []  # not broken yet
+
+
+# --- shared filters -------------------------------------------------------------
+
+def test_filters_volatility_session_crowding():
+    f = FiltersConfig()
+    assert volatility(1.0, 100.0, (0.8, 2.8))["ok"] and not volatility(3.0, 100.0, (0.8, 2.8))["ok"]
+    ms = int(pd.Timestamp("2026-12-19 08:00", tz="UTC").timestamp() * 1000)  # 15:00 UTC+7
+    assert session(ms, (14, 21), (0, 7)) == {"hour_utc7": 15, "label": "prime", "prime_utc7": [14, 21],
+                                             "thin_utc7": [0, 7]}
+    night = int(pd.Timestamp("2026-12-19 20:00", tz="UTC").timestamp() * 1000)  # 03:00 UTC+7
+    assert session(night, (14, 21), (0, 7))["label"] == "thin"
+    assert crowding("LONG", 0.0006, 2.5, f)["crowded"] is True
+    assert crowding("LONG", 0.0006, 1.0, f)["crowded"] is False
+    assert crowding("SHORT", -0.0005, 3.0, f)["crowded"] is True
+    assert crowding("SHORT", None, 3.0, f)["crowded"] is None

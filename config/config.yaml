@@ -33,6 +33,14 @@ method:                        # ===== phương pháp trade =====
       mode: live               # live | shadow — shadow: chỉ chấm điểm, không Telegram, không chiếm trần
       timeframes: swing
       cron: "2 * * * *"        # lượt agent: mỗi giờ phút :02 (sau khi nến 1h đóng) — provision.sh sinh dòng cron từ đây
+      min_rr_tp2: 2.8          # TP2 = swing H4 cách entry ≥ 2.8R (docs/strategies-review.md); chỉ được chặt hơn risk.*
+      management:              # quản lý lệnh (service/management.py) — lưu cùng mỗi lệnh lúc tạo, đổi ở đây không chấm lại lệnh cũ
+        partials_two_tp: [[tp1, 0.4], [2.5, 0.4]]   # 40% ở TP1, 40% ở 2.5R, 20% còn lại chạy tới TP2 / trailing
+        partials_one_tp: [[tp, 0.7]]                # 1 TP (2R): chốt 70% ở đó...
+        one_tp_runner: true                         # ...30% còn lại không có TP, chỉ trailing
+        lock_at_r: null                             # không dời SL trước mục tiêu đầu
+        trail: ltf_swing                            # phần còn lại: SL theo đáy/đỉnh swing H1 đã xác nhận
+        trail_fractal: 2
     liquidity-sweep:
       mode: live
       timeframes: sweep
@@ -40,6 +48,14 @@ method:                        # ===== phương pháp trade =====
       max_candidates_per_run: 4
       expire_after_bars: 96    # 96 × 15m = 24h, như replay
       max_active: 5            # trần lệnh mở riêng của method này (ngoài trần chung signals.*) — chạy 15'/lần, không để nó chiếm hết chỗ
+      min_rr_tp2: 2.4          # TP2 = pool H4 đối diện ≥ 2.4R
+      management:
+        partials_two_tp: [[tp1, 0.4]]               # 40% ở TP1 (1.7R), 60% tới TP2
+        partials_one_tp: []                         # chỉ có TP1: đóng hết ở đó
+        lock_at_r: 1.3                              # chạm 1.3R → SL về entry + 0.15R
+        lock_stop_r: 0.15
+        lock_only_before_first_target: false
+        invalidation_bars: 4                        # 4 nến M15 đầu: 1 nến đóng lại vượt pool → thoát ngay (fail cứng)
 
 setup_geometry:                # ===== SL/RR tính sẵn trong snapshot (fact, agent vẫn tự quyết) — xem docs/research/sl-geometry.md =====
   leg_lookback_bars: 30        # số nến LTF tìm ngược đỉnh/đáy xu hướng mà nhịp hồi bắt đầu từ đó
@@ -51,6 +67,18 @@ setup_geometry:                # ===== SL/RR tính sẵn trong snapshot (fact, a
   order_block_break_bars: 10   # OB = nến ngược màu cuối cùng trước cú đóng cửa phá đáy/đỉnh N nến trước
   order_block_max_age_htf: 60  # OB quá N nến HTF thì bỏ
   order_block_max_age_ltf: 120 # OB quá N nến LTF thì bỏ
+  # --- docs/strategies-review.md (19/12/2026). Fact + checks trong snapshot (`review`), SKILL quyết.
+  order_block_breakers: true   # breaker block cũng tính là vùng chạm
+  min_ob_score: 3.5            # điểm OB tối thiểu (toolkit/order_blocks.py::score_order_block, 0..5.5)
+  min_reaction_count: 2        # phản ứng: ≥ 2/3 (đóng qua EMA20 + nuốt ≥ 60% / volume ≥ 1.4× / engulfing|pinbar)
+  sl_regime: [[1.2, 0.6], [2.0, 0.8], [1000, 1.0]]  # buffer SL theo ATR% H1: <1.2% → 0.6 ATR, <2% → 0.8, còn lại 1.0
+  sl_leg_share: 0.35           # ...hoặc 0.35 × (entry − đáy hồi) nếu lớn hơn
+  sl_min_atr: 0.7              # SL không bao giờ gần hơn 0.7 ATR
+  tp1_r: 1.5                   # TP1 = 1.5R, hoặc đỉnh/đáy swing H1 có volume ≥ 1.3× gần hơn 2R
+  tp2_min_r: 2.8               # TP2 = swing H4 ≥ 2.8R; không có thì 1 TP ở one_tp_r
+  one_tp_r: 2.0
+  min_htf_ema_gap_atr: 0.7     # EMA20−EMA50 H4 ≥ 0.7 ATR H4
+  max_htf_close_to_ema_atr: 2.2
 
 liquidity:                     # ===== fact của liquidity-sweep (toolkit/liquidity.py) — mặc định = luật base của replay =====
   pool_swing: 5                # đỉnh/đáy H4: ±N nến (chỉ biết được sau N nến bên phải đã đóng)
@@ -59,7 +87,23 @@ liquidity:                     # ===== fact của liquidity-sweep (toolkit/liqui
   max_depth_atr: 1.5           # râu vượt pool sâu hơn N × ATR H1 = không phải cú quét
   choch_fractal: 2             # swing M15: ±N nến
   choch_window_bars: 16        # chờ CHoCH tối đa N nến M15 sau giờ quét (4h)
-  sl_buffer_atr: 0.1           # SL = đỉnh/đáy cụm quét ± N × ATR H1
+  sl_buffer_atr: 0.1           # SL cũ (khi sl_min_atr bỏ trống) = đỉnh/đáy cụm quét ± N × ATR H1
+  # --- docs/strategies-review.md (19/12/2026). Fact + checks trong snapshot (`review`), SKILL quyết.
+  period_pools: true           # PDH/PDL, PWH/PWL cũng là pool
+  sl_min_atr: 0.45             # SL = cụm quét + max(0.45 ATR H1, 0.3 × râu nến quét); râu > 1.5 ATR thì +0.3 ATR
+  tp1_r: 1.7                   # TP1 = 1.7R cố định; TP2 = pool H4 đối diện ≥ tp2_min_r
+  tp2_min_r: 2.4
+  # Ngưỡng bắt buộc / điểm tin cậy / High-Q: mặc định trong shared/config.py::LiquidityConfig
+  # (min_pool_score 2.5, râu ≥ 0.35 ATR, volume ≥ 1.7×, CHoCH ≥ 5 nến, entry ≤ 1.8 ATR từ pool,
+  #  khoảng tới pool ≥ 1.4R, độ tin cậy ≥ 0.70).
+
+filters:                       # ===== lọc chung cả 2 method (fact trong snapshot `review.filters`) =====
+  atr_pct_h1: [0.8, 2.8]       # ATR H1 / giá, %
+  session_prime_utc7: [14, 21] # giờ UTC+7: phiên ưu tiên
+  session_thin_utc7: [0, 7]    # thanh khoản mỏng
+  funding_long_max: 0.0005     # không LONG khi funding > 0.05% và OI 4h tăng ≥ oi_up_pct
+  funding_short_min: -0.0004   # không SHORT khi funding < −0.04% và OI 4h tăng ≥ oi_up_pct
+  oi_up_pct: 2.0
 
 screener:                      # bộ lọc thô — quyết định một run có tốn tiền hay không
   require_htf_trend: true
@@ -69,6 +113,8 @@ screener:                      # bộ lọc thô — quyết định một run c
   require_ltf_alignment: true  # thứ tự EMA LTF phải cùng hướng HTF (close>fast>slow cho LONG) — loại sớm ca "chưa có nến xác nhận"
   ema_fast: 20                 # generic HTF/LTF trend gate — NOT the active method's own EMA periods
   ema_slow: 50
+  min_htf_ema_gap_atr: 0.7     # trend-pullback: loại sớm xu hướng H4 yếu (EMA20−EMA50 < 0.7 ATR H4)...
+  max_close_to_htf_ema_atr: 2.2 # ...hoặc giá đã chạy quá xa EMA20 H4
 
 risk:                          # ===== RR và guardrail (service enforce, không phải prompt) =====
   min_rr: 1.0                  # RR tối thiểu của TP1 (hoặc của TP duy nhất)

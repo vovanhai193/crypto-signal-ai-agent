@@ -50,6 +50,16 @@ def screen_symbol(
     else:
         return None
 
+    if screener_cfg.min_htf_ema_gap_atr is not None or screener_cfg.max_close_to_htf_ema_atr is not None:
+        htf_atr = atr(htf_df, atr_period).iloc[-1]
+        sign = 1 if direction_bias == Direction.LONG else -1
+        gap = sign * (htf_ema_fast - htf_ema_slow) / htf_atr
+        if screener_cfg.min_htf_ema_gap_atr is not None and gap < screener_cfg.min_htf_ema_gap_atr:
+            return None
+        stretch = sign * (ltf_df["close"].iloc[-1] - htf_ema_fast) / htf_atr
+        if screener_cfg.max_close_to_htf_ema_atr is not None and stretch > screener_cfg.max_close_to_htf_ema_atr:
+            return None
+
     ltf_close = ltf_df["close"]
     ltf_last_close = ltf_close.iloc[-1]
     ltf_atr = atr(ltf_df, atr_period).iloc[-1]

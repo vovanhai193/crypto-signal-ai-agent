@@ -52,19 +52,23 @@ lời vào tin tín hiệu gốc** (`signals.telegram_message_id`, lưu lúc `PO
 lời/lỗ (R × `risk.risk_per_trade_usd`, chưa trừ phí/funding), R, giá chạm, MFE/MAE, thời gian giữ. Best-effort — gửi lỗi chỉ ghi log, không chặn việc đóng. Shadow
 không bao giờ báo. Chỉ chứa số do service tính, không có text của agent.
 
-**Quản lý lệnh ở TP1** (signal có ≥ 2 TP, TP1 nằm giữa entry và TP cuối —
-`service/sizing.py::partial_tp`): chạm TP1 → chốt 50% (`PARTIAL_FRACTION`), SL dời về entry **từ
-nến tracker kế tiếp** (trong nến chạm TP1 không biết thứ tự giá). Chấm: SL trước TP1 = −1R; TP1 rồi
-về entry = 0.5×RR1 (WIN); TP1 rồi TP cuối = 0.5×RR1 + 0.5×RR cuối; hết hạn sau TP1 = 0.5×RR1 +
-0.5×giá cuối. `tp1_hit_at` lưu lần đầu chạm; tracker gửi Telegram "🎯 TP1" (trả lời tin gốc) đúng 1
-lần nếu lệnh còn mở. Shadow chấm cùng luật, không báo. `current_r`
-tính cả nửa đã chốt (`position_r`).
-**Mốc 2R / 3R** (`breakeven_trigger`, `BREAKEVEN_AT_R`, `SINGLE_TP_PARTIAL_R`): mục tiêu đầu tiên (TP1, hoặc
-TP duy nhất) > 2R → chạm 2R dời
-SL về entry (`be_hit_at`, tin "🛡 Đạt 2R"); 1 TP > 3R → chạm 3R chốt 50% (dùng chung `tp1_hit_at`, tin
-"🎯 3R"); cũng hiệu lực từ nến kế tiếp. Về entry khi chưa chốt gì = `CLOSED_BE`, 0R: không tính vào
-winrate/expectancy, có trong `overall_avg_rr`. Lý do: [`docs/research/trade-management.md`](./docs/research/trade-management.md). Tracker quét lại từ đầu mỗi lần (không có state), nên luật áp
-cho mọi lệnh đang mở tính từ lúc tạo.
+**Quản lý lệnh = plan lưu cùng mỗi lệnh** (`service/management.py`): lúc `POST /signals` /
+`POST /shadow-setups`, service giải `method.methods.<tên>.management` thành giá tuyệt đối và lưu vào cột
+`management` (JSON) — đổi config **không** chấm lại lệnh cũ. Plan gồm: các mức chốt từng phần (`tp1`,
+`tp`, hoặc mức R), SL về entry sau lần chốt đầu, **khoá** (chạm `lock_at_r` → SL về entry +
+`lock_stop_r`), **trailing** phần còn lại theo swing LTF đã xác nhận, và **thoát sớm** khi một nến đã
+đóng quay lại vượt `invalidation_level` trong `invalidation_bars` nến đầu. Lõi chấm theo R `walk_r`
+dùng chung cho tracker và replay; trong 1 nến SL được xét trước, mọi thay đổi SL có hiệu lực từ nến kế.
+Kết quả theo dấu R: WIN / LOSS / `CLOSED_BE` (0R, ngoài winrate/expectancy); EXPIRED = giá cuối.
+`close_reason` = `STOP` | `TP` | `INVALIDATED` | `EXPIRED`; `partials_hit` = số phần đã chốt;
+`tp1_hit_at` / `be_hit_at` = lần chốt đầu / lần khoá (mỗi cái 1 tin Telegram trả lời tin gốc nếu lệnh
+còn mở). Lệnh cũ không có plan (`management` NULL) dùng luật cũ = mặc định code của `ManagementConfig`:
+50% ở TP1 (hoặc 3R với 1 TP xa hơn), SL về entry, khoá 2R trước mục tiêu đầu
+([`docs/research/trade-management.md`](./docs/research/trade-management.md)).
+Plan hiện tại ([`docs/strategies-review.md`](./docs/strategies-review.md)): trend-pullback 40% TP1 /
+40% ở 2.5R / 20% trailing swing H1 (1 TP: 70% ở TP, 30% trailing không TP); liquidity-sweep khoá
++0.15R ở 1.3R, 40% ở TP1, thoát sớm khi nến M15 đóng lại vượt pool trong 4 nến đầu.
+`current_r` = `open_r` (tính cả phần đã chốt). Tracker quét lại từ đầu mỗi lần (không có state).
 
 **MFE/MAE**: `service/tracker.py` ghi `mfe_r`/`mae_r` (giá đi thuận/nghịch xa nhất, tính bằng R)
 cho mọi signal và shadow ở mỗi lần chạy — kể cả đang mở — trên đúng các nến dùng để chấm kết
@@ -112,9 +116,21 @@ khoá (symbol, direction, candle_ts) được `SignalStore._migrate_candle_key` 
 khi mở.
 
 liquidity-sweep: preset `sweep` (H4 pool / H1 cú quét / M15 CHoCH); fact ở `toolkit/liquidity.py`
-(dùng chung với replay) + `toolkit/sweep.py`. Replay cơ học hơi lỗ sau phí; SKILL là **scanner cho
+(dùng chung với replay) + `toolkit/sweep.py`. Pool gồm cả đỉnh/đáy ngày/tuần trước (`period_pools`). Replay cơ học hơi lỗ sau phí; SKILL là **scanner cho
 trader** (gửi setup kèm độ tin cậy và rủi ro chính, trader quyết định):
 [`docs/research/liquidity-sweep.md`](./docs/research/liquidity-sweep.md).
+
+**Bản rà soát chiến lược** ([`docs/strategies-review.md`](./docs/strategies-review.md), áp 19/12/2026):
+mỗi snapshot có khối `review` — fact + `checks` (điều kiện bắt buộc của review) + `high_q` (nhãn
+High-Q). trend-pullback: điểm OB (`toolkit/order_blocks.py::score_order_block`), breaker block,
+phản ứng 2/3 (`toolkit/market.py::reaction_quality`), độ mạnh xu hướng. liquidity-sweep: điểm pool,
+chất lượng cú quét, điểm tin cậy (`toolkit/liquidity.py::sweep_confidence`), fail cứng. Lọc chung
+(`toolkit/filters.py`, config `filters`): ATR% H1, phiên (UTC+7), funding + OI. SKILL chép
+`quality_tier` ("high_q"/"standard"; Telegram ⭐, Sheet Summary có cột High-Q, `GET /stats` có
+`by_quality_tier`/`by_close_reason`) và (sweep) `invalidation_level` = pool. Setup thiếu điều kiện
+nào thì shadow với mã riêng (`weak_trend`, `low_ob_score`, `weak_reaction`, `low_pool_score`,
+`weak_sweep`, `choch_too_fast`...). Replay A/B: `scripts/research/review_replay.py`, kết quả ở
+[`docs/research/strategies-review-replay.md`](./docs/research/strategies-review-replay.md).
 
 **Thêm một chiến lược**: (1) `.claude/skills/<tên>/SKILL.md`; (2) module toolkit có 2 hàm trên;
 (3) 1 dòng `Strategy(...)` trong `toolkit/strategies.py`; (4) `method.methods.<tên>` trong config
@@ -224,6 +240,8 @@ và `scripts/local_run.py`.
 | Cặp khung giờ | `method.methods.<tên>.timeframes` → preset (`swing` H4–H1, `intraday` H1–M15, `scalp` M15–M5, `position` D1–H4, `sweep` H4–H1–M15); `timeframes.active` chỉ là mặc định khi method không khai. Đổi khung thì đổi luôn `cron` của method đó và cân nhắc `expire_after_bars` (tính theo số nến LTF), rồi chạy lại `provision.sh`. |
 | Phương pháp trade | `method.methods.<tên>` (`mode`, `timeframes`, `cron`, `max_candidates_per_run`, `expire_after_bars`, `max_active`) + code ở `toolkit/strategies.py`; `method.active` = method chạy khi `local_run` không có `--method` |
 | Fact của liquidity-sweep | `liquidity` — swing pool, tuổi pool, độ sâu râu tối đa, cửa sổ CHoCH, buffer SL |
+| Quản lý lệnh / RR riêng của method | `method.methods.<tên>.management` (`partials_two_tp`, `partials_one_tp`, `one_tp_runner`, `lock_at_r`, `lock_stop_r`, `lock_only_before_first_target`, `trail`, `invalidation_bars`), `min_rr`/`min_rr_tp2` (chỉ được chặt hơn `risk.*`) |
+| Lọc chung + ngưỡng của bản rà soát | `filters` (ATR% H1, phiên UTC+7, funding/OI); `setup_geometry` (`min_ob_score`, `min_reaction_count`, `sl_regime`, `tp1_r`, `tp2_min_r`, `one_tp_r`, `high_q_*`); `liquidity` (`period_pools`, `sl_min_atr`, `tp1_r`, `min_*`, `conf_*`, `high_q_*`); `screener.min_htf_ema_gap_atr`/`max_close_to_htf_ema_atr` |
 | Tỷ lệ RR và guardrail | `risk` — `min_rr` (TP1 hoặc TP duy nhất), `min_rr_tp2` (từ TP2), `max_rr`; toolkit chọn sẵn TP theo luật này (`setup_geometry.tp_plan`; đỉnh/đáy nơi nhịp hồi bắt đầu thành TP1 nếu ≥ `min_rr`, gần hơn TP1 cũ và còn TP2 phía sau), `validate.py` kiểm lại; `max_price_drift_atr` (ngưỡng lệch chính, theo ATR LTF do service tự tính), `max_price_drift_pct` (trần cứng %) |
 | Độ chặt của bộ lọc / chi phí | `screener`, `method.max_candidates_per_run` |
 | Song song / timeout của agent | `agent.max_parallel`, `agent.request_timeout_seconds`, `agent.max_retries` |
@@ -312,8 +330,10 @@ credential này.
 
 Tab trên Sheet: `Signals` + `Summary` (signal thật), `Shadow` + `Shadow Summary` (shadow setup —
 `Shadow Summary` có 1 dòng cho tổng, mỗi `skip_reason`, mỗi mã lỗi guardrail: winrate/expectancy
-để quyết định quy tắc nào trong SKILL.md quá chặt). Lệnh mở đã chạm TP1 hiện status
-`ACTIVE · TP1` / `ACTIVE · 3R`, đã qua 2R mà chưa chốt hiện `ACTIVE · SL entry` (màu riêng) — chỉ hiển thị, DB vẫn `ACTIVE`. Tab chưa có thì tự tạo; sync shadow nằm trong
+để quyết định quy tắc nào trong SKILL.md quá chặt). Lệnh mở đã chốt từng phần hiện status
+`ACTIVE · <nhãn mức chốt>` (`TP1`, `2.5R`, `3R`...), đã chạm mức khoá mà chưa chốt hiện
+`ACTIVE · SL entry` / `ACTIVE · SL +0.15R` (màu riêng) — chỉ hiển thị, DB vẫn `ACTIVE`. Cột
+`quality_tier`, `close_reason` trên cả `Signals` và `Shadow`. Tab chưa có thì tự tạo; sync shadow nằm trong
 `try` riêng, lỗi không ảnh hưởng tab signal thật.
 
 ## Về backtest
