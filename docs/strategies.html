@@ -160,9 +160,10 @@ footer{padding:28px max(5vw,16px);color:var(--mute);font-size:14px;background:va
     <tr><td>Ý tưởng</td><td>Xu hướng rõ, giá hồi về vùng cầu/cung (order block), rồi chạy tiếp</td><td>Giá đâm qua đỉnh/đáy H4 để lấy stop, đóng lại bên trong, rồi đảo chiều</td></tr>
     <tr><td>Khung giờ</td><td>H4 xu hướng · H1 vào lệnh</td><td>H4 pool · H1 cú quét · M15 xác nhận</td></tr>
     <tr><td>Lịch chạy</td><td>Mỗi giờ, phút :02</td><td>Mỗi 15 phút</td></tr>
-    <tr><td>Điều kiện vào</td><td>EMA20/50 cùng hướng ở H4 và H1, nhịp hồi ≥ 3 nến, râu chạm order block, nến phản ứng</td><td>Râu H1 vượt pool rồi đóng lại bên trong, M15 đóng phá đáy/đỉnh gần nhất (CHoCH)</td></tr>
-    <tr><td>SL</td><td>Đáy/đỉnh nhịp hồi ∓ 0.5 ATR H1</td><td>Râu xa nhất của cụm quét ± 0.1 ATR H1</td></tr>
-    <tr><td>TP</td><td>Đỉnh/đáy nơi nhịp hồi bắt đầu, rồi swing H4</td><td>Pool H4 phía đối diện</td></tr>
+    <tr><td>Điều kiện vào</td><td>Xu hướng H4 đủ mạnh, H1 cùng hướng, nhịp hồi ≥ 3 nến, râu chạm order block (hoặc breaker), phản ứng mạnh ≥ 2/3, biến động 0.8–2.8%</td><td>Râu H1 vượt pool (đỉnh/đáy H4 hoặc ngày/tuần trước) rồi đóng lại bên trong, volume nến quét ≥ 1.7×, M15 phá cấu trúc (CHoCH) sau ≥ 5 nến</td></tr>
+    <tr><td>SL</td><td>Đáy/đỉnh nhịp hồi ∓ 0.6–1.0 ATR H1 theo biến động, tối thiểu 0.7 ATR</td><td>Râu xa nhất của cụm quét ± max(0.45 ATR, 0.3 × râu)</td></tr>
+    <tr><td>TP</td><td>TP1 1.5R (hoặc đỉnh volume cao &lt; 2R), TP2 swing H4 ≥ 2.8R; không có TP2 thì 1 TP ở 2R</td><td>TP1 1.7R, TP2 pool H4 đối diện ≥ 2.4R</td></tr>
+    <tr><td>Quản lý lệnh</td><td>40% ở TP1, 40% ở 2.5R, 20% chạy theo swing H1</td><td>1.3R khoá +0.15R, 40% ở TP1, thoát sớm nếu M15 đóng lại vượt pool</td></tr>
     <tr><td>Rủi ro chính</td><td>Xu hướng gãy ngay tại vùng hồi</td><td>Cú "quét" thật ra là breakout</td></tr>
     <tr><td>Trần</td><td>Trần chung</td><td>Trần chung + tối đa 5 lệnh mở</td></tr>
    </tbody>
@@ -173,9 +174,9 @@ footer{padding:28px max(5vw,16px);color:var(--mute);font-size:14px;background:va
 <section id="trend-pullback" class="band alt">
  <div class="wrap">
   <h2>trend-pullback: chờ giá hồi về order block rồi đi tiếp</h2>
-  <p class="lead">Ví dụ LONG SOL trên khung H1, trong lúc H4 đang tăng rõ. Giá chạy lên 186.1, hồi 6 nến về vùng order block, rồi một nến xanh nuốt nến đỏ trước đó. Nến xanh này là nến vào lệnh.</p>
+  <p class="lead">Ví dụ LONG SOL trên khung H1, trong lúc H4 đang tăng rõ. Giá chạy lên 186.1, hồi 6 nến về vùng order block, rồi một nến xanh nuốt trọn nến đỏ trước đó và đóng lại trên EMA20. Nến xanh này là nến vào lệnh.</p>
   <figure class="chart">
-   <svg id="c-tp" role="img" aria-label="Biểu đồ nến H1 SOL: xu hướng tăng, nhịp hồi chạm order block, nến phản ứng, entry 182.0, SL 179.66, TP1 186.1, TP2 190.5"></svg>
+   <svg id="c-tp" role="img" aria-label="Biểu đồ nến H1 SOL: xu hướng tăng, nhịp hồi chạm order block, nến phản ứng, entry 182.0, SL 179.51, TP1 185.73, 2.5R 188.23, TP2 190.5"></svg>
    <figcaption>Nến H1 minh hoạ (số giả định, các điều kiện đã được kiểm bằng đúng công thức của toolkit). Đường trắng là EMA20, đường xanh nhạt là EMA50, dải xanh là order block, tức nến đỏ cuối cùng trước cú phá lên.</figcaption>
   </figure>
 
@@ -183,35 +184,40 @@ footer{padding:28px max(5vw,16px);color:var(--mute);font-size:14px;background:va
    <div>
     <h3>Agent kiểm từng điều kiện, thiếu một là bỏ</h3>
     <ol class="steps">
-     <li><span class="n">1</span><div><span class="ok">H4 tăng rõ.</span> Giá &gt; EMA20 &gt; EMA50, hai EMA cách nhau ≥ 0.5 ATR.<small>Không có xu hướng thì phương pháp không có gì để theo.</small></div></li>
+     <li><span class="n">1</span><div><span class="ok">H4 tăng đủ mạnh.</span> Giá &gt; EMA20 &gt; EMA50, hai EMA cách nhau ≥ 0.7 ATR H4, giá cách EMA20 H4 ≤ 2.2 ATR.<small>Xu hướng yếu hoặc giá đã chạy quá xa thì bỏ.</small></div></li>
      <li><span class="n">2</span><div><span class="ok">H1 cùng hướng.</span> 182.0 &gt; EMA20 180.67 &gt; EMA50 176.27.</div></li>
      <li><span class="n">3</span><div><span class="ok">Chưa chạy quá xa.</span> Giá cách EMA20 0.9 ATR (trần 1 ATR).<small>Quá 1 ATR là đang đuổi giá.</small></div></li>
      <li><span class="n">4</span><div><span class="ok">Nhịp hồi đủ tuổi.</span> 6 nến từ đỉnh 186.1 (tối thiểu 3).</div></li>
-     <li><span class="n">5</span><div><span class="ok">Râu chạm order block.</span> Đáy hồi 180.4 nằm trong vùng 179.9–181.3.</div></li>
-     <li><span class="n">6</span><div><span class="ok">Có phản ứng.</span> Nến vừa đóng lấy lại hơn 50% nến hồi trước nó.<small>Hoặc: 3 nến thân ngắn liên tiếp, lực hồi đã cạn.</small></div></li>
+     <li><span class="n">5</span><div><span class="ok">Râu chạm order block.</span> Đáy hồi 180.4 nằm trong vùng 179.9–181.3.<small>Điểm OB 4.5/5.5 chỉ để tham khảo: replay cho thấy lọc theo điểm này làm kết quả tệ hơn.</small></div></li>
+     <li><span class="n">6</span><div><span class="ok">Phản ứng mạnh, 3/3.</span> Đóng trên EMA20 và lấy lại 167% thân nến hồi; volume 1.6× trung vị 12 nến; nến nuốt (engulfing).<small>Cần ít nhất 2 trong 3 dấu hiệu.</small></div></li>
+     <li><span class="n">7</span><div><span class="ok">Thị trường phù hợp.</span> ATR H1 = 0.81% giá (khoảng 0.8–2.8%), funding và OI không cho thấy phe long quá đông.</div></li>
     </ol>
    </div>
    <div>
     <h3>Code tính sẵn entry, SL, TP</h3>
     <div class="figs">
      <div class="fig"><div class="k">Entry · close nến xác nhận</div><div class="v">182.0</div></div>
-     <div class="fig sl"><div class="k">SL · 180.4 − 0.5 × ATR 1.48</div><div class="v">179.66</div></div>
-     <div class="fig tp"><div class="k">TP1 · đỉnh xu hướng</div><div class="v">186.1 · 1.75R</div></div>
-     <div class="fig tp"><div class="k">TP2 · đỉnh swing H4</div><div class="v">190.5 · 3.63R</div></div>
+     <div class="fig sl"><div class="k">SL · 180.4 − 0.6 × ATR 1.48</div><div class="v">179.51</div></div>
+     <div class="fig tp"><div class="k">TP1 · 1.5R cố định</div><div class="v">185.73 · 1.5R</div></div>
+     <div class="fig tp"><div class="k">TP2 · đỉnh swing H4 (≥ 2.8R)</div><div class="v">190.5 · 3.41R</div></div>
     </div>
-    <p class="mute">SL cách entry 1.58 ATR, nằm trong khoảng cho phép 0.5–2.5. Agent dùng thẳng các số này, không tự tính lại. Service tính lại RR một lần nữa trước khi cho qua.</p>
+    <p class="mute">ATR chỉ 0.81% giá nên buffer là 0.6 ATR (biến động cao hơn thì 0.8–1.0 ATR). SL cách entry 1.68 ATR, trong trần 3.5. Đỉnh 186.1 chỉ ở 1.65R mà không có volume cao nên không thành TP1. Nhãn High-Q cần RR1 ≥ 1.8, nên lệnh này là "standard". Agent dùng thẳng các số này; service tính lại RR một lần nữa.</p>
     <div class="tg"><b>trend-pullback</b>
-SOL/USDT:USDT LONG · độ tin cậy 0.65
+SOL/USDT:USDT LONG · độ tin cậy 0.70
 Entry: <code>182.0</code>
-SL: <code>179.66</code>
-  TP1: <code>186.1</code> (1.75R)
-  TP2: <code>190.5</code> (3.63R)
-Volume gợi ý: <code>8.54701</code> (~<code>$1555.56</code> USDT) (rủi ro $20/lệnh)
-TP1 chạm: chốt 50%, dời SL về entry
+SL: <code>179.51</code>
+  TP1: <code>185.73</code> (1.50R)
+  TP2: <code>190.5</code> (3.41R)
+Volume gợi ý: <code>8.03213</code> (~<code>$1461.85</code> USDT) (rủi ro $20/lệnh)
+Chạm TP1: chốt 40%, dời SL về entry
+Chạm 2.5R <code>188.225</code>: chốt 40%
+20% còn lại: SL kéo theo đáy/đỉnh swing 1h gần nhất, tới TP cuối
 Reasons:
-  - H4 tăng, H1 cùng hướng, giá cách EMA20 0.9 ATR.
-  - Hồi 6 nến, râu chạm order block H1 179.9–181.3, nến xanh nuốt hơn 50% nến hồi.
-  - SL dưới đáy hồi 180.4; TP1 đỉnh 186.1, TP2 swing H4 190.5.<span class="time">mẫu minh hoạ</span></div>
+  - 4h tăng rõ, EMA20 cách EMA50 xa; 1h cùng hướng.
+  - Hồi 6 nến chạm OB 1h 179.9–181.3; nến 1h xanh nuốt nến đỏ, đóng trên EMA20 — vào 182.0.
+  - SL dưới đáy hồi 180.4; TP1 185.73 (1.5R), TP2 đỉnh 4h 190.5 (3.41R).
+  - Phải qua đỉnh 186.1 sau TP1.
+  - Sai nếu giá chạm 179.51.<span class="time">mẫu minh hoạ</span></div>
    </div>
   </div>
  </div>
@@ -220,11 +226,11 @@ Reasons:
 <section id="liquidity-sweep" class="band">
  <div class="wrap">
   <h2>liquidity-sweep: giá lấy stop phía trên đỉnh rồi quay đầu</h2>
-  <p class="lead">Ví dụ SHORT ETH, nhìn qua ba khung, từ xa tới gần. Phía trên hai đỉnh H4 gần bằng nhau (3,048 và 3,050) có rất nhiều stop của phe short và lệnh chờ breakout. Giá đâm lên 3,062 lấy hết số lệnh đó, đóng H1 lại dưới 3,050, rồi M15 phá đáy gần nhất.</p>
+  <p class="lead">Ví dụ SHORT ETH, nhìn qua ba khung, từ xa tới gần. Phía trên hai đỉnh H4 gần bằng nhau (3,048 và 3,050) có rất nhiều stop của phe short và lệnh chờ breakout. Giá đâm lên 3,062 lấy hết số lệnh đó, đóng H1 lại dưới 3,050 với volume gấp 2.3 lần, rồi sau 9 nến M15 thì phá đáy gần nhất.</p>
 
   <figure class="chart">
    <svg id="c-h4" role="img" aria-label="H4 ETH: hai đỉnh bằng nhau quanh 3050 là pool thanh khoản, hai đáy 2940 và 2895 là pool phía đối diện"></svg>
-   <figcaption><b>H4 · bối cảnh.</b> Pool phía trên = hai đỉnh bằng nhau 3,048 và 3,050. Pool phía dưới, nơi đặt TP, là các đáy 2,940 và 2,895.</figcaption>
+   <figcaption><b>H4 · bối cảnh.</b> Pool phía trên = hai đỉnh bằng nhau 3,048 và 3,050 (đỉnh/đáy của ngày hoặc tuần trước cũng là pool). Phía dưới là các đáy 2,940 và 2,895: thanh khoản bên kia.</figcaption>
   </figure>
   <div class="grid2">
    <figure class="chart">
@@ -239,42 +245,48 @@ Reasons:
 
   <div class="grid2">
    <div>
-    <h3>Độ tin cậy được chấm theo thống kê</h3>
-    <p class="mute">Bắt đầu từ 0.5, cộng/trừ theo những gì replay đo được. Order flow được cộng điểm nhưng <b>chưa kiểm chứng</b>.</p>
+    <h3>Bắt buộc: 4 điều, đều đạt</h3>
+    <ol class="steps">
+     <li><span class="n">1</span><div><span class="ok">CHoCH sau 9 nến M15</span> (tối thiểu 5).<small>CHoCH tức thì thường chỉ là râu của chính nến quét đang co lại.</small></div></li>
+     <li><span class="n">2</span><div><span class="ok">Volume nến quét 2.3×</span> trung vị 20 nến H1 (tối thiểu 1.7×).</div></li>
+     <li><span class="n">3</span><div><span class="ok">Chưa nến M15 nào đóng lại trên 3,050.</span></div></li>
+     <li><span class="n">4</span><div><span class="ok">Độ tin cậy 0.90</span> (tối thiểu 0.40).</div></li>
+    </ol>
+    <h3>Độ tin cậy do code chấm</h3>
     <div class="score">
      <div><span>Điểm gốc</span><span>0.50</span></div>
-     <div><span>CHoCH sau 9 nến M15 (&gt; 4): đảo chiều có thời gian tích luỹ</span><span class="p">+0.10</span></div>
-     <div><span>Taker bị hấp thụ: nến quét 58% lệnh mua chủ động nhưng đóng ở 19% chiều cao nến (sát đáy)</span><span class="p">+0.10</span></div>
-     <div><span>OI giảm 1.3% trong 1h: vị thế bị xả</span><span class="p">+0.10</span></div>
-     <div><span>Funding 0.004%, order book cân bằng: không tính</span><span class="z">0</span></div>
-     <div><span>SL 2.4 ATR (không sát), TP1 1.58R</span><span class="z">0</span></div>
-     <div class="tot"><span>Độ tin cậy</span><span>0.80</span></div>
+     <div><span>CHoCH sau ≥ 5 nến M15</span><span class="p">+0.12</span></div>
+     <div><span>Volume nến quét ≥ 1.8×</span><span class="p">+0.10</span></div>
+     <div><span>Nến quét đóng ở 19% chiều cao, sát đáy (≤ 25%): bị hấp thụ</span><span class="p">+0.08</span></div>
+     <div><span>OI giảm 1.3% trong 2 giờ sau cú quét: vị thế bị xả</span><span class="p">+0.10</span></div>
+     <div class="tot"><span>Độ tin cậy</span><span>0.90</span></div>
     </div>
-    <p class="small">Trừ điểm khi: CHoCH đến trong ≤ 2 nến (−0.1), SL &lt; 1.25 ATR (−0.1), funding cực đoan cùng hướng lệnh hoặc OI tăng mạnh sau cú quét (−0.1). Dưới 0.4 thì không gửi.</p>
-    <div class="warn"><b>Dấu hiệu setup đã hỏng:</b> một nến M15 đóng cửa quay lại <b>trên 3,050</b>. Khi đó cú quét đã thành breakout. Đây là đầu mối của nhóm thua lớn nhất (xem số liệu). Agent không gửi setup nếu chuyện này đã xảy ra, và mỗi tin đều nhắc để bạn tự thoát sớm.</div>
+    <p class="small">Trừ điểm khi có dấu hiệu breakout thật: OI tăng ≥ 2% sau cú quét (−0.15), funding cực đoan cùng hướng cú phá (−0.10), volume cực lớn kèm OI tăng (−0.05). Replay: nhóm ≥ 0.75 là tốt nhất. Điểm pool, độ sâu râu, khoảng tới pool đối diện chỉ là thông tin, không chặn setup.</p>
+    <div class="warn"><b>Thoát sớm tự động:</b> trong 4 nến M15 đầu, một nến đóng cửa quay lại <b>trên 3,050</b> thì hệ thống tính là thoát lệnh ở giá đó. Khi đó cú quét đã thành breakout, đầu mối của nhóm thua lớn nhất (xem số liệu).</div>
    </div>
    <div>
     <h3>Mức tham khảo</h3>
     <div class="figs">
      <div class="fig"><div class="k">Entry · close nến CHoCH</div><div class="v">3,016</div></div>
-     <div class="fig sl"><div class="k">SL · râu 3,062 + 0.1 × ATR 20</div><div class="v">3,064</div></div>
-     <div class="fig tp"><div class="k">TP1 · đáy H4</div><div class="v">2,940 · 1.58R</div></div>
-     <div class="fig tp"><div class="k">TP2 · đáy H4</div><div class="v">2,895 · 2.52R</div></div>
+     <div class="fig sl"><div class="k">SL · râu 3,062 + max(0.45 × ATR 20, 0.3 × râu 21)</div><div class="v">3,071</div></div>
+     <div class="fig tp"><div class="k">TP1 · 1.7R cố định</div><div class="v">2,922.5 · 1.7R</div></div>
+     <div class="fig"><div class="k">TP2 · pool H4 ≥ 2.4R</div><div class="v">không có</div></div>
     </div>
+    <p class="mute">Đáy 2,940 (1.38R) và 2,895 (2.2R) đều không đủ xa cho TP2, nên lệnh chỉ có 1 TP và đóng hết ở đó. Đáy 2,940 nằm trước TP1 và cách dưới 1.4R, nên lệnh không được nhãn High-Q.</p>
     <div class="tg"><b>liquidity-sweep</b>
-ETH/USDT:USDT SHORT · độ tin cậy 0.80
+ETH/USDT:USDT SHORT · độ tin cậy 0.90
 Entry: <code>3016.0</code>
-SL: <code>3064.0</code>
-  TP1: <code>2940.0</code> (1.58R)
-  TP2: <code>2895.0</code> (2.52R)
-Volume gợi ý: <code>0.416667</code> (~<code>$1256.67</code> USDT) (rủi ro $20/lệnh)
-TP1 chạm: chốt 50%, dời SL về entry
+SL: <code>3071.0</code>
+  TP1: <code>2922.5</code> (1.70R)
+Volume gợi ý: <code>0.363636</code> (~<code>$1096.73</code> USDT) (rủi ro $20/lệnh)
+Chạm 1.3R <code>2944.5</code>: dời SL về <code>3007.75</code> (entry +0.15R)
+Thoát sớm nếu nến 15' đóng lại vượt <code>3050</code> trong 4 nến đầu
 Reasons:
-  - Quét đỉnh bằng nhau H4 3,048/3,050, lần quét 1, râu sâu 0.6 ATR.
+  - Quét đỉnh bằng nhau H4 3,048/3,050, lần quét 1, râu sâu 0.6 ATR, volume 2.3×.
   - CHoCH M15 ở 3,022 sau 9 nến; entry 3,016.
-  - Taker mua 58% nhưng nến đóng thấp; OI −1.3%/1h (chưa kiểm chứng).
-  - Rủi ro chính: cú quét có thể là breakout.
-  - Setup hỏng nếu M15 đóng lại trên 3,050: cân nhắc thoát sớm.<span class="time">mẫu minh hoạ</span></div>
+  - Nến quét đóng sát đáy, OI −1.3% sau cú quét.
+  - SL trên râu 3,062; TP 2,922.5 (1.7R), phải qua đáy 2,940.
+  - Rủi ro chính: cú quét có thể là breakout.<span class="time">mẫu minh hoạ</span></div>
    </div>
   </div>
  </div>
@@ -282,26 +294,29 @@ Reasons:
 
 <section id="quan-ly" class="band alt">
  <div class="wrap">
-  <h2>Quản lý lệnh giống nhau cho cả hai</h2>
-  <p class="lead">Tracker theo dõi mỗi 5 phút trên nến 15 phút và trả lời ngay dưới tin gốc. Lời/lỗ tính theo R, với 1R = $20.</p>
-  <figure class="scroll">
-   <svg class="diagram" viewBox="0 0 980 190" role="img" aria-label="Các nhánh quản lý lệnh: chạm SL trước là thua 1R; chạm TP1 thì chốt 50% và dời SL về entry; sau đó về entry hoặc chạm TP2">
-    <g font-family="Hanken Grotesk,sans-serif" font-size="13" fill="#f4f8fc">
-     <rect x="10" y="70" width="130" height="50" rx="10" fill="#0f2f50" stroke="#f4f8fc"/><text x="75" y="100" text-anchor="middle" font-weight="600">Vào lệnh</text>
-     <rect x="220" y="10" width="200" height="50" rx="10" fill="#0f2f50" stroke="#ff5c8a"/><text x="320" y="32" text-anchor="middle" font-weight="600">Chạm SL trước TP1</text><text x="320" y="50" text-anchor="middle" fill="#ff5c8a">−1R (−$20)</text>
-     <rect x="220" y="130" width="200" height="50" rx="10" fill="#0f2f50" stroke="#8fd3ff"/><text x="320" y="152" text-anchor="middle" font-weight="600">Chạm TP1</text><text x="320" y="170" text-anchor="middle" fill="#a9bfd4">chốt 50%, SL về entry</text>
-     <rect x="520" y="90" width="210" height="50" rx="10" fill="#0f2f50" stroke="#1e4570"/><text x="625" y="112" text-anchor="middle" font-weight="600">Về entry</text><text x="625" y="130" text-anchor="middle" fill="#8fd3ff">+0.5 × RR1</text>
-     <rect x="520" y="150" width="210" height="36" rx="10" fill="#0f2f50" stroke="#8fd3ff"/><text x="625" y="173" text-anchor="middle"><tspan font-weight="600">Chạm TP2</tspan><tspan fill="#8fd3ff"> +0.5×RR1 + 0.5×RR2</tspan></text>
-     <text x="760" y="112" fill="#a9bfd4">ví dụ SOL: +0.88R (+$17.5)</text>
-     <text x="760" y="173" fill="#a9bfd4">ví dụ SOL: +2.69R (+$53.8)</text>
-     <g stroke="#a9bfd4" stroke-width="1.5" fill="none" marker-end="url(#ar)">
-      <path d="M140 90 C180 90 180 35 218 35"/><path d="M140 100 C180 100 180 155 218 155"/>
-      <path d="M420 150 C470 150 470 115 518 115"/><path d="M420 160 C470 160 470 168 518 168"/>
-     </g>
-    </g>
-   </svg>
-   <figcaption>Nhánh TP1 rồi TP2. Có thêm hai mốc: nếu mục tiêu đầu tiên xa hơn 2R thì khi giá đạt 2R, SL dời về entry; nếu lệnh chỉ có 1 TP xa hơn 3R thì khi đạt 3R, chốt 50%. Ví dụ SOL: RR1 1.75 và RR2 3.63.</figcaption>
-  </figure>
+  <h2>Mỗi chiến lược một cách quản lý lệnh</h2>
+  <p class="lead">Kế hoạch được tính thành giá cụ thể lúc lệnh được nhận và lưu cùng lệnh: đổi config sau này không chấm lại lệnh cũ. Tracker theo dõi mỗi 5 phút trên nến 15 phút và trả lời ngay dưới tin gốc. 1R = $20. Trong một nến, SL luôn được xét trước; SL dời có hiệu lực từ nến kế tiếp.</p>
+  <div class="grid2">
+   <div>
+    <h3>trend-pullback: chốt dần, để phần cuối chạy</h3>
+    <ol class="steps">
+     <li><span class="n">1</span><div>Chạm SL trước TP1: <b>−1R</b> (−$20).</div></li>
+     <li><span class="n">2</span><div>Chạm TP1: chốt <b>40%</b>, dời SL về entry.<small>Ví dụ SOL: 185.73, +0.6R đã chốt.</small></div></li>
+     <li><span class="n">3</span><div>Chạm 2.5R: chốt thêm <b>40%</b>.<small>188.23, thêm +1.0R.</small></div></li>
+     <li><span class="n">4</span><div><b>20%</b> còn lại chạy tới TP2, SL kéo theo đáy swing H1 gần nhất đã xác nhận.<small>Chạm TP2 190.5: tổng +2.28R (+$45.7). Về entry sau TP1: +0.6R.</small></div></li>
+    </ol>
+    <p class="small">Lệnh chỉ có 1 TP (ở 2R): chốt 70% ở đó, 30% còn lại không có TP, chạy theo swing H1 tới khi chạm SL kéo hoặc hết hạn.</p>
+   </div>
+   <div>
+    <h3>liquidity-sweep: khoá lời sớm, thoát nhanh khi sai</h3>
+    <ol class="steps">
+     <li><span class="n">1</span><div>4 nến M15 đầu: nến đóng lại vượt pool thì <b>thoát ngay</b> ở giá đóng đó.<small>Ví dụ ETH: đóng trên 3,050. Thường lỗ ít hơn 1R.</small></div></li>
+     <li><span class="n">2</span><div>Chạm SL trước: <b>−1R</b>.</div></li>
+     <li><span class="n">3</span><div>Chạm 1.3R: SL dời về <b>entry + 0.15R</b>, lệnh không còn lỗ.<small>2,944.5 → SL 3,007.75.</small></div></li>
+     <li><span class="n">4</span><div>Chạm TP1 (1.7R): chốt <b>40%</b>, 60% còn lại tới TP2. Chỉ có 1 TP thì đóng hết.<small>Ví dụ ETH: +1.7R (+$34).</small></div></li>
+    </ol>
+   </div>
+  </div>
  </div>
 </section>
 
@@ -351,17 +366,29 @@ Reasons:
    </div>
   </div>
 
+  <h3>Áp bản rà soát chiến lược (19/12/2026)</h3>
+  <div class="grid2">
+   <div>
+    <div class="rows" id="review"></div>
+    <p class="small">R/lệnh sau phí, Dev → Validation. "Bộ luật chốt" = SL/TP và quản lý mới, bỏ 3 luật làm tệ hơn (điểm OB ≥ 3.5, điểm pool ≥ 2.5, entry gần pool). Áp <i>toàn bộ</i> bản rà soát: trend còn ~10 lệnh/tuần, sweep ~1 lệnh/tuần, và cả hai âm ở Validation (−0.09R, −0.26R).</p>
+   </div>
+   <div>
+    <div class="rows" id="sweepfacts"></div>
+    <p class="small">liquidity-sweep, Validation (hai dòng phiên: trên luật cũ). Hai luật bắt buộc mới (CHoCH ≥ 5 nến, volume ≥ 1.7×) giúp rõ nhất; nhóm độ tin cậy ≥ 0.75 tốt nhất. Phiên 14–21h UTC+7 lại là phiên tệ nhất. Chi tiết: <code>docs/research/strategies-review-replay.md</code>.</p>
+   </div>
+  </div>
+
   <h3>Nói thẳng về kết quả</h3>
   <div class="figs">
-   <div class="fig"><div class="k">liquidity-sweep, luật cơ học</div><div class="v">−0.1 đến −0.24R</div><div class="k">mỗi lệnh sau phí, winrate 33–37%</div></div>
-   <div class="fig"><div class="k">trend-pullback, 2 năm (luật ngày 16/12)</div><div class="v">−0.05R</div><div class="k">± 0.03, 7,187 lệnh, sau phí</div></div>
+   <div class="fig"><div class="k">liquidity-sweep, bộ luật chốt</div><div class="v">−0.10 / −0.04R</div><div class="k">Dev / Validation, ~17–22 setup/tuần, sau phí</div></div>
+   <div class="fig"><div class="k">trend-pullback, bộ luật chốt</div><div class="v">−0.04 / −0.01R</div><div class="k">Dev / Validation, sau phí</div></div>
    <div class="fig"><div class="k">Phí giao dịch</div><div class="v">0.1%</div><div class="k">notional mỗi lệnh (vào + ra)</div></div>
   </div>
-  <p>Chưa luật nào cho thấy lợi thế khi chạy máy móc. Vì vậy hai chiến lược được dùng như <b>máy quét</b>: chúng tìm và trình bày setup kèm độ tin cậy và rủi ro chính, còn bạn là người lọc. Thước đo thật là forward test: theo dõi R theo từng chiến lược và từng mức độ tin cậy trong tab Summary sau vài tuần.</p>
+  <p>Bản rà soát làm cả hai tốt hơn một chút, nhưng chưa luật nào cho thấy lợi thế sau phí khi chạy máy móc. Vì vậy hai chiến lược được dùng như <b>máy quét</b>: chúng tìm và trình bày setup kèm độ tin cậy và rủi ro chính, còn bạn là người lọc. Thước đo thật là forward test: theo dõi R theo từng chiến lược và từng mức độ tin cậy trong tab Summary sau vài tuần.</p>
  </div>
 </section>
 
-<footer>Nguồn: <code>.claude/skills/*/SKILL.md</code>, <code>docs/research/liquidity-sweep.md</code>, <code>docs/research/sl-geometry.md</code>, config 19/12/2026. Hai ví dụ SOL và ETH là số giả định, dựng để minh hoạ đúng luật.</footer>
+<footer>Nguồn: <code>.claude/skills/*/SKILL.md</code>, <code>docs/strategies-review.md</code>, <code>docs/research/strategies-review-replay.md</code>, <code>docs/research/liquidity-sweep.md</code>, config 19/12/2026 (sau bản rà soát). Hai ví dụ SOL và ETH là số giả định, dựng để minh hoạ đúng luật.</footer>
 
 <script>
 {
@@ -381,11 +408,11 @@ const CHARTS={
  'c-tp':{data:TP,min:168.5,max:191.5,h:460,padR:150,fmt:v=>v.toFixed(1),
   series:[{v:E50,c:SKY,o:.55,label:'EMA50'},{v:E20,c:INK,o:.85,label:'EMA20'}],
   zones:[{i0:16,lo:179.9,hi:181.3,label:'order block 179.9–181.3'}],
-  lines:[{y:190.5,c:SKY,label:'TP2 190.5 · 3.63R'},{y:186.1,c:SKY,label:'TP1 186.1 · 1.75R',from:21},{y:182.0,c:INK,label:'Entry 182.0',from:27,dy:-2},{y:179.66,c:PINK,label:'SL 179.66',from:20,dy:16}],
+  lines:[{y:190.5,c:SKY,label:'TP2 190.5 · 3.41R'},{y:188.23,c:SKY,label:'2.5R 188.23 · chốt 40%',from:24},{y:185.73,c:SKY,label:'TP1 185.73 · 1.5R',from:24,dy:8},{y:182.0,c:INK,label:'Entry 182.0',from:27,dy:-2},{y:179.51,c:PINK,label:'SL 179.51',from:20,dy:16}],
   marks:[{i:21,y:186.1,t:'đỉnh xu hướng',up:1},{i:26,y:180.4,t:'đáy hồi 180.4 (6 nến)',dn:1,dx:-60},{i:27,y:182.2,t:'nến phản ứng',up:1,dx:-20}]},
  'c-h4':{data:H4,min:2880,max:3075,h:300,padR:170,fmt:v=>v.toFixed(0),
   zones:[{i0:7,lo:3046,hi:3052,label:'pool: đỉnh bằng nhau'}],
-  lines:[{y:3050,c:INK,label:'pool 3,050',from:7,dy:-9},{y:2940,c:SKY,label:'TP1 2,940',from:10},{y:2895,c:SKY,label:'TP2 2,895',from:3}],
+  lines:[{y:3050,c:INK,label:'pool 3,050',from:7,dy:-9},{y:2940,c:MUTE,label:'đáy 2,940',from:10,dy:-6},{y:2922.5,c:SKY,label:'TP 2,922.5 · 1.7R',from:10,dy:8},{y:2895,c:MUTE,label:'đáy 2,895',from:3}],
   marks:[{i:7,y:3048,t:'3,048',up:1},{i:14,y:3050,t:'3,050',up:1},{i:19,y:3062,t:'râu 3,062',up:1,dx:-10}]},
  'c-h1':{data:H1,vol:H1V,min:2975,max:3075,h:300,padR:96,fmt:v=>v.toFixed(0),
   lines:[{y:3050,c:INK,label:'pool 3,050'}],
@@ -435,6 +462,8 @@ document.getElementById('anatomy').innerHTML=ANAT.map(([n,d,v,h])=>`<div class="
 
 const neg=(rows,max)=>rows.map(([n,sub,v,good])=>`<div class="row"><div class="lab">${n}<small>${sub}</small></div><div class="neg">${v.toFixed(3)}<span class="b ${good?'good':''}" style="width:${Math.abs(v)/max*100}%"></span></div></div>`).join('');
 document.getElementById('choch').innerHTML=neg([['CHoCH ≤ 4 nến M15','2 năm · 1,313 lệnh',-0.265],['CHoCH > 4 nến M15','2 năm · 1,509 lệnh',-0.079,1],['CHoCH ≤ 4 nến M15','holdout · 218 lệnh',-0.122],['CHoCH > 4 nến M15','holdout · 225 lệnh',-0.033,1]],0.3);
+document.getElementById('review').innerHTML=neg([['trend · luật cũ','Dev −0.096',-0.055],['trend · bộ luật chốt','Dev −0.043',-0.010,1],['sweep · luật cũ','Dev −0.226',-0.068],['sweep · bộ luật chốt','Dev −0.098',-0.042,1],['sweep · toàn bộ bản rà soát','Dev +0.195 · ~1 lệnh/tuần',-0.255]],0.3);
+document.getElementById('sweepfacts').innerHTML=neg([['Không lọc','82–97 lệnh/tuần',-0.060],['CHoCH ≥ 5 + volume ≥ 1.7×','21–27 lệnh/tuần',-0.049,1],['Độ tin cậy ≥ 0.75','13–14 lệnh/tuần',0.015,1],['Phiên 14–21h UTC+7','luật cũ, Dev −0.198',-0.096],['Phiên 0–7h UTC+7','luật cũ, Dev −0.064',-0.007,1]],0.3);
 document.getElementById('whatif').innerHTML=neg([['Luật gốc','winrate 37%',-0.108],['Thoát khi M15 đóng lại vượt pool','winrate 35%',-0.086,1],['Nới SL thêm 1 ATR','winrate 45%',-0.090],['Chốt nửa ở 1R','winrate 47%',-0.097],['Chỉ 1 TP ở 1R','winrate 47%',-0.113],['Lệnh chờ ở pool (retest)','winrate 11%',-0.323]],0.34);
 }
 </script>
