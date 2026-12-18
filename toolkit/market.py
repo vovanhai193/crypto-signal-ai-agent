@@ -270,7 +270,7 @@ def take_profit_plan(
     }
 
 
-def _snapshot_geometry(htf: dict, ltf: dict, htf_df, ltf_df, cfg: AppConfig) -> dict | None:
+def _snapshot_geometry(htf: dict, ltf: dict, htf_df, ltf_df, cfg: AppConfig, preset) -> dict | None:
     """Geometry for the direction the HTF EMA order points to (null when it
     points nowhere — no trend, nothing to compute)."""
     if htf["last_close"] > htf["ema_fast"] > htf["ema_slow"]:
@@ -291,7 +291,6 @@ def _snapshot_geometry(htf: dict, ltf: dict, htf_df, ltf_df, cfg: AppConfig) -> 
         ltf_df, direction, ltf["atr"], leg["bars_since_trend_extreme"],
         params.small_body_atr, params.long_wick_ratio,
     ) if leg is not None else None
-    preset = cfg.timeframes.presets[cfg.timeframes.active]
     geometry["order_block_touch"] = touched_order_block(
         {preset.htf: htf_df, preset.ltf: ltf_df}, ltf_df, direction, leg["bars_since_trend_extreme"],
         params.order_block_break_bars,
@@ -339,7 +338,7 @@ def build_snapshot(
     return {
         "symbol": symbol,
         "timeframes": {"htf": htf, "ltf": ltf},
-        "setup_geometry": _snapshot_geometry(htf, ltf, htf_df, ltf_df, cfg),
+        "setup_geometry": _snapshot_geometry(htf, ltf, htf_df, ltf_df, cfg, preset),
         "funding_rate": funding_rate,
         "orderbook": {
             "best_bid": float(order_book["bids"][0][0]),

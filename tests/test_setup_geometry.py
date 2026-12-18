@@ -350,7 +350,7 @@ def test_snapshot_reports_the_reaction_of_the_last_closed_candle():
     df["high"], df["low"] = df[["open", "close"]].max(axis=1) + 0.2, df[["open", "close"]].min(axis=1) - 0.2
     df["timestamp"] = pd.date_range("2026-01-01", periods=len(df), freq="h", tz="UTC")
     htf = {"last_close": 140.0, "ema_fast": 150.0, "ema_slow": 160.0, "support_levels": [120.0], "resistance_levels": []}
-    geo = _snapshot_geometry(htf, {"last_close": 143.5, "atr": 1.5}, df, df, cfg)
+    geo = _snapshot_geometry(htf, {"last_close": 143.5, "atr": 1.5}, df, df, cfg, cfg.resolve_method().preset)
     assert geo["direction"] == "SHORT"
     assert geo["pullback_leg"]["bars_since_trend_extreme"] == 4
     assert geo["pullback_reaction"] == "swallow50"
