@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hai chiến lược tìm setup</title>
+<meta name="claude:search" content="Trang giải thích hai chiến lược tìm setup crypto futures chạy song song: trend-pullback (thuận xu hướng, hồi về order block) và liquidity-sweep (đảo chiều sau cú quét thanh khoản). Có sơ đồ luồng chạy, biểu đồ nến với ví dụ entry, SL, TP cụ thể, mẫu tin Telegram và biểu đồ số liệu replay. Giống một bản hướng dẫn chiến lược giao dịch có minh hoạ.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@300;400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0a2540;--deep:#071b30;--panel:#0f2f50;--ink:#f4f8fc;--mute:#a9bfd4;--sky:#8fd3ff;--pink:#ff5c8a;--line:#1e4570}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.6 "Hanken Grotesk",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,64px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.alt{background:var(--deep)}
+h1{font-weight:300;font-size:clamp(36px,5.4vw,56px);line-height:1.05;margin:0 0 18px;letter-spacing:-.01em}
+h2{font-weight:300;font-size:clamp(28px,3.6vw,42px);line-height:1.1;margin:0 0 14px}
+h3{font-size:19px;margin:28px 0 8px;font-weight:600}
+p{max-width:70ch;margin:0 0 12px}
+.lead{font-size:clamp(17px,1.6vw,20px);color:var(--mute);max-width:62ch}
+.lead b,.mute b{color:var(--ink)}
+.mute{color:var(--mute)}
+.small{font-size:14px;color:var(--mute)}
+a{color:var(--sky)}
+.scroll{overflow-x:auto}
+nav.links{display:flex;gap:8px;flex-wrap:nowrap;padding:12px max(5vw,16px);background:var(--deep);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+nav.links a{flex:none;text-decoration:none;color:var(--ink);padding:10px 14px;border-radius:999px;border:1px solid var(--line);font-size:15px}
+nav.links a:hover,nav.links a:focus-visible{border-color:var(--sky);outline:none}
+figure{margin:18px 0 8px}
+figcaption{font-size:14px;color:var(--mute);margin-top:8px;max-width:80ch}
+svg{display:block;width:100%;height:auto}
+.chart svg{height:auto}
+.diagram{min-width:760px}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:clamp(18px,3vw,40px);align-items:start}
+.steps{list-style:none;padding:0;margin:0;display:grid;gap:10px}
+.steps li{display:grid;grid-template-columns:34px 1fr;gap:12px;align-items:start;padding:12px 14px;background:var(--panel);border-radius:10px}
+.steps .n{width:28px;height:28px;border-radius:50%;background:var(--sky);color:var(--bg);display:grid;place-items:center;font-weight:700;font-size:14px}
+.steps .ok{color:var(--sky);font-weight:600}
+.steps small{display:block;color:var(--mute);font-size:14px}
+.big{font-size:clamp(30px,4vw,46px);font-weight:300;line-height:1}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin:16px 0}
+.fig{background:var(--panel);border-radius:10px;padding:14px}
+.fig .k{font-size:13px;color:var(--mute)}
+.fig .v{font-size:22px;font-weight:600;white-space:nowrap}
+.fig.sl .v{color:var(--pink)}
+.fig.tp .v{color:var(--sky)}
+.tg{background:#17212b;border-radius:14px;padding:16px 18px;font-size:14.5px;line-height:1.5;max-width:460px;white-space:pre-wrap;box-shadow:0 10px 30px #0006;color:#e9eef3}
+.tg code{background:#0e1621;padding:1px 5px;border-radius:4px;font-family:ui-monospace,Menlo,monospace;font-size:13.5px}
+.tg .time{display:block;text-align:right;color:#6d7f8f;font-size:12px;margin-top:6px}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;vertical-align:top;padding:10px 12px;border-bottom:1px solid var(--line)}
+th{font-weight:600;color:var(--mute);font-size:14px}
+td:first-child{color:var(--mute);width:16%}
+.rows{display:grid;gap:10px;margin:12px 0}
+.row{display:grid;grid-template-columns:minmax(0,15em) minmax(0,1fr);gap:12px;align-items:center}
+.row .lab{font-size:15px}
+.row .lab small{display:block;color:var(--mute);font-size:13px}
+.bars{display:grid;gap:4px}
+.bar{display:flex;align-items:center;gap:8px;font-size:13.5px}
+.bar span.b{height:14px;border-radius:3px;background:var(--sky)}
+.bar span.b.v{background:#4f9fd1}
+.bar span.b.hot{background:var(--pink)}
+.neg{display:flex;justify-content:flex-end;align-items:center;gap:8px;font-size:14px;border-right:2px solid var(--ink);padding-right:0}
+.neg span.b{height:16px;border-radius:3px 0 0 3px;background:var(--pink)}
+.neg span.b.good{background:var(--sky)}
+.pill{display:inline-block;padding:2px 9px;border-radius:999px;font-size:13px;border:1px solid var(--line);color:var(--mute)}
+.score{display:grid;gap:6px;margin:12px 0;max-width:560px}
+.score div{display:grid;grid-template-columns:1fr auto;gap:12px;padding:8px 12px;background:var(--panel);border-radius:8px;font-size:15px}
+.score div.tot{background:var(--sky);color:var(--bg);font-weight:700}
+.score .p{color:var(--sky);font-weight:600}
+.score .z{color:var(--mute)}
+.warn{border-left:3px solid var(--pink);padding:10px 14px;background:#ff5c8a14;border-radius:0 8px 8px 0;max-width:72ch;margin:14px 0}
+footer{padding:28px max(5vw,16px);color:var(--mute);font-size:14px;background:var(--deep)}
+@media(max-width:600px){table{font-size:13.5px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start;width:auto}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute);font-size:12.5px}.stack td:empty{display:none}.row{grid-template-columns:1fr}}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band">
+ <div class="wrap">
+  <h1>Hai máy quét chạy song song, một người quyết định</h1>
+  <p class="lead"><b>trend-pullback</b> tìm chỗ vào lệnh thuận xu hướng khi giá hồi về order block. <b>liquidity-sweep</b> tìm chỗ đảo chiều sau khi giá quét qua một đỉnh/đáy H4 rồi quay đầu. Cả hai chỉ đề xuất entry, SL, TP để tham khảo. Service kiểm lại mọi con số, Telegram báo cho bạn, và <b>bạn quyết định</b>. Hệ thống không bao giờ đặt lệnh.</p>
+  <figure class="scroll">
+   <svg class="diagram" viewBox="0 0 980 330" role="img" aria-label="Luồng chạy: dữ liệu Binance đi qua hai làn song song, mỗi làn có screener và agent riêng, cùng vào service kiểm tra rồi tới Telegram và người dùng">
+    <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#a9bfd4"/></marker></defs>
+    <g font-family="Hanken Grotesk,sans-serif" font-size="13" fill="#f4f8fc">
+     <rect x="10" y="125" width="120" height="80" rx="10" fill="#0f2f50" stroke="#1e4570"/>
+     <text x="70" y="160" text-anchor="middle" font-weight="600">Binance</text>
+     <text x="70" y="180" text-anchor="middle" fill="#a9bfd4" font-size="12">dữ liệu công khai</text>
+
+     <text x="190" y="38" fill="#8fd3ff" font-weight="600">trend-pullback · mỗi giờ, phút :02</text>
+     <rect x="190" y="50" width="150" height="62" rx="10" fill="#0f2f50" stroke="#8fd3ff"/>
+     <text x="265" y="76" text-anchor="middle" font-weight="600">Screener</text>
+     <text x="265" y="96" text-anchor="middle" fill="#a9bfd4" font-size="12">EMA H4 + H1, ATR%</text>
+     <rect x="370" y="50" width="170" height="62" rx="10" fill="#0f2f50" stroke="#8fd3ff"/>
+     <text x="455" y="76" text-anchor="middle" font-weight="600">Agent + SKILL</text>
+     <text x="455" y="96" text-anchor="middle" fill="#a9bfd4" font-size="12">tối đa 10 coin/lượt</text>
+
+     <text x="190" y="238" fill="#ff5c8a" font-weight="600">liquidity-sweep · mỗi 15 phút (:01 :16 :31 :46)</text>
+     <rect x="190" y="250" width="150" height="62" rx="10" fill="#0f2f50" stroke="#ff5c8a"/>
+     <text x="265" y="276" text-anchor="middle" font-weight="600">Screener</text>
+     <text x="265" y="296" text-anchor="middle" fill="#a9bfd4" font-size="12">quét pool + CHoCH</text>
+     <rect x="370" y="250" width="170" height="62" rx="10" fill="#0f2f50" stroke="#ff5c8a"/>
+     <text x="455" y="276" text-anchor="middle" font-weight="600">Agent + SKILL</text>
+     <text x="455" y="296" text-anchor="middle" fill="#a9bfd4" font-size="12">tối đa 4 coin/lượt</text>
+
+     <rect x="590" y="105" width="190" height="120" rx="10" fill="#0f2f50" stroke="#f4f8fc"/>
+     <text x="685" y="130" text-anchor="middle" font-weight="600">Service kiểm tra</text>
+     <text x="604" y="153" fill="#a9bfd4" font-size="12">RR, phía SL/TP, lệch giá</text>
+     <text x="604" y="172" fill="#a9bfd4" font-size="12">trùng: xét theo từng method</text>
+     <text x="604" y="191" fill="#a9bfd4" font-size="12">trần chung: 2/coin, 20 tổng</text>
+     <text x="604" y="210" fill="#a9bfd4" font-size="12">trần riêng sweep: 5</text>
+
+     <rect x="820" y="105" width="150" height="54" rx="10" fill="#0f2f50" stroke="#1e4570"/>
+     <text x="895" y="137" text-anchor="middle" font-weight="600">Telegram</text>
+     <rect x="820" y="185" width="150" height="54" rx="10" fill="#8fd3ff"/>
+     <text x="895" y="217" text-anchor="middle" font-weight="700" fill="#0a2540">Bạn quyết định</text>
+
+     <g stroke="#a9bfd4" stroke-width="1.5" fill="none" marker-end="url(#ar)">
+      <path d="M130 150 C160 150 160 81 188 81"/>
+      <path d="M130 180 C160 180 160 281 188 281"/>
+      <line x1="340" y1="81" x2="368" y2="81"/>
+      <line x1="340" y1="281" x2="368" y2="281"/>
+      <path d="M540 81 C570 81 565 140 588 140"/>
+      <path d="M540 281 C570 281 565 190 588 190"/>
+      <line x1="780" y1="132" x2="818" y2="132"/>
+      <line x1="895" y1="159" x2="895" y2="183"/>
+     </g>
+     <text x="548" y="66" fill="#a9bfd4" font-size="12">đề xuất</text>
+     <text x="548" y="306" fill="#a9bfd4" font-size="12">đề xuất</text>
+     <text x="784" y="124" fill="#a9bfd4" font-size="12">đạt</text>
+    </g>
+   </svg>
+   <figcaption>Mỗi chiến lược có screener, agent, lịch chạy, khoá và log riêng. Chúng chỉ gặp nhau ở service, nơi quyết định tín hiệu nào hợp lệ. Sau đó tracker theo dõi TP/SL mỗi 5 phút và trả lời ngay dưới tin gốc.</figcaption>
+  </figure>
+ </div>
+</header>
+
+<nav class="links scroll" aria-label="Mục lục">
+ <a href="#so-sanh">So sánh nhanh</a>
+ <a href="#trend-pullback">trend-pullback</a>
+ <a href="#liquidity-sweep">liquidity-sweep</a>
+ <a href="#quan-ly">Quản lý lệnh</a>
+ <a href="#song-song">Chạy song song</a>
+ <a href="#so-lieu">Số liệu replay</a>
+</nav>
+
+<section id="so-sanh" class="band">
+ <div class="wrap">
+  <h2>Hai ý tưởng ngược nhau, bổ sung cho nhau</h2>
+  <p class="lead">trend-pullback đi <b>theo</b> xu hướng. liquidity-sweep cược rằng một cú phá đỉnh/đáy là <b>giả</b>. Vì vậy chúng thường tìm ra setup ở những thời điểm khác nhau.</p>
+  <div class="scroll"><table class="stack">
+   <thead><tr><th></th><th>trend-pullback</th><th>liquidity-sweep</th></tr></thead>
+   <tbody>
+    <tr><td>Ý tưởng</td><td>Xu hướng rõ, giá hồi về vùng cầu/cung (order block), rồi chạy tiếp</td><td>Giá đâm qua đỉnh/đáy H4 để lấy stop, đóng lại bên trong, rồi đảo chiều</td></tr>
+    <tr><td>Khung giờ</td><td>H4 xu hướng · H1 vào lệnh</td><td>H4 pool · H1 cú quét · M15 xác nhận</td></tr>
+    <tr><td>Lịch chạy</td><td>Mỗi giờ, phút :02</td><td>Mỗi 15 phút</td></tr>
+    <tr><td>Điều kiện vào</td><td>EMA20/50 cùng hướng ở H4 và H1, nhịp hồi ≥ 3 nến, râu chạm order block, nến phản ứng</td><td>Râu H1 vượt pool rồi đóng lại bên trong, M15 đóng phá đáy/đỉnh gần nhất (CHoCH)</td></tr>
+    <tr><td>SL</td><td>Đáy/đỉnh nhịp hồi ∓ 0.5 ATR H1</td><td>Râu xa nhất của cụm quét ± 0.1 ATR H1</td></tr>
+    <tr><td>TP</td><td>Đỉnh/đáy nơi nhịp hồi bắt đầu, rồi swing H4</td><td>Pool H4 phía đối diện</td></tr>
+    <tr><td>Rủi ro chính</td><td>Xu hướng gãy ngay tại vùng hồi</td><td>Cú "quét" thật ra là breakout</td></tr>
+    <tr><td>Trần</td><td>Trần chung</td><td>Trần chung + tối đa 5 lệnh mở</td></tr>
+   </tbody>
+  </table></div>
+ </div>
+</section>
+
+<section id="trend-pullback" class="band alt">
+ <div class="wrap">
+  <h2>trend-pullback: chờ giá hồi về order block rồi đi tiếp</h2>
+  <p class="lead">Ví dụ LONG SOL trên khung H1, trong lúc H4 đang tăng rõ. Giá chạy lên 186.1, hồi 6 nến về vùng order block, rồi một nến xanh nuốt nến đỏ trước đó. Nến xanh này là nến vào lệnh.</p>
+  <figure class="chart">
+   <svg id="c-tp" role="img" aria-label="Biểu đồ nến H1 SOL: xu hướng tăng, nhịp hồi chạm order block, nến phản ứng, entry 182.0, SL 179.66, TP1 186.1, TP2 190.5"></svg>
+   <figcaption>Nến H1 minh hoạ (số giả định, các điều kiện đã được kiểm bằng đúng công thức của toolkit). Đường trắng là EMA20, đường xanh nhạt là EMA50, dải xanh là order block, tức nến đỏ cuối cùng trước cú phá lên.</figcaption>
+  </figure>
+
+  <div class="grid2">
+   <div>
+    <h3>Agent kiểm từng điều kiện, thiếu một là bỏ</h3>
+    <ol class="steps">
+     <li><span class="n">1</span><div><span class="ok">H4 tăng rõ.</span> Giá &gt; EMA20 &gt; EMA50, hai EMA cách nhau ≥ 0.5 ATR.<small>Không có xu hướng thì phương pháp không có gì để theo.</small></div></li>
+     <li><span class="n">2</span><div><span class="ok">H1 cùng hướng.</span> 182.0 &gt; EMA20 180.67 &gt; EMA50 176.27.</div></li>
+     <li><span class="n">3</span><div><span class="ok">Chưa chạy quá xa.</span> Giá cách EMA20 0.9 ATR (trần 1 ATR).<small>Quá 1 ATR là đang đuổi giá.</small></div></li>
+     <li><span class="n">4</span><div><span class="ok">Nhịp hồi đủ tuổi.</span> 6 nến từ đỉnh 186.1 (tối thiểu 3).</div></li>
+     <li><span class="n">5</span><div><span class="ok">Râu chạm order block.</span> Đáy hồi 180.4 nằm trong vùng 179.9–181.3.</div></li>
+     <li><span class="n">6</span><div><span class="ok">Có phản ứng.</span> Nến vừa đóng lấy lại hơn 50% nến hồi trước nó.<small>Hoặc: 3 nến thân ngắn liên tiếp, lực hồi đã cạn.</small></div></li>
+    </ol>
+   </div>
+   <div>
+    <h3>Code tính sẵn entry, SL, TP</h3>
+    <div class="figs">
+     <div class="fig"><div class="k">Entry · close nến xác nhận</div><div class="v">182.0</div></div>
+     <div class="fig sl"><div class="k">SL · 180.4 − 0.5 × ATR 1.48</div><div class="v">179.66</div></div>
+     <div class="fig tp"><div class="k">TP1 · đỉnh xu hướng</div><div class="v">186.1 · 1.75R</div></div>
+     <div class="fig tp"><div class="k">TP2 · đỉnh swing H4</div><div class="v">190.5 · 3.63R</div></div>
+    </div>
+    <p class="mute">SL cách entry 1.58 ATR, nằm trong khoảng cho phép 0.5–2.5. Agent dùng thẳng các số này, không tự tính lại. Service tính lại RR một lần nữa trước khi cho qua.</p>
+    <div class="tg"><b>trend-pullback</b>
+SOL/USDT:USDT LONG · độ tin cậy 0.65
+Entry: <code>182.0</code>
+SL: <code>179.66</code>
+  TP1: <code>186.1</code> (1.75R)
+  TP2: <code>190.5</code> (3.63R)
+Volume gợi ý: <code>8.54701</code> (~<code>$1555.56</code> USDT) (rủi ro $20/lệnh)
+TP1 chạm: chốt 50%, dời SL về entry
+Reasons:
+  - H4 tăng, H1 cùng hướng, giá cách EMA20 0.9 ATR.
+  - Hồi 6 nến, râu chạm order block H1 179.9–181.3, nến xanh nuốt hơn 50% nến hồi.
+  - SL dưới đáy hồi 180.4; TP1 đỉnh 186.1, TP2 swing H4 190.5.<span class="time">mẫu minh hoạ</span></div>
+   </div>
+  </div>
+ </div>
+</section>
+
+<section id="liquidity-sweep" class="band">
+ <div class="wrap">
+  <h2>liquidity-sweep: giá lấy stop phía trên đỉnh rồi quay đầu</h2>
+  <p class="lead">Ví dụ SHORT ETH, nhìn qua ba khung, từ xa tới gần. Phía trên hai đỉnh H4 gần bằng nhau (3,048 và 3,050) có rất nhiều stop của phe short và lệnh chờ breakout. Giá đâm lên 3,062 lấy hết số lệnh đó, đóng H1 lại dưới 3,050, rồi M15 phá đáy gần nhất.</p>
+
+  <figure class="chart">
+   <svg id="c-h4" role="img" aria-label="H4 ETH: hai đỉnh bằng nhau quanh 3050 là pool thanh khoản, hai đáy 2940 và 2895 là pool phía đối diện"></svg>
+   <figcaption><b>H4 · bối cảnh.</b> Pool phía trên = hai đỉnh bằng nhau 3,048 và 3,050. Pool phía dưới, nơi đặt TP, là các đáy 2,940 và 2,895.</figcaption>
+  </figure>
+  <div class="grid2">
+   <figure class="chart">
+    <svg id="c-h1" role="img" aria-label="H1 ETH: nến quét có râu lên 3062 nhưng đóng 3041, dưới pool 3050, volume gấp 2.3 lần"></svg>
+    <figcaption><b>H1 · cú quét.</b> Râu lên 3,062 nhưng đóng ở 3,041, lại bên dưới pool. Volume gấp 2.3 lần trung vị. Cột mờ dưới mỗi nến là volume.</figcaption>
+   </figure>
+   <figure class="chart">
+    <svg id="c-m15" role="img" aria-label="M15 ETH: sau giờ quét giá đi ngang 9 nến dưới pool rồi đóng 3016 phá đáy 3022, là CHoCH và entry"></svg>
+    <figcaption><b>M15 · xác nhận.</b> Giá đi ngang 9 nến dưới pool, rồi một nến đóng ở 3,016, phá đáy 3,022 (CHoCH). Entry 3,016.</figcaption>
+   </figure>
+  </div>
+
+  <div class="grid2">
+   <div>
+    <h3>Độ tin cậy được chấm theo thống kê</h3>
+    <p class="mute">Bắt đầu từ 0.5, cộng/trừ theo những gì replay đo được. Order flow được cộng điểm nhưng <b>chưa kiểm chứng</b>.</p>
+    <div class="score">
+     <div><span>Điểm gốc</span><span>0.50</span></div>
+     <div><span>CHoCH sau 9 nến M15 (&gt; 4): đảo chiều có thời gian tích luỹ</span><span class="p">+0.10</span></div>
+     <div><span>Taker bị hấp thụ: nến quét 58% lệnh mua chủ động nhưng đóng ở 19% chiều cao nến (sát đáy)</span><span class="p">+0.10</span></div>
+     <div><span>OI giảm 1.3% trong 1h: vị thế bị xả</span><span class="p">+0.10</span></div>
+     <div><span>Funding 0.004%, order book cân bằng: không tính</span><span class="z">0</span></div>
+     <div><span>SL 2.4 ATR (không sát), TP1 1.58R</span><span class="z">0</span></div>
+     <div class="tot"><span>Độ tin cậy</span><span>0.80</span></div>
+    </div>
+    <p class="small">Trừ điểm khi: CHoCH đến trong ≤ 2 nến (−0.1), SL &lt; 1.25 ATR (−0.1), funding cực đoan cùng hướng lệnh hoặc OI tăng mạnh sau cú quét (−0.1). Dưới 0.4 thì không gửi.</p>
+    <div class="warn"><b>Dấu hiệu setup đã hỏng:</b> một nến M15 đóng cửa quay lại <b>trên 3,050</b>. Khi đó cú quét đã thành breakout. Đây là đầu mối của nhóm thua lớn nhất (xem số liệu). Agent không gửi setup nếu chuyện này đã xảy ra, và mỗi tin đều nhắc để bạn tự thoát sớm.</div>
+   </div>
+   <div>
+    <h3>Mức tham khảo</h3>
+    <div class="figs">
+     <div class="fig"><div class="k">Entry · close nến CHoCH</div><div class="v">3,016</div></div>
+     <div class="fig sl"><div class="k">SL · râu 3,062 + 0.1 × ATR 20</div><div class="v">3,064</div></div>
+     <div class="fig tp"><div class="k">TP1 · đáy H4</div><div class="v">2,940 · 1.58R</div></div>
+     <div class="fig tp"><div class="k">TP2 · đáy H4</div><div class="v">2,895 · 2.52R</div></div>
+    </div>
+    <div class="tg"><b>liquidity-sweep</b>
+ETH/USDT:USDT SHORT · độ tin cậy 0.80
+Entry: <code>3016.0</code>
+SL: <code>3064.0</code>
+  TP1: <code>2940.0</code> (1.58R)
+  TP2: <code>2895.0</code> (2.52R)
+Volume gợi ý: <code>0.416667</code> (~<code>$1256.67</code> USDT) (rủi ro $20/lệnh)
+TP1 chạm: chốt 50%, dời SL về entry
+Reasons:
+  - Quét đỉnh bằng nhau H4 3,048/3,050, lần quét 1, râu sâu 0.6 ATR.
+  - CHoCH M15 ở 3,022 sau 9 nến; entry 3,016.
+  - Taker mua 58% nhưng nến đóng thấp; OI −1.3%/1h (chưa kiểm chứng).
+  - Rủi ro chính: cú quét có thể là breakout.
+  - Setup hỏng nếu M15 đóng lại trên 3,050: cân nhắc thoát sớm.<span class="time">mẫu minh hoạ</span></div>
+   </div>
+  </div>
+ </div>
+</section>
+
+<section id="quan-ly" class="band alt">
+ <div class="wrap">
+  <h2>Quản lý lệnh giống nhau cho cả hai</h2>
+  <p class="lead">Tracker theo dõi mỗi 5 phút trên nến 15 phút và trả lời ngay dưới tin gốc. Lời/lỗ tính theo R, với 1R = $20.</p>
+  <figure class="scroll">
+   <svg class="diagram" viewBox="0 0 980 190" role="img" aria-label="Các nhánh quản lý lệnh: chạm SL trước là thua 1R; chạm TP1 thì chốt 50% và dời SL về entry; sau đó về entry hoặc chạm TP2">
+    <g font-family="Hanken Grotesk,sans-serif" font-size="13" fill="#f4f8fc">
+     <rect x="10" y="70" width="130" height="50" rx="10" fill="#0f2f50" stroke="#f4f8fc"/><text x="75" y="100" text-anchor="middle" font-weight="600">Vào lệnh</text>
+     <rect x="220" y="10" width="200" height="50" rx="10" fill="#0f2f50" stroke="#ff5c8a"/><text x="320" y="32" text-anchor="middle" font-weight="600">Chạm SL trước TP1</text><text x="320" y="50" text-anchor="middle" fill="#ff5c8a">−1R (−$20)</text>
+     <rect x="220" y="130" width="200" height="50" rx="10" fill="#0f2f50" stroke="#8fd3ff"/><text x="320" y="152" text-anchor="middle" font-weight="600">Chạm TP1</text><text x="320" y="170" text-anchor="middle" fill="#a9bfd4">chốt 50%, SL về entry</text>
+     <rect x="520" y="90" width="210" height="50" rx="10" fill="#0f2f50" stroke="#1e4570"/><text x="625" y="112" text-anchor="middle" font-weight="600">Về entry</text><text x="625" y="130" text-anchor="middle" fill="#8fd3ff">+0.5 × RR1</text>
+     <rect x="520" y="150" width="210" height="36" rx="10" fill="#0f2f50" stroke="#8fd3ff"/><text x="625" y="173" text-anchor="middle"><tspan font-weight="600">Chạm TP2</tspan><tspan fill="#8fd3ff"> +0.5×RR1 + 0.5×RR2</tspan></text>
+     <text x="760" y="112" fill="#a9bfd4">ví dụ SOL: +0.88R (+$17.5)</text>
+     <text x="760" y="173" fill="#a9bfd4">ví dụ SOL: +2.69R (+$53.8)</text>
+     <g stroke="#a9bfd4" stroke-width="1.5" fill="none" marker-end="url(#ar)">
+      <path d="M140 90 C180 90 180 35 218 35"/><path d="M140 100 C180 100 180 155 218 155"/>
+      <path d="M420 150 C470 150 470 115 518 115"/><path d="M420 160 C470 160 470 168 518 168"/>
+     </g>
+    </g>
+   </svg>
+   <figcaption>Nhánh TP1 rồi TP2. Có thêm hai mốc: nếu mục tiêu đầu tiên xa hơn 2R thì khi giá đạt 2R, SL dời về entry; nếu lệnh chỉ có 1 TP xa hơn 3R thì khi đạt 3R, chốt 50%. Ví dụ SOL: RR1 1.75 và RR2 3.63.</figcaption>
+  </figure>
+ </div>
+</section>
+
+<section id="song-song" class="band">
+ <div class="wrap">
+  <h2>Một giờ của hệ thống</h2>
+  <p class="lead">Mỗi chiến lược chạy theo lịch riêng với khoá riêng: lượt của chiến lược này không chặn lượt của chiến lược kia.</p>
+  <figure class="chart"><svg id="c-hour" role="img" aria-label="Dòng thời gian 60 phút: liquidity-sweep chạy ở phút 1, 16, 31, 46; trend-pullback ở phút 2; tracker mỗi 5 phút; Google Sheet ở phút 8 và 38"></svg>
+   <figcaption>Lịch lấy từ <code>method.methods.&lt;tên&gt;.cron</code> trong config. Thêm chiến lược mới thì thêm một dòng trên trục này.</figcaption></figure>
+  <div class="grid2">
+   <div>
+    <h3>Khi hai chiến lược cùng chọn một coin</h3>
+    <p>trend-pullback vào ETH SHORT lúc 09:00, và liquidity-sweep cũng ra ETH SHORT ngay cây nến đó. Bạn nhận được <b>hai tin</b>: hai chiến lược độc lập cùng đồng ý, đó là thông tin chứ không phải trùng lặp.</p>
+    <p class="mute">Một chiến lược tự lặp lại chính nó (cùng coin, cùng hướng, trong vòng 12 giờ) thì bị chặn: <code>duplicate_recent_signal</code>.</p>
+   </div>
+   <div>
+    <h3>Trần bảo vệ tài khoản của bạn</h3>
+    <div class="rows">
+     <div class="row"><div class="lab">Mỗi coin<small>tính cả hai chiến lược</small></div><div class="bar"><span class="b" style="width:10%"></span>2 lệnh mở</div></div>
+     <div class="row"><div class="lab">Toàn hệ thống<small>tính cả hai chiến lược</small></div><div class="bar"><span class="b" style="width:100%"></span>20</div></div>
+     <div class="row"><div class="lab">Riêng liquidity-sweep<small>để nó không chiếm hết chỗ</small></div><div class="bar"><span class="b hot" style="width:25%"></span>5</div></div>
+    </div>
+   </div>
+  </div>
+ </div>
+</section>
+
+<section id="so-lieu" class="band alt">
+ <div class="wrap">
+  <h2>Số liệu: lệnh thua chủ yếu vì "sai từ đầu"</h2>
+  <p class="lead">Replay cơ học liquidity-sweep 2 năm, 62 coin, không có LLM. Với mỗi lệnh, nhìn tiếp 3 ngày sau entry để biết lệnh thua thuộc loại nào. Dev = 7/2024–6/2025 (1,256 lệnh), Validation = 7/2025–6/2026 (1,566 lệnh).</p>
+
+  <h3>Tỉ lệ trên mọi lệnh</h3>
+  <div class="rows" id="anatomy"></div>
+  <p class="small">Thanh xanh đậm = Dev, xanh nhạt = Validation. "Sai từ đầu" = chưa từng đi đúng 0.5R, chạm SL, rồi giá đi tiếp 4–5 ATR qua SL. "Bị quét SL" = chạm SL rồi giá mới tới TP1, nhưng phần lớn phải vượt SL thêm hơn 1 ATR.</p>
+
+  <div class="grid2">
+   <div>
+    <h3>CHoCH đến muộn tốt hơn CHoCH tức thì</h3>
+    <div class="rows" id="choch"></div>
+    <p class="small">R trung bình mỗi lệnh sau phí. Holdout = 6 tháng 7–12/2026, chỉ xem 1 lần với giả thuyết chốt trước: kết quả cùng chiều, nhưng chênh lệch nằm trong sai số.</p>
+   </div>
+   <div>
+    <h3>Thử sửa luật trên cùng các lệnh</h3>
+    <div class="rows" id="whatif"></div>
+    <p class="small">R/lệnh sau phí, Validation. Chờ giá hồi về pool để vào lệnh chờ là tệ nhất: giá quay lại pool thường là breakout đang tiếp diễn.</p>
+   </div>
+  </div>
+
+  <h3>Nói thẳng về kết quả</h3>
+  <div class="figs">
+   <div class="fig"><div class="k">liquidity-sweep, luật cơ học</div><div class="v">−0.1 đến −0.24R</div><div class="k">mỗi lệnh sau phí, winrate 33–37%</div></div>
+   <div class="fig"><div class="k">trend-pullback, 2 năm (luật ngày 16/12)</div><div class="v">−0.05R</div><div class="k">± 0.03, 7,187 lệnh, sau phí</div></div>
+   <div class="fig"><div class="k">Phí giao dịch</div><div class="v">0.1%</div><div class="k">notional mỗi lệnh (vào + ra)</div></div>
+  </div>
+  <p>Chưa luật nào cho thấy lợi thế khi chạy máy móc. Vì vậy hai chiến lược được dùng như <b>máy quét</b>: chúng tìm và trình bày setup kèm độ tin cậy và rủi ro chính, còn bạn là người lọc. Thước đo thật là forward test: theo dõi R theo từng chiến lược và từng mức độ tin cậy trong tab Summary sau vài tuần.</p>
+ </div>
+</section>
+
+<footer>Nguồn: <code>.claude/skills/*/SKILL.md</code>, <code>docs/research/liquidity-sweep.md</code>, <code>docs/research/sl-geometry.md</code>, config 19/12/2026. Hai ví dụ SOL và ETH là số giả định, dựng để minh hoạ đúng luật.</footer>
+
+<script>
+{
+const SKY='#8fd3ff',PINK='#ff5c8a',INK='#f4f8fc',MUTE='#a9bfd4',LINE='#1e4570';
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+const TP=[[172.0,172.8,171.6,172.5],[172.5,173.4,172.2,173.1],[173.1,173.5,172.4,172.8],[172.8,174.0,172.6,173.8],[173.8,174.6,173.3,174.3],[174.3,174.5,173.5,173.9],[173.9,175.2,173.7,175.0],[175.0,176.1,174.8,175.8],[175.8,176.0,175.0,175.4],[175.4,176.9,175.2,176.7],[176.7,177.8,176.4,177.5],[177.5,178.6,177.1,178.3],[178.3,179.0,177.6,177.9],[177.9,179.6,177.7,179.4],[179.4,180.9,179.2,180.6],[180.6,181.6,180.2,181.2],[181.2,181.3,179.9,180.2],[180.2,182.6,180.0,182.4],[182.4,183.9,182.1,183.6],[183.6,184.4,183.0,184.1],[184.1,185.6,183.8,185.3],[185.3,186.1,184.6,185.0],[185.0,185.2,183.6,183.9],[183.9,184.3,182.7,183.0],[183.0,183.4,181.8,182.1],[182.1,182.6,181.2,181.6],[181.6,181.9,180.4,181.0],[181.0,182.2,180.8,182.0]];
+const E20=[170.7,170.93,171.11,171.36,171.64,171.86,172.16,172.5,172.78,173.15,173.57,174.02,174.39,174.86,175.41,175.96,176.37,176.94,177.57,178.2,178.87,179.46,179.88,180.18,180.36,180.48,180.53,180.67];
+const E50=[168.48,168.66,168.82,169.01,169.22,169.41,169.62,169.87,170.08,170.34,170.62,170.92,171.2,171.52,171.88,172.24,172.55,172.94,173.36,173.78,174.23,174.65,175.02,175.33,175.59,175.83,176.03,176.27];
+
+const H4=[[2960,2968,2938,2942],[2942,2950,2915,2920],[2920,2928,2901,2906],[2906,2915,2895,2912],[2912,2950,2908,2946],[2946,2990,2944,2985],[2985,3020,2978,3012],[3012,3048,3005,3030],[3030,3036,2995,3000],[3000,3006,2962,2968],[2968,2975,2940,2950],[2950,2985,2946,2980],[2980,3010,2972,3004],[3004,3032,2998,3026],[3026,3050,3015,3022],[3022,3030,2996,3004],[3004,3012,2985,2992],[2992,3020,2988,3016],[3016,3040,3010,3036],[3036,3062,3016,3020]];
+const H1=[[2990,3004,2982,2996],[2996,3012,2988,3006],[3006,3022,2999,3015],[3015,3026,3004,3011],[3011,3032,3006,3027],[3027,3041,3018,3034],[3034,3047,3026,3040],[3040,3046,3022,3038],[3038,3062,3036,3041],[3041,3047,3030,3033],[3033,3044,3028,3036],[3036,3039,3012,3016]];
+const H1V=[1.0,1.1,0.9,1.0,1.2,1.1,1.3,1.0,2.3,1.2,0.9,1.4];
+const M15=[[3040,3046,3034,3036],[3036,3038,3022,3028],[3028,3040,3026,3037],[3037,3044,3033,3038],[3038,3050,3036,3048],[3048,3062,3045,3049],[3049,3054,3040,3043],[3043,3047,3038,3041],[3041,3047,3038,3039],[3039,3042,3030,3032],[3032,3038,3031,3036],[3036,3037,3031,3033],[3033,3044,3032,3041],[3041,3043,3034,3035],[3035,3037,3028,3030],[3030,3038,3029,3036],[3036,3037,3012,3016]];
+
+const CHARTS={
+ 'c-tp':{data:TP,min:168.5,max:191.5,h:460,padR:150,fmt:v=>v.toFixed(1),
+  series:[{v:E50,c:SKY,o:.55,label:'EMA50'},{v:E20,c:INK,o:.85,label:'EMA20'}],
+  zones:[{i0:16,lo:179.9,hi:181.3,label:'order block 179.9–181.3'}],
+  lines:[{y:190.5,c:SKY,label:'TP2 190.5 · 3.63R'},{y:186.1,c:SKY,label:'TP1 186.1 · 1.75R',from:21},{y:182.0,c:INK,label:'Entry 182.0',from:27,dy:-2},{y:179.66,c:PINK,label:'SL 179.66',from:20,dy:16}],
+  marks:[{i:21,y:186.1,t:'đỉnh xu hướng',up:1},{i:26,y:180.4,t:'đáy hồi 180.4 (6 nến)',dn:1,dx:-60},{i:27,y:182.2,t:'nến phản ứng',up:1,dx:-20}]},
+ 'c-h4':{data:H4,min:2880,max:3075,h:300,padR:170,fmt:v=>v.toFixed(0),
+  zones:[{i0:7,lo:3046,hi:3052,label:'pool: đỉnh bằng nhau'}],
+  lines:[{y:3050,c:INK,label:'pool 3,050',from:7,dy:-9},{y:2940,c:SKY,label:'TP1 2,940',from:10},{y:2895,c:SKY,label:'TP2 2,895',from:3}],
+  marks:[{i:7,y:3048,t:'3,048',up:1},{i:14,y:3050,t:'3,050',up:1},{i:19,y:3062,t:'râu 3,062',up:1,dx:-10}]},
+ 'c-h1':{data:H1,vol:H1V,min:2975,max:3075,h:300,padR:96,fmt:v=>v.toFixed(0),
+  lines:[{y:3050,c:INK,label:'pool 3,050'}],
+  marks:[{i:8,y:3062,t:'quét 3,062 · đóng 3,041',up:1,dx:-30}]},
+ 'c-m15':{data:M15,min:3005,max:3070,h:300,padR:96,fmt:v=>v.toFixed(0),
+  bands:[{i0:4,i1:7,label:'giờ quét'}],
+  lines:[{y:3050,c:INK,label:'pool 3,050',dy:-2},{y:3022,c:PINK,label:'đáy 3,022',from:1,dy:10},{y:3016,c:SKY,label:'Entry 3,016',from:16,dy:12}],
+  marks:[{i:16,y:3012,t:'CHoCH · 9 nến',dn:1,dx:-40}]},
+};
+
+function draw(svg){
+ const cfg=CHARTS[svg.id];const W=Math.max(320,svg.clientWidth||700),H=cfg.h,padL=6,padR=cfg.padR,padT=24,padB=cfg.vol?60:20;
+ const n=cfg.data.length,cw=(W-padL-padR)/n,ph=H-padT-padB;
+ const y=v=>padT+(cfg.max-v)/(cfg.max-cfg.min)*ph,x=i=>padL+cw*(i+.5),R=W-padR;
+ let s='';
+ (cfg.bands||[]).forEach(b=>{s+=`<rect x="${x(b.i0)-cw/2}" y="${padT-18}" width="${cw*(b.i1-b.i0+1)}" height="${ph+18}" fill="${INK}" opacity=".06"/><text x="${x(b.i0)-cw/2+4}" y="${padT-5}" fill="${MUTE}" font-size="12">${esc(b.label)}</text>`});
+ (cfg.zones||[]).forEach(z=>{s+=`<rect x="${x(z.i0)-cw/2}" y="${y(z.hi)}" width="${R-x(z.i0)+cw/2}" height="${Math.max(3,y(z.lo)-y(z.hi))}" fill="${SKY}" opacity=".18"/>`;
+  s+=`<text x="${x(z.i0)-cw/2+4}" y="${y(z.lo)+14}" fill="${SKY}" font-size="12">${esc(z.label)}</text>`});
+ (cfg.series||[]).forEach(se=>{s+=`<polyline fill="none" stroke="${se.c}" stroke-opacity="${se.o}" stroke-width="1.6" points="${se.v.map((v,i)=>x(i)+','+y(v)).join(' ')}"/>`;
+  s+=`<text x="${R+6}" y="${y(se.v[se.v.length-1])+(se.label==='EMA50'?4:4)}" fill="${se.c}" fill-opacity="${se.o}" font-size="12">${se.label}</text>`});
+ if(cfg.vol){const vm=Math.max(...cfg.vol);cfg.vol.forEach((v,i)=>{const hh=v/vm*34;s+=`<rect x="${x(i)-cw*.3}" y="${H-6-hh}" width="${cw*.6}" height="${hh}" fill="${v>=2?PINK:MUTE}" opacity="${v>=2?.8:.35}"/>`});
+  s+=`<text x="${R+6}" y="${H-10}" fill="${MUTE}" font-size="12">volume ×2.3</text>`}
+ cfg.data.forEach(([o,h,l,c],i)=>{const up=c>=o,col=up?SKY:PINK,bw=Math.max(2,cw*.62),op=i===cfg.forming?.45:1;
+  s+=`<g opacity="${op}"><line x1="${x(i)}" x2="${x(i)}" y1="${y(h)}" y2="${y(l)}" stroke="${col}" stroke-width="1.2"/><rect x="${x(i)-bw/2}" y="${y(Math.max(o,c))}" width="${bw}" height="${Math.max(1.5,Math.abs(y(o)-y(c)))}" fill="${col}"/></g>`});
+ (cfg.lines||[]).forEach(L=>{const x0=L.from!=null?x(L.from)-cw/2:padL;s+=`<line x1="${x0}" x2="${R}" y1="${y(L.y)}" y2="${y(L.y)}" stroke="${L.c}" stroke-width="1.3" stroke-dasharray="5 4"/>`;
+  s+=`<text x="${R+6}" y="${y(L.y)+4+(L.dy||0)}" fill="${L.c}" font-size="12.5" font-weight="600">${esc(L.label)}</text>`});
+ (cfg.marks||[]).forEach(m=>{const yy=y(m.y)+(m.up?-8:16),xx=Math.min(R-8,Math.max(padL+4,x(m.i)+(m.dx||0)));
+  s+=`<text x="${xx}" y="${yy}" fill="${INK}" font-size="12" text-anchor="middle">${esc(m.t)}</text>`});
+ svg.setAttribute('viewBox',`0 0 ${W} ${H}`);svg.setAttribute('font-family','Hanken Grotesk,sans-serif');svg.innerHTML=s;
+}
+
+function hour(svg){
+ const W=Math.max(320,svg.clientWidth||700),H=190,l=150,r=W-16,x=m=>l+(r-l)*m/60;
+ const lanes=[['liquidity-sweep',[1,16,31,46],PINK],['trend-pullback',[2],SKY],['tracker',[0,5,10,15,20,25,30,35,40,45,50,55],MUTE],['Google Sheet',[8,38],INK]];
+ let s='';[0,15,30,45,60].forEach(m=>{s+=`<line x1="${x(m)}" x2="${x(m)}" y1="10" y2="${H-26}" stroke="${LINE}"/><text x="${x(m)}" y="${H-8}" fill="${MUTE}" font-size="12" text-anchor="middle">:${String(m%60).padStart(2,'0')}</text>`});
+ lanes.forEach(([name,ms,c],k)=>{const yy=28+k*38;s+=`<text x="0" y="${yy+4}" fill="${c}" font-size="13" font-weight="600">${name}</text><line x1="${l}" x2="${r}" y1="${yy}" y2="${yy}" stroke="${LINE}"/>`;
+  ms.forEach(m=>{s+=`<circle cx="${x(m)}" cy="${yy}" r="${k<2?7:4}" fill="${c}"/>`;if(k<2)s+=`<text x="${x(m)+(k===1?10:0)}" y="${yy-12}" fill="${c}" font-size="11.5" text-anchor="${k===1?'start':'middle'}">:${String(m).padStart(2,'0')}</text>`})});
+ svg.setAttribute('viewBox',`0 0 ${W} ${H}`);svg.setAttribute('font-family','Hanken Grotesk,sans-serif');svg.innerHTML=s;
+}
+
+const charts=[...document.querySelectorAll('svg[id^="c-"]')];
+const redraw=()=>charts.forEach(sv=>sv.id==='c-hour'?hour(sv):draw(sv));
+const ro=new ResizeObserver(redraw);charts.forEach(sv=>ro.observe(sv));redraw();
+
+const ANAT=[['Thắng',33,37,''],['Sai từ đầu','28','27','hot'],['Bị quét SL rồi mới chạy đúng',15,16,''],['Đi đúng 0.5–1R rồi chạm SL',11,8,''],['Hết hạn khi đang lỗ',6,7,''],['Đi đúng ≥ 1R rồi chạm SL',5,4,'']];
+document.getElementById('anatomy').innerHTML=ANAT.map(([n,d,v,h])=>`<div class="row"><div class="lab">${n}</div><div class="bars"><div class="bar"><span class="b ${h}" style="width:${d*2}%"></span>${d}%</div><div class="bar"><span class="b v ${h}" style="width:${v*2}%"></span>${v}%</div></div></div>`).join('');
+
+const neg=(rows,max)=>rows.map(([n,sub,v,good])=>`<div class="row"><div class="lab">${n}<small>${sub}</small></div><div class="neg">${v.toFixed(3)}<span class="b ${good?'good':''}" style="width:${Math.abs(v)/max*100}%"></span></div></div>`).join('');
+document.getElementById('choch').innerHTML=neg([['CHoCH ≤ 4 nến M15','2 năm · 1,313 lệnh',-0.265],['CHoCH > 4 nến M15','2 năm · 1,509 lệnh',-0.079,1],['CHoCH ≤ 4 nến M15','holdout · 218 lệnh',-0.122],['CHoCH > 4 nến M15','holdout · 225 lệnh',-0.033,1]],0.3);
+document.getElementById('whatif').innerHTML=neg([['Luật gốc','winrate 37%',-0.108],['Thoát khi M15 đóng lại vượt pool','winrate 35%',-0.086,1],['Nới SL thêm 1 ATR','winrate 45%',-0.090],['Chốt nửa ở 1R','winrate 47%',-0.097],['Chỉ 1 TP ở 1R','winrate 47%',-0.113],['Lệnh chờ ở pool (retest)','winrate 11%',-0.323]],0.34);
+}
+</script>
+</body>
+</html>
