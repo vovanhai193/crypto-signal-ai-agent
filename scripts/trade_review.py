@@ -53,6 +53,20 @@ class ReviewFailed(Exception):
     pass
 
 
+class StopRun(Exception):
+    """OpenRouter refused for the whole account (429 rate/daily limit, 402 out
+    of credit): every further call fails too. Stop the run without storing
+    FAILED, so the next cron run reviews these signals once it works again."""
+
+
+def _account_blocked(exc: Exception) -> bool:
+    try:
+        from openai import APIStatusError, RateLimitError
+    except ImportError:  # pragma: no cover
+        return False
+    return isinstance(exc, RateLimitError) or (isinstance(exc, APIStatusError) and exc.status_code == 402)
+
+
 def _skill(name: str) -> str:
     return (_REPO_ROOT / ".claude" / "skills" / name / "SKILL.md").read_text(encoding="utf-8")
 
@@ -255,6 +269,8 @@ def _review_with_retry(signal: dict, cfg, client, exchange, out) -> dict:
         try:
             return review_signal(signal, cfg, client, exchange, out)
         except Exception as exc:  # noqa: BLE001 — one signal's failure never stops the run
+            if _account_blocked(exc):
+                raise StopRun(f"{type(exc).__name__}: {exc}") from exc
             last = f"{type(exc).__name__}: {exc}"
             out(f"LỖI review #{signal.get('id')} (lần {attempt}): {last}")
     return {"verdict": "FAILED", "error": last}
@@ -296,7 +312,11 @@ def main(argv: list[str] | None = None) -> int:
         signal = {"symbol": symbol, "direction": direction.upper(), "entry": float(entry), "stop_loss": float(sl),
                   "take_profits": [float(t) for t in tps.split(",")], "method": args.method,
                   "reasons": [r for r in args.reasons.split("|") if r], "created_at": now.isoformat()}
-        _print_review(_review_with_retry(signal, cfg, client, exchange, print))
+        try:
+            _print_review(_review_with_retry(signal, cfg, client, exchange, print))
+        except StopRun as exc:
+            print(f"OpenRouter từ chối: {exc}")
+            return 1
         return 0
 
     base_url, token = cfg.service.base_url, os.environ.get("SIGNAL_API_TOKEN", "")
@@ -321,7 +341,11 @@ def main(argv: list[str] | None = None) -> int:
     for signal in todo:
         print(f"\n===== review #{signal['id']} {signal['symbol']} {signal['direction']} ({signal['method']}) =====",
               flush=True)
-        payload = _review_with_retry(signal, cfg, client, exchange, print)
+        try:
+            payload = _review_with_retry(signal, cfg, client, exchange, print)
+        except StopRun as exc:
+            print(f"DỪNG lượt review: OpenRouter từ chối ({exc}) — không ghi FAILED, lượt cron sau thử lại.")
+            return 1
         print(f"verdict: {payload['verdict']}")
         if args.dry_run:
             _print_review(payload)

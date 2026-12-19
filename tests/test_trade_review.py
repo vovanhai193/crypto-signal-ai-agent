@@ -165,3 +165,43 @@ def test_broken_nested_items_are_reported():
     _, problems = TR.validate_submission(dict(ANALYSIS, timeframes=ANALYSIS["timeframes"][:2]),
                                          TR.ANALYST_SUBMIT_SCHEMA)
     assert any("ít nhất 4" in p for p in problems)
+
+
+@pytest.mark.parametrize("status", [429, 402])
+def test_account_level_refusal_stops_without_failed(cfg, monkeypatch, status):
+    import httpx
+    from openai import APIStatusError, RateLimitError
+
+    resp = httpx.Response(status, request=httpx.Request("POST", "https://openrouter.ai/api/v1/chat/completions"))
+    cls = RateLimitError if status == 429 else APIStatusError
+    calls = []
+
+    def refuse(*a, **k):
+        calls.append(1)
+        raise cls("quota", response=resp, body=None)
+
+    monkeypatch.setattr(TR, "review_signal", refuse)
+    with pytest.raises(TR.StopRun):
+        TR._review_with_retry(SIGNAL, cfg, None, None, lambda *_: None)
+    assert len(calls) == 1  # no retry, no FAILED payload
+
+
+def test_cron_run_stops_and_posts_nothing_on_quota(cfg, monkeypatch):
+    posted = []
+    monkeypatch.setenv("OPENROUTER_API_KEY", "k")
+    monkeypatch.setattr(TR, "load_config", lambda: cfg)
+    monkeypatch.setattr(TR, "pending", lambda signals, *a: signals)
+    monkeypatch.setattr(TR, "_post_review", lambda *a: posted.append(a))
+    monkeypatch.setattr(TR, "_review_with_retry", lambda *a: (_ for _ in ()).throw(TR.StopRun("429")))
+
+    class Resp:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return [dict(SIGNAL, id=1), dict(SIGNAL, id=2)]
+
+    monkeypatch.setattr(TR.httpx, "get", lambda *a, **k: Resp())
+    monkeypatch.setattr("toolkit.binance_client.make_exchange", lambda: None)
+    assert TR.main([]) == 1
+    assert posted == []
