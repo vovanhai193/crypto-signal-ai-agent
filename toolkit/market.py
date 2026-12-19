@@ -437,9 +437,16 @@ def _snapshot_geometry(htf: dict, ltf: dict, htf_df, ltf_df, cfg: AppConfig, pre
     ) if leg is not None else None
     # Where the pullback may end (OB / prior swing / EMA50) and how deep it went:
     # toolkit/setup_zones.py. The EMA20 "pullback zone" facts are retired (2026-12-20).
+    reacted_block = touched_order_block(
+        {preset.htf: htf_df, preset.ltf: ltf_df}, ltf_df, direction, leg["bars_since_trend_extreme"],
+        params.order_block_break_bars,
+        {preset.htf: params.order_block_max_age_htf, preset.ltf: params.order_block_max_age_ltf},
+        include_breakers=params.order_block_breakers,
+        rules=BlockRules.from_config(params, cfg.risk.atr_period), reaction_bars=params.zone_reaction_bars,
+    ) if leg is not None else None
     geometry["setup_zone"] = setup_zone_facts(
         ltf_df, direction, leg, geometry["order_block_touch"], ema(ltf_df["close"], cfg.screener.ema_slow),
-        atr(ltf_df, cfg.risk.atr_period).to_numpy(float), params,
+        atr(ltf_df, cfg.risk.atr_period).to_numpy(float), params, reacted_block=reacted_block,
     )
     geometry["params"] = {
         "leg_lookback_bars": params.leg_lookback_bars,

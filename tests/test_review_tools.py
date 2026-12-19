@@ -162,3 +162,17 @@ def test_submit_schemas_ask_for_every_criterion_and_no_verdict():
     critic = T.CRITIC_SUBMIT_SCHEMA["function"]["parameters"]
     assert "verdict" not in critic["properties"]  # code computes it
     assert critic["properties"]["adjustments"]["items"]["properties"]["key"]["enum"] == KEYS
+
+
+def test_pullback_depth_is_cut_at_the_signal_candle_not_review_time(cfg):
+    """Candles after the signal's confirmation candle (a new high, then a dip)
+    must not change the depth the code-scored entry_zone rule reads."""
+    ctx = T.ReviewContext(cfg, FakeExchange(), dict(TRADE))
+    h1 = ctx.frames()["1h"]
+    cut_ts = int(h1["timestamp"].iloc[-6].timestamp())
+    at_signal = T.ReviewContext(cfg, FakeExchange(), dict(TRADE, candle_ts=cut_ts))
+    from toolkit import reviewer as R
+    expected = R.pullback_fib(h1[h1["timestamp"] <= h1["timestamp"].iloc[-6]].reset_index(drop=True), TRADE,
+                              cfg.setup_geometry.leg_lookback_bars, cfg.setup_geometry.fib_impulse_bars)
+    assert at_signal.pullback_fib() == expected
+    assert expected is not None and ctx.pullback_fib()["pullback_depth"] != expected["pullback_depth"]

@@ -40,11 +40,18 @@ def pullback_fib(ltf_df: pd.DataFrame, direction: str, leg: dict | None, impulse
     (LONG) / highest high (SHORT) of the `impulse_bars` bars before the trend
     extreme to that extreme. `pullback_depth` = where the pullback's own
     extreme sits, `entry_fib` = where entry sits; `levels` = prices of the
-    usual ratios. None when there is no pullback or the impulse is flat."""
+    usual ratios. None when there is no pullback or the impulse is flat.
+    The pullback's extreme is taken over the candles AFTER the trend extreme:
+    the extreme candle's own wick belongs to the impulse (a long impulse
+    candle would otherwise read as a deep pullback)."""
     if leg is None:
         return None
     long = direction == "LONG"
     peak = len(ltf_df) - 1 - leg["bars_since_trend_extreme"]
+    after = ltf_df.iloc[peak + 1:]
+    if after.empty:
+        return None
+    pullback_extreme = float(after["low"].min() if long else after["high"].max())
     window = ltf_df.iloc[max(0, peak - impulse_bars):peak + 1]
     start = float(window["low"].min() if long else window["high"].max())
     extreme = float(leg["trend_extreme"])
@@ -61,8 +68,8 @@ def pullback_fib(ltf_df: pd.DataFrame, direction: str, leg: dict | None, impulse
     return {
         "impulse_start": start,
         "trend_extreme": extreme,
-        "pullback_extreme": float(leg["pullback_extreme"]),
-        "pullback_depth": frac(leg["pullback_extreme"]),
+        "pullback_extreme": pullback_extreme,
+        "pullback_depth": frac(pullback_extreme),
         "entry_fib": frac(float(entry)),
         "levels": {str(f): price_at(f) for f in (0.382, 0.5, 0.618, 0.786)},
     }
@@ -183,7 +190,8 @@ def confirmation_candle(ltf_df: pd.DataFrame, direction: str, atr: float, ema_sl
 
 
 def setup_zone_facts(ltf_df: pd.DataFrame, direction: str, leg: dict | None, block: dict | None,
-                     ema_slow: pd.Series, atr_values: np.ndarray, params) -> dict | None:
+                     ema_slow: pd.Series, atr_values: np.ndarray, params,
+                     reacted_block: dict | None = None) -> dict | None:
     """The zones the pullback reached and which of them the confirmation
     candle reacted at. `zone_type` joins the reacted types ("order_block",
     "prior_high", "ema50") with "+"; `confluence` counts them plus one when a
@@ -198,6 +206,11 @@ def setup_zone_facts(ltf_df: pd.DataFrame, direction: str, leg: dict | None, blo
     fib = pullback_fib(ltf_df, direction, leg, params.fib_impulse_bars, entry)
 
     zones = []
+    # `reacted_block`: a valid block wicked into by the last zone_reaction_bars
+    # candles (touched_order_block with reaction_bars) — may differ from
+    # `block`, the first block touched anywhere in the pullback.
+    if reacted_block is not None:
+        block = reacted_block
     ob_ago = block_at_reaction(block, ltf_df, direction, bars, params.zone_reaction_bars)
     if block is not None:
         zones.append({"type": "order_block", "low": block["low"], "high": block["high"],

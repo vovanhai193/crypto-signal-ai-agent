@@ -203,3 +203,29 @@ def test_ada_signal_40_fails_zone_depth_and_confirmation():
     checks = review["checks"]
     assert not checks["pullback_depth"] and not checks["confirmation"]
     assert review["confirmation"]["volume_ratio"] < 1.0 and not review["confirmation"]["volume_ok"]
+
+
+def test_pullback_depth_ignores_the_trend_extreme_candles_own_wick():
+    """A tall impulse candle's low is not part of the pullback: 99.8 -> 110,
+    peak candle 104 -> 110 (low 103.8), pullback only to 108.5 = 14.7%."""
+    rows = [(100, 100.5, 99.8, 100.2)] * 5 + [(100.2, 104.2, 100, 104), (104, 110, 103.8, 109.8),
+                                              (109.8, 109.9, 108.6, 108.8), (108.8, 109.2, 108.5, 109)]
+    df = _df(rows)
+    leg = {"trend_extreme": 110.0, "pullback_extreme": 103.8, "bars_since_trend_extreme": 2}
+    fib = pullback_fib(df, "LONG", leg, 48, 109.0)
+    assert fib["pullback_extreme"] == 108.5
+    assert fib["pullback_depth"] == pytest.approx(0.147, abs=0.001)
+    short = pullback_fib(_df(_mirror(rows)), "SHORT", leg | {"trend_extreme": 90.0}, 48, 91.0)
+    assert short["pullback_depth"] == pytest.approx(0.147, abs=0.001)
+
+
+def test_a_block_reacted_at_now_wins_over_one_touched_earlier_in_the_pullback():
+    df = _pullback([108.0, 106.0, 107.0])
+    early = {"low": 103.0, "high": 104.0, "timeframe": "4h", "kind": "order_block"}   # not in the last 2 bars
+    recent = {"low": 105.5, "high": 106.2, "timeframe": "1h", "kind": "order_block"}
+    ema = pd.Series([90.0] * len(df))
+    leg = {"trend_extreme": 110.0, "pullback_extreme": 106.0, "bars_since_trend_extreme": 3}
+    atr = np.full(len(df), 1.0)
+    assert setup_zone_facts(df, "LONG", leg, early, ema, atr, P)["zone_type"] is None
+    out = setup_zone_facts(df, "LONG", leg, early, ema, atr, P, reacted_block=recent)
+    assert out["zone_type"] == "order_block"

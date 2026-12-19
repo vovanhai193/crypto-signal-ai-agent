@@ -276,8 +276,9 @@ def trend_events(coin: str) -> list[dict]:
         pct = a1[t] / c1[t] * 100
         if not sc.min_atr_pct <= pct <= sc.max_atr_pct:
             continue
-        aligned = c1[t] > f1[t] > s1[t] if side == "LONG" else c1[t] < f1[t] < s1[t]
-        if sc.require_ltf_alignment and not aligned or abs(c1[t] - f1[t]) / a1[t] > sc.max_distance_to_ema_atr:
+        # since 2026-12-20: LTF close beyond EMA50 only, distance measured to EMA50
+        aligned = c1[t] > s1[t] if side == "LONG" else c1[t] < s1[t]
+        if sc.require_ltf_alignment and not aligned or abs(c1[t] - s1[t]) / a1[t] > sc.max_distance_to_ema_atr:
             continue
         htf_df = h4.iloc[k - preset.htf_bars + 1:k + 1]
         ltf_df = h1.iloc[t - preset.ltf_bars + 1:t + 1]
@@ -309,7 +310,10 @@ def _trend_at(coin, d, side, end, htf_df, ltf_df, arr, hold, method, trail_src, 
     base = leg is not None and leg["bars_since_trend_extreme"] >= OLD.setup_geometry.min_pullback_bars and reacted
     touched_old = g_old.get("order_block_touch") is not None
     touched_new = g_new.get("order_block_touch") is not None
-    if not base or not (touched_old or touched_new):
+    # the new rules also take prior-swing and EMA50 zones: keep any candidate
+    # with a reacted zone, not only OB touches
+    zoned_new = bool((g_new.get("setup_zone") or {}).get("zone_type"))
+    if not (base and (touched_old or touched_new)) and not zoned_new:
         return []
     funding = _funding_at(d, end)
     oi4 = _oi_pct(d, end - 4 * L.H1_MS, end)

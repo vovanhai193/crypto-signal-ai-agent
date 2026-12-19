@@ -273,6 +273,7 @@ def review_signal(signal: dict, cfg, client, exchange, out=print) -> dict:
     trade = {k: signal[k] for k in ("symbol", "direction", "entry", "stop_loss", "take_profits")}
     trade["method"] = signal.get("method")
     trade["created_at"] = signal.get("created_at")
+    trade["candle_ts"] = signal.get("candle_ts")   # the confirmation candle: pullback depth is cut there
     ctx = ReviewContext(cfg, exchange, trade)
     tool_fns = make_review_tool_fns(ctx)
 

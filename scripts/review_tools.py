@@ -9,6 +9,8 @@ and the Critic argue over the same numbers.
 
 from __future__ import annotations
 
+import pandas as pd
+
 from shared.review_rubric import CRITERIA, KEYS
 from toolkit import order_blocks as OB
 from toolkit import reviewer as R
@@ -141,9 +143,21 @@ class ReviewContext:
         return self._get("levels", lambda: R.levels_facts(self.frames(), self.cfg))
 
     def pullback_fib(self) -> dict | None:
+        """The pullback's depth as the scanner saw it: H1 cut at the signal's
+        confirmation candle (`candle_ts`, epoch seconds of its open), not at
+        review time — a new extreme or a deeper dip since would change it."""
         fr, g = self.frames(), self.cfg.setup_geometry
-        return self._get("pullback_fib", lambda: R.pullback_fib(fr["1h"], self.trade, g.leg_lookback_bars,
-                                                                g.fib_impulse_bars) if "1h" in fr else None)
+
+        def build():
+            if "1h" not in fr:
+                return None
+            h1 = fr["1h"]
+            ts = self.trade.get("candle_ts")
+            if ts is not None:
+                h1 = h1[h1["timestamp"] <= pd.Timestamp(int(ts), unit="s", tz="UTC")].reset_index(drop=True)
+            return R.pullback_fib(h1, self.trade, g.leg_lookback_bars, g.fib_impulse_bars) if len(h1) else None
+
+        return self._get("pullback_fib", build)
 
     def atrs(self) -> dict:
         return {tf: float(R.atr_series(df, R.ATR_PERIOD).iloc[-1]) for tf, df in self.frames().items()}

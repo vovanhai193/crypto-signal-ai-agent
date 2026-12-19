@@ -168,3 +168,14 @@ def test_price_must_leave_the_zone_before_a_touch_counts():
     kwargs = dict(bars_since_extreme=1, break_bars=3, max_age={"4h": 60}, rules=BlockRules(leave_atr=1.0, atr_period=1))
     assert touched_order_block({"4h": htf}, near, "SHORT", **kwargs) is None
     assert touched_order_block({"4h": htf}, far, "SHORT", **kwargs) is not None
+
+
+def test_reaction_bars_only_counts_wicks_of_the_last_bars():
+    """reaction_bars=N: a block reached early in the pullback (bar 1) but not
+    by the last N bars is no reaction zone now; without it, it still counts."""
+    htf = _df(_FLAT + [_OB, _BREAK])
+    ltf = _df([(103, 103, 95, 96), (96, 101, 96, 98), (98, 99, 97, 97), (97, 98, 96.5, 97)])
+    kwargs = dict(bars_since_extreme=3, break_bars=3, max_age={"4h": 60})
+    assert touched_order_block({"4h": htf}, ltf, "SHORT", **kwargs) is not None
+    assert touched_order_block({"4h": htf}, ltf, "SHORT", reaction_bars=2, **kwargs) is None
+    assert touched_order_block({"4h": htf}, ltf, "SHORT", reaction_bars=3, **kwargs) is not None

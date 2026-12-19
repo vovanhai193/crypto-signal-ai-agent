@@ -84,7 +84,7 @@ def find_order_blocks(df, direction: str, break_bars: int, rules: BlockRules = B
 def touched_order_block(
     frames: dict[str, pd.DataFrame], ltf_df, direction: str, bars_since_extreme: int,
     break_bars: int, max_age: dict[str, int], include_breakers: bool = False,
-    rules: BlockRules = BlockRules(),
+    rules: BlockRules = BlockRules(), reaction_bars: int | None = None,
 ) -> dict | None:
     """The order block the current pullback reached: a wick of an LTF bar after
     the trend extreme entered it and no such bar closed beyond it. `frames` is
@@ -96,12 +96,15 @@ def touched_order_block(
     price has to leave a zone before it can come back to it. A block on the LTF
     itself must have formed by the trend extreme, or it belongs to the pullback.
     `include_breakers`: breaker blocks (find_breaker_blocks) count too, after
-    order blocks of the same age. The result's `kind` says which; `index` is
+    order blocks of the same age. `reaction_bars`: the wick must come from one
+    of the last N bars (the reaction), not anywhere in the pullback; no LTF
+    bar since the extreme may still close beyond it. The result's `kind` says which; `index` is
     the block candle's position in its frame."""
     if bars_since_extreme < 1:
         return None
     _, high, _, close = _short_space(ltf_df.iloc[-bars_since_extreme:], direction)
-    reach, highest_close = high.max(), close.max()
+    highest_close = close.max()
+    reach = high[-min(reaction_bars, bars_since_extreme):].max() if reaction_bars else high.max()
     _, _, lows, _ = _short_space(ltf_df, direction)
     extreme = lows[len(ltf_df) - 1 - bars_since_extreme]
     ltf_atr = float(_atr_values(ltf_df, rules.atr_period)[-1])
