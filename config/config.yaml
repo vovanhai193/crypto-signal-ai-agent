@@ -212,6 +212,7 @@ reviewer:                      # ===== Trade Reviewer: review 2 lượt mỗi t�
   volume_profile_bars: 168     # volume profile của 168 nến H1 (7 ngày)
   volume_profile_bins: 40      # số mức giá của profile
   momentum_lookback: 60        # sóng đẩy/điều chỉnh tìm trong 60 nến mỗi khung
+  momentum_min_wave_atr: 1.0   # so 2 sóng đẩy gần nhất: sóng < 1 ATR là nhiễu, gộp vào sóng sau
   # Kết luận do code tính từ 14 tiêu chí (0/1/2 điểm, shared/review_rubric.py), theo % điểm:
   confirm_pct: 75              # ≥ 75% → ỦNG HỘ
   caution_pct: 50              # ≥ 50% → THẬN TRỌNG, dưới → PHẢN ĐỐI

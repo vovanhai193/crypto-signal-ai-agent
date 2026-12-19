@@ -468,6 +468,9 @@ class ReviewerConfig(BaseModel):
     volume_profile_bins: int = Field(default=40, ge=10, le=200)
     # Momentum: impulse vs correction over this many bars of each frame.
     momentum_lookback: int = Field(default=60, ge=20)
+    # A push with the trade smaller than this (ATR) is noise when comparing
+    # the last push with the previous one.
+    momentum_min_wave_atr: float = Field(default=1.0, gt=0)
     # Verdict from the 14 criteria (shared/review_rubric.py), in % of points:
     # ≥ confirm_pct CONFIRM, ≥ caution_pct CAUTION, else REJECT. A 0 on a
     # cap_criteria criterion, or more than max_unknown criteria without data,

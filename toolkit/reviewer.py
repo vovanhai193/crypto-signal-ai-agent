@@ -415,14 +415,50 @@ def reaction_facts(df: pd.DataFrame, direction: str, bars: int = 3) -> dict:
     return {"candles": out, "closes_with_streak": streak}
 
 
-def momentum_facts(df: pd.DataFrame, direction: str, lookback: int) -> dict | None:
+def _waves(h: np.ndarray, l: np.ndarray, vol: np.ndarray, w0: int, top: int, a: float,
+           swing: int, min_atr: float) -> list[dict]:
+    """Pushes with the trade (oriented arrays) ending in [w0, top]: each
+    confirmed swing high before `top`, and `top` itself, is the end of a push
+    that starts at the latest lowest low since the previous end. Pushes
+    smaller than `min_atr` ATR are noise and merge into the next one."""
+    hs = pd.Series(h)
+    ends = [int(i) for i in np.flatnonzero(swing_highs(hs, swing).to_numpy()) if w0 <= i < top] + [top]
+    out, prev = [], w0
+    for e in ends:
+        seg = l[prev:e + 1]
+        if len(seg) < 2:
+            continue
+        st = prev + int(np.flatnonzero(seg == seg.min())[-1])
+        size = h[e] - l[st]
+        if e <= st or size < min_atr * a:
+            continue  # noise: keep `prev`, so the next push starts from the same base
+        out.append({"start": st, "end": e, "size_atr": _r(size / a, 2), "bars": e - st,
+                    "speed_atr_per_bar": _r(size / a / (e - st), 3), "mean_volume": _r(vol[st + 1:e + 1].mean(), 2),
+                    "extreme": float(h[e])})
+        prev = e
+    return out
+
+
+def momentum_facts(df: pd.DataFrame, direction: str, lookback: int, swing: int = 3,
+                   min_wave_atr: float = 1.0) -> dict | None:
     """The latest impulse in the trade's direction and the correction after
-    it, within the last `lookback` bars: size (ATR), bars, speed (ATR/bar),
-    mean volume; the correction's retrace of the impulse; and RSI divergence
-    at the impulse's extreme (new extreme vs the previous swing extreme of the
-    window's first half, RSI lower = momentum fading). When the window holds
-    no impulse with the trade (its best price is its first bar),
-    `impulse` is null and `against_trade_whole_window` true."""
+    it, within the last `lookback` bars.
+
+    - impulse: size (ATR), bars, speed (ATR/bar), mean volume.
+    - correction: from the impulse's extreme to the correction's extreme
+      only (size, bars, speed, volume, retrace of the impulse); `bounce`:
+      the move back with the trade since then (size, bars, share of the
+      correction recovered), null while the correction is still making new
+      extremes. Speeds are not diluted by the bounce.
+    - waves: the last two pushes with the trade (swing to swing, ≥
+      `min_wave_atr` ATR): size, bars, speed, volume, and the last vs the
+      previous push (ratios < 1 = weaker push); `new_extreme` = the last push
+      went beyond the previous one.
+    - RSI divergence at the impulse's extreme (new extreme vs the previous
+      swing extreme of the window's first half, RSI lower = momentum fading).
+
+    When the window holds no impulse with the trade (its best price is its
+    first bar), `impulse` is null and `against_trade_whole_window` true."""
     if len(df) < lookback + 15:
         return None
     h, l, c = _oriented(df, direction)
@@ -446,27 +482,52 @@ def momentum_facts(df: pd.DataFrame, direction: str, lookback: int) -> dict | No
                 "move_against_atr": _r((h[w0] - worst) / a, 2), "bars": n - w0,
                 "rsi_now": _r(r[-1], 1)}
     imp_size, imp_bars = h[top] - l[start], top - start
-    corr_bars = n - 1 - top
-    corr_low = l[top + 1:].min() if corr_bars else h[top]
-    corr_size = h[top] - corr_low
 
     def mean_vol(i, j):
         return float(vol[i:j].mean()) if j > i else None
 
-    iv, cv = mean_vol(start + 1, top + 1), mean_vol(top + 1, n)
+    iv = mean_vol(start + 1, top + 1)
+    if top < n - 1:
+        after = l[top + 1:]
+        low_i = top + 1 + int(np.flatnonzero(after == after.min())[-1])  # deepest point of the correction
+        corr_size, corr_bars = h[top] - l[low_i], low_i - top
+    else:
+        low_i, corr_size, corr_bars = top, 0.0, 0
+    cv = mean_vol(top + 1, low_i + 1)
+    bounce = None
+    if low_i < n - 1 and corr_size > 0:
+        b_size = h[low_i + 1:].max() - l[low_i]
+        bounce = {"size_atr": _r(b_size / a, 2), "bars": n - 1 - low_i,
+                  "recovered_of_correction": _r(b_size / corr_size, 3)}
     first_half = slice(w0, start) if start > w0 else None
     divergence = None
     if first_half is not None and start - w0 >= 3:
         prev = w0 + int(np.argmax(h[first_half]))
         if h[top] > h[prev] and np.isfinite(r[prev]) and np.isfinite(r[top]):
             divergence = bool(r[top] < r[prev])
+    waves = None
+    pushes = _waves(h, l, vol, w0, top, a, swing, min_wave_atr)
+    if len(pushes) >= 2:
+        last, prev_w = pushes[-1], pushes[-2]
+
+        def ratio(k):
+            return _r(last[k] / prev_w[k], 2) if last[k] and prev_w[k] else None
+
+        def public(w):
+            return {k: w[k] for k in ("size_atr", "bars", "speed_atr_per_bar", "mean_volume")}
+
+        waves = {"last": public(last), "previous": public(prev_w), "size_ratio": ratio("size_atr"),
+                 "speed_ratio": ratio("speed_atr_per_bar"), "volume_ratio": ratio("mean_volume"),
+                 "new_extreme": bool(last["extreme"] > prev_w["extreme"])}
     return {
         "impulse": {"size_atr": _r(imp_size / a, 2), "bars": imp_bars, "speed_atr_per_bar": _r(imp_size / a / imp_bars, 3),
                     "mean_volume": _r(iv, 2)},
         "correction": {"size_atr": _r(corr_size / a, 2), "bars": corr_bars,
                        "speed_atr_per_bar": _r(corr_size / a / corr_bars, 3) if corr_bars else None,
-                       "mean_volume": _r(cv, 2), "retrace_of_impulse": _r(corr_size / imp_size, 3)},
+                       "mean_volume": _r(cv, 2), "retrace_of_impulse": _r(corr_size / imp_size, 3),
+                       "bounce": bounce},
         "correction_vs_impulse_volume": _r(cv / iv, 2) if cv and iv else None,
+        "waves": waves,
         "rsi_now": _r(r[-1], 1),
         "rsi_divergence_at_impulse_top": divergence,
     }

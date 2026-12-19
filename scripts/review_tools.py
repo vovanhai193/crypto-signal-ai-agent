@@ -53,7 +53,8 @@ REVIEW_TOOL_SCHEMAS = [
         "râu từ chối, vị trí đóng cửa, volume, nến nuốt)."),
     _fn("get_momentum_volume",
         "Momentum và volume: sóng đẩy theo hướng lệnh và sóng điều chỉnh sau nó trên H4 và H1 (độ lớn, số nến, tốc độ, "
-        "volume, % hồi, phân kỳ RSI); volume profile H1 7 ngày (POC, vùng giá trị, mật độ volume ở entry/SL/TP, "
+        "volume, % hồi; sóng điều chỉnh tính tới điểm sâu nhất, nhịp bật lại sau đó tách riêng ở `bounce`), 2 sóng đẩy gần "
+        "nhất so với nhau (`waves`: sóng sau yếu hơn sóng trước?), phân kỳ RSI; volume profile H1 7 ngày (POC, vùng giá trị, mật độ volume ở entry/SL/TP, "
         "đường tới TP đầu qua vùng volume mỏng hay dày)."),
     _fn("get_candles",
         "N nến đã đóng gần nhất (OHLCV) của 1 coin/khung, để tự đọc chi tiết.",
@@ -195,7 +196,8 @@ def make_review_tool_fns(ctx: ReviewContext) -> dict:
     def get_momentum_volume():
         def build():
             fr = ctx.frames()
-            out = {"momentum": {tf: R.momentum_facts(fr[tf], ctx.trade["direction"], rc.momentum_lookback)
+            out = {"momentum": {tf: R.momentum_facts(fr[tf], ctx.trade["direction"], rc.momentum_lookback,
+                                                  rc.swing, rc.momentum_min_wave_atr)
                                 for tf in ("4h", "1h") if tf in fr}}
             if "1h" in fr:
                 out["volume_profile_1h"] = R.volume_profile(fr["1h"].iloc[-rc.volume_profile_bars:], ctx.trade,

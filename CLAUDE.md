@@ -100,7 +100,7 @@ CAUTION. Model rẻ (~$0.01/review): analyst `deepseek/deepseek-v4.1-flash`, cri
 `anthropic/claude-haiku-5.5` (Haiku qua OpenRouter hay viết các field cuối thành `<field>…</field>` trong 1 chuỗi —
 `validate_submission` gỡ lại được). Không dùng tiêu chí của SKILL scanner: fact riêng ở `toolkit/reviewer.py`
 (D1/H4/H1/M15: cấu trúc, vùng giá kể cả M15, hình học lệnh, pool, orderbook, phái sinh, bối cảnh BTC/độ rộng,
-vùng OB/breaker quanh entry `entry_zones`, kiểu lệnh, phản ứng nến, momentum sóng đẩy/điều chỉnh, volume profile H1;
+vùng OB/breaker quanh entry `entry_zones`, kiểu lệnh, phản ứng nến, momentum (sóng đẩy vs sóng hồi tới điểm sâu nhất, nhịp bật lại tách riêng, 2 sóng đẩy gần nhất so với nhau), volume profile H1;
 **không** còn `setup_odds` — bootstrap ngẫu nhiên luôn ra quanh ngưỡng hoà vốn, không nói gì về setup), tool ở
 `scripts/review_tools.py` (chỉ đọc, cache 1 lần/review). Mỗi lượt nộp bằng tool `submit_analysis`/`submit_review`
 có schema (sai kiểu → trả lỗi cho model nộp lại). **Chỉ tư vấn**: `POST /signals/{id}/review` lưu

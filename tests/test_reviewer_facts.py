@@ -269,3 +269,34 @@ def test_key_levels_zone_width_is_bounded():
     highs = [lv for lv in levels["above"] if lv["price"] > 109]
     assert all(lv["touches"] <= 2 for lv in highs)
     assert len(highs) >= 3
+
+
+def test_momentum_correction_stops_at_its_low_and_the_bounce_is_separate():
+    # impulse 100→110 in 10 bars, correction 110→104 in 4 bars, bounce 104→107 in 6 bars
+    closes = ([100.0] * 40 + list(np.linspace(100, 110, 11)[1:]) + list(np.linspace(110, 104, 5)[1:])
+              + list(np.linspace(104, 107, 7)[1:]))
+    df = _frame(closes, spread=0.2)
+    m = R.momentum_facts(df, "LONG", lookback=30)
+    corr = m["correction"]
+    assert corr["bars"] == 4  # not 10: the bounce bars do not dilute the correction
+    assert corr["retrace_of_impulse"] == pytest.approx((110.2 - 103.8) / (110.2 - 99.8), abs=0.01)
+    assert corr["bounce"]["bars"] == 6
+    assert corr["bounce"]["recovered_of_correction"] == pytest.approx((107.2 - 103.8) / (110.2 - 103.8), abs=0.01)
+    s = R.momentum_facts(_mirror(df), "SHORT", lookback=30)
+    assert s["correction"] == corr
+    # still falling: no bounce yet
+    assert R.momentum_facts(df.iloc[:54], "LONG", lookback=30)["correction"]["bounce"] is None
+
+
+def test_momentum_compares_the_last_push_with_the_previous_one():
+    # push 1: 100→112 in 6 bars; pullback to 106; push 2: 106→113 in 10 bars (smaller, slower)
+    closes = ([100.0] * 30 + list(np.linspace(100, 112, 7)[1:]) + list(np.linspace(112, 106, 7)[1:])
+              + list(np.linspace(106, 113, 11)[1:]) + list(np.linspace(113, 111, 5)[1:]))
+    df = _frame(closes, spread=0.2)
+    w = R.momentum_facts(df, "LONG", lookback=40, swing=3, min_wave_atr=1.0)["waves"]
+    assert w["previous"]["bars"] == 6 and w["last"]["bars"] == 10
+    assert w["size_ratio"] < 1 and w["speed_ratio"] < 1 and w["new_extreme"]
+    assert R.momentum_facts(_mirror(df), "SHORT", lookback=40, swing=3, min_wave_atr=1.0)["waves"] == w
+    # a single push in the window: nothing to compare
+    single = _frame([100.0] * 40 + list(np.linspace(100, 110, 11)[1:]) + [109.0] * 4, spread=0.2)
+    assert R.momentum_facts(single, "LONG", lookback=30)["waves"] is None

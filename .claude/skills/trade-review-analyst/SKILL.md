@@ -108,11 +108,21 @@ Thường 7–9 lần gọi tool là đủ. Đừng gọi lại tool đã có k�
 - 1 = một khung đã quay, khung kia chưa. 0 = cả H1 và M15 vẫn đang đi ngược hướng lệnh.
 
 **`momentum` — momentum của sóng** (`get_momentum_volume().momentum`)
-- 2 = sóng đẩy theo hướng lệnh nhanh hơn sóng điều chỉnh (`speed_atr_per_bar` cao hơn rõ), điều chỉnh volume
-  thấp hơn (`correction_vs_impulse_volume` < 0.8), hồi ≤ 61.8% (`retrace_of_impulse`), không phân kỳ.
-- 1 = lẫn lộn (nhanh nhưng điều chỉnh volume cao, hoặc hồi sâu 62–79%).
-- 0 = điều chỉnh mạnh hơn sóng đẩy, hồi > 79%, `rsi_divergence_at_impulse_top` = true, hoặc không có sóng đẩy
-  nào theo hướng lệnh (`impulse` = null, `against_trade_whole_window` = true).
+Đọc cả 3 phần, ưu tiên H1, H4 làm nền:
+  - **Lực đẩy vs lực hồi**: `impulse` so với `correction` (tốc độ, volume, % hồi). `correction` chỉ tính từ đỉnh
+    sóng đẩy tới điểm hồi sâu nhất; `correction.bounce` là nhịp bật lại theo hướng lệnh sau đó (bật lại được bao
+    nhiêu % nhịp hồi). `bounce` = null nghĩa là giá vẫn đang hồi tiếp.
+  - **Sóng sau so với sóng trước**: `waves` (null = trong cửa sổ chỉ có 1 sóng đẩy). `size_ratio`/`speed_ratio`
+    < 0.7 = sóng đẩy sau yếu hơn rõ (xu hướng đuối); ≥ 1 = vẫn mạnh lên. `new_extreme` = false nghĩa là sóng sau
+    không vượt được đỉnh/đáy sóng trước.
+  - Phân kỳ RSI: `rsi_divergence_at_impulse_top`.
+- 2 = sóng đẩy nhanh hơn sóng hồi rõ (`speed_atr_per_bar`), hồi volume thấp (`correction_vs_impulse_volume` < 0.8),
+  hồi ≤ 61.8% (`retrace_of_impulse`), sóng đẩy sau không yếu hơn rõ sóng trước, không phân kỳ.
+- 1 = lẫn lộn: một trong các dấu hiệu yếu (hồi nhanh gần bằng sóng đẩy, hồi volume cao, hồi sâu 62–79%, hoặc
+  sóng đẩy sau yếu hơn rõ nhưng vẫn vượt đỉnh/đáy cũ).
+- 0 = sóng hồi mạnh hơn sóng đẩy, hồi > 79%, phân kỳ RSI, sóng đẩy sau yếu hơn rõ **và** không vượt được
+  đỉnh/đáy sóng trước, hoặc không có sóng đẩy nào theo hướng lệnh (`impulse` = null,
+  `against_trade_whole_window` = true).
 - breakout: sóng đẩy là chính cú phá — chấm tốc độ và volume của nó.
 
 **`volume_profile` — volume profile** (`get_momentum_volume().volume_profile_1h`)
