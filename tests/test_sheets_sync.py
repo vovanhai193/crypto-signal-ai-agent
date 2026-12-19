@@ -186,8 +186,8 @@ def test_sync_colors_each_row_background_by_status():
     ws = client.opened.worksheets["Signals"]
     formats = dict(ws.formatted_ranges)  # range -> format dict
     # win là dòng 2 (dòng 1 là header), loss là dòng 3.
-    assert formats["A2:Z2"]["backgroundColor"] == {"red": 0.85, "green": 0.94, "blue": 0.85}
-    assert formats["A3:Z3"]["backgroundColor"] == {"red": 0.97, "green": 0.85, "blue": 0.85}
+    assert formats["A2:AA2"]["backgroundColor"] == {"red": 0.85, "green": 0.94, "blue": 0.85}
+    assert formats["A3:AA3"]["backgroundColor"] == {"red": 0.97, "green": 0.85, "blue": 0.85}
 
 
 def test_sync_skips_coloring_rows_with_unknown_status():
@@ -472,9 +472,9 @@ def test_open_trades_past_tp1_show_their_own_status_and_color():
     assert [row[header.index("status")] for row in ws.updated_rows[1:]] == [
         "ACTIVE", "ACTIVE · TP1", "CLOSED_WIN"]
     colors = dict(ws.formatted_ranges)
-    assert colors["A2:Z2"]["backgroundColor"] != colors["A3:Z3"]["backgroundColor"]
-    assert colors["A3:Z3"]["backgroundColor"] not in (
-        colors["A2:Z2"]["backgroundColor"], colors["A4:Z4"]["backgroundColor"])
+    assert colors["A2:AA2"]["backgroundColor"] != colors["A3:AA3"]["backgroundColor"]
+    assert colors["A3:AA3"]["backgroundColor"] not in (
+        colors["A2:AA2"]["backgroundColor"], colors["A4:AA4"]["backgroundColor"])
 
     client = _shadow_client()
     shadow = _FakeShadow()

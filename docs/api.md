@@ -80,6 +80,7 @@ việc này; xem mục `POST /agent-runs` bên dưới để biết nhánh kết
 | `quality_tier` | `"high_q"` \| `"standard"` | | Nhãn High-Q chép từ snapshot (`review.high_q.passed`); Telegram hiện ⭐, Sheet `Summary` có cột High-Q riêng |
 | `scorecard` | string | | Khối điểm trên Telegram (nhiều dòng ✅/⚠️/➖, dòng đầu `Setup n/m` = số điều kiện ⭐ đạt, mỗi điều kiện đếm 1 lần), `scripts/local_run.py` tự gắn field `scorecard` của snapshot cuối (`toolkit/scorecard.py`, code tạo; LLM không điền). Chỉ hiển thị, không lưu DB |
 | `fib_zone` | bool | | trend-pullback: vùng đã chạm chồng lên Fibo 0.5–0.618 của sóng đẩy (`review.ob_fib.in_zone`). `scripts/local_run.py` tự gắn từ snapshot cuối, cả ở `POST /shadow-setups`; LLM không điền. Lưu DB, có ở `GET /signals`, cột `fib_zone` (✓/✗) trên Sheet, `GET /stats` có `by_fib_zone` (`in_zone`/`outside`/`unlabelled`). Chỉ là nhãn để forward test, không phải điều kiện |
+| `zone_type` | string | | trend-pullback: các vùng nến xác nhận đã phản ứng, nối bằng "+" (`order_block`, `prior_high`, `ema50`; `setup_geometry.setup_zone.zone_type`). `scripts/local_run.py` tự gắn từ snapshot cuối như `fib_zone`; LLM không điền. Lưu DB, có ở `GET /signals`, cột `zone_type` trên Sheet (Signals, Shadow, nhóm ở Shadow Summary), `GET /stats` có `by_zone_type` |
 | `invalidation_level` | float | | Mức mà một nến **đã đóng** quay lại vượt qua trong vài nến đầu thì lệnh hỏng (liquidity-sweep: chính pool bị quét). Phải nằm **giữa** `entry` và `stop_loss` (`invalid_invalidation_level`). Chỉ có tác dụng khi plan quản lý lệnh của method có `invalidation_bars` |
 
 Body sai kiểu/thiếu field (lỗi schema pydantic) trả **422** theo format chuẩn của FastAPI
@@ -258,8 +259,10 @@ confidence thấp...). Service theo dõi nó bằng đúng luật của tracker 
 
 Body giống `SignalPayload` nhưng **không có `rr`** (service tự tính từ hình học, theo TP cuối),
 `confidence` tùy chọn, thêm `skip_reason`: `rr_below_min` | `rr_above_max` | `sl_out_of_range` |
-`low_confidence` | `pullback_not_reached` (luật đã bỏ 15/12/2026, agent không còn gửi) | `pullback_too_young` | `no_order_block_touch` | `no_ltf_reaction` |
-luật từ `docs/strategies-review.md` (19/12/2026): `weak_trend` | `weak_reaction` |
+`low_confidence` | `pullback_not_reached` (luật đã bỏ 15/12/2026, agent không còn gửi) | `pullback_too_young` |
+trend-pullback từ 20/12/2026: `no_setup_zone` | `shallow_pullback` | `no_confirmation` | `far_from_zone` |
+(`no_order_block_touch`, `no_ltf_reaction`, `weak_reaction`: luật cũ thay ngày 20/12, agent không còn gửi) |
+luật từ `docs/strategies-review.md` (19/12/2026): `weak_trend` |
 `volatility_out_of_band` | `crowded_futures` | `weak_sweep` | `choch_too_fast` | `closed_back_beyond_pool` |
 `small_breakout` | `weak_breakout_volume` (breakout-volume) |
 (`low_ob_score`, `low_pool_score`, `entry_far_from_pool`, `no_room_to_pool`: luật đã bỏ sau replay 19/12, agent không còn gửi) |
@@ -342,6 +345,7 @@ hiệu quả quá khứ (đó là `GET /stats`).
     "suggested_volume_usdt": 1000.0,
     "quality_tier": "standard",
     "fib_zone": true,
+    "zone_type": "order_block+ema50",
     "review_verdict": "CAUTION",
     "invalidation_level": null,
     "partials_hit": 0,

@@ -18,6 +18,7 @@ from toolkit import scorecard
 from toolkit.indicators import atr, ema, rsi, swing_highs, swing_lows
 from toolkit.filters import crowding, oi_change, session, volatility
 from toolkit.order_blocks import BlockRules, score_order_block, touched_order_block
+from toolkit.setup_zones import confirmation_candle, setup_zone_facts
 
 # Descriptive context only (not a trading guardrail) — how many bars on each
 # side define a swing point for the S/R summary. Not promoted to config.yaml
@@ -417,10 +418,6 @@ def _snapshot_geometry(htf: dict, ltf: dict, htf_df, ltf_df, cfg: AppConfig, pre
             volume_swing_levels(ltf_df, direction, params.tp1_swing_fractal, params.tp1_volume_ratio),
             params, cfg.risk.min_rr, cfg.risk.max_rr,
         )
-    geometry["pullback_reaction"] = pullback_reaction(
-        ltf_df, direction, ltf["atr"], leg["bars_since_trend_extreme"],
-        params.small_body_atr, params.long_wick_ratio,
-    ) if leg is not None else None
     # docs/research/trend-confirmation.md: a cautious entry the trader may take
     # instead — a stop order beyond the reaction (last closed) bar. Shown in the
     # signal's reasons only; the signal's entry stays the close.
@@ -438,18 +435,21 @@ def _snapshot_geometry(htf: dict, ltf: dict, htf_df, ltf_df, cfg: AppConfig, pre
         include_breakers=params.order_block_breakers,
         rules=BlockRules.from_config(params, cfg.risk.atr_period),
     ) if leg is not None else None
-    close = ltf_df["close"]
-    geometry.update(pullback_zone_touch(
-        ltf_df, ema(close, cfg.screener.ema_fast), ema(close, cfg.screener.ema_slow),
-        atr(ltf_df, cfg.risk.atr_period), direction, params.leg_lookback_bars,
-    ))
+    # Where the pullback may end (OB / prior swing / EMA50) and how deep it went:
+    # toolkit/setup_zones.py. The EMA20 "pullback zone" facts are retired (2026-12-20).
+    geometry["setup_zone"] = setup_zone_facts(
+        ltf_df, direction, leg, geometry["order_block_touch"], ema(ltf_df["close"], cfg.screener.ema_slow),
+        atr(ltf_df, cfg.risk.atr_period).to_numpy(float), params,
+    )
     geometry["params"] = {
         "leg_lookback_bars": params.leg_lookback_bars,
         "sl_buffer_atr": params.sl_buffer_atr,
         "sl_buffer_used_atr": round(buffer / ltf["atr"], 3) if ltf["atr"] else None,
         "min_pullback_bars": params.min_pullback_bars,
         "min_ob_score": params.min_ob_score,
-        "min_reaction_count": params.min_reaction_count,
+        "min_pullback_fib": params.min_pullback_fib,
+        "max_entry_to_zone_atr": params.max_entry_to_zone_atr,
+        "reaction_volume": params.reaction_volume,
     }
     return geometry
 
@@ -524,9 +524,8 @@ def review_facts(htf: dict, ltf: dict, htf_df, ltf_df, geometry: dict | None, cf
     else:
         out["ob_score"] = None
     out["ob_fib"] = ob_fib(ltf_df, direction, leg, block, params.fib_impulse_bars, params.fib_zone)
-    out["reaction_quality"] = reaction_quality(
-        ltf_df, direction, ltf["atr"], ltf["ema_fast"], leg["bars_since_trend_extreme"], params,
-    ) if leg is not None else None
+    out["confirmation"] = confirmation_candle(ltf_df, direction, ltf["atr"], ltf["ema_slow"], params)
+    zone = geometry.get("setup_zone")
 
     close_ms = int(ltf_df["timestamp"].iloc[-1].timestamp() * 1000) + _bar_ms(ltf_df)
     oi4 = oi.get("4h") if oi else None
@@ -536,15 +535,18 @@ def review_facts(htf: dict, ltf: dict, htf_df, ltf_df, geometry: dict | None, cf
         "crowding": crowding(direction, funding_rate, oi4, f),
         "open_interest_change": oi,
     }
-    ob_score = out["ob_score"]["score"] if out["ob_score"] else None
-    count = out["reaction_quality"]["count"] if out["reaction_quality"] else 0
     crowded = out["filters"]["crowding"]["crowded"]
-    # Mandatory bars. The OB score is not one: the replay (docs/research/
-    # strategies-review-replay.md) found score >= 3.5 made results worse; it
-    # stays a fact and a High-Q condition.
+    fib = (zone or {}).get("pullback_fib")
+    to_zone = (zone or {}).get("entry_to_zone_atr")
+    # Mandatory bars (2026-12-20), in SKILL.md's shadow order. The OB score is
+    # not one (docs/research/strategies-review-replay.md): a fact only.
     out["checks"] = {
         "trend_strength": out["trend_strength"]["ok"],
-        "reaction": count >= params.min_reaction_count,
+        "pullback_age": leg is not None and leg["bars_since_trend_extreme"] >= params.min_pullback_bars,
+        "setup_zone": bool(zone and zone["zone_type"]),
+        "pullback_depth": fib is not None and fib["pullback_depth"] >= params.min_pullback_fib,
+        "confirmation": out["confirmation"]["ok"],
+        "near_zone": to_zone is not None and to_zone <= params.max_entry_to_zone_atr,
         "volatility": out["filters"]["volatility"]["ok"],
         "not_crowded": crowded is not True,
     }
@@ -552,8 +554,7 @@ def review_facts(htf: dict, ltf: dict, htf_df, ltf_df, geometry: dict | None, cf
     rr1 = plan.get("rr1", plan["rr"]) if plan else None
     extreme_funding = funding_rate is not None and not f.funding_short_min <= funding_rate <= f.funding_long_max
     hq = {
-        "ob_score": ob_score is not None and ob_score >= params.high_q_ob_score,
-        "reaction": count >= params.min_reaction_count,
+        "confluence": bool(zone) and zone["confluence"] >= params.high_q_min_confluence,
         "rr1": rr1 is not None and rr1 >= params.high_q_min_rr1,
         "volatility": out["filters"]["volatility"]["ok"],
         "funding_not_extreme": not extreme_funding,
@@ -601,7 +602,7 @@ def build_snapshot(
         "timeframes": {"htf": htf, "ltf": ltf},
         "setup_geometry": geometry,
         "review": review,
-        "scorecard": scorecard.trend_pullback(review),
+        "scorecard": scorecard.trend_pullback(review, geometry),
         "funding_rate": funding_rate,
         "orderbook": {
             "best_bid": float(order_book["bids"][0][0]),

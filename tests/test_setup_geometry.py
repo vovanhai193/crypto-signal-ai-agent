@@ -121,14 +121,19 @@ def test_snapshot_carries_geometry_for_the_htf_trend_direction():
         "sl_buffer_used_atr": geo["params"]["sl_buffer_used_atr"],
         "min_pullback_bars": cfg.setup_geometry.min_pullback_bars,
         "min_ob_score": cfg.setup_geometry.min_ob_score,
-        "min_reaction_count": cfg.setup_geometry.min_reaction_count,
+        "min_pullback_fib": cfg.setup_geometry.min_pullback_fib,
+        "max_entry_to_zone_atr": cfg.setup_geometry.max_entry_to_zone_atr,
+        "reaction_volume": cfg.setup_geometry.reaction_volume,
     }
     review = snap["review"]
-    assert set(review) == {"trend_strength", "ob_score", "ob_fib", "reaction_quality", "filters", "checks", "high_q"}
+    assert set(review) == {"trend_strength", "ob_score", "ob_fib", "confirmation", "filters", "checks", "high_q"}
     assert review["ob_fib"] is None and "ob_fib" not in review["checks"]  # no block touched; never a bar
     assert review["ob_score"] is None and "ob_score" not in review["checks"]  # a fact, not a bar
-    assert review["high_q"]["ob_score"] is False and not review["high_q"]["passed"]
-    assert geo["pullback_reaction"] is None and geo["order_block_touch"] is None
+    assert set(review["checks"]) == {"trend_strength", "pullback_age", "setup_zone", "pullback_depth",
+                                     "confirmation", "near_zone", "volatility", "not_crowded"}
+    assert not review["checks"]["pullback_age"] and not review["checks"]["setup_zone"]  # no pullback yet
+    assert review["high_q"]["confluence"] is False and not review["high_q"]["passed"]
+    assert "pullback_reaction" not in geo and geo["order_block_touch"] is None and geo["setup_zone"] is None
 
 
 def test_snapshot_geometry_is_null_without_an_htf_ema_order():
@@ -241,9 +246,9 @@ def test_snapshot_geometry_carries_the_touch_fact():
     rows = _rows(120, int(now.timestamp() * 1000) - 120 * hour_ms, hour_ms)
     snap = build_snapshot(FakeExchange(rows), "BTC/USDT:USDT", load_config("config/config.yaml"), now=now)
     geo = snap["setup_geometry"]
-    # Steady uptrend, last bar is the high: nothing has pulled back.
-    assert geo["pullback_touch_after_extreme"] is False and geo["bars_since_zone_touch"] is None
-    assert geo["zone_gap_atr"] is None
+    # Steady uptrend, last bar is the high: nothing has pulled back, so no zone.
+    # The EMA20 "pullback zone" facts are retired (2026-12-20).
+    assert geo["setup_zone"] is None and "zone_gap_atr" not in geo
 
 
 def test_bars_without_an_atr_scale_are_left_out_of_the_gap():
@@ -364,4 +369,4 @@ def test_snapshot_reports_the_reaction_of_the_last_closed_candle():
     geo = _snapshot_geometry(htf, {"last_close": 143.5, "atr": 1.5}, df, df, cfg, cfg.resolve_method().preset)
     assert geo["direction"] == "SHORT"
     assert geo["pullback_leg"]["bars_since_trend_extreme"] == 4
-    assert geo["pullback_reaction"] == "swallow50"
+    assert "pullback_reaction" not in geo  # retired 2026-12-20: review.confirmation

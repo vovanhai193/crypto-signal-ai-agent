@@ -217,20 +217,29 @@ def test_facts_match_the_replay_rule():
 def test_scorecards_are_plain_lines_per_method():
     from toolkit import scorecard
     trend = scorecard.trend_pullback({
-        "trend_strength": {"htf_ema_gap_atr": 0.912}, "ob_score": {"score": 3.8}, "reaction_quality": {"count": 2},
+        "trend_strength": {"htf_ema_gap_atr": 0.912}, "ob_score": {"score": 3.8},
+        "confirmation": {"pattern": "engulfing", "volume_ratio": 1.83, "volume_ok": True,
+                         "close_beyond_ema_slow": True, "ok": True},
         "filters": {"volatility": {"atr_pct_h1": 1.07},
                     "session": {"label": "prime", "prime_utc7": [14, 21], "thin_utc7": [0, 7]}},
-        "high_q": {"ob_score": True, "reaction": True, "rr1": True, "volatility": True, "passed": False},
-        "checks": {"trend_strength": False, "reaction": True, "volatility": True},
-    })
-    # each ⭐ condition counted once (reaction/volatility sit in both groups)
+        "high_q": {"confluence": True, "rr1": True, "volatility": True, "passed": False},
+        "checks": {"trend_strength": False, "setup_zone": True, "pullback_depth": True, "confirmation": True,
+                   "near_zone": True, "volatility": True},
+    }, {"direction": "LONG", "params": {"min_pullback_fib": 0.382, "reaction_volume": 1.4},
+        "setup_zone": {"zones": [{"type": "order_block", "timeframe": "1h", "kind": "order_block", "at_reaction": True},
+                                 {"type": "ema50", "at_reaction": True}],
+                       "fib_band": True, "entry_to_zone_atr": 0.4,
+                       "pullback_fib": {"pullback_depth": 0.55}}})
+    # each ⭐ condition counted once (volatility sits in both groups)
     assert trend.splitlines() == [
-        "Setup 4/5 — chưa đạt ⭐ (thiếu: xu hướng H4 rõ)",
+        "Setup 7/8 — chưa đạt ⭐ (thiếu: xu hướng H4 rõ)",
         "⚠️ Xu hướng H4 yếu (EMA20–EMA50 cách 0.91 ATR)",
-        "✅ Nến xác nhận bật lên tốt (2/3 dấu hiệu)",
+        "✅ Vùng vào: OB 1h + EMA50 + Fibo 50–61.8%",
+        "✅ Hồi 55% sóng đẩy",
+        "✅ Nến xác nhận: nến nhấn chìm, volume 1.8×, đóng trên EMA50",
         "✅ Biến động vừa phải (1 nến H1 ≈ 1.1% giá)",
         "✅ Giờ thanh khoản tốt (14h–21h VN)",
-        "✅ Vùng OB mạnh: 3.8/5.5 điểm",
+        "➖ Điểm OB 3.8/5.5",
     ]
     sweep = scorecard.liquidity_sweep({
         "confidence": {"score": 0.62}, "pool_score": {"score": 2.5},

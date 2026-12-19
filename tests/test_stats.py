@@ -178,3 +178,12 @@ def test_stats_split_by_fib_label():
     assert by["in_zone"]["wins"] == 1 and by["outside"]["losses"] == 1 and by["unlabelled"]["total"] == 1
     # records from before the column existed count as unlabelled
     assert compute_stats([replace(win)])["by_fib_zone"]["unlabelled"]["wins"] == 1
+
+
+def test_stats_split_by_zone_type():
+    win, loss = _FakeRecord(status="CLOSED_WIN", outcome_rr=2.0), _FakeRecord(status="CLOSED_LOSS", outcome_rr=-1.0)
+    other = _FakeRecord(status="CLOSED_WIN", outcome_rr=1.0)
+    win.zone_type, loss.zone_type = "order_block+ema50", "prior_high"
+    by = compute_stats([win, loss, other])["by_zone_type"]
+    assert by["order_block+ema50"]["wins"] == 1 and by["prior_high"]["losses"] == 1
+    assert by["unlabelled"]["total"] == 1   # other methods / rows from before the column

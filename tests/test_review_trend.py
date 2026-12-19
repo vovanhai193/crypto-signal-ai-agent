@@ -181,21 +181,24 @@ def test_ob_fib_mirrors_for_short_and_needs_a_block_and_a_leg():
     assert ob_fib(df, "SHORT", None, {"low": 1.0, "high": 2.0}, 48, (0.5, 0.618)) is None
 
 
-def test_scorecard_shows_the_fib_position_with_a_tick_in_the_zone():
+def test_scorecard_names_the_zone_depth_and_what_the_confirmation_lacks():
     from toolkit import scorecard
 
-    base = {
-        "trend_strength": {"htf_ema_gap_atr": 0.912}, "ob_score": {"score": 3.8}, "reaction_quality": {"count": 2},
-        "filters": {"volatility": {"atr_pct_h1": 1.07}, "session": {"label": "prime"}},
-        "high_q": {"passed": False}, "checks": {"reaction": True},
+    review = {
+        "trend_strength": {"htf_ema_gap_atr": 0.73}, "ob_score": None,
+        "confirmation": {"pattern": "engulfing", "volume_ratio": 0.89, "volume_ok": False,
+                         "close_beyond_ema_slow": True, "ok": False},
+        "filters": {"volatility": {"atr_pct_h1": 1.0}, "session": {"label": "normal"}},
+        "high_q": {"passed": False},
+        "checks": {"trend_strength": True, "setup_zone": True, "pullback_depth": False, "confirmation": False,
+                   "near_zone": False},
     }
-    inside = scorecard.trend_pullback(base | {"ob_fib": {"ob_fib_near": 0.523, "ob_fib_far": 0.611, "in_zone": True}})
-    assert "✅ OB ở vùng Fibo đẹp: 52%–61% sóng đẩy" in inside
-    outside = scorecard.trend_pullback(base | {"ob_fib": {"ob_fib_near": 0.34, "ob_fib_far": 0.43, "in_zone": False,
-                                                          "zone": [0.5, 0.618]}})
-    assert "➖ Hồi nông: OB ở 34%–43% sóng đẩy (vùng đẹp 50%–61.8%)" in outside
-    deep = scorecard.trend_pullback(base | {"ob_fib": {"ob_fib_near": 0.7, "ob_fib_far": 0.8, "in_zone": False}})
-    assert "➖ Hồi sâu: OB ở 70%–80%" in deep
-    # information only: never a ⭐ condition
-    assert inside.splitlines()[0] == outside.splitlines()[0]
-    assert "Fibo" not in scorecard.trend_pullback(base | {"ob_fib": None})
+    geometry = {"direction": "SHORT", "params": {"min_pullback_fib": 0.382, "reaction_volume": 1.4},
+                "setup_zone": {"zones": [{"type": "prior_high", "at_reaction": True}], "fib_band": False,
+                               "entry_to_zone_atr": 1.6, "pullback_fib": {"pullback_depth": 0.274}}}
+    lines = scorecard.trend_pullback(review, geometry).splitlines()
+    assert "⚠️ Vùng vào: đáy sóng trước — entry đã cách vùng 1.6 ATR" in lines
+    assert "⚠️ Hồi nông: mới 27% sóng đẩy (cần ≥ 38.2%)" in lines
+    assert "⚠️ Nến xác nhận chưa đủ: nến nhấn chìm, volume 0.9× (cần 1.4×), đóng dưới EMA50" in lines
+    no_zone = scorecard.trend_pullback(review, {"direction": "LONG", "setup_zone": None})
+    assert "⚠️ Không có vùng vào (OB, đỉnh/đáy sóng trước, EMA50)" in no_zone.splitlines()

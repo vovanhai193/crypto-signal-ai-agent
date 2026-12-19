@@ -154,6 +154,7 @@ class SignalStore:
             quality_tier=payload.quality_tier,
             invalidation_level=payload.invalidation_level,
             fib_zone=payload.fib_zone,
+            zone_type=payload.zone_type,
         )
         with Session(self._engine) as session:
             session.add(record)
@@ -363,6 +364,7 @@ class SignalStore:
             quality_tier=payload.quality_tier,
             invalidation_level=payload.invalidation_level,
             fib_zone=payload.fib_zone,
+            zone_type=payload.zone_type,
         )
         with Session(self._engine) as session:
             session.add(record)

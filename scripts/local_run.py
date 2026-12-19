@@ -202,6 +202,14 @@ def _fib_zone(snapshot: dict) -> bool | None:
     return fib.get("in_zone") if isinstance(fib, dict) else None
 
 
+def _zone_type(snapshot: dict) -> str | None:
+    """trend-pullback's setup_geometry.setup_zone.zone_type (e.g.
+    "order_block+ema50"); None for any other snapshot or no reacted zone."""
+    geometry = snapshot.get("setup_geometry")
+    zone = geometry.get("setup_zone") if isinstance(geometry, dict) else None
+    return zone.get("zone_type") if isinstance(zone, dict) else None
+
+
 def _completion_kwargs(cfg) -> dict:
     """`model`, plus OpenRouter's `models` fallback list when configured."""
     kwargs = {"model": cfg.agent.model}
@@ -248,6 +256,7 @@ def _analyze_symbol(
     shadow_recorded = False
     last_scorecard = None  # the latest snapshot's score line, stamped on emit_signal
     last_fib_zone = None   # the latest snapshot's review.ob_fib.in_zone, stamped on emit/shadow
+    last_zone_type = None  # the latest snapshot's setup_geometry.setup_zone.zone_type, likewise
     answered_by = cfg.agent.model
     nudges = 0
 
@@ -311,13 +320,14 @@ def _analyze_symbol(
                 # The Telegram score line: the latest snapshot's, set here so
                 # the LLM never types (or rewrites) those numbers.
                 arguments = _stamp_model(arguments, answered_by, scorecard=last_scorecard,
-                                         fib_zone=last_fib_zone)
+                                         fib_zone=last_fib_zone, zone_type=last_zone_type)
             elif call.function.name in _MODEL_STAMPED_TOOLS:
-                arguments = _stamp_model(arguments, answered_by, fib_zone=last_fib_zone)
+                arguments = _stamp_model(arguments, answered_by, fib_zone=last_fib_zone, zone_type=last_zone_type)
             result = _call_tool(call.function.name, arguments, tool_fns)
             if call.function.name == "get_market_snapshot" and "error" not in result:
                 last_scorecard = result.get("scorecard")
                 last_fib_zone = _fib_zone(result)
+                last_zone_type = _zone_type(result)
             out(f"tool_result: {json.dumps(result, ensure_ascii=False, default=str)[:800]}")
             # True only once the POST actually reached the service — a
             # locally-rejected payload or an unreachable service both come

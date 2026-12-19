@@ -185,7 +185,10 @@ def test_record_shadow_tool_is_exposed_with_skip_reason_enum():
     props = schema["function"]["parameters"]["properties"]
     assert "rr_below_min" in props["skip_reason"]["enum"]
     assert "pullback_not_reached" not in props["skip_reason"]["enum"]
-    assert {"pullback_too_young", "no_order_block_touch", "no_ltf_reaction"} <= set(props["skip_reason"]["enum"])
+    offered = set(props["skip_reason"]["enum"])
+    assert {"pullback_too_young", "no_setup_zone", "shallow_pullback", "no_confirmation", "far_from_zone"} <= offered
+    # replaced on 2026-12-20: still valid for stored rows, not offered to the agent
+    assert not {"no_order_block_touch", "no_ltf_reaction", "weak_reaction"} & offered
     assert "rr" not in props  # service recomputes it
 
 
@@ -253,3 +256,12 @@ def test_fib_label_is_stored_on_signals_and_shadows_and_carried_into_a_rejected_
     rejected = ShadowSetupPayload.from_signal(SignalPayload(**LIVE, fib_zone=True), "rejected_by_service")
     assert rejected.fib_zone is True
     assert ShadowSetupPayload(**SHADOW).fib_zone is None  # other methods / no block: unlabelled
+
+
+def test_zone_type_is_stored_on_signals_and_shadows(store):
+    signal = store.save(SignalPayload(**LIVE, zone_type="order_block+ema50"))
+    assert signal.zone_type == "order_block+ema50" and store.list_open()[0].zone_type == "order_block+ema50"
+    store.save_shadow(ShadowSetupPayload(**SHADOW, zone_type="prior_high"), rr=0.21)
+    assert store.list_open_shadows()[0].zone_type == "prior_high"
+    rejected = ShadowSetupPayload.from_signal(SignalPayload(**LIVE, zone_type="ema50"), "rejected_by_service")
+    assert rejected.zone_type == "ema50"

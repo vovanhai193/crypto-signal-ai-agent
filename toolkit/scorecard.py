@@ -16,9 +16,10 @@ _HTF_TREND = {"with": (OK, "H4 cùng chiều"), "against": (WEAK, "H4 ngược c
 
 # ⭐ conditions (review `checks` + `high_q`), named for the trader.
 _TREND_NAMES = {
-    "trend_strength": "xu hướng H4 rõ", "reaction": "nến bật lên", "volatility": "biến động vừa phải",
-    "not_crowded": "không quá đông một phía", "ob_score": "OB mạnh", "rr1": "TP đầu đủ xa",
-    "funding_not_extreme": "funding bình thường",
+    "trend_strength": "xu hướng H4 rõ", "pullback_age": "nhịp hồi đủ dài", "setup_zone": "có vùng vào",
+    "pullback_depth": "hồi đủ sâu", "confirmation": "nến xác nhận", "near_zone": "entry sát vùng",
+    "volatility": "biến động vừa phải", "not_crowded": "không quá đông một phía",
+    "confluence": "≥ 2 vùng trùng nhau", "rr1": "TP đầu đủ xa", "funding_not_extreme": "funding bình thường",
 }
 _SWEEP_NAMES = {
     "no_close_back": "không đóng lại qua pool", "choch_bars": "CHoCH không quá vội",
@@ -70,49 +71,101 @@ def _session(session: dict) -> str:
     return _line(INFO, "Giờ thường")
 
 
-def _fib(fib: dict | None) -> str | None:
-    """Where the block sits on the impulse (toolkit.market.ob_fib). Information
-    only, not a ⭐ condition (docs/research/trend-fib.md)."""
+def _zone_names(zone: dict, direction: str | None) -> list[str]:
+    """Reacted zones in words: "OB 1h", "breaker 4h", "đỉnh sóng trước", "EMA50"."""
+    names = []
+    for z in zone.get("zones") or []:
+        if not z.get("at_reaction"):
+            continue
+        if z["type"] == "order_block":
+            names.append(f"{'breaker' if z.get('kind') == 'breaker' else 'OB'} {z.get('timeframe', '')}".strip())
+        elif z["type"] == "prior_high":
+            names.append("đáy sóng trước" if direction == "SHORT" else "đỉnh sóng trước")
+        elif z["type"] == "ema50":
+            names.append("EMA50")
+    return names
+
+
+def _zone_line(zone: dict | None, direction: str | None, conds: dict) -> str:
+    names = _zone_names(zone or {}, direction)
+    if not names:
+        return _line(WEAK, "Không có vùng vào (OB, đỉnh/đáy sóng trước, EMA50)")
+    text = "Vùng vào: " + " + ".join(names)
+    if (zone or {}).get("fib_band"):
+        text += " + Fibo 50–61.8%"
+    near = conds.get("near_zone", True)
+    dist = (zone or {}).get("entry_to_zone_atr")
+    if not near and dist is not None:
+        return _line(WEAK, text + f" — entry đã cách vùng {dist:.1f} ATR")
+    return _line(OK, text)
+
+
+def _depth_line(fib: dict | None, min_depth: float, ok: bool) -> str | None:
+    """How deep the pullback went on its impulse (toolkit.setup_zones.pullback_fib)."""
     if not fib:
         return None
-    near, far = fib["ob_fib_near"], fib["ob_fib_far"]
-    lo, hi = fib.get("zone") or (0.5, 0.618)
-    span = f"{near:.0%}–{far:.0%}"
-    if fib["in_zone"]:
-        return _line(OK, f"OB ở vùng Fibo đẹp: {span} sóng đẩy")
-    depth = "Hồi nông" if far < lo else "Hồi sâu" if near > hi else "Hồi"
-    return _line(INFO, f"{depth}: OB ở {span} sóng đẩy (vùng đẹp {lo:.0%}–{hi:.1%})")
+    depth = fib["pullback_depth"]
+    if ok:
+        return _line(OK, f"Hồi {depth:.0%} sóng đẩy")
+    return _line(WEAK, f"Hồi nông: mới {depth:.0%} sóng đẩy (cần ≥ {min_depth:.1%})")
 
 
-def trend_pullback(review: dict | None) -> str | None:
-    """`review`: toolkit.market.review_facts."""
+_PATTERNS = {"engulfing": "nến nhấn chìm", "pinbar": "pinbar râu dài"}
+
+
+def _confirmation_line(c: dict | None, min_volume: float, direction: str | None) -> str | None:
+    if not c:
+        return None
+    ema_side = "dưới" if direction == "SHORT" else "trên"
+    parts = [_PATTERNS.get(c.get("pattern"), "không có mẫu nến")]
+    vol = c.get("volume_ratio")
+    if vol is not None:
+        parts.append(f"volume {vol:.1f}×" + ("" if c.get("volume_ok") else f" (cần {min_volume:g}×)"))
+    parts.append(f"đóng {ema_side} EMA50" if c.get("close_beyond_ema_slow") else f"chưa đóng {ema_side} EMA50")
+    head = "Nến xác nhận: " if c.get("ok") else "Nến xác nhận chưa đủ: "
+    return _line(OK if c.get("ok") else WEAK, head + ", ".join(parts))
+
+
+def trend_pullback(review: dict | None, geometry: dict | None = None) -> str | None:
+    """`review`: toolkit.market.review_facts; `geometry`: the snapshot's
+    setup_geometry (setup zone, direction, thresholds)."""
     if not review:
         return None
+    geometry = geometry or {}
+    params = geometry.get("params") or {}
+    zone = geometry.get("setup_zone")
+    direction = geometry.get("direction")
     conds = _conditions(review)
     ob = review.get("ob_score")
-    reaction = review.get("reaction_quality")
     vol = review["filters"]["volatility"]
-    count = reaction["count"] if reaction else 0
     lines = [
         _header(review, _TREND_NAMES),
         _line(OK if conds.get("trend_strength", True) else WEAK,
               "Xu hướng H4 " + ("rõ" if conds.get("trend_strength", True) else "yếu")
               + f" (EMA20–EMA50 cách {review['trend_strength']['htf_ema_gap_atr']:.2f} ATR)"),
-        _line(OK if conds.get("reaction", True) else WEAK,
-              ("Nến xác nhận bật lên tốt" if conds.get("reaction", True) else "Nến xác nhận bật lên yếu")
-              + f" ({count}/3 dấu hiệu)"),
+        _zone_line(zone, direction, conds),
+    ]
+    shown = {"trend_strength", "setup_zone", "near_zone"}
+    depth = _depth_line((zone or {}).get("pullback_fib"), params.get("min_pullback_fib", 0.382),
+                        conds.get("pullback_depth", True))
+    if depth:
+        lines.append(depth)
+        shown.add("pullback_depth")
+    confirm = _confirmation_line(review.get("confirmation"), params.get("reaction_volume", 1.4), direction)
+    if confirm:
+        lines.append(confirm)
+        shown.add("confirmation")
+    lines += [
         _line(OK if conds.get("volatility", True) else WEAK,
               ("Biến động vừa phải" if conds.get("volatility", True) else "Biến động bất thường")
               + f" (1 nến H1 ≈ {vol['atr_pct_h1']:.1f}% giá)"),
         _session(review["filters"]["session"]),
     ]
-    if ob:
-        strong = conds.get("ob_score", True)
-        lines.append(_line(OK if strong else WEAK, f"Vùng OB {'mạnh' if strong else 'yếu'}: {ob['score']:.1f}/5.5 điểm"))
-    fib = _fib(review.get("ob_fib"))
-    if fib:
-        lines.append(fib)
-    shown = {"trend_strength", "reaction", "volatility"} | ({"ob_score"} if ob else set())
+    shown.add("volatility")
+    if ob and any(z.get("type") == "order_block" and z.get("at_reaction") for z in (zone or {}).get("zones") or []):
+        lines.append(_line(INFO, f"Điểm OB {ob['score']:.1f}/5.5"))
+    if "confluence" in conds:
+        shown.add("confluence")   # the zone line already names every zone
     lines += _extra_misses(review, _TREND_NAMES, shown)
     return "\n".join(lines)
 

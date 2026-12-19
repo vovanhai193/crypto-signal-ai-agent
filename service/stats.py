@@ -60,6 +60,8 @@ def compute_stats(records: list, recent_limit: int = 5) -> dict:
     by_quality_tier = _counts(records, lambda r: getattr(r, "quality_tier", None) or "unlabelled")
     # trend-pullback's fib label (toolkit.market.ob_fib), forward-tested as a fact.
     by_fib_zone = _counts(records, lambda r: fib_label(getattr(r, "fib_zone", None)))
+    # trend-pullback's setup zone (toolkit/setup_zones.py), e.g. "order_block+ema50".
+    by_zone_type = _counts(records, lambda r: getattr(r, "zone_type", None) or "unlabelled")
     # Trade Reviewer verdict (advisory): does REJECT lose more than CONFIRM?
     by_review_verdict = _counts(records, lambda r: getattr(r, "review_verdict", None) or "unreviewed")
     by_review_criterion = review_criterion_stats(records)
@@ -86,6 +88,7 @@ def compute_stats(records: list, recent_limit: int = 5) -> dict:
         "by_model": by_model,
         "by_quality_tier": by_quality_tier,
         "by_fib_zone": by_fib_zone,
+        "by_zone_type": by_zone_type,
         "by_close_reason": by_close_reason,
         "by_review_verdict": by_review_verdict,
         "by_review_criterion": by_review_criterion,

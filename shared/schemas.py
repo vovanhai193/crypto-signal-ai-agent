@@ -47,6 +47,10 @@ class SignalPayload(BaseModel):
     # (snapshot review.ob_fib.in_zone), stamped by scripts/local_run.py like
     # `scorecard`. Stored for per-label stats; never a bar.
     fib_zone: bool | None = None
+    # trend-pullback: the zones the confirmation candle reacted at, "+"-joined
+    # (review setup_zone.zone_type: order_block / prior_high / ema50), stamped
+    # by scripts/local_run.py like `fib_zone`. Stored for per-zone stats.
+    zone_type: str | None = Field(default=None, max_length=64)
 
     @field_validator("candle_ts")
     @classmethod
@@ -117,13 +121,21 @@ class SkipReason(str, Enum):
     # reach an H1/H4 order block (setup_geometry.order_block_touch), and the LTF
     # must show a reaction (setup_geometry.pullback_reaction).
     PULLBACK_TOO_YOUNG = "pullback_too_young"
-    NO_ORDER_BLOCK_TOUCH = "no_order_block_touch"
-    NO_LTF_REACTION = "no_ltf_reaction"
+    NO_ORDER_BLOCK_TOUCH = "no_order_block_touch"    # retired 2026-12-20: no_setup_zone
+    NO_LTF_REACTION = "no_ltf_reaction"              # retired 2026-12-20: no_confirmation
+    # trend-pullback since 2026-12-20 (review.checks, toolkit/setup_zones.py): the
+    # pullback reacted at no zone (OB / prior swing / EMA50), went less than
+    # min_pullback_fib of its impulse, the candle has no pattern+volume+EMA50
+    # close, or entry is too far from the zone.
+    NO_SETUP_ZONE = "no_setup_zone"
+    SHALLOW_PULLBACK = "shallow_pullback"
+    NO_CONFIRMATION = "no_confirmation"
+    FAR_FROM_ZONE = "far_from_zone"
     # docs/strategies-review.md (2026-12-19), trend-pullback: the review's
     # mandatory bars, read from the snapshot's `review.checks`.
     WEAK_TREND = "weak_trend"                    # EMA gap / stretch from the HTF EMA
     LOW_OB_SCORE = "low_ob_score"                # retired after the 2026-12-19 replay (score is a fact)
-    WEAK_REACTION = "weak_reaction"              # < min_reaction_count of the 3 reaction facts
+    WEAK_REACTION = "weak_reaction"              # retired 2026-12-20: no_confirmation
     # Both methods.
     VOLATILITY_OUT_OF_BAND = "volatility_out_of_band"
     CROWDED_FUTURES = "crowded_futures"          # funding + OI against the trade
@@ -167,6 +179,7 @@ class ShadowSetupPayload(BaseModel):
     quality_tier: Literal["high_q", "standard"] | None = None
     invalidation_level: float | None = None
     fib_zone: bool | None = None  # as SignalPayload.fib_zone
+    zone_type: str | None = Field(default=None, max_length=64)  # as SignalPayload.zone_type
 
     _non_empty_tps = field_validator("take_profits")(SignalPayload.take_profits_non_empty.__func__)
     _candle_ts_seconds = field_validator("candle_ts")(SignalPayload.candle_ts_in_seconds.__func__)

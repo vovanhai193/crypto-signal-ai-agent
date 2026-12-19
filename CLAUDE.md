@@ -165,13 +165,13 @@ khớp đúng từng nến với replay `scripts/research/breakout_replay.py`:
 
 **Bản rà soát chiến lược** ([`docs/strategies-review.md`](./docs/strategies-review.md), áp 19/12/2026):
 mỗi snapshot có khối `review` — fact + `checks` (điều kiện bắt buộc của review) + `high_q` (nhãn
-High-Q). trend-pullback: điểm OB (`toolkit/order_blocks.py::score_order_block`), breaker block,
-phản ứng 2/3 (`toolkit/market.py::reaction_quality`), độ mạnh xu hướng. liquidity-sweep: điểm pool,
+High-Q). trend-pullback: điểm OB (`toolkit/order_blocks.py::score_order_block`, chỉ là fact), breaker block,
+độ mạnh xu hướng; từ 20/12 vùng setup + nến xác nhận (xem bảng config, `setup_geometry`). liquidity-sweep: điểm pool,
 chất lượng cú quét, điểm tin cậy (`toolkit/liquidity.py::sweep_confidence`), fail cứng. Lọc chung
 (`toolkit/filters.py`, config `filters`): ATR% H1, phiên (UTC+7), funding + OI. SKILL chép
 `quality_tier` ("high_q"/"standard"; Telegram ⭐, Sheet Summary có cột High-Q, `GET /stats` có
 `by_quality_tier`/`by_close_reason`) và (sweep) `invalidation_level` = pool. Setup thiếu điều kiện
-nào thì shadow với mã riêng (`weak_trend`, `weak_reaction`, `weak_sweep`, `choch_too_fast`...).
+nào thì shadow với mã riêng (`weak_trend`, `shallow_pullback`, `no_confirmation`, `weak_sweep`, `choch_too_fast`...).
 Sau replay, 3 luật làm tệ hơn **không còn bắt buộc**, chỉ là fact: điểm OB ≥ 3.5 (trend), điểm pool
 ≥ 2.5 và entry ≤ 1.8 ATR từ pool (sweep, cùng khoảng tới pool ≥ 1.4R và râu ≥ 0.35 ATR — nằm ở
 `review.flags`, dùng cho High-Q); sweep chỉ bắt buộc CHoCH ≥ 5 nến + volume nến quét ≥ 1.7× + không
@@ -290,7 +290,7 @@ và `scripts/local_run.py`.
 | Muốn đổi | Sửa ở |
 |---|---|
 | Danh sách cặp trade | `universe` — `mode`, `limit`, `include`, `exclude`, `underlying_types` (`[COIN]`: loại perp cổ phiếu/hàng hoá/FX của Binance theo `underlyingType`), `min_depth_usd`/`depth_band_pct` (lệnh chờ ±2% quanh giá, phía mỏng hơn ≥ $300k — loại coin rác/wash-trade; đọc order book lần lượt theo volume tới khi đủ `limit`), `min_listing_days` (90). `include` bỏ qua mọi bộ lọc |
-| Công thức SL/RR tính sẵn | `setup_geometry` — `leg_lookback_bars`, `sl_buffer_atr`, `htf_level_swing_lookback`. Điều kiện vào lệnh `trend-pullback` (15/12/2026): nhịp hồi ≥ `min_pullback_bars` nến LTF, râu đã chạm order block H1 hoặc H4 (`order_block_touch`, `toolkit/order_blocks.py`, tham số `order_block_*`; vùng không hợp lệ bị loại từ đầu — `BlockRules`: thân ≥ 0.3 ATR, cao ≤ 1.5 ATR hiện tại, tuổi tính từ chính nến OB, breaker phải đóng vượt ≥ 0.3 ATR, đỉnh/đáy xu hướng cách mép vùng ≥ 1 ATR LTF; cũng áp cho `entry_zones` của reviewer) và có `pullback_reaction` (nuốt > 50% nến hồi có thân thật gần nhất, bỏ qua nến lưỡng lự, hoặc 3 nến thân ngắn theo `small_body_atr`/`long_wick_ratio`) — code tính, SKILL đọc; thiếu thì shadow `pullback_too_young`/`no_order_block_touch`/`no_ltf_reaction`. `stop_entry` (đỉnh/đáy nến phản ứng, hiệu lực
+| Công thức SL/RR tính sẵn | `setup_geometry` — `leg_lookback_bars`, `sl_buffer_atr`, `htf_level_swing_lookback`. Điều kiện vào lệnh `trend-pullback` (20/12/2026, `review.checks`, `toolkit/setup_zones.py`): giá LTF đóng đúng phía EMA50 LTF (EMA20 LTF không còn là điều kiện, cả ở screener — `max_distance_to_ema_atr` đo tới EMA50); nhịp hồi ≥ `min_pullback_bars` nến LTF; nến xác nhận hoặc nến trước nó chạm một **vùng setup** (`setup_geometry.setup_zone`, `zone_reaction_bars`): order block H1/H4 hợp lệ (`order_block_touch`, `toolkit/order_blocks.py`, `order_block_*`; `BlockRules`: thân ≥ 0.3 ATR, cao ≤ 1.5 ATR hiện tại, tuổi tính từ chính nến OB, breaker phải đóng vượt ≥ 0.3 ATR, đỉnh/đáy xu hướng cách mép vùng ≥ 1 ATR LTF; cũng áp cho `entry_zones` của reviewer), đỉnh/đáy sóng trước bị sóng đẩy đóng vượt rõ (`prior_high_*`), hoặc EMA50 LTF (`ema_touch_tol_atr`); nhịp hồi sâu ≥ Fibo `min_pullback_fib` (0.382) của sóng đẩy (`pullback_fib`, dùng chung với reviewer); **nến xác nhận** (`review.confirmation`) đủ cả mẫu nến (nhấn chìm / pinbar `pin_wick_*`) + volume ≥ `reaction_volume`× + đóng qua EMA50; entry cách vùng ≤ `max_entry_to_zone_atr`. Thiếu thì shadow `pullback_too_young`/`no_setup_zone`/`shallow_pullback`/`no_confirmation`/`far_from_zone`. High-Q cần `confluence` ≥ 2 (số vùng trùng nhau, +1 nếu trong Fibo 0.5–0.618). `zone_type` (vd `order_block+ema50`) được `local_run` gắn vào signal/shadow như `fib_zone` — DB, Sheet, `GET /stats` `by_zone_type`. `stop_entry` (đỉnh/đáy nến phản ứng, hiệu lực
 `stop_entry_valid_bars` nến) chỉ là gợi ý "vào thận trọng" trong `reasons`, entry vẫn là giá đóng
 ([`docs/research/trend-confirmation.md`](./docs/research/trend-confirmation.md)). Chọn bằng replay cơ học: [`docs/research/sl-geometry.md`](./docs/research/sl-geometry.md) (script `scripts/research/sl_geometry.py`) |
 | Cặp khung giờ | `method.methods.<tên>.timeframes` → preset (`swing` H4–H1, `intraday` H1–M15, `scalp` M15–M5, `position` D1–H4, `sweep` H4–H1–M15); `timeframes.active` chỉ là mặc định khi method không khai. Đổi khung thì đổi luôn `cron` của method đó và cân nhắc `expire_after_bars` (tính theo số nến LTF), rồi chạy lại `provision.sh`. |

@@ -1,6 +1,6 @@
 ---
 name: trend-pullback
-description: Vào lệnh thuận xu hướng EMA20/EMA50 khi nhịp hồi chạm order block H1/H4 và LTF đã có phản ứng đúng hướng.
+description: Vào lệnh thuận xu hướng EMA20/EMA50 H4 khi nhịp hồi H1 sâu ≥ Fibo 0.382, phản ứng tại một vùng (order block H1/H4, đỉnh/đáy sóng trước, hoặc EMA50 H1) bằng nến xác nhận có mẫu nến + volume + đóng qua EMA50.
 ---
 
 Đây là phương pháp thuận xu hướng (trend-following): chờ xu hướng rõ ở khung lớn, rồi vào
@@ -38,22 +38,30 @@ thứ tự EMA HTF đang chỉ (`null` nếu thứ tự EMA HTF không rõ):
 - `trend_extreme_target` = `{level, rr}` — RR tới chính `trend_extreme` (nơi nhịp hồi bắt đầu).
 - `tp_plan` = `{take_profits, rr, rr1, tp1_source, one_tp}` — TP đã chọn sẵn theo luật ở "Đặt TP"; `null` nếu không có
   mức nào hợp lệ.
-- `pullback_reaction` — nến LTF vừa đóng đã cho thấy nhịp hồi đuối chưa: `"swallow50"`,
-  `"small_bodies"`, hoặc `null` (chưa). Xem "Điều kiện bắt buộc 3".
 - `order_block_touch` = `{timeframe, low, high, candle_ts, kind}` — order block (OB) HTF hoặc LTF mà râu
   nhịp hồi đã chạm: vùng cung (SHORT) / cầu (LONG), là nến ngược màu cuối cùng trước cú phá cấu
   trúc. `kind` = `"order_block"`, hoặc `"breaker"`: OB **phía bên kia** đã bị giá đóng cửa xuyên
-  qua, nay đổi vai (cung cũ thành cầu cho LONG). `null` = chưa chạm vùng nào. Xem "Điều kiện bắt buộc 3".
+  qua, nay đổi vai (cung cũ thành cầu cho LONG). `null` = chưa chạm vùng nào. Xem "Điều kiện bắt buộc 2".
   Code đã loại sẵn vùng không phải OB thật: nến OB không có thân (doji), vùng cao quá 1.5 ATR, nến OB
   quá cũ (tính từ chính nến đó), breaker chỉ bị phá sát mép, hoặc giá chưa từng rời vùng (đỉnh/đáy xu
   hướng cách mép vùng < 1 ATR). `null` thì không có OB — **không tự tìm vùng khác trong nến**.
+- `setup_zone` = `{zones, zone_type, confluence, fib_band, entry_to_zone_atr, pullback_fib}` — nơi nhịp
+  hồi có thể dừng, code tính sẵn (`null` khi chưa có nhịp hồi). Ba loại vùng:
+  - `order_block` — chính `order_block_touch` ở trên;
+  - `prior_high` — đỉnh (LONG) / đáy (SHORT) của sóng trước nằm trong sóng đẩy, đã bị sóng đẩy đóng
+    vượt rõ, nay nhịp hồi chạm lại: kháng cự cũ thành hỗ trợ (và ngược lại);
+  - `ema50` — EMA50 LTF.
+  Mỗi vùng trong `zones` có `at_reaction`: nến xác nhận hoặc nến ngay trước nó đã có râu chạm vùng.
+  `zone_type` = các vùng **đã phản ứng** nối bằng "+", vd `"order_block+ema50"`; `null` = không phản
+  ứng ở vùng nào. `confluence` = số vùng đã phản ứng, cộng 1 nếu vùng nằm trong Fibo 0.5–0.618
+  (`fib_band`). `entry_to_zone_atr` = entry cách vùng gần nhất (ATR LTF, 0 = trong vùng).
+  `pullback_fib` = `{impulse_start, trend_extreme, pullback_depth, entry_fib, levels}`: nhịp hồi đã sâu
+  bao nhiêu so với sóng đẩy (0 = còn ở đỉnh/đáy xu hướng, 1 = về hết điểm bắt đầu sóng đẩy).
 - `stop_entry` = `{level, valid_bars, distance_atr}` — mức cho **cách vào thận trọng**: lệnh chờ
   buy-stop (LONG) ở đỉnh / sell-stop (SHORT) ở đáy của nến phản ứng (nến LTF vừa đóng), hiệu lực
   `valid_bars` nến. Chỉ để gợi ý cho trader trong `reasons`; `entry` của tín hiệu vẫn là
   `entry_reference`. Replay (`docs/research/trend-confirmation.md`): ít lệnh hơn ~18%, winrate cao hơn
   ~2 điểm, R trung bình ngang cách vào ngay.
-- `zone_gap_atr`, `pullback_touch_after_extreme`, `bars_since_zone_touch` — giá đã về gần vùng EMA
-  tới đâu. Chỉ để mô tả: không dùng để loại setup, không cộng/trừ `confidence`.
 
 và **`review`** — các dữ kiện của bản rà soát chiến lược (`docs/strategies-review.md`), code tính:
 
@@ -62,7 +70,7 @@ và **`review`** — các dữ kiện của bản rà soát chiến lược (`do
   HTF quá `max` ATR HTF (đuổi giá).
 - `ob_score` = `{score, parts, ...}` — điểm của vùng đã chạm, 0–5.5: thân nến OB lớn (+1 / +0.5),
   volume nến OB cao (+1 / +0.5), vị trí hợp lý so với đỉnh/đáy xu hướng (+1 / +0.5), **chưa bị
-  test** từ lúc hình thành (+1.5), gần EMA20 LTF (+1 / +0.5). `null` khi chưa chạm vùng nào.
+  test** từ lúc hình thành (+1.5), gần EMA20 LTF (+1 / +0.5). `null` khi chưa chạm OB nào.
   **Không phải điều kiện bắt buộc**: replay 19/12/2026 cho thấy lọc điểm ≥ 3.5 làm kết quả tệ hơn
   (`docs/research/strategies-review-replay.md`). Dùng để mô tả vùng trong `reasons` và cho nhãn High-Q.
 - `ob_fib` = `{impulse_start, trend_extreme, ob_fib_near, ob_fib_far, pullback_depth, zone, in_zone}`
@@ -71,20 +79,22 @@ và **`review`** — các dữ kiện của bản rà soát chiến lược (`do
   không phải điều kiện và không cộng/trừ `confidence`**: replay 19/12/2026 chưa cho thấy nó tốt hơn ổn
   định (`docs/research/trend-fib.md`), đang được forward test. Số này đã có trong dòng điểm của
   Telegram, đừng chép lại vào `reasons`.
-- `reaction_quality` = `{close_beyond_ema_engulf, volume_ok, pattern, count, ...}` — 3 dấu hiệu
-  phản ứng mạnh trên nến vừa đóng: (a) đóng qua EMA20 LTF **và** lấy lại ≥ 60% thân nến hồi gần
-  nhất; (b) volume ≥ 1.4× trung vị 12 nến trước; (c) `pattern` = `"engulfing"` hoặc `"pinbar"`
-  (râu ngược nhịp hồi ≥ 1.5× thân). `count` = số dấu hiệu đạt.
+- `confirmation` = `{pattern, volume_ratio, volume_ok, close_beyond_ema_slow, ok}` — nến LTF vừa đóng
+  có phải nến xác nhận không, **cần đủ cả 3**: (a) `pattern` = `"engulfing"` (nến cùng chiều lệnh, thân
+  bao trọn thân nến trước — nến trước phải là nến ngược chiều có thân thật) hoặc `"pinbar"` (râu ngược
+  nhịp hồi ≥ 2× thân và ≥ 50% cả nến, đóng ở 1/3 phía lệnh); (b) volume ≥ `params.reaction_volume` ×
+  trung vị 12 nến trước; (c) đóng qua EMA50 LTF (trên với LONG). `ok` = đủ cả 3.
 - `filters` = `{volatility, session, crowding, open_interest_change}`:
   - `volatility.ok` — ATR H1 / giá trong `band` (%): ngoài khoảng là quá yên hoặc quá loạn.
   - `session.label` — `prime` (14–21h UTC+7), `thin` (0–7h UTC+7, thanh khoản mỏng), `normal`.
   - `crowding.crowded` — `true` khi phe cùng hướng lệnh đã quá đông: LONG với funding >
     `funding_long_max` **và** OI 4h tăng ≥ `oi_up_pct` %; SHORT với funding < `funding_short_min`
     và OI tăng. `null` khi thiếu dữ liệu.
-- `checks` — từng điều kiện bắt buộc của bản rà soát đã đạt chưa (`true`/`false`):
-  `trend_strength`, `reaction`, `volatility`, `not_crowded`.
-- `high_q` = `{..., passed}` — nhãn **High-Q**: mọi `checks` đạt, OB ≥ 4 điểm, phản ứng ≥ 2/3,
-  RR1 ≥ 1.8, funding không cực đoan.
+- `checks` — từng điều kiện bắt buộc đã đạt chưa (`true`/`false`), đúng thứ tự xét:
+  `trend_strength`, `pullback_age`, `setup_zone`, `pullback_depth`, `confirmation`, `near_zone`,
+  `volatility`, `not_crowded`.
+- `high_q` = `{..., passed}` — nhãn **High-Q**: mọi `checks` đạt, `confluence` ≥ 2 (vd OB trùng EMA50,
+  hoặc vùng nằm trong Fibo 0.5–0.618), RR1 ≥ 1.8, funding không cực đoan.
 
 **Dùng thẳng các số trong `setup_geometry`, không tự tính lại SL hay RR** — đây là phép tính
 tất định; tự làm lại bằng tay chỉ thêm sai số. Tên khung `htf`/`ltf`
@@ -104,14 +114,13 @@ tra tương quan BTC) đều được nói rõ là **tùy chọn**.
 
 1. HTF không có xu hướng rõ — EMA20 và EMA50 đi ngang, đan xen nhau, hoặc khoảng cách giữa
    chúng quá hẹp (xem ngưỡng cụ thể ở "Đọc xu hướng (HTF)") — không có gì để theo.
-2. HTF và LTF mâu thuẫn hướng (thứ tự `ema_fast`/`ema_slow` trên LTF ngược với hướng HTF),
-   hoặc giá LTF hiện tại đã nằm sai phía so với `ema_slow` HTF (xem "Đọc xu hướng (HTF)") —
-   dấu hiệu xu hướng HTF đã đổi từ lúc nến đó đóng, dữ liệu HTF đang cũ.
-3. Giá đã chạy quá xa, nhịp hồi còn quá non hoặc chưa chạm OB nào, hoặc LTF chưa có phản ứng theo hướng lệnh (xem
-   "Vùng vào lệnh và nến xác nhận").
+2. Giá LTF đóng sai phía EMA50 LTF (dưới với LONG), hoặc giá LTF hiện tại đã nằm sai phía so với
+   `ema_slow` HTF (xem "Đọc xu hướng (HTF)") — dấu hiệu xu hướng HTF đã đổi từ lúc nến đó đóng.
+3. Nhịp hồi còn quá non hoặc quá nông (< Fibo 0.382), không phản ứng tại vùng nào, nến xác nhận thiếu
+   mẫu nến / volume, hoặc entry đã cách vùng quá xa (xem "Vùng vào lệnh và nến xác nhận").
 4. SL (theo đáy/đỉnh nhịp hồi) xa quá khoảng cho phép, hoặc `tp_plan` là `null` (xem "Đặt SL"/"Đặt TP").
 5. Thị trường không phù hợp: biến động ngoài khoảng, hoặc phe cùng hướng lệnh đã quá đông (xem
-   "Điều kiện bắt buộc 4").
+   "Điều kiện bắt buộc 3").
 6. `confidence` tính ra dưới 0.5 (xem "Bắt buộc trong mỗi tín hiệu") — chờ setup khác thay
    vì gửi một tín hiệu yếu.
 
@@ -140,48 +149,38 @@ nếu không muốn.
 
 ## Vùng vào lệnh và nến xác nhận (LTF)
 
-EMA trên LTF chỉ dùng để xác định hướng và tránh đuổi giá; nơi nhịp hồi phải tới là **order
-block** (điều kiện 3), không phải vùng EMA. Symbol tới được đây đã qua screener (vốn đã lọc thô theo khoảng cách
-tới EMA), nhưng screener chạy ở một thời điểm khác với lúc agent xác nhận — giá có thể đã
-chạy tiếp từ đó tới giờ. **Không dựa vào việc đã qua screener để bỏ qua các điều kiện dưới
-đây** — phải tự kiểm tra lại bằng dữ liệu mới nhất.
+Trên LTF chỉ dùng **EMA50** (`ema_slow`): giá phải đóng đúng phía nó. EMA20 LTF **không** còn là điều
+kiện (20/12/2026). Nơi nhịp hồi phải tới là **một vùng** (OB, đỉnh/đáy sóng trước, hoặc EMA50) và nến
+xác nhận phải phản ứng **tại** vùng đó. Symbol tới được đây đã qua screener, nhưng screener chạy ở một
+thời điểm khác với lúc agent xác nhận — giá có thể đã chạy tiếp. **Không dựa vào việc đã qua screener để
+bỏ qua các điều kiện dưới đây** — phải tự kiểm tra lại bằng dữ liệu mới nhất.
 
-**Điều kiện bắt buộc 1 — nến xác nhận** (từ snapshot LTF): giá đã quay lại đúng
-hướng trend, bằng chính công thức đã dùng cho HTF nhưng áp trên LTF:
+**Điều kiện bắt buộc 1 — đúng phía EMA50 LTF** (từ snapshot LTF):
+- **LONG**: `last_close > ema_slow` trên LTF.
+- **SHORT**: `last_close < ema_slow` trên LTF.
 
-- **LONG**: `last_close > ema_fast > ema_slow` trên LTF.
-- **SHORT**: `last_close < ema_fast < ema_slow` trên LTF.
+Sai phía → chưa có setup, dừng (không ghi shadow).
 
-Nếu không đúng thứ tự này → chưa có nến xác nhận, chưa vào lệnh.
+**Điều kiện bắt buộc 2 — nhịp hồi, vùng và nến xác nhận** (từ `review.checks`, code tính sẵn; xét đúng
+thứ tự này, thiếu điều nào thì dừng ở điều đó):
 
-**Điều kiện bắt buộc 2 — chưa chạy quá xa** (từ snapshot LTF): `|close_to_ema_fast_atr| ≤ 1`
-(LTF), tức `|last_close − ema_fast| ≤ 1× atr`. Thứ tự EMA đúng không có nghĩa là còn kịp vào — nếu giá đã cách `ema_fast`
-hơn 1 ATR, nến xác nhận này đã xảy ra từ lâu (hoặc giá đã chạy đuổi mất rồi), không phải
-thời điểm vào lệnh hợp lệ nữa. Vượt ngưỡng này → bỏ setup, không hạ xuống "chẩn đoán phụ".
+1. **Đủ tuổi** (`pullback_age`): nhịp hồi ≥ `params.min_pullback_bars` nến LTF tính từ đỉnh/đáy xu hướng.
+2. **Có vùng** (`setup_zone`): `setup_zone.zone_type` khác `null` — nến xác nhận hoặc nến ngay trước nó
+   đã chạm ít nhất một vùng: OB/breaker hợp lệ, đỉnh/đáy sóng trước, hoặc EMA50 LTF. Không tự tìm vùng
+   bằng mắt.
+3. **Hồi đủ sâu** (`pullback_depth`): `setup_zone.pullback_fib.pullback_depth` ≥ `params.min_pullback_fib`
+   (0.382). Hồi nông hơn thì dù xu hướng mạnh tới đâu cũng **không** phải vùng vào hợp lý.
+4. **Nến xác nhận** (`confirmation`): `review.confirmation.ok` — đủ cả mẫu nến (nhấn chìm hoặc pinbar),
+   volume và đóng qua EMA50 LTF.
+5. **Entry sát vùng** (`near_zone`): `setup_zone.entry_to_zone_atr` ≤ `params.max_entry_to_zone_atr`
+   (1 ATR LTF). Xa hơn là đã đuổi giá.
 
-**Điều kiện bắt buộc 3 — nhịp hồi đủ tuổi, đã chạm một vùng tốt và đã có phản ứng mạnh** (từ
-`setup_geometry` và `review`, code tính sẵn):
+Thiếu một điều → **bỏ setup**, kể cả khi mọi yếu tố khác đẹp. Không tự nhìn nến để thay cho các dữ kiện
+này, không bù bằng `confidence`. Nếu `setup_geometry` có `stop_loss` và `tp_plan` khác `null` thì **vẫn
+phải gọi `record_shadow_setup`** trước khi kết luận, `skip_reason` theo điều thiếu đầu tiên:
+`pullback_too_young` → `no_setup_zone` → `shallow_pullback` → `no_confirmation` → `far_from_zone`.
 
-- **Đủ tuổi**: `pullback_leg.bars_since_trend_extreme ≥ params.min_pullback_bars`. Ít hơn nghĩa là
-  giá vừa tạo đỉnh/đáy xong, nhịp hồi mới bắt đầu. Không có mức trần: nhịp hồi lâu vẫn hợp lệ.
-- **Đã chạm order block**: `order_block_touch` khác `null` (OB hoặc breaker). Chạm vùng EMA
-  **không** thay được điều kiện này, và không tự tìm OB bằng mắt.
-- **Có phản ứng**: `pullback_reaction` khác `null`:
-  - `"swallow50"` — nến vừa đóng **cùng chiều lệnh** và lấy lại hơn 50% nến hồi có thân thật gần
-    nhất (tính cả râu; nến lưỡng lự ở giữa được bỏ qua).
-  - `"small_bodies"` — 3 nến liên tiếp thân ngắn (nến râu dài ngược chiều lệnh cũng tính): lực hồi
-    đang cạn.
-
-- **Phản ứng mạnh**: `review.checks.reaction` là `true` — ít nhất `params.min_reaction_count` trong 3
-  dấu hiệu của `review.reaction_quality`.
-
-Thiếu một điều → **bỏ setup**, kể cả khi mọi yếu tố khác đẹp. Không tự nhìn nến để thay cho
-các dữ kiện này, không bù bằng `confidence`. Nếu `setup_geometry` có `stop_loss` và `tp_plan`
-khác `null` thì **vẫn phải gọi `record_shadow_setup`** trước khi kết luận, `skip_reason` theo
-điều kiện thiếu đầu tiên, đúng thứ tự: `pullback_too_young` → `no_order_block_touch` →
-`no_ltf_reaction` → `weak_reaction`.
-
-**Điều kiện bắt buộc 4 — thị trường phù hợp** (từ `review.checks`):
+**Điều kiện bắt buộc 3 — thị trường phù hợp** (từ `review.checks`):
 - `volatility` là `true` — không thì shadow `volatility_out_of_band`.
 - `not_crowded` là `true` — phe cùng hướng lệnh chưa quá đông (funding + OI). Không thì shadow
   `crowded_futures`.
@@ -190,7 +189,7 @@ khác `null` thì **vẫn phải gọi `record_shadow_setup`** trước khi kế
 khớp với `last_closed_ts` (LTF) của snapshot. Nếu lệch (một nến mới đã đóng giữa hai lần
 gọi) — gọi lại `fetch_ohlcv` một lần nữa để lấy đúng nến xác nhận mới nhất, dùng kết quả đó.
 
-Đủ cả bốn điều kiện trên (và xu hướng đủ mạnh ở phần HTF) mới được vào lệnh.
+Đủ cả ba điều kiện trên (và xu hướng đủ mạnh ở phần HTF) mới được vào lệnh.
 
 **`entry` = `last_close` của chính nến LTF xác nhận này.** Đây là giá duy nhất được dùng
 làm `entry` trong tín hiệu — không phải một điểm nào khác trong vùng EMA. Lưu ý: hệ thống
@@ -199,8 +198,8 @@ sẽ từ chối nếu `entry` lệch so với giá live lúc gửi quá `risk.m
 run bị trễ (lịch có thể jitter), giá có thể đã trôi khỏi `entry` này; đó không phải lỗi
 tính toán, cứ gửi bình thường, hệ thống tự kiểm tra việc này.
 
-Nếu `nearest_support` (LONG) / `nearest_resistance` (SHORT) trên LTF nằm trong hoặc sát
-ngay vùng EMA này, đó là một hợp lưu tốt — nêu ngắn trong ý điểm cộng của `reasons`.
+Nhiều vùng trùng nhau (`setup_zone.confluence` ≥ 2) là hợp lưu tốt — nêu ngắn trong ý điểm cộng của
+`reasons`.
 
 ## Yếu tố phụ (nuôi `confidence`)
 
@@ -212,8 +211,7 @@ thuộc cảm giác "cực đoan"/"bất thường" là bao nhiêu:
   nó, không phải doji (thân rất nhỏ so với toàn bộ nến) — dùng lại đúng nến cuối cùng trong
   10 nến `fetch_ohlcv` đã lấy, không cần gọi thêm. Nến xác nhận yếu (doji, đóng
   giữa nến) → hạ confidence, không phải lý do loại bỏ setup (điều kiện loại đã nằm ở mục
-  trên). **Bỏ qua yếu tố này khi `pullback_reaction` là `"small_bodies"`**: thân ngắn lúc đó chính
-  là phản ứng cần có.
+  trên).
 - **`rsi` (LTF) tại nến xác nhận**: `rsi > 70` (LONG) hoặc `rsi < 30` (SHORT) nghĩa là giá
   đã chạy khá xa ngay tại thời điểm xác nhận — cùng nhóm rủi ro với "chưa chạy quá xa" ở
   trên, chỉ là chưa đủ để loại hẳn — hạ confidence. (Không phải "nhịp hồi chưa kết thúc":
@@ -320,16 +318,17 @@ Cách viết, áp cho mọi ý:
 - **Mỗi điều chỉ nói một lần**: một chướng ngại hay một rủi ro đã nêu ở ý này thì không nhắc lại ở ý khác.
 - Ý rủi ro bắt đầu bằng "⚠️ ". Khoảng cách tới một mức giá ghi bằng % giá, vd "kháng cự 28.36 chỉ cách
   entry +1%" (không ghi "0.26" hay "0.39R").
-- Không viết tắt, không tên field kỹ thuật (`swallow50`, `ema_gap_atr`...).
+- Không viết tắt, không tên field kỹ thuật (`pullback_depth`, `ema_gap_atr`...).
 
 `reasons`: **3–4 ý**, mỗi ý **một câu ngắn (dưới ~90 ký tự)**, tiếng Việt thường, như nhắn cho
 một trader khác, theo thứ tự:
-1. **Điểm vào** — nhịp hồi đã chạm OB khung nào, vùng giá nào, nến phản ứng là nến gì.
+1. **Điểm vào** — nhịp hồi chạm vùng nào (OB khung nào, đỉnh/đáy sóng trước, EMA50), vùng giá nào,
+   nến xác nhận là nến gì.
    **Viết đúng dữ liệu, không chép câu mẫu**:
    - Nến xác nhận: `close > open` là **nến tăng**, `close < open` là **nến giảm** — xem đúng nến
      cuối của `fetch_ohlcv`. Nến ngược chiều lệnh thì ghi rõ là ngược chiều, không gọi là nến mạnh.
-   - Vd (SHORT, nến giảm): "Hồi chạm OB 1h 47100–47350, nến vừa đóng giảm mạnh". Vd (SHORT, 3 nến thân
-     ngắn, nến cuối tăng): "Hồi chạm OB 4h 146–148 rồi chững 3 nến; nến cuối tăng, ngược chiều lệnh".
+   - Vd (SHORT): "Hồi chạm OB 1h 47100–47350, nến nhấn chìm giảm ngay tại vùng". Vd (LONG): "Hồi về
+     đỉnh cũ 182.4 trùng EMA50, pinbar râu dài bật lên".
 2. **SL/TP dựa vào đâu** — chỉ phần con số không nói được: SL trên/dưới gì, TP1 là "đỉnh/đáy gần
    nhất" (`trend_extreme`) hay mức 4h, vd "SL trên đỉnh hồi; TP1 là đáy gần nhất". Chướng ngại trước
    TP1 để ở ý 3 nếu nó là rủi ro chính, không nêu ở cả hai.
@@ -351,8 +350,8 @@ trả lời cuối, không nhồi vào `reasons`.
   đúng ngưỡng đã nêu (ví dụ `rsi` qua ngưỡng cực đoan cùng lúc `funding_rate` qua ngưỡng
   cực đoan ngược hướng); (b) nhịp hồi quá cũ để tin là một nhịp hồi thật
   (`pullback_leg.bars_since_trend_extreme` gần chạm `params.leg_lookback_bars`)
-  **và** không có hợp lưu nào khác bù lại (không có `nearest_support`/`nearest_resistance` LTF
-  nằm gần vùng EMA, không yếu tố phụ nào thuận). Gặp một trong hai, chờ setup khác.
+  **và** không có hợp lưu nào khác bù lại (`setup_zone.confluence` < 2, không yếu tố phụ nào
+  thuận). Gặp một trong hai, chờ setup khác.
 
 `quality_tier` = `"high_q"` nếu `review.high_q.passed` là `true`, ngược lại `"standard"` — chép đúng
 dữ kiện, không tự nâng. Telegram hiện ⭐ High-Q và thống kê tách riêng nhóm này.
@@ -371,9 +370,10 @@ thì lệnh đó thắng hay thua, để biết quy tắc vừa loại nó có �
 `skip_reason` — chọn đúng lý do **đầu tiên** đã loại setup:
 - `weak_trend` — `review.checks.trend_strength` là `false`.
 - `pullback_too_young` — nhịp hồi chưa đủ `params.min_pullback_bars` nến.
-- `no_order_block_touch` — đủ tuổi nhưng `order_block_touch` là `null`.
-- `no_ltf_reaction` — `pullback_reaction` là `null`.
-- `weak_reaction` — `review.checks.reaction` là `false`.
+- `no_setup_zone` — `review.checks.setup_zone` là `false`.
+- `shallow_pullback` — `review.checks.pullback_depth` là `false`.
+- `no_confirmation` — `review.checks.confirmation` là `false`.
+- `far_from_zone` — `review.checks.near_zone` là `false`.
 - `volatility_out_of_band` — `review.checks.volatility` là `false`.
 - `crowded_futures` — `review.checks.not_crowded` là `false`.
 - `sl_out_of_range` — `sl_distance_atr` > 3.5.
@@ -388,6 +388,6 @@ Số liệu ghi đúng như setup đã tính, **không sửa cho đẹp**: `entr
 số chính (RR từng mức, khoảng cách SL theo `atr`).
 
 **Không** ghi shadow khi chưa có setup cụ thể (HTF không có thứ tự EMA, chưa đạt điều kiện bắt buộc
-1 hoặc 2 trên LTF, `setup_geometry.stop_loss` hoặc `tp_plan` là `null`). Thiếu xu hướng đủ mạnh,
-điều kiện bắt buộc 3 hoặc 4 thì **phải** ghi. Và **không** ghi khi đã gọi `emit_signal` — nếu
+1 trên LTF, `setup_geometry.stop_loss` hoặc `tp_plan` là `null`). Thiếu xu hướng đủ mạnh, điều kiện
+bắt buộc 2 hoặc 3 thì **phải** ghi. Và **không** ghi khi đã gọi `emit_signal` — nếu
 service từ chối tín hiệu, service tự lưu nó thành shadow.

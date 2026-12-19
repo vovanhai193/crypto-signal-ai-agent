@@ -24,7 +24,7 @@ from service.stats import compute_shadow_stats, compute_stats, fib_label
 _SIGNALS_HEADER = [
     "id", "created_at", "symbol", "direction", "entry", "stop_loss", "take_profits",
     "rr", "confidence", "method", "status", "closed_at",
-    "outcome_rr", "suggested_volume", "suggested_volume_usdt", "quality_tier", "fib_zone", "close_reason",
+    "outcome_rr", "suggested_volume", "suggested_volume_usdt", "quality_tier", "fib_zone", "zone_type", "close_reason",
     "model", "mfe_r", "mae_r",
     "last_price", "current_r", "price_at", "tp1_hit_at", "review_verdict",
 ]
@@ -32,7 +32,7 @@ _SIGNALS_HEADER = [
 _SHADOW_HEADER = [
     "id", "created_at", "symbol", "direction", "skip_reason", "errors", "entry", "stop_loss",
     "take_profits", "rr", "confidence", "method", "status", "closed_at", "outcome_rr",
-    "quality_tier", "fib_zone", "close_reason", "model",
+    "quality_tier", "fib_zone", "zone_type", "close_reason", "model",
     "mfe_r", "mae_r", "last_price", "current_r", "price_at", "tp1_hit_at",
 ]
 
@@ -258,7 +258,8 @@ def sync_to_sheet(
             _round_r(r.outcome_rr),
             _round_sig(suggested_volume(r.entry, r.stop_loss, risk_per_trade_usd), _VOLUME_SIG),
             round(suggested_notional_usdt(r.entry, r.stop_loss, risk_per_trade_usd), 2),
-            getattr(r, "quality_tier", None) or "", _fib_cell(r), getattr(r, "close_reason", None) or "",
+            getattr(r, "quality_tier", None) or "", _fib_cell(r), getattr(r, "zone_type", None) or "",
+            getattr(r, "close_reason", None) or "",
             getattr(r, "model", None) or "",
             _round_r(getattr(r, "mfe_r", None)),
             _round_r(getattr(r, "mae_r", None)),
@@ -346,7 +347,8 @@ def sync_shadow_to_sheet(spreadsheet_id: str, shadows: list, client=None, max_ro
             ", ".join(r.errors or []), _round_price(r.entry), _round_price(r.stop_loss),
             _tp_text(r.take_profits), _round_r(r.rr), _round_r(r.confidence), r.method,
             _display_status(r), _format_ts(r.closed_at), _round_r(r.outcome_rr),
-            getattr(r, "quality_tier", None) or "", _fib_cell(r), getattr(r, "close_reason", None) or "",
+            getattr(r, "quality_tier", None) or "", _fib_cell(r), getattr(r, "zone_type", None) or "",
+            getattr(r, "close_reason", None) or "",
             getattr(r, "model", None) or "",
             _round_r(getattr(r, "mfe_r", None)),
             _round_r(getattr(r, "mae_r", None)),
@@ -370,6 +372,10 @@ def sync_shadow_to_sheet(spreadsheet_id: str, shadows: list, client=None, max_ro
                                                                 and fib_label(getattr(r, "fib_zone", None)) == k]))
                    for k in ("in_zone", "outside")
                    if any(r.method == method and fib_label(getattr(r, "fib_zone", None)) == k for r in shadows)]
+        zone_types = sorted({r.zone_type for r in shadows if r.method == method and getattr(r, "zone_type", None)})
+        groups += [(method, "zone_type", k, compute_shadow_stats([r for r in shadows if r.method == method
+                                                                 and getattr(r, "zone_type", None) == k]))
+                   for k in zone_types]
     summary_header = ["method", "group", "value"] + _SHADOW_SUMMARY_METRICS
     summary_rows = [summary_header] + [
         [method, group, value] + [_round_stat(m, g[m]) for m in _SHADOW_SUMMARY_METRICS]

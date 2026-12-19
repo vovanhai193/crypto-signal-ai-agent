@@ -288,40 +288,15 @@ def _visits(df: pd.DataFrame, direction: str, zone_near: float, start: int) -> i
 
 
 def pullback_fib(h1: pd.DataFrame, trade: dict, leg_bars: int, impulse_bars: int) -> dict | None:
-    """Fibonacci depth of the pullback the trade enters on (H1): the trend
-    extreme of the last `leg_bars` bars, the impulse from the opposite extreme
-    of the `impulse_bars` bars before it, and how far (0 = at the extreme,
-    1 = back at the impulse start) the pullback and the entry sit. Same
-    definition as the scanner's `review.ob_fib` (toolkit/market.py). None when
-    the latest bar is the extreme (no pullback) or the impulse is flat."""
+    """Fibonacci depth of the pullback the trade enters on (H1), the scanner's
+    own definition (toolkit/setup_zones.py::pullback_fib): trend extreme of the
+    last `leg_bars` bars, impulse from the opposite extreme of the
+    `impulse_bars` bars before it."""
     from toolkit.market import pullback_leg
+    from toolkit.setup_zones import pullback_fib as fib
 
-    direction = trade["direction"]
-    long = direction == "LONG"
-    leg = pullback_leg(h1, direction, leg_bars)
-    if leg is None:
-        return None
-    peak = len(h1) - 1 - leg["bars_since_trend_extreme"]
-    window = h1.iloc[max(0, peak - impulse_bars):peak + 1]
-    start = float(window["low"].min() if long else window["high"].max())
-    extreme = leg["trend_extreme"]
-    size = extreme - start if long else start - extreme
-    if size <= 0:
-        return None
-
-    def frac(price: float) -> float:
-        return round((extreme - price) / size if long else (price - extreme) / size, 3)
-
-    def price_at(f: float) -> float:
-        return extreme - f * size if long else extreme + f * size
-
-    return {
-        "impulse_start": start, "trend_extreme": extreme,
-        "pullback_extreme": leg["pullback_extreme"],
-        "pullback_depth": frac(leg["pullback_extreme"]),
-        "entry_fib": frac(float(trade["entry"])),
-        "levels": {str(f): price_at(f) for f in (0.382, 0.5, 0.618, 0.786)},
-    }
+    leg = pullback_leg(h1, trade["direction"], leg_bars)
+    return fib(h1, trade["direction"], leg, impulse_bars, float(trade["entry"]))
 
 
 def entry_zones(frames: dict[str, pd.DataFrame], trade: dict, break_bars: int, max_dist_atr: float,

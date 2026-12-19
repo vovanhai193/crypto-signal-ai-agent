@@ -68,17 +68,19 @@ def screen_symbol(
     if atr_pct < screener_cfg.min_atr_pct or atr_pct > screener_cfg.max_atr_pct:
         return None
 
-    ltf_ema_fast = ema(ltf_close, screener_cfg.ema_fast).iloc[-1]
+    # LTF side (2026-12-20): only a close beyond the LTF EMA50 — EMA20 no
+    # longer gates. Distance is to the EMA50 too: a cheap "has it pulled back"
+    # filter; the setup zone itself is the snapshot's job.
+    ltf_ema_slow = ema(ltf_close, screener_cfg.ema_slow).iloc[-1]
     if screener_cfg.require_ltf_alignment:
-        ltf_ema_slow = ema(ltf_close, screener_cfg.ema_slow).iloc[-1]
         if direction_bias == Direction.LONG:
-            aligned = ltf_last_close > ltf_ema_fast > ltf_ema_slow
+            aligned = ltf_last_close > ltf_ema_slow
         else:
-            aligned = ltf_last_close < ltf_ema_fast < ltf_ema_slow
+            aligned = ltf_last_close < ltf_ema_slow
         if not aligned:
             return None
 
-    distance_to_ema_atr = abs(ltf_last_close - ltf_ema_fast) / ltf_atr
+    distance_to_ema_atr = abs(ltf_last_close - ltf_ema_slow) / ltf_atr
     if distance_to_ema_atr > screener_cfg.max_distance_to_ema_atr:
         return None
 
@@ -91,7 +93,7 @@ def screen_symbol(
 
 
 def rank_candidates(candidates: list[Candidate]) -> list[Candidate]:
-    """Closest to the LTF ema_fast (in ATR units) first — so the
+    """Closest to the LTF ema_slow (in ATR units) first — so the
     max_candidates_per_run cap keeps the freshest pullbacks instead of
     whatever happens to be first in universe (volume) order."""
     return sorted(candidates, key=lambda c: c.distance_to_ema_atr)

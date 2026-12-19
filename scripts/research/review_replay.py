@@ -297,10 +297,16 @@ def _trend_at(coin, d, side, end, htf_df, ltf_df, arr, hold, method, trail_src, 
     g_old, g_new = out["old"][2], out["new"][2]
     if g_old is None or g_old["direction"] != side:
         return []
+    from toolkit.market import pullback_reaction, reaction_quality
+
     leg = g_old["pullback_leg"]
-    # the deployed entry rules (SKILL.md of 2026-12-15): pullback age, OB touch, LTF reaction
-    base = (leg is not None and leg["bars_since_trend_extreme"] >= OLD.setup_geometry.min_pullback_bars
-            and g_old["pullback_reaction"] is not None)
+    ltf_atr = out["old"][1]["atr"]
+    # the entry rules of 2026-12-15..19 (pullback age, OB touch, LTF reaction); the
+    # reaction facts left the snapshot on 2026-12-20, so they are computed here.
+    reacted = leg is not None and pullback_reaction(
+        ltf_df, side, ltf_atr, leg["bars_since_trend_extreme"], OLD.setup_geometry.small_body_atr,
+        OLD.setup_geometry.long_wick_ratio) is not None
+    base = leg is not None and leg["bars_since_trend_extreme"] >= OLD.setup_geometry.min_pullback_bars and reacted
     touched_old = g_old.get("order_block_touch") is not None
     touched_new = g_new.get("order_block_touch") is not None
     if not base or not (touched_old or touched_new):
@@ -310,6 +316,9 @@ def _trend_at(coin, d, side, end, htf_df, ltf_df, arr, hold, method, trail_src, 
     oi = None if oi4 is None else {"1h": _oi_pct(d, end - L.H1_MS, end), "4h": oi4}
     htf_n, ltf_n, _ = out["new"]
     rv = review_facts(htf_n, ltf_n, htf_df, ltf_df, g_new, CFG, preset, funding, oi)
+    rq = reaction_quality(ltf_df, side, ltf_n["atr"], ltf_n["ema_fast"], leg["bars_since_trend_extreme"],
+                          CFG.setup_geometry)
+    zone = g_new.get("setup_zone") or {}
     s = int(np.searchsorted(arr["ts"], end))
     if s >= len(arr["ts"]) or arr["ts"][s] != end:
         return []
@@ -318,7 +327,10 @@ def _trend_at(coin, d, side, end, htf_df, ltf_df, arr, hold, method, trail_src, 
                ob_kind=(g_new.get("order_block_touch") or {}).get("kind"),
                ob_tf=(g_new.get("order_block_touch") or {}).get("timeframe"),
                ob_score=rv["ob_score"]["score"] if rv["ob_score"] else None,
-               reaction=rv["reaction_quality"]["count"] if rv["reaction_quality"] else 0,
+               reaction=rq["count"], c_reaction=rq["count"] >= CFG.setup_geometry.min_reaction_count,
+               zone_type=zone.get("zone_type"), confluence=zone.get("confluence"),
+               depth=(zone.get("pullback_fib") or {}).get("pullback_depth"),
+               confirm_pattern=rv["confirmation"]["pattern"], confirm_volume=rv["confirmation"]["volume_ratio"],
                high_q=rv["high_q"]["passed"], session=ses["label"], hour_utc7=ses["hour_utc7"],
                atr_pct_h1=rv["filters"]["volatility"]["atr_pct_h1"], funding=funding, oi4=oi4,
                **{f"c_{k}": v for k, v in rv["checks"].items()},

@@ -301,7 +301,19 @@ class SetupGeometryConfig(BaseModel):
     order_block_breakers: bool = False   # breaker blocks count as touched blocks too
     # The review's mandatory bars, shown in the snapshot's `checks`.
     min_ob_score: float = 3.5   # fact only (`ob_score`): not a mandatory bar since the 2026-12-19 replay
-    min_reaction_count: int = Field(default=2, ge=0, le=3)
+    min_reaction_count: int = Field(default=2, ge=0, le=3)  # retired 2026-12-20 (replays of the old rules only)
+    # --- Setup zones and confirmation candle (toolkit/setup_zones.py, 2026-12-20).
+    # A zone counts when one of the last N LTF candles (the confirmation included) wicked into it.
+    zone_reaction_bars: int = Field(default=2, ge=1)
+    ema_touch_tol_atr: float = Field(default=0.1, ge=0)          # EMA50 zone: wick within N ATR of it
+    prior_high_fractal: int = Field(default=3, ge=1)             # earlier swing high/low: ±N LTF candles
+    prior_high_break_atr: float = Field(default=0.3, ge=0)       # ...closed through by ≥ N ATR on the impulse
+    prior_high_tol_atr: float = Field(default=0.25, ge=0)        # ...retested: wick within N ATR
+    pin_wick_body: float = Field(default=2.0, gt=0)              # pinbar: wick against the pullback ≥ N × body
+    pin_wick_range: float = Field(default=0.5, gt=0, le=1)       # ...and ≥ this share of the candle
+    min_pullback_fib: float = Field(default=0.382, ge=0, lt=1)   # pullback depth on its impulse (Fibonacci)
+    max_entry_to_zone_atr: float = Field(default=1.0, gt=0)      # entry to the reacted zone, LTF ATR
+    high_q_min_confluence: int = Field(default=2, ge=1)          # High-Q: zones reacted at (+1 in the fib band)
     # High-Q label (all must hold).
     high_q_ob_score: float = 4.0
     high_q_min_rr1: float = 1.8

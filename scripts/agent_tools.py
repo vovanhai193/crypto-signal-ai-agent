@@ -17,6 +17,8 @@ from shared.schemas import ShadowSetupPayload, SignalPayload, SkipReason
 _NOT_AGENT_SKIP_REASONS = {
     SkipReason.REJECTED_BY_SERVICE, SkipReason.PULLBACK_NOT_REACHED, SkipReason.METHOD_SHADOW_MODE,
     SkipReason.LOW_OB_SCORE, SkipReason.LOW_POOL_SCORE, SkipReason.ENTRY_FAR_FROM_POOL, SkipReason.NO_ROOM_TO_POOL,
+    # trend-pullback entry rules replaced on 2026-12-20 (setup zones + confirmation candle).
+    SkipReason.NO_ORDER_BLOCK_TOUCH, SkipReason.NO_LTF_REACTION, SkipReason.WEAK_REACTION,
 }
 
 TOOL_SCHEMAS = [
