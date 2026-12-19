@@ -350,3 +350,34 @@ def test_pullback_fib_short_mirror():
     assert (fib["impulse_start"], fib["trend_extreme"]) == (110.0, 100.0)
     assert fib["pullback_depth"] == pytest.approx(0.4) and fib["entry_fib"] == pytest.approx(0.25)
     assert fib["levels"]["0.5"] == pytest.approx(105.0)
+
+
+def test_cites_tool_data_matches_fetched_numbers_not_the_trade_or_trivia():
+    from shared.review_rubric import cites_tool_data, tool_numbers
+    seen = tool_numbers(['{"ob": {"low": 0.13188, "high": 0.1355}, "depth": 0.274, "tf": "4h", "touches": 3}'])
+    assert cites_tool_data("OB 0.1319–0.1355", seen, exclude=[0.1342])
+    assert cites_tool_data("hồi 27,4% sóng đẩy", seen)                  # percent ~ fraction, decimal comma
+    assert not cites_tool_data("entry 0.1342 nằm trong OB H4", seen + [0.1342], exclude=[0.1342])
+    assert not cites_tool_data("OB H4 chạm 3 lần", seen)                  # counts / timeframes: trivial
+    assert not cites_tool_data("scanner nói OB mạnh", seen)
+
+
+def test_tp_target_capped_when_a_strong_barrier_sits_before_tp():
+    from shared.review_rubric import cap_tp_target
+    c = {"tp_target": {"score": 2, "note": "TP ở đỉnh cũ.", "by": "analyst"},
+         "tp_obstacle": {"score": 0, "note": "cản H4", "by": "analyst"}}
+    out = cap_tp_target(c, 1)
+    assert out["tp_target"]["score"] == 1 and out["tp_target"]["by"] == "code"
+    assert out["tp_target"]["note"] == "TP ở đỉnh cũ — nhưng có cản mạnh trước TP"
+    clear = dict(c, tp_obstacle={"score": 1, "note": "", "by": "analyst"})
+    assert cap_tp_target(clear, 1) is clear
+
+
+def test_shallow_pullback_is_rejected_outright():
+    from shared.review_rubric import KEYS, apply_shallow_pullback, verdict
+    criteria = {k: {"score": 2, "note": "", "by": "analyst"} for k in KEYS}
+    fib = {"pullback_depth": 0.27, "trend_extreme": 110.0, "impulse_start": 100.0, "entry_fib": 0.2}
+    shallow = apply_shallow_pullback(criteria, fib, 0.382)
+    v = verdict(shallow, 75, 50, ["entry_zone"], 3, ["shallow_pullback"])
+    assert v["verdict"] == "REJECT" and v["rejected_by"] == ["shallow_pullback"] and v["pct"] > 90
+    assert verdict(shallow, 75, 50, ["entry_zone"], 3)["verdict"] == "CAUTION"   # rule off: only capped

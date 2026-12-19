@@ -500,6 +500,14 @@ class ReviewerConfig(BaseModel):
     # impulse (Fibonacci, H1) scores entry_zone 0, by code (review_rubric.apply_shallow_pullback).
     min_pullback_fib: float = Field(default=0.382, gt=0, lt=1)
     shallow_pullback_methods: list[str] = Field(default_factory=lambda: ["trend-pullback"])
+    # A shallow pullback (above) is a REJECT outright, whatever the other scores.
+    shallow_pullback_rejects: bool = True
+    # The Critic may raise a score only when its `evidence` cites a number from
+    # a tool result it fetched in its own pass (not the scanner's reasons).
+    critic_raise_needs_tool_data: bool = True
+    # tp_target is at most this when tp_obstacle is 0 (a strong barrier before
+    # TP1 makes the target unrealistic, however "natural" it looks).
+    tp_target_max_if_obstacle: int = Field(default=1, ge=0, le=2)
     max_unknown: int = Field(default=3, ge=0)
 
     @model_validator(mode="after")

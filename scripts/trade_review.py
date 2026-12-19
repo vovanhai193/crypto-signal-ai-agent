@@ -179,14 +179,18 @@ def validate_submission(args, schema: dict) -> tuple[dict | None, list[str]]:
 
 
 def run_pass(client, model_kwargs: dict, system: str, user: str, tool_fns: dict, submit_schema: dict,
-             max_turns: int, out=print) -> tuple[dict | None, str]:
+             max_turns: int, out=print, tool_log: list | None = None, check=None) -> tuple[dict | None, str]:
     """One tool-calling conversation that must end with the submit tool.
-    Returns (submitted arguments or None, model that answered)."""
+    Returns (submitted arguments or None, model that answered).
+    `tool_log`: every tool result text of this pass is appended to it.
+    `check(submission) -> list[str]`: problems sent back ONCE so the model
+    can fix them (fetch data, resubmit); a second submission is taken as is."""
     submit = submit_schema["function"]["name"]
     messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
     tools = [*REVIEW_TOOL_SCHEMAS, submit_schema]
     answered = model_kwargs["model"]
     nudges = 0
+    checked = False
     for turn in range(max_turns):
         response = client.chat.completions.create(**model_kwargs, messages=messages, tools=tools)
         answered = getattr(response, "model", None) or answered
@@ -219,6 +223,15 @@ def run_pass(client, model_kwargs: dict, system: str, user: str, tool_fns: dict,
                     result = {"error": f"JSON không hợp lệ: {exc}"}
                 else:
                     cleaned, problems = validate_submission(args, submit_schema)
+                    if cleaned is not None and check is not None and not checked:
+                        checked = True
+                        issues = check(cleaned)
+                        if issues:
+                            result = {"error": " ".join(issues)}
+                            text = json.dumps(result, ensure_ascii=False)
+                            out(f"tool_result: {text[:500]}")
+                            messages.append({"role": "tool", "tool_call_id": call.id, "content": text})
+                            continue
                     if cleaned is not None:
                         return cleaned, answered
                     hint = (" Câu trả lời vừa rồi bị cắt vì quá dài — viết NGẮN hơn (mỗi field 1-2 câu)."
@@ -226,6 +239,8 @@ def run_pass(client, model_kwargs: dict, system: str, user: str, tool_fns: dict,
                     result = {"error": f"thiếu/sai field: {', '.join(problems)} — gọi lại {submit} cho đúng.{hint}"}
             else:
                 result = _call_tool(name, raw, tool_fns)
+                if tool_log is not None:
+                    tool_log.append(json.dumps(result, ensure_ascii=False, default=str))
             text = json.dumps(result, ensure_ascii=False, default=str)
             out(f"tool_result: {text[:500]}")
             messages.append({"role": "tool", "tool_call_id": call.id, "content": text})
@@ -284,14 +299,39 @@ def review_signal(signal: dict, cfg, client, exchange, out=print) -> dict:
     if analysis is None:
         raise ReviewFailed(f"Analyst ({analyst_model}) không nộp bản phân tích")
 
+    # A Critic raise counts only when its evidence cites a number from a tool
+    # result of the Critic's own pass — not the scanner's reasons, not the trade.
+    critic_log: list[str] = []
+    trade_numbers = [trade["entry"], trade["stop_loss"], *trade["take_profits"]]
+
+    def raise_ok(adj: dict) -> bool:
+        return rubric.cites_tool_data(str(adj.get("evidence") or ""), rubric.tool_numbers(critic_log), trade_numbers)
+
+    analyst_scores = analysis.get("criteria") or {}
+
+    def check_raises(submission: dict) -> list[str]:
+        bad = [a["key"] for a in submission.get("adjustments") or []
+               if isinstance(a, dict) and a.get("key") in rubric.KEYS
+               and rubric.is_raise(rubric.clean_score((analyst_scores.get(a["key"]) or {}).get("score")),
+                                   rubric.clean_score(a.get("score")))
+               and not raise_ok(a)]
+        if not bad:
+            return []
+        return [f"Nâng điểm {', '.join(bad)} cần `evidence` trích đúng con số từ kết quả tool bạn đã gọi trong "
+                f"lượt này (lý do của scanner hay entry/SL/TP không tính). Gọi tool lấy số liệu rồi nộp lại "
+                f"`submit_review`; không có số liệu thì giữ điểm của Analyst."]
+
+    raise_rule = rc.critic_raise_needs_tool_data
     system, user = critic_messages(trade, signal, analysis)
     critique, critic_model = run_pass(client, _model_kwargs(rc.critic_model, rc.fallback_models, rc.max_output_tokens,
                                                              rc.reasoning_effort), system, user,
-                                      tool_fns, CRITIC_SUBMIT_SCHEMA, rc.max_turns, out)
+                                      tool_fns, CRITIC_SUBMIT_SCHEMA, rc.max_turns, out,
+                                      tool_log=critic_log, check=check_raises if raise_rule else None)
     if critique is None:
         raise ReviewFailed(f"Critic ({critic_model}) không nộp phản biện")
     # The verdict is code's: the Analyst's scores with the Critic's evidenced changes, summed.
-    criteria = rubric.merge(analysis.get("criteria") or {}, critique.get("adjustments"))
+    criteria = rubric.merge(analyst_scores, critique.get("adjustments"), raise_ok if raise_rule else None)
+    criteria = rubric.cap_tp_target(criteria, rc.tp_target_max_if_obstacle)
     # Pullback methods: a pullback short of Fibo 0.382 has no entry zone (code, not the passes).
     if trade["method"] in rc.shallow_pullback_methods:
         try:
@@ -300,7 +340,8 @@ def review_signal(signal: dict, cfg, client, exchange, out=print) -> dict:
             out(f"pullback_fib: {type(exc).__name__}: {exc}")
             fib = None
         criteria = rubric.apply_shallow_pullback(criteria, fib, rc.min_pullback_fib)
-    score = rubric.verdict(criteria, rc.confirm_pct, rc.caution_pct, rc.cap_criteria, rc.max_unknown)
+    score = rubric.verdict(criteria, rc.confirm_pct, rc.caution_pct, rc.cap_criteria, rc.max_unknown,
+                           ["shallow_pullback"] if rc.shallow_pullback_rejects else [])
     return {"verdict": score["verdict"], "analyst": analysis, "critic": critique, "criteria": criteria,
             "score": score, "analyst_model": analyst_model, "critic_model": critic_model}
 

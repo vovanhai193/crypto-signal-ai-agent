@@ -75,7 +75,7 @@ def test_two_passes_produce_a_review(cfg):
     out = TR.review_signal(SIGNAL, cfg, llm, exchange=None, out=lambda *_: None)
     # 13 known: 11×2 + entry_price 1 + sl_sweep 0 (critic) = 23/26 = 88.5% -> CONFIRM, capped by sl_sweep = 0
     assert out["score"] == {"points": 23, "max_points": 26, "pct": 88.5, "unknown": 1, "verdict": "CAUTION",
-                            "capped_by": ["sl_sweep"]}
+                            "capped_by": ["sl_sweep"], "rejected_by": []}
     assert out["verdict"] == "CAUTION"
     assert out["criteria"]["sl_sweep"] == {"score": 0, "note": "đáy bằng nhau 97.9 ngay dưới SL", "by": "critic"}
     assert out["criteria"]["volume_profile"]["score"] is None and out["criteria"]["htf_trend"]["by"] == "analyst"
@@ -240,3 +240,38 @@ def test_tag_salvage_never_overrides_a_real_field():
     args = dict(ANALYSIS, thesis_for="x <thesis_against>khác</thesis_against>")
     cleaned, _ = TR.validate_submission(args, TR.ANALYST_SUBMIT_SCHEMA)
     assert cleaned["thesis_against"] == "a"
+
+
+def _raise_flow(cfg, critic_turns):
+    analysis = dict(ANALYSIS, criteria=dict(SCORES, entry_zone={"score": 1, "note": "vùng tạm"}))
+    llm = FakeLLM([_msg(calls=[_call("submit_analysis", analysis)]), *critic_turns])
+    return llm, TR.review_signal(SIGNAL, cfg, llm, exchange=None, out=lambda *_: None)
+
+
+RAISE = {"key": "entry_zone", "score": 2, "note": "OB H4 mạnh", "evidence": "scanner nói chạm OB H4"}
+
+
+def test_critic_raise_without_tool_data_is_sent_back_then_dropped(cfg):
+    critique = dict(CRITIQUE, adjustments=[RAISE])
+    llm, out = _raise_flow(cfg, [_msg(calls=[_call("submit_review", critique, 1)]),
+                                 _msg(calls=[_call("submit_review", critique, 2)])])
+    # first submission answered with an error naming the criterion, second taken as is
+    sent_back = [m for m in llm.requests[-1]["messages"] if m["role"] == "tool"]
+    assert "entry_zone" in sent_back[-1]["content"]
+    item = out["criteria"]["entry_zone"]
+    assert item["score"] == 1 and item["by"] == "analyst" and item["critic_raise_dropped"]["score"] == 2
+
+
+def test_critic_raise_citing_a_number_it_fetched_counts(cfg, monkeypatch):
+    monkeypatch.setattr(TR, "make_review_tool_fns",
+                        lambda ctx: {"get_entry_setup": lambda: {"zones": [{"low": 99.12, "high": 99.87}]}})
+    good = dict(RAISE, evidence="get_entry_setup: OB H4 99.12–99.87, entry nằm trong vùng")
+    _, out = _raise_flow(cfg, [_msg(calls=[_call("get_entry_setup", {}, 1)]),
+                               _msg(calls=[_call("submit_review", dict(CRITIQUE, adjustments=[good]), 2)])])
+    assert out["criteria"]["entry_zone"]["score"] == 2 and out["criteria"]["entry_zone"]["by"] == "critic"
+
+
+def test_lowering_needs_no_tool_data(cfg):
+    lower = {"key": "momentum", "score": 0, "note": "đuối", "evidence": "nhìn yếu"}
+    _, out = _raise_flow(cfg, [_msg(calls=[_call("submit_review", dict(CRITIQUE, adjustments=[lower]), 1)])])
+    assert out["criteria"]["momentum"]["score"] == 0
