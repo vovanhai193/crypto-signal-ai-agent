@@ -281,6 +281,9 @@ class SetupGeometryConfig(BaseModel):
     tp1_swing_fractal: int = Field(default=2, ge=1)
     tp2_min_r: float = Field(default=2.8, gt=0)                  # HTF swing at least this far
     one_tp_r: float = Field(default=2.0, gt=0)                   # no TP2: one TP here
+    # Cautious-entry hint (setup_geometry.stop_entry): a stop order beyond the
+    # reaction bar, valid this many LTF bars (docs/research/trend-confirmation.md).
+    stop_entry_valid_bars: int = Field(default=3, gt=0)
     # Trend strength (HTF).
     min_htf_ema_gap_atr: float = Field(default=0.5, ge=0)
     max_htf_close_to_ema_atr: float = Field(default=2.2, gt=0)

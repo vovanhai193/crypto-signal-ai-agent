@@ -25,3 +25,7 @@ Kết luận: không cơ chế nào cải thiện ngoài sai số; không đổi
 phản ứng là cách vào **thận trọng mà không mất lời** (ít lệnh hơn ~18%, winrate +2 điểm, R ngang) —
 hợp làm lựa chọn cho trader. ADX và Supertrend không giúp; Supertrend cùng hướng còn tệ hơn (setup
 hồi thường đúng lúc Supertrend H1 vừa đảo).
+
+Đã áp (19/12/2026): snapshot trend-pullback có `setup_geometry.stop_entry` (mức đỉnh/đáy nến phản ứng,
+hiệu lực `setup_geometry.stop_entry_valid_bars` = 3 nến); SKILL chép nó thành ý thứ 6 của `reasons`
+("Vào thận trọng: buy-stop …, hiệu lực 3 giờ"). Luật vào lệnh và `entry` của tín hiệu không đổi.

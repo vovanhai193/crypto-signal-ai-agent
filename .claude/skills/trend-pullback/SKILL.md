@@ -44,6 +44,11 @@ thứ tự EMA HTF đang chỉ (`null` nếu thứ tự EMA HTF không rõ):
   nhịp hồi đã chạm: vùng cung (SHORT) / cầu (LONG), là nến ngược màu cuối cùng trước cú phá cấu
   trúc. `kind` = `"order_block"`, hoặc `"breaker"`: OB **phía bên kia** đã bị giá đóng cửa xuyên
   qua, nay đổi vai (cung cũ thành cầu cho LONG). `null` = chưa chạm vùng nào. Xem "Điều kiện bắt buộc 3".
+- `stop_entry` = `{level, valid_bars, distance_atr}` — mức cho **cách vào thận trọng**: lệnh chờ
+  buy-stop (LONG) ở đỉnh / sell-stop (SHORT) ở đáy của nến phản ứng (nến LTF vừa đóng), hiệu lực
+  `valid_bars` nến. Chỉ để gợi ý cho trader trong `reasons`; `entry` của tín hiệu vẫn là
+  `entry_reference`. Replay (`docs/research/trend-confirmation.md`): ít lệnh hơn ~18%, winrate cao hơn
+  ~2 điểm, R trung bình ngang cách vào ngay.
 - `zone_gap_atr`, `pullback_touch_after_extreme`, `bars_since_zone_touch` — giá đã về gần vùng EMA
   tới đâu. Chỉ để mô tả: không dùng để loại setup, không cộng/trừ `confidence`.
 
@@ -295,7 +300,7 @@ Signal phải đúng hình dạng `shared/schemas.py::SignalPayload`: `symbol`, 
 `reasons`, `method`, `htf`, `ltf`, `candle_ts`.
 
 `reasons` là thứ người nhận đọc trên Telegram — viết **ngắn, dễ hiểu, bằng tiếng Việt thường**,
-như nhắn cho một trader khác. Đúng **4–5 ý**, mỗi ý **một câu ngắn (dưới ~100 ký tự)**, theo thứ tự:
+như nhắn cho một trader khác. Đúng **5–6 ý**, mỗi ý **một câu ngắn (dưới ~100 ký tự)**, theo thứ tự:
 1. **Xu hướng** khung lớn — vd "4h giảm rõ: giá dưới EMA20, EMA20 dưới EMA50".
 2. **Điểm vào** — nhịp hồi đã chạm OB khung nào, vùng giá nào, nến xác nhận là nến gì, vào giá nào.
    **Viết đúng dữ liệu, không chép câu mẫu**:
@@ -310,6 +315,9 @@ như nhắn cho một trader khác. Đúng **4–5 ý**, mỗi ý **một câu n
 4. **Điểm cộng/trừ** chính đã ảnh hưởng `confidence` (chỉ cái quan trọng nhất), vd "Nến từ
    chối mạnh; nhịp hồi còn non nên hạ confidence".
 5. **Sai khi** — giá chạm SL là lệnh thua (không chờ nến đóng), vd "Sai nếu giá chạm 47473".
+6. **Vào thận trọng** — chép `stop_entry.level` và `valid_bars`, vd (LONG) "Vào thận trọng: buy-stop
+   182.6, hiệu lực 3 giờ" / (SHORT) "Vào thận trọng: sell-stop 46890, hiệu lực 3 giờ" (giờ = số nến ×
+   khung LTF). Bỏ ý này khi `stop_entry` là `null`.
 
 Không liệt kê lại từng điều kiện đã kiểm, không dùng tên field kỹ thuật (`ema_gap_atr`,
 `sl_distance_atr`, `pullback_extreme`...), không chép chuỗi số dài — chỉ giữ con số người đọc

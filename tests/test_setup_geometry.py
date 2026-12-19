@@ -112,6 +112,9 @@ def test_snapshot_carries_geometry_for_the_htf_trend_direction():
     assert geo["direction"] == "LONG"
     assert geo["entry_reference"] == snap["timeframes"]["ltf"]["last_close"]
     assert geo["pullback_leg"] is None and geo["stop_loss"] is None
+    # cautious-entry hint: a buy-stop beyond the last closed bar's high
+    assert geo["stop_entry"]["level"] == geo["entry_reference"] + 1  # _rows: high = close + 1
+    assert geo["stop_entry"]["valid_bars"] == cfg.setup_geometry.stop_entry_valid_bars
     assert geo["params"] == {
         "leg_lookback_bars": cfg.setup_geometry.leg_lookback_bars,
         "sl_buffer_atr": cfg.setup_geometry.sl_buffer_atr,

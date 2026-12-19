@@ -88,6 +88,7 @@ setup_geometry:                # ===== SL/RR tính sẵn trong snapshot (fact, a
   tp1_r: 1.5                   # TP1 = 1.5R, hoặc đỉnh/đáy swing H1 có volume ≥ 1.3× gần hơn 2R
   tp2_min_r: 2.8               # TP2 = swing H4 ≥ 2.8R; không có thì 1 TP ở one_tp_r
   one_tp_r: 2.0
+  stop_entry_valid_bars: 3     # gợi ý "vào thận trọng": lệnh chờ buy/sell-stop vượt đỉnh/đáy nến phản ứng, hiệu lực N nến LTF (docs/research/trend-confirmation.md)
   min_htf_ema_gap_atr: 0.7     # EMA20−EMA50 H4 ≥ 0.7 ATR H4
   max_htf_close_to_ema_atr: 2.2
 

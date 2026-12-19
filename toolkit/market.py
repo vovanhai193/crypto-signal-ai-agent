@@ -420,6 +420,16 @@ def _snapshot_geometry(htf: dict, ltf: dict, htf_df, ltf_df, cfg: AppConfig, pre
         ltf_df, direction, ltf["atr"], leg["bars_since_trend_extreme"],
         params.small_body_atr, params.long_wick_ratio,
     ) if leg is not None else None
+    # docs/research/trend-confirmation.md: a cautious entry the trader may take
+    # instead — a stop order beyond the reaction (last closed) bar. Shown in the
+    # signal's reasons only; the signal's entry stays the close.
+    last = ltf_df.iloc[-1]
+    level = float(last["high"] if direction == "LONG" else last["low"])
+    geometry["stop_entry"] = {
+        "level": level,
+        "valid_bars": params.stop_entry_valid_bars,
+        "distance_atr": abs(level - ltf["last_close"]) / ltf["atr"] if ltf["atr"] else None,
+    }
     geometry["order_block_touch"] = touched_order_block(
         {preset.htf: htf_df, preset.ltf: ltf_df}, ltf_df, direction, leg["bars_since_trend_extreme"],
         params.order_block_break_bars,
