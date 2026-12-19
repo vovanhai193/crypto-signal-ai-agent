@@ -205,3 +205,24 @@ def test_cron_run_stops_and_posts_nothing_on_quota(cfg, monkeypatch):
     monkeypatch.setattr("toolkit.binance_client.make_exchange", lambda: None)
     assert TR.main([]) == 1
     assert posted == []
+
+
+def test_fields_written_as_tags_inside_a_string_are_recovered():
+    # Seen live with claude-haiku-5.5: trailing fields as <tag>value</tag> text in another field.
+    args = {k: v for k, v in ANALYSIS.items()
+            if k not in ("thesis_against", "stance", "invalidation_price", "needs_to_see")}
+    args["thesis_for"] = ("ủng hộ\n<thesis_against>ngược khung lớn</thesis_against>\n<stance>NEUTRAL</stance>\n"
+                          "<invalidation_price>1539.7</invalidation_price>\n<needs_to_see>nến 1h > 1574</needs_to_see>\n")
+    args["confidence"] = 0.45
+    cleaned, problems = TR.validate_submission(args, TR.ANALYST_SUBMIT_SCHEMA)
+    assert problems == []
+    assert cleaned["thesis_for"] == "ủng hộ"
+    assert cleaned["thesis_against"] == "ngược khung lớn"
+    assert cleaned["stance"] == "NEUTRAL" and cleaned["invalidation_price"] == 1539.7
+    assert cleaned["needs_to_see"] == "nến 1h > 1574"
+
+
+def test_tag_salvage_never_overrides_a_real_field():
+    args = dict(ANALYSIS, thesis_for="x <stance>OPPOSE</stance>")
+    cleaned, _ = TR.validate_submission(args, TR.ANALYST_SUBMIT_SCHEMA)
+    assert cleaned["stance"] == "SUPPORT"

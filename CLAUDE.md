@@ -90,7 +90,7 @@ chặt hay đang đúng. Mỗi (symbol, direction, method) chỉ có 1 shadow AC
 `reviewer.max_age_minutes`. Lượt 1 **Analyst** (`reviewer.analyst_model`, SKILL `trade-review-analyst`) **mù**:
 chỉ biết coin/hướng/entry/SL/TP, không biết method/lý do/confidence của scanner; lượt 2 **Critic**
 (`reviewer.critic_model`, khác vendor, SKILL `trade-review-critic`) đọc lý do scanner + bản Analyst, chấm từng
-lý do `valid`/`weak`/`wrong`, chốt `CONFIRM`/`CAUTION`/`REJECT`. Không dùng tiêu chí của SKILL scanner: fact riêng
+lý do `valid`/`weak`/`wrong`, chốt `CONFIRM`/`CAUTION`/`REJECT`. Model rẻ (≤ $0.1/1M token vào, ~$0.007/review): analyst `deepseek/deepseek-v4.1-flash`, critic `openai/gpt-6-luna`, dự phòng `anthropic/claude-haiku-5.5` (Haiku qua OpenRouter hay viết các field cuối thành `<field>…</field>` trong 1 chuỗi — `validate_submission` gỡ lại được). Không dùng tiêu chí của SKILL scanner: fact riêng
 ở `toolkit/reviewer.py` (D1/H4/H1/M15: cấu trúc, vùng giá, hình học lệnh, pool, orderbook, phái sinh, bối cảnh
 BTC/độ rộng, `setup_odds` bootstrap), tool ở `scripts/review_tools.py` (chỉ đọc, cache 1 lần/review). Mỗi lượt
 nộp bằng tool `submit_analysis`/`submit_review` có schema (sai kiểu → trả lỗi cho model nộp lại). **Chỉ tư vấn**:
@@ -98,7 +98,7 @@ nộp bằng tool `submit_analysis`/`submit_review` có schema (sai kiểu → t
 gốc; không đổi signal, không chặn. Lỗi sau 1 lần thử lại → `FAILED` (lưu, không Telegram). `GET /stats` có
 `by_review_verdict`, Sheet có cột `review_verdict` + cột Summary `Review <verdict>`. Signal đóng trước lượt review
 thì không được review. Thử: `uv run python -m scripts.trade_review --trade ETH/USDT:USDT LONG 1565 1534 1612,1658
---method trend-pullback --reasons "a|b"` (luôn dry-run, ~$0.15). Thiết kế:
+--method trend-pullback --reasons "a|b"` (luôn dry-run, ~$0.01). Thiết kế:
 [`docs/superpowers/specs/2026-12-19-trade-reviewer-design.md`](./docs/superpowers/specs/2026-12-19-trade-reviewer-design.md).
 
 **Nhiều chiến lược chạy song song** (`trend-pullback` + `liquidity-sweep` + `breakout-volume`, cả ba `live`).

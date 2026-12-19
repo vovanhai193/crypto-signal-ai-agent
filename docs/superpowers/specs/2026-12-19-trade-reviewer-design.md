@@ -94,10 +94,20 @@ Dùng chung cho cả hai lượt, đọc-only, mỗi tool tự bắt lỗi trả
 
 ### Config `reviewer`
 
-`enabled`, `analyst_model` (`anthropic/claude-sonnet-5.5`), `critic_model`
-(`google/gemini-3.1-pro-preview` — khác vendor với Analyst và scanner), `fallback_models`,
+`enabled`, `analyst_model` (`deepseek/deepseek-v4.1-flash`), `critic_model` (`openai/gpt-6-luna` — khác
+vendor với Analyst), `fallback_models` (`anthropic/claude-haiku-5.5`), `max_output_tokens`,
 `max_turns`, `max_age_minutes`, `cron`, `timeframes`, tham số `setup_odds`. Mặc định là *quyết định của
 mình*, người dùng đổi 1 dòng.
+
+### Chọn model (19/12, người dùng: "dùng model rẻ, ≤ $0.1/1M token")
+
+Chạy thật cùng một lệnh ETH LONG:
+- Sonnet 5.5 + Gemini 3.1 Pro: ~$0.14/review, nội dung tốt (REJECT, lý do có số).
+- Haiku 5.5 + GPT-6 Luna: ~$0.015/review, nội dung tốt (CAUTION) nhưng Haiku nộp sai vỏ nhiều lần (field viết
+  thành thẻ `<field>` trong chuỗi) → thêm bước gỡ thẻ; vẫn tốn lượt.
+- **DeepSeek V4.1 Flash + GPT-6 Luna (chọn)**: ~$0.007/review, Analyst nộp đúng ngay lần đầu, nội dung tốt
+  (CAUTION, chỉ ra nến 1h 47 điểm > khoảng SL 31 điểm). Analyst cùng vendor với scanner (deepseek-v4-flash)
+  nhưng khác phiên bản và mù thông tin; Critic khác vendor.
 
 ## Để lại cho người build
 

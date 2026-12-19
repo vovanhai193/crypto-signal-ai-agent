@@ -438,6 +438,9 @@ class ReviewerConfig(BaseModel):
     fallback_models: list[str] = Field(default_factory=list)
     # Tool-calling turns per pass (Analyst / Critic each).
     max_turns: int = Field(default=10, ge=2)
+    # Output cap per LLM reply. Set explicitly: a provider default (seen:
+    # ~2.5k tokens on claude-haiku) cut the submit call's JSON mid-way.
+    max_output_tokens: int = Field(default=8000, ge=1000)
     # Signals older than this when the reviewer cron sees them are skipped:
     # a late review is noise on a trade that has already moved.
     max_age_minutes: float = Field(default=90, gt=0)

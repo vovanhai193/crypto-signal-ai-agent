@@ -165,7 +165,7 @@ agent:
   schedule_offset_minutes: 2   # chạy sau nhịp đóng nến (lịch vẫn có thể jitter tới 9 phút)
   max_parallel: 5              # số candidate phân tích cùng lúc (thread) — 1 = tuần tự
   request_timeout_seconds: 300 # timeout mỗi request OpenRouter (model suy luận dài có thể mất vài phút)
-  fallback_models: [anthropic/claude-haiku-5.5]  # OpenRouter tự chuyển sang khi model chính lỗi/429/timeout; model thực trả lời được lưu vào DB
+  fallback_models: [anthropic/claude-haiku-5.5]   # OpenRouter tự chuyển khi model chính lỗi/429 — $0.10 / $0.50
   max_retries: 2               # số lần retry mỗi request (SDK tự backoff cho timeout/5xx/429) — flock chặn lượt chồng nếu lâu
 
 service:
@@ -192,10 +192,11 @@ monitor:                       # ===== scripts/monitor.py — cron 4h/lần (ph�
 
 reviewer:                      # ===== Trade Reviewer: review 2 lượt mỗi tín hiệu live đã nhận (scripts/trade_review.py) — chỉ tư vấn, không chặn =====
   enabled: true                # false = cron reviewer chạy nhưng không review gì
-  analyst_model: anthropic/claude-sonnet-5.5      # lượt 1 (mù: không thấy method/lý do của scanner)
-  critic_model: google/gemini-3.1-pro-preview     # lượt 2 — nên khác vendor với analyst và với agent.model
-  fallback_models: [deepseek/deepseek-v4-pro]     # OpenRouter tự chuyển khi model chính lỗi/429
+  analyst_model: deepseek/deepseek-v4.1-flash     # lượt 1 (mù: không thấy method/lý do của scanner) — $0.05 vào / $0.48 ra mỗi 1M token
+  critic_model: openai/gpt-6-luna                 # lượt 2 — nên khác vendor với analyst và với agent.model — $0.10 / $0.50
+  fallback_models: [anthropic/claude-haiku-5.5]   # OpenRouter tự chuyển khi model chính lỗi/429 — $0.10 / $0.50
   max_turns: 10                # số vòng tool-calling mỗi lượt
+  max_output_tokens: 8000      # trần token đầu ra mỗi lần trả lời — đặt rõ: mặc định của provider từng cắt cụt bản nộp
   max_age_minutes: 90          # tín hiệu cũ hơn lúc cron thấy thì bỏ qua (review trễ không còn giá trị)
   cron: "*/5 * * * *"          # deploy/run_review.sh — sinh bởi scripts/deploy_cron.py, chạy lại provision.sh khi đổi
   timeframes: [1d, 4h, 1h, 15m]

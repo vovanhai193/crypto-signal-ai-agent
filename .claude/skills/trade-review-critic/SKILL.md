@@ -57,4 +57,4 @@ thận trọng, hay bỏ qua. Trader tự quyết; bạn là ý kiến thứ hai
 - `invalidation_price`: giá mà nến đóng qua thì lệnh hết giá trị (có thể khác SL).
 - `watch_for`: điều trader nên theo dõi sau khi vào (vd "4h đóng dưới 3450 thì thoát sớm").
 
-Viết ngắn, rõ, trung thực. Gọi `submit_review` đúng 1 lần.
+Viết ngắn, rõ, trung thực — cả bản nộp gọn trong khoảng 400 từ. Gọi `submit_review` đúng 1 lần, đủ mọi field.

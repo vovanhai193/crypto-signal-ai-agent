@@ -27,6 +27,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -71,8 +72,10 @@ def _skill(name: str) -> str:
     return (_REPO_ROOT / ".claude" / "skills" / name / "SKILL.md").read_text(encoding="utf-8")
 
 
-def _model_kwargs(model: str, fallbacks: list[str]) -> dict:
+def _model_kwargs(model: str, fallbacks: list[str], max_tokens: int | None = None) -> dict:
     kwargs: dict = {"model": model}
+    if max_tokens:
+        kwargs["max_tokens"] = max_tokens
     if fallbacks:
         kwargs["extra_body"] = {"models": [model, *fallbacks]}
     return kwargs
@@ -117,10 +120,47 @@ def _check_object(args: dict, spec: dict, path: str, problems: list[str]) -> dic
     return out
 
 
+def _salvage_tagged_fields(args: dict, spec: dict) -> dict:
+    """Seen live (claude-haiku via OpenRouter): the last fields of a long
+    submission written as `<field>value</field>` text inside another string
+    field instead of as JSON keys. Lift each missing top-level field out of
+    such tags (coerced to its schema type) and strip the tags from the host
+    string. Fields already present are never overwritten."""
+    props = spec["properties"]
+    out = dict(args)
+    for key, sub in props.items():
+        if key in out:
+            continue
+        pattern = re.compile(rf"<{key}>(.*?)</{key}>", re.DOTALL)
+        for host, text in list(out.items()):
+            if not isinstance(text, str):
+                continue
+            m = pattern.search(text)
+            if not m:
+                continue
+            raw = m.group(1).strip()
+            value = raw
+            if sub.get("type") in ("number", "integer"):
+                try:
+                    value = float(raw) if sub["type"] == "number" else int(float(raw))
+                except ValueError:
+                    break
+            elif sub.get("type") in ("array", "object"):
+                try:
+                    value = json.loads(raw)
+                except json.JSONDecodeError:
+                    break
+            out[key] = value
+            out[host] = pattern.sub("", text).strip()
+            break
+    return out
+
+
 def validate_submission(args, schema: dict) -> tuple[dict | None, list[str]]:
     """(cleaned arguments, []) or (None, problems) for a submit tool call."""
     if not isinstance(args, dict):
         return None, ["(phải là object JSON)"]
+    args = _salvage_tagged_fields(args, schema["function"]["parameters"])
     problems: list[str] = []
     cleaned = _check_object(args, schema["function"]["parameters"], "", problems)
     return (None, problems) if problems else (cleaned, [])
@@ -140,8 +180,10 @@ def run_pass(client, model_kwargs: dict, system: str, user: str, tool_fns: dict,
         answered = getattr(response, "model", None) or answered
         if getattr(response, "usage", None):
             out(f"usage [{answered}]: {response.usage.model_dump()}")
-        message = response.choices[0].message
-        out(f"--- {submit} turn {turn + 1} ---")
+        choice = response.choices[0]
+        message = choice.message
+        finish = getattr(choice, "finish_reason", None)
+        out(f"--- {submit} turn {turn + 1} (finish={finish}) ---")
         if message.content:
             out(message.content)
         if not message.tool_calls:
@@ -167,7 +209,9 @@ def run_pass(client, model_kwargs: dict, system: str, user: str, tool_fns: dict,
                     cleaned, problems = validate_submission(args, submit_schema)
                     if cleaned is not None:
                         return cleaned, answered
-                    result = {"error": f"thiếu/sai field: {', '.join(problems)} — gọi lại {submit} cho đúng"}
+                    hint = (" Câu trả lời vừa rồi bị cắt vì quá dài — viết NGẮN hơn (mỗi field 1-2 câu)."
+                            if finish == "length" else "")
+                    result = {"error": f"thiếu/sai field: {', '.join(problems)} — gọi lại {submit} cho đúng.{hint}"}
             else:
                 result = _call_tool(name, raw, tool_fns)
             text = json.dumps(result, ensure_ascii=False, default=str)
@@ -220,13 +264,13 @@ def review_signal(signal: dict, cfg, client, exchange, out=print) -> dict:
     tool_fns = make_review_tool_fns(ReviewContext(cfg, exchange, trade))
 
     system, user = analyst_messages(trade)
-    analysis, analyst_model = run_pass(client, _model_kwargs(rc.analyst_model, rc.fallback_models), system, user,
+    analysis, analyst_model = run_pass(client, _model_kwargs(rc.analyst_model, rc.fallback_models, rc.max_output_tokens), system, user,
                                        tool_fns, ANALYST_SUBMIT_SCHEMA, rc.max_turns, out)
     if analysis is None:
         raise ReviewFailed(f"Analyst ({analyst_model}) không nộp bản phân tích")
 
     system, user = critic_messages(trade, signal, analysis)
-    critique, critic_model = run_pass(client, _model_kwargs(rc.critic_model, rc.fallback_models), system, user,
+    critique, critic_model = run_pass(client, _model_kwargs(rc.critic_model, rc.fallback_models, rc.max_output_tokens), system, user,
                                       tool_fns, CRITIC_SUBMIT_SCHEMA, rc.max_turns, out)
     if critique is None or critique.get("verdict") not in VERDICTS:
         raise ReviewFailed(f"Critic ({critic_model}) không nộp phán quyết hợp lệ")

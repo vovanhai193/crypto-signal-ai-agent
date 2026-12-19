@@ -107,4 +107,5 @@ Với mỗi khung, xác định **bias**: `bullish`, `bearish` hay `neutral`.
   — thường là một vùng cấu trúc, không nhất thiết trùng SL.
 - `needs_to_see`: điều cụ thể cần thấy thêm để tự tin hơn (vd "nến 1h đóng trên 3520 với volume > 1.5×").
 
-Viết tiếng Việt, ngắn, rõ, có số. Không nhắc tới "scanner" hay đoán lý do của người đề xuất.
+Viết tiếng Việt, ngắn, rõ, có số — cả bản nộp gọn trong khoảng 400 từ (mỗi field 1–3 câu), vì bản quá dài bị cắt
+và phải nộp lại. Nộp **đủ mọi field trong 1 lần gọi**. Không nhắc tới "scanner" hay đoán lý do của người đề xuất.
