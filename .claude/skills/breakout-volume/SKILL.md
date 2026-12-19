@@ -128,16 +128,24 @@ này đã qua: không gửi, kết luận không có setup.
 
 
 Tin Telegram do service in sẵn, **từ số của bạn và của code**: chiến lược + High-Q, coin + hướng +
-`confidence`, Entry · SL, các TP kèm R, khối lượng, dòng điểm 📊 (`scorecard`), các bước quản lý lệnh
+`confidence`, Entry · SL, các TP kèm R, khối lượng, khối điểm ✅/⚠️ (`scorecard`), các bước quản lý lệnh
 (chốt từng phần, dời SL, thoát sớm). `reasons` nằm cuối tin, nên **không lặp lại** bất cứ thứ gì ở trên:
 không chép giá entry/SL/TP, RR, khối lượng, điểm số, không viết "sai nếu chạm SL", không câu chung chung
 đúng với mọi lệnh. Mỗi ý phải là điều người đọc **chưa thấy** trong các con số.
+
+Cách viết, áp cho mọi ý:
+- **Không ghi giờ nến** (kiểu "nến 09:00"): giờ trong dữ liệu là UTC, trader đọc theo giờ VN nên sẽ lệch
+  7 tiếng. Viết "nến vừa đóng", "nến trước đó", "3 nến gần nhất".
+- **Mỗi điều chỉ nói một lần**: một chướng ngại hay một rủi ro đã nêu ở ý này thì không nhắc lại ở ý khác.
+- Ý rủi ro bắt đầu bằng "⚠️ ". Khoảng cách tới một mức giá ghi bằng % giá, vd "kháng cự 28.36 chỉ cách
+  entry +1%" (không ghi "0.26" hay "0.39R").
+- Không viết tắt, không tên field kỹ thuật (`swallow50`, `ema_gap_atr`...).
 
 `reasons`: **2–3 ý**, mỗi ý một câu ngắn (dưới ~90 ký tự), tiếng Việt dễ hiểu:
 1. **Cú phá** — phá đỉnh/đáy 55 nến ở mức nào (`range_level`) và đó là nhịp đầu của xu hướng mới hay
    tiếp diễn (`htf_trend`). Vd "Phá đỉnh 55 giờ 197.5, nhịp đầu sau 2 ngày đi ngang".
 2. **Rủi ro chính**: cú phá thất bại, giá quay lại vùng cũ. `back_inside_range` là `true` thì ghi
-   "Giá đã quay về dưới/trên mức phá 197.5"; funding cực đoan cùng chiều phá thì nêu.
+   "⚠️ Giá đã quay về dưới/trên mức phá 197.5"; funding cực đoan cùng chiều phá thì nêu.
 3. Chỉ khi `move_since_close_atr` ≥ 0.5: "Giá đã chạy thêm X ATR từ lúc nến đóng".
 
 ## Ghi lại setup bị bỏ (shadow)

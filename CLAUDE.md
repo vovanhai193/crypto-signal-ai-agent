@@ -95,7 +95,8 @@ lý do `valid`/`weak`/`wrong`, chốt `CONFIRM`/`CAUTION`/`REJECT`. Model rẻ (
 BTC/độ rộng, `setup_odds` bootstrap), tool ở `scripts/review_tools.py` (chỉ đọc, cache 1 lần/review). Mỗi lượt
 nộp bằng tool `submit_analysis`/`submit_review` có schema (sai kiểu → trả lỗi cho model nộp lại). **Chỉ tư vấn**:
 `POST /signals/{id}/review` lưu `review`/`review_verdict` (1 lần, lần 2 → 409) và gửi tin trả lời vào tin tín hiệu
-gốc; không đổi signal, không chặn. Lỗi sau 1 lần thử lại → `FAILED` (lưu, không Telegram). `GET /stats` có
+gốc — tin chỉ có verdict, 1 gợi ý (`action` ENTER/WAIT/SKIP + `action_condition`) và ≤ 3 ý `why`; các field
+khác của Critic/Analyst chỉ lưu; không đổi signal, không chặn. Lỗi sau 1 lần thử lại → `FAILED` (lưu, không Telegram). `GET /stats` có
 `by_review_verdict`, Sheet có cột `review_verdict` + cột Summary `Review <verdict>`. Signal đóng trước lượt review
 thì không được review. Thử: `uv run python -m scripts.trade_review --trade ETH/USDT:USDT LONG 1565 1534 1612,1658
 --method trend-pullback --reasons "a|b"` (luôn dry-run, ~$0.01). Thiết kế:
@@ -128,11 +129,12 @@ Luật giữa các method (`service/validate.py`):
   có `max_active` và tổng ≤ `max_active_total` (10 + 5 + 5 = 20); `max_active_per_symbol` ≥ số method
   live (3: mỗi method 1 lệnh/coin); mỗi method một phút cron, một khoá, một log riêng.
 
-Tin Telegram (`service/telegram.py::format_signal_message`), 3 khối cách nhau 1 dòng trống: (1) chiến
-lược + ⭐ High-Q, coin + hướng + `confidence`, Entry · SL, TP kèm R, khối lượng, dòng 📊 điểm số (field
-`scorecard` của snapshot cuối, do `toolkit/scorecard.py` tạo, `local_run` tự gắn vào `emit_signal` —
-LLM không gõ số này); (2) các bước quản lý
-lệnh + giờ hết hạn (`expire_after_bars` × LTF); (3) `reasons` 2–4 ý, **không lặp** số đã có ở trên. Tab `Summary` có cột `Tất cả` + 1 cột mỗi method (kèm dòng `total_rr` và `total_pnl_usd` = tổng R × `risk_per_trade_usd`, chưa trừ phí),
+Tin Telegram (`service/telegram.py::format_signal_message`), các khối cách nhau 1 dòng trống: (1) 🟢/🔴 coin +
+hướng + chiến lược + ⭐ High-Q + `confidence` (%); (2) Entry, SL, TP (mỗi mức kèm % giá và R), Volume; (3) khối
+điểm (field `scorecard` của snapshot cuối, do `toolkit/scorecard.py` tạo, `local_run` tự gắn vào `emit_signal` —
+LLM không gõ số này): dòng `Setup n/m` (điều kiện ⭐ đạt, tên trùng giữa `checks` và `high_q` đếm 1 lần) rồi mỗi
+fact 1 dòng ✅/⚠️/➖ bằng lời; (4) "Quản lý lệnh" (thời hạn chỉ ghi ở dòng phần còn lại, "giữ tối đa Xh");
+(5) "Nhận định của AI" = `reasons` 2–4 ý, **không lặp** số đã có ở trên, không ghi giờ nến (dữ liệu là UTC). Tab `Summary` có cột `Tất cả` + 1 cột mỗi method (kèm dòng `total_rr` và `total_pnl_usd` = tổng R × `risk_per_trade_usd`, chưa trừ phí),
 `Shadow Summary` tách theo method. `mode: shadow`: tín hiệu hợp lệ thành shadow
 `method_shadow_mode` (không Telegram, không chiếm trần; `agent_runs.outcome = SHADOW`). DB cũ có
 khoá (symbol, direction, candle_ts) được `SignalStore._migrate_candle_key` dựng lại bảng một lần
@@ -167,7 +169,7 @@ Sau replay, 3 luật làm tệ hơn **không còn bắt buộc**, chỉ là fact
 [`docs/research/strategies-review-replay.md`](./docs/research/strategies-review-replay.md).
 trend-pullback còn có `review.ob_fib` (`toolkit/market.py::ob_fib`, config `setup_geometry.fib_*`): vùng
 đã chạm ở Fibo nào của sóng đẩy 48 nến H1; `in_zone` = chồng lên 0.5–0.618. **Chỉ là fact + nhãn** (dòng
-📊 "Fibo OB … ✓"), `local_run` tự gắn `fib_zone` vào signal/shadow như `scorecard` — lưu DB, Sheet có cột
+"✅ OB ở vùng Fibo đẹp" / "➖ Hồi nông/sâu"), `local_run` tự gắn `fib_zone` vào signal/shadow như `scorecard` — lưu DB, Sheet có cột
 `fib_zone` + cột Summary `Fibo ✓`/`Fibo ✗` + nhóm `fib_zone` ở Shadow Summary, `GET /stats` có
 `by_fib_zone`. Đang forward test, chưa thành luật: [`docs/research/trend-fib.md`](./docs/research/trend-fib.md).
 

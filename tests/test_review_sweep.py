@@ -154,4 +154,4 @@ def test_review_facts_for_the_test_chart(flip):
     # the Telegram score line is built from these real facts
     from toolkit.scorecard import liquidity_sweep
     line = liquidity_sweep(facts)
-    assert line.startswith("pool ") and f"CHoCH sau {setup['choch'].bars} nến" in line and "High-Q " in line
+    assert line.startswith("Setup ") and f"CHoCH) sau {setup['choch'].bars} nến" in line and "Pool thanh khoản" in line

@@ -83,11 +83,18 @@ ANALYST_SUBMIT_SCHEMA = _fn(
 
 CRITIC_SUBMIT_SCHEMA = _fn(
     "submit_review",
-    "Nộp phán quyết cuối (gọi đúng 1 lần). Tiếng Việt, ngắn, có số; `summary` sẽ hiện trên Telegram.",
+    "Nộp phán quyết cuối (gọi đúng 1 lần). Tiếng Việt dễ hiểu, ngắn, có số; `action`, `action_condition` và "
+    "`why` sẽ hiện trên Telegram.",
     {
         "verdict": {"type": "string", "enum": ["CONFIRM", "CAUTION", "REJECT"]},
+        "action": {"type": "string", "enum": ["ENTER", "WAIT", "SKIP"],
+                   "description": "gợi ý cho trader: ENTER = có thể vào như tín hiệu, WAIT = chờ điều kiện, SKIP = bỏ qua"},
+        "action_condition": {"type": "string", "maxLength": 100,
+                             "description": "WAIT: điều cần chờ, vd 'nến H1 đóng trên 28.50'; ENTER/SKIP: chuỗi rỗng"},
+        "why": {"type": "array", "minItems": 1, "maxItems": 3, "items": {"type": "string", "maxLength": 120},
+                "description": "1-3 ý ngắn vì sao, chỉ điều tin tín hiệu chưa nói"},
         "confidence": {"type": "number", "minimum": 0, "maximum": 1},
-        "summary": {"type": "string", "maxLength": 400, "description": "2-3 câu cho trader: vì sao verdict này"},
+        "summary": {"type": "string", "maxLength": 400, "description": "2-3 câu tóm tắt (lưu lại, không hiện trên Telegram)"},
         "main_risk": {"type": "string", "maxLength": 200},
         "counter_scenario": {"type": "string", "description": "kịch bản mạnh nhất cho chiều ngược lại, và nó mạnh tới đâu"},
         "scanner_points": {"type": "array", "maxItems": 6, "items": {
@@ -99,7 +106,7 @@ CRITIC_SUBMIT_SCHEMA = _fn(
         "invalidation_price": {"type": "number"},
         "watch_for": {"type": "string", "maxLength": 200, "description": "điều trader nên theo dõi sau khi vào lệnh"},
     },
-    ["verdict", "confidence", "summary", "main_risk", "counter_scenario", "scanner_points",
+    ["verdict", "action", "action_condition", "why", "confidence", "summary", "main_risk", "counter_scenario", "scanner_points",
      "analyst_disagreements", "invalidation_price", "watch_for"],
 )
 

@@ -111,7 +111,7 @@ def test_snapshot_contract_is_plain_json():
     # live (now=None): bars after "now" are dropped by real wall time, so all count as closed
     assert snap["breakout"]["direction"] == "LONG"
     assert snap["geometry"]["entry_source"] == "orderbook_mid"
-    assert snap["scorecard"].startswith("phá ") and "volume " in snap["scorecard"]
+    assert snap["scorecard"].startswith("✅ Đóng vượt ") and "Volume " in snap["scorecard"]
     assert snap["geometry"]["entry_reference"] == pytest.approx(106.3)
     assert snap["confidence"]["score"] == CFG.breakout.confidence
     text = json.dumps(snap)  # no numpy / datetime left
@@ -214,24 +214,52 @@ def test_facts_match_the_replay_rule():
     assert seen == {"LONG", "SHORT"}
 
 
-def test_scorecards_are_one_short_line_per_method():
+def test_scorecards_are_plain_lines_per_method():
     from toolkit import scorecard
     trend = scorecard.trend_pullback({
         "trend_strength": {"htf_ema_gap_atr": 0.912}, "ob_score": {"score": 3.8}, "reaction_quality": {"count": 2},
-        "filters": {"volatility": {"atr_pct_h1": 1.07}, "session": {"label": "prime"}},
-        "high_q": {"ob_score": True, "reaction": True, "rr1": True, "passed": False},
-        "checks": {"trend_strength": False, "reaction": True},
+        "filters": {"volatility": {"atr_pct_h1": 1.07},
+                    "session": {"label": "prime", "prime_utc7": [14, 21], "thin_utc7": [0, 7]}},
+        "high_q": {"ob_score": True, "reaction": True, "rr1": True, "volatility": True, "passed": False},
+        "checks": {"trend_strength": False, "reaction": True, "volatility": True},
     })
-    # counted over the ⭐'s own conditions (flags + mandatory checks): never "n/n" without the star
-    assert trend == "xu hướng H4 0.91 ATR · OB 3.8/5.5 · phản ứng 2/3 · ATR 1.1% · giờ chính · High-Q 4/5"
+    # each ⭐ condition counted once (reaction/volatility sit in both groups)
+    assert trend.splitlines() == [
+        "Setup 4/5 — chưa đạt ⭐ (thiếu: xu hướng H4 rõ)",
+        "⚠️ Xu hướng H4 yếu (EMA20–EMA50 cách 0.91 ATR)",
+        "✅ Nến xác nhận bật lên tốt (2/3 dấu hiệu)",
+        "✅ Biến động vừa phải (1 nến H1 ≈ 1.1% giá)",
+        "✅ Giờ thanh khoản tốt (14h–21h VN)",
+        "✅ Vùng OB mạnh: 3.8/5.5 điểm",
+    ]
     sweep = scorecard.liquidity_sweep({
         "confidence": {"score": 0.62}, "pool_score": {"score": 2.5},
         "sweep_quality": {"rel_volume": 2.14, "wick_beyond_pool_atr": 0.41}, "choch_bars": 7,
-        "oi_change_after_sweep_pct": -1.23, "high_q": {"a": True, "b": True, "passed": True},
-        "checks": {"c": True},
+        "oi_change_after_sweep_pct": -1.23, "high_q": {"wick": True, "rr1": False, "passed": False},
+        "checks": {"choch_bars": True},
     })
-    assert sweep == "pool 2.5/5 · râu 0.4 ATR · volume quét 2.1× · CHoCH sau 7 nến · OI -1.2% · High-Q 3/3"
-    brk = scorecard.breakout_volume({"break_atr": 1.32, "rel_volume": 2.4, "ema_fast_distance_atr": 3.06,
-                                     "htf_trend": "with", "first_close_beyond": True})
-    assert brk == "phá 1.3 ATR · volume 2.4× · cách EMA20 3.1 ATR · H4 cùng chiều · nến phá đầu tiên"
+    assert sweep.splitlines() == [
+        "Setup 2/3 — chưa đạt ⭐ (thiếu: TP đầu đủ xa)",
+        "➖ Pool thanh khoản 2.5/5 điểm",
+        "✅ Râu quét qua pool 0.4 ATR",
+        "✅ Volume nến quét 2.1× trung bình",
+        "✅ M15 đổi cấu trúc (CHoCH) sau 7 nến",
+        "➖ OI sau cú quét -1.2%",
+        "⚠️ Thiếu: TP đầu đủ xa",
+    ]
+    brk = scorecard.breakout_volume({"direction": "LONG", "break_atr": 1.32, "rel_volume": 2.4,
+                                     "ema_fast_distance_atr": 3.06, "htf_trend": "with", "first_close_beyond": True})
+    assert brk.splitlines() == ["✅ Đóng vượt đỉnh 20 nến 1.3 ATR", "✅ Volume 2.4× trung bình",
+                                "➖ Cách EMA20 3.1 ATR", "✅ H4 cùng chiều", "✅ Nến phá đầu tiên"]
+
+
+def test_high_q_count_takes_a_shared_name_once_and_needs_both_bars():
+    from toolkit import scorecard
+    # sweep: a mandatory confidence floor and a stricter ⭐ bar under one name
+    review = {"checks": {"confidence": True, "choch_bars": True},
+              "high_q": {"confidence": False, "wick": True, "passed": False}}
+    assert scorecard._header(review, {"confidence": "độ tin cậy đủ cao"}) == \
+        "Setup 2/3 — chưa đạt ⭐ (thiếu: độ tin cậy đủ cao)"
+    star = {"checks": {"a": True}, "high_q": {"a": True, "b": True, "passed": True}}
+    assert scorecard._header(star, {}) == "Setup 2/2 — đạt ⭐ High-Q"
     assert scorecard.trend_pullback(None) is None and scorecard.breakout_volume(None) is None

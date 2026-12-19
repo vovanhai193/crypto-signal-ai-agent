@@ -39,7 +39,7 @@ thận trọng, hay bỏ qua. Trader tự quyết; bạn là ý kiến thứ hai
   vật cản lớn trước TP1; SL nằm sau cấu trúc chứ không ngay trên pool.
 - **CAUTION** — lệnh có cơ sở nhưng có **một rủi ro cụ thể đáng kể**: ngược khung lớn, phe đông cùng hướng
   lệnh, vùng cản nhiều lần chạm trước TP1, SL ngay trước pool, giá đã chạy xa entry, BTC gió ngược... Trader
-  có thể vào nhỏ hơn hoặc chờ điều ở `watch_for`.
+  có thể vào nhỏ hơn hoặc chờ điều ở `action_condition`.
 - **REJECT** — dữ liệu **chống lại** luận điểm: lý do chính của scanner `wrong`, hoặc cấu trúc khung lớn
   ngược hẳn và không có lý do đảo chiều, hoặc TP bị chặn bởi vùng lớn ngay gần, hoặc giá đã vượt mức vô hiệu.
   REJECT phải chỉ ra được **ít nhất một fact cụ thể** (có số) phản bác lệnh.
@@ -48,8 +48,28 @@ thận trọng, hay bỏ qua. Trader tự quyết; bạn là ý kiến thứ hai
 
 ## Nộp kết quả — `submit_review`
 
-- `summary` (hiện trên Telegram): 2–3 câu tiếng Việt cho trader, có số, nói thẳng vì sao verdict này. Không
-  lặp lại entry/SL/TP (trader đã có).
+Trader đọc tin review trên điện thoại, ngay dưới tin tín hiệu. Tin chỉ hiện 3 thứ: verdict, **một gợi ý hành
+động**, và **tối đa 3 ý "vì sao"**. Mọi field còn lại được lưu để đo reviewer, không hiện.
+
+Phần hiện trên Telegram:
+- `action`: điều trader nên làm, khớp với verdict:
+  - `ENTER` — có thể vào như tín hiệu (thường đi với CONFIRM).
+  - `WAIT` — chưa vào, chờ một điều kiện cụ thể (thường đi với CAUTION).
+  - `SKIP` — bỏ qua lệnh này (thường đi với REJECT).
+- `action_condition`: với `WAIT`, điều cần chờ, ngắn, có giá và khung, vd "nến H1 đóng trên 28.50, volume
+  tăng". Với `ENTER`/`SKIP` để chuỗi rỗng.
+- `why`: **1–3 ý**, mỗi ý một câu ngắn (dưới ~110 ký tự), ý quan trọng nhất trước:
+  - **Chỉ điều tin tín hiệu chưa nói.** Trader đã có entry/SL/TP và lý do của scanner; không nhắc lại một
+    chướng ngại hay rủi ro scanner đã nêu, trừ khi bạn thấy nó **nặng hơn** scanner nói (khi đó nói rõ vì sao).
+  - **Tiếng Việt thường, không thuật ngữ nội bộ**: không viết "bootstrap", "R", "0.39R", "hòa vốn 0.333",
+    "stance", "Analyst". Khoảng cách ghi bằng % giá ("kháng cự 28.50 chỉ cách entry +1.5%"); xác suất ghi
+    bằng % ("~34% chạm TP trước SL, lệnh 2R cần 33% mới hòa vốn").
+  - **Không ghi giờ nến** (dữ liệu là giờ UTC, trader đọc giờ VN): viết "nến H1 vừa đóng", "2 nến M15 gần nhất".
+  - Vd: "Gần như không có lợi thế: ~34% chạm TP trước SL, lệnh 2R cần 33%"; "Khung nhỏ chưa đồng thuận:
+    H1 đi ngang, M15 vừa thủng 27.91".
+
+Phần lưu lại (không hiện):
+- `summary`: 2–3 câu tóm tắt vì sao verdict này.
 - `main_risk`: rủi ro lớn nhất, 1 câu.
 - `counter_scenario`: kịch bản ngược và độ mạnh của nó.
 - `scanner_points`: từng lý do của scanner với `valid`/`weak`/`wrong` + ghi chú ngắn có số.

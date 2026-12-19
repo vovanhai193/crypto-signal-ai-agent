@@ -18,7 +18,8 @@ ANALYSIS = {
     "invalidation_price": 95.0, "needs_to_see": "x",
 }
 CRITIQUE = {
-    "verdict": "CAUTION", "confidence": 0.6, "summary": "s", "main_risk": "r", "counter_scenario": "c",
+    "verdict": "CAUTION", "action": "WAIT", "action_condition": "nến H1 đóng trên 100", "why": ["a", "b"],
+    "confidence": 0.6, "summary": "s", "main_risk": "r", "counter_scenario": "c",
     "scanner_points": [], "analyst_disagreements": "không có", "invalidation_price": 95.0, "watch_for": "w",
 }
 SIGNAL = {"id": 7, "symbol": "ETH/USDT:USDT", "direction": "LONG", "entry": 100.0, "stop_loss": 98.0,

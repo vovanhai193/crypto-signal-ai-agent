@@ -190,7 +190,12 @@ def test_scorecard_shows_the_fib_position_with_a_tick_in_the_zone():
         "high_q": {"passed": False}, "checks": {"reaction": True},
     }
     inside = scorecard.trend_pullback(base | {"ob_fib": {"ob_fib_near": 0.523, "ob_fib_far": 0.611, "in_zone": True}})
-    assert "OB 3.8/5.5 · Fibo OB 0.52–0.61 ✓ · phản ứng" in inside
-    outside = scorecard.trend_pullback(base | {"ob_fib": {"ob_fib_near": 0.3, "ob_fib_far": 0.38, "in_zone": False}})
-    assert "Fibo OB 0.30–0.38 ·" in outside and "✓" not in outside
+    assert "✅ OB ở vùng Fibo đẹp: 52%–61% sóng đẩy" in inside
+    outside = scorecard.trend_pullback(base | {"ob_fib": {"ob_fib_near": 0.34, "ob_fib_far": 0.43, "in_zone": False,
+                                                          "zone": [0.5, 0.618]}})
+    assert "➖ Hồi nông: OB ở 34%–43% sóng đẩy (vùng đẹp 50%–61.8%)" in outside
+    deep = scorecard.trend_pullback(base | {"ob_fib": {"ob_fib_near": 0.7, "ob_fib_far": 0.8, "in_zone": False}})
+    assert "➖ Hồi sâu: OB ở 70%–80%" in deep
+    # information only: never a ⭐ condition
+    assert inside.splitlines()[0] == outside.splitlines()[0]
     assert "Fibo" not in scorecard.trend_pullback(base | {"ob_fib": None})

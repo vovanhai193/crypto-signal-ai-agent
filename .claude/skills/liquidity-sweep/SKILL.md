@@ -251,17 +251,25 @@ Chép nguyên, không thêm, bớt hay đổi mức.
 
 
 Tin Telegram do service in sẵn, **từ số của bạn và của code**: chiến lược + High-Q, coin + hướng +
-`confidence`, Entry · SL, các TP kèm R, khối lượng, dòng điểm 📊 (`scorecard`), các bước quản lý lệnh
+`confidence`, Entry · SL, các TP kèm R, khối lượng, khối điểm ✅/⚠️ (`scorecard`), các bước quản lý lệnh
 (chốt từng phần, dời SL, thoát sớm). `reasons` nằm cuối tin, nên **không lặp lại** bất cứ thứ gì ở trên:
 không chép giá entry/SL/TP, RR, khối lượng, điểm số, không viết "sai nếu chạm SL", không câu chung chung
 đúng với mọi lệnh. Mỗi ý phải là điều người đọc **chưa thấy** trong các con số.
+
+Cách viết, áp cho mọi ý:
+- **Không ghi giờ nến** (kiểu "nến 09:00"): giờ trong dữ liệu là UTC, trader đọc theo giờ VN nên sẽ lệch
+  7 tiếng. Viết "nến vừa đóng", "nến trước đó", "3 nến gần nhất".
+- **Mỗi điều chỉ nói một lần**: một chướng ngại hay một rủi ro đã nêu ở ý này thì không nhắc lại ở ý khác.
+- Ý rủi ro bắt đầu bằng "⚠️ ". Khoảng cách tới một mức giá ghi bằng % giá, vd "kháng cự 28.36 chỉ cách
+  entry +1%" (không ghi "0.26" hay "0.39R").
+- Không viết tắt, không tên field kỹ thuật (`swallow50`, `ema_gap_atr`...).
 
 `reasons`: **3 ý**, mỗi ý một câu ngắn (dưới ~90 ký tự), tiếng Việt dễ hiểu:
 1. **Cú quét** — pool nào (mức; đỉnh/đáy ngày, tuần hay swing H4; mấy đỉnh/đáy bằng nhau), lần quét
    thứ mấy, CHoCH M15 ở mức nào. Vd "Quét đáy ngày trước 2.415 (lần 1), CHoCH M15 phá 2.452".
 2. **Vì sao tin cậy cao/thấp** — 1–2 mục cộng/trừ chính của `review.confidence.parts` bằng lời, vd
    "OI giảm sau quét: phe phá bị xả" (số đã ở dòng điểm, không chép lại).
-3. **Rủi ro chính** theo bảng thống kê, vd "SL sát, dễ bị quét lần hai"; "TP2 xa".
+3. **Rủi ro chính** theo bảng thống kê, vd "⚠️ SL sát, dễ bị quét lần hai"; "⚠️ TP2 xa".
 Dòng thoát sớm (nến M15 đóng lại vượt pool) service đã tự in, không viết lại.
 
 ## Ghi lại setup bị bỏ (shadow)

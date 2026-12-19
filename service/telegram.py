@@ -22,38 +22,50 @@ def _code(value: object) -> str:
     return f"<code>{value}</code>"
 
 
+def _pct(entry: float, level: float) -> str:
+    """Move from entry to a level, in % of price."""
+    x = (level - entry) / entry * 100 if entry else 0.0
+    return f"{'+' if x >= 0 else '−'}{abs(x):.1f}%"
+
+
 def format_signal_message(payload: SignalPayload, risk_per_trade_usd: float, plan: Plan | None = None,
                           expire_hours: float | None = None) -> str:
     """`plan`: the management plan stored with the signal (service/app.py
     resolves it from the method's config); None = the legacy rules.
-    `expire_hours`: when the tracker closes it at market if still open."""
+    `expire_hours`: when the tracker closes it at market if still open
+    (shown on the runner's line only)."""
     many = len(payload.take_profits) > 1
-    take_profits = " · ".join(
-        f"TP{i + 1 if many else ''} {_code(tp)} ({_rr_at(payload, tp):.2f}R)" for i, tp in enumerate(payload.take_profits)
+    entry = payload.entry
+    tp_lines = "\n".join(
+        f"TP{i + 1 if many else ''} {_code(tp)} ({_pct(entry, tp)} · {_rr_at(payload, tp):.2f}R)"
+        for i, tp in enumerate(payload.take_profits)
     )
     # Reasons (and, in principle, method/symbol) are free text the agent
     # writes from SKILL.md — must be HTML-escaped now that parse_mode=HTML
     # is in use, or a stray "<"/"&" breaks Telegram's HTML parsing entirely.
     reasons_lines = "\n".join(f"• {html.escape(reason)}" for reason in payload.reasons)
-    # The snapshot's code-built score line (toolkit/scorecard.py), copied by the agent.
-    management = _management_lines(payload, plan, payload.ltf)
-    if expire_hours:
-        management += f"Chưa chạm SL/TP sau {expire_hours:g}h: đóng ở giá lúc đó\n"
-    scores = f"📊 {html.escape(payload.scorecard[:200])}\n" if payload.scorecard else ""
-    volume = suggested_volume(payload.entry, payload.stop_loss, risk_per_trade_usd)
-    notional_usdt = suggested_notional_usdt(payload.entry, payload.stop_loss, risk_per_trade_usd)
-    # Strategy first: several run side by side and the trader decides per
-    # strategy. Confidence is the agent's own grade (its SKILL.md explains it).
+    management = "".join(f"• {line}\n" for line in
+                         _management_lines(payload, plan, payload.ltf, expire_hours).splitlines())
+    # The snapshot's code-built score block (toolkit/scorecard.py), stamped by local_run.
+    scores = f"\n{html.escape(payload.scorecard[:800])}\n" if payload.scorecard else ""
+    volume = suggested_volume(entry, payload.stop_loss, risk_per_trade_usd)
+    notional_usdt = suggested_notional_usdt(entry, payload.stop_loss, risk_per_trade_usd)
+    coin = html.escape(payload.symbol.split("/")[0])
+    direction = payload.direction.value
+    stop = _round_price(payload.stop_loss)
+    # Coin and direction first, then the strategy: several run side by side
+    # and the trader decides per strategy. Confidence is the agent's own grade.
     return (
-        f"<b>{html.escape(payload.method)}</b>{' · ⭐ High-Q' if payload.quality_tier == 'high_q' else ''}\n"
-        f"{html.escape(payload.symbol)} {payload.direction.value} · độ tin cậy {payload.confidence:.2f}\n"
-        f"Entry {_code(payload.entry)} · SL {_code(_round_price(payload.stop_loss))}\n"
-        f"{take_profits}\n"
-        f"Khối lượng {_code(f'{volume:.6g}')} (~{_code(f'${notional_usdt:.0f}')}) · rủi ro ${risk_per_trade_usd:g}\n"
+        f"{'🟢' if direction == 'LONG' else '🔴'} <b>{coin} {direction}</b> · {html.escape(payload.method)}"
+        f"{' · ⭐ High-Q' if payload.quality_tier == 'high_q' else ''} · tin cậy {payload.confidence:.0%}\n"
+        "\n"
+        f"Entry {_code(entry)}\n"
+        f"SL {_code(stop)} ({_pct(entry, stop)})\n"
+        f"{tp_lines}\n"
+        f"Volume {_code(f'{volume:.6g}')} {coin} (~{_code(f'${notional_usdt:.0f}')}) · rủi ro ${risk_per_trade_usd:g}\n"
         f"{scores}"
-        # blocks: levels / management / reasons, a blank line between
-        f"{'\n' + management if management else ''}"
-        f"\n{reasons_lines}"
+        f"{'\n<b>Quản lý lệnh</b>\n' + management if management else ''}"
+        f"\n<b>Nhận định của AI</b>\n{reasons_lines}"
     )
 
 
@@ -199,7 +211,8 @@ def _exit_text(e: Exit) -> str:
     return e.label if e.label in ("TP", "TP1") else f"{e.label} {_price(e.price)}"
 
 
-def _management_lines(payload, plan: Plan | None = None, ltf: str | None = None) -> str:
+def _management_lines(payload, plan: Plan | None = None, ltf: str | None = None,
+                      expire_hours: float | None = None) -> str:
     """What to do on the way to the TP (service/management.py), for the signal
     message: partial exits and the stop moves in price order, the runner, the
     early exit."""
@@ -220,8 +233,10 @@ def _management_lines(payload, plan: Plan | None = None, ltf: str | None = None)
         lines += f"Chạm {_exit_text(e)}: chốt {e.fraction:.0%}{move}\n"
     rest = 1 - sum(e.fraction for e in plan.exits)
     if plan.exits and rest > 1e-9 and plan.trail:
-        where = "tới TP cuối" if plan.final is not None else "tới khi hết hạn"
-        lines += f"{rest:.0%} còn lại: SL kéo theo đáy/đỉnh swing {ltf or 'LTF'} gần nhất, {where}\n"
+        swing = "đáy" if str(getattr(payload.direction, "value", payload.direction)) == "LONG" else "đỉnh"
+        where = ("tới TP cuối" if plan.final is not None
+                 else f"giữ tối đa {expire_hours:g}h" if expire_hours else "tới khi hết hạn")
+        lines += f"{rest:.0%} còn lại: kéo SL theo {swing} swing {ltf or 'LTF'}, {where}\n"
     if plan.invalidation_level is not None:
         lines += (f"Thoát sớm nếu nến 15' đóng lại vượt {_price(plan.invalidation_level)} "
                   f"trong {plan.invalidation_bars} nến đầu\n")
@@ -333,11 +348,10 @@ def format_close_message(record, risk_per_trade_usd: float) -> str:
     return "\n".join(lines)
 
 
-_VERDICT_HEAD = {"CONFIRM": "✅ CONFIRM — củng cố", "CAUTION": "⚠️ CAUTION — thận trọng",
-                 "REJECT": "⛔ REJECT — phản đối"}
-_STANCE = {"SUPPORT": "ủng hộ", "NEUTRAL": "trung lập", "OPPOSE": "phản đối"}
-_BIAS_ARROW = {"bullish": "↑", "bearish": "↓", "neutral": "↔"}
+_VERDICT_HEAD = {"CONFIRM": "✅ ỦNG HỘ", "CAUTION": "⚠️ THẬN TRỌNG", "REJECT": "⛔ PHẢN ĐỐI"}
+_ACTION = {"ENTER": "có thể vào", "WAIT": "chưa vào", "SKIP": "bỏ qua lệnh này"}
 _REVIEW_TEXT_MAX = 400
+_WHY_MAX = 140
 
 
 def _text(value, limit: int = _REVIEW_TEXT_MAX) -> str:
@@ -348,42 +362,30 @@ def _text(value, limit: int = _REVIEW_TEXT_MAX) -> str:
     return html.escape(s)
 
 
-def _num(value) -> float | None:
-    try:
-        x = float(value)
-    except (TypeError, ValueError):
-        return None
-    return x if x == x and abs(x) != float("inf") else None
-
-
 def format_review_message(record, review) -> str:
     """The Trade Reviewer's verdict, sent as a reply to the signal message
-    (scripts/trade_review.py). Every free-text field came from an LLM:
-    escaped and trimmed. Advisory — the trader decides."""
-    critic, analyst = review.critic or {}, review.analyst or {}
+    (scripts/trade_review.py): the verdict, one suggested action, up to three
+    reasons. Every free-text field came from an LLM: escaped and trimmed.
+    Advisory — the trader decides. The rest of the review (analyst read,
+    counter scenario, confidences) is stored, not sent."""
+    critic = review.critic or {}
     direction = str(getattr(record.direction, "value", record.direction))
     coin = record.symbol.split("/")[0]
-    lines = [f"🧐 <b>Review</b> · {html.escape(coin)} {direction} · #{record.id}",
-             f"<b>{_VERDICT_HEAD.get(review.verdict, html.escape(review.verdict))}</b>"
-             + (f" · tin cậy {conf:.2f}" if (conf := _num(critic.get("confidence"))) is not None else "")]
-    frames = [f for f in analyst.get("timeframes") or [] if isinstance(f, dict)]
-    if frames:
-        tf_text = " · ".join(f"{html.escape(str(f.get('tf', '')).upper())} {_BIAS_ARROW.get(f.get('bias'), '?')}"
-                             for f in frames)
-        stance = _STANCE.get(analyst.get("stance"), "?")
-        a_conf = _num(analyst.get("confidence"))
-        lines.append(f"Analyst (mù): {tf_text} — {stance}" + (f" ({a_conf:.2f})" if a_conf is not None else ""))
-    if critic.get("summary"):
+    head = f"<b>{_VERDICT_HEAD.get(review.verdict, html.escape(review.verdict))}</b>"
+    action = critic.get("action")
+    if action in _ACTION:
+        head += f" → Gợi ý: {_ACTION[action]}"
+        condition = critic.get("action_condition")
+        if action == "WAIT" and condition and str(condition).strip():
+            head += f", chờ {_text(condition, 100)}"
+    lines = [f"🧐 <b>Review #{record.id}</b> · {html.escape(coin)} {direction}", head]
+    why = critic.get("why")
+    why = [w for w in why if str(w or "").strip()][:3] if isinstance(why, list) else []
+    if why:
+        lines += ["", "<b>Vì sao</b>", *(f"• {_text(w, _WHY_MAX)}" for w in why)]
+    elif critic.get("summary"):  # a review submitted before `why` existed
         lines += ["", _text(critic["summary"])]
-    if critic.get("main_risk"):
-        lines.append(f"⚠️ Rủi ro chính: {_text(critic['main_risk'], 200)}")
-    inv = _num(critic.get("invalidation_price"))
-    if inv is not None:
-        side = "dưới" if direction == "LONG" else "trên"
-        lines.append(f"🚫 Mất hiệu lực: nến đóng {side} {_price(inv)}")
-    if critic.get("watch_for"):
-        lines.append(f"👀 Theo dõi: {_text(critic['watch_for'], 200)}")
-    lines += ["", "<i>Ý kiến tham khảo của reviewer AI — bạn quyết định.</i>"]
+    lines += ["", "<i>Ý kiến tham khảo của AI — bạn quyết định.</i>"]
     return "\n".join(lines)
 
 

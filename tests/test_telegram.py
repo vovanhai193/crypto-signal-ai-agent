@@ -18,7 +18,7 @@ PAYLOAD = SignalPayload(
 
 def test_format_includes_all_key_fields():
     text = format_signal_message(PAYLOAD, risk_per_trade_usd=20.0)
-    for expected in ["BTC/USDT:USDT", "LONG", "50000", "49000", "51500", "52500", "trend-pullback",
+    for expected in ["<b>BTC LONG</b>", "LONG", "50000", "49000", "51500", "52500", "trend-pullback",
                       "htf uptrend", "pullback to ema20"]:
         assert expected in text
 
@@ -32,16 +32,17 @@ def test_format_includes_suggested_volume():
 
 
 def test_signal_message_shows_the_scorecard_line_escaped():
-    text = format_signal_message(PAYLOAD.model_copy(update={"scorecard": "tin cậy 0.62 · pool 2.5/5 <x>"}), 20.0)
-    assert "📊 tin cậy 0.62 · pool 2.5/5 &lt;x&gt;\n" in text
-    assert "📊" not in format_signal_message(PAYLOAD, 20.0)
+    card = "Setup 6/7 — chưa đạt ⭐\n✅ pool 2.5/5 <x>"
+    text = format_signal_message(PAYLOAD.model_copy(update={"scorecard": card}), 20.0)
+    assert "\n\nSetup 6/7 — chưa đạt ⭐\n✅ pool 2.5/5 &lt;x&gt;\n" in text
+    assert "Setup" not in format_signal_message(PAYLOAD, 20.0)
 
 
 def test_signal_message_states_the_expiry_and_labels_a_single_tp():
     one = format_signal_message(PAYLOAD.model_copy(update={"take_profits": [52000.0]}), 20.0, expire_hours=24)
-    assert "TP <code>52000.0</code> (2.00R)" in one and "TP1" not in one
-    assert "Chưa chạm SL/TP sau 24h: đóng ở giá lúc đó" in one
-    assert "Chưa chạm" not in format_signal_message(PAYLOAD, 20.0)
+    assert "TP <code>52000.0</code> (+4.0% · 2.00R)" in one and "TP1" not in one
+    # The window is not a line of its own (user: not needed); only the runner states it.
+    assert "Chưa chạm" not in one and "24h" not in one
 
 
 def test_format_drops_the_advisory_only_phrase():
@@ -333,7 +334,7 @@ def test_messages_for_two_tps_with_a_far_tp1():
     # 2R and TP1 can be crossed between two runs (2R message skipped): still an instruction.
     assert "Dời SL về entry <code>100.0</code> nếu chưa dời" in format_tp1_message(rec, 20.0)
     signal = format_signal_message(PAYLOAD.model_copy(update={"take_profits": [54000.0, 56000.0]}), 20.0)
-    assert "Chạm 2R <code>52000</code>: dời SL về entry\nChạm TP1: chốt 50%\n" in signal
+    assert "• Chạm 2R <code>52000</code>: dời SL về entry\n• Chạm TP1: chốt 50%\n" in signal
 
 
 def test_3r_message_for_a_single_tp():
@@ -370,8 +371,8 @@ def test_signal_message_shows_rr_per_tp_and_rounds_the_stop():
     text = format_signal_message(PAYLOAD.model_copy(update=dict(
         symbol="UNI/USDT:USDT", direction=Direction.SHORT, entry=3.784, stop_loss=3.841205354944707,
         take_profits=[3.645, 3.37], rr=7.237084716984255)), 20.0)
-    assert "TP1 <code>3.645</code> (2.43R) · TP2 <code>3.37</code> (7.24R)" in text
-    assert "SL <code>3.841205</code>" in text
+    assert "TP1 <code>3.645</code> (−3.7% · 2.43R)\nTP2 <code>3.37</code> (−10.9% · 7.24R)" in text
+    assert "SL <code>3.841205</code> (+1.5%)" in text
     assert "\nRR:" not in text and "7.237084716984255" not in text
 
 
@@ -459,9 +460,11 @@ def test_signal_message_leads_with_the_strategy_and_confidence():
         rr=50 / 30, confidence=0.55, reasons=["r"], method="liquidity-sweep", htf="4h", ltf="15m",
         candle_ts=1_700_000_000,
     )
-    first, second = format_signal_message(payload, 20.0).split("\n")[:2]
-    assert first == "<b>liquidity-sweep</b>"
-    assert second == "ETH/USDT:USDT SHORT · độ tin cậy 0.55"
+    lines = format_signal_message(payload, 20.0).split("\n")
+    assert lines[0] == "🔴 <b>ETH SHORT</b> · liquidity-sweep · tin cậy 55%"
+    assert lines[2:5] == ["Entry <code>3000.0</code>", "SL <code>3030.0</code> (+1.0%)",
+                          "TP <code>2950.0</code> (−1.7% · 1.67R)"]
+    assert lines[5].startswith("Volume <code>0.666667</code> ETH (~<code>$2000</code>)")
 
 
 def test_signal_message_describes_each_method_plan():
@@ -480,9 +483,14 @@ def test_signal_message_describes_each_method_plan():
 
     trend = message("trend-pullback", [107.5, 115.0], tier="high_q")
     assert "⭐ High-Q" in trend and "Chạm TP1: chốt 40%, dời SL về entry" in trend
-    assert "Chạm 2.5R <code>112.5</code>: chốt 40%" in trend and "20% còn lại: SL kéo theo" in trend
+    assert "Chạm 2.5R <code>112.5</code>: chốt 40%" in trend and "20% còn lại: kéo SL theo đáy swing 1h, tới TP cuối" in trend
     runner = message("trend-pullback", [110.0])
     assert "Chạm TP: chốt 70%" in runner and "30% còn lại" in runner and "tới khi hết hạn" in runner
+    rm = cfg.resolve_method("trend-pullback")
+    p = SignalPayload(symbol="ETH/USDT:USDT", direction="SHORT", entry=100.0, stop_loss=105.0, take_profits=[90.0],
+                      rr=2.0, confidence=0.7, reasons=["a"], method="trend-pullback", htf="4h", ltf="1h", candle_ts=1)
+    short = format_signal_message(p, 20.0, resolve("SHORT", 100, 105, [90.0], rm.management), expire_hours=24)
+    assert "• 30% còn lại: kéo SL theo đỉnh swing 1h, giữ tối đa 24h\n" in short
     sweep = message("liquidity-sweep", [108.5, 115.0], inv=97.0)
     assert "dời SL về <code>100.75</code> (entry +0.15R)" in sweep and "Chạm TP1: chốt 40%\n" in sweep
     assert "Thoát sớm nếu nến 15' đóng lại vượt <code>97</code> trong 4 nến đầu" in sweep

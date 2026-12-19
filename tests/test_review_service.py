@@ -26,7 +26,9 @@ GOOD = dict(
 ANALYST = {"timeframes": [{"tf": "1d", "bias": "bullish", "note": "x"}, {"tf": "4h", "bias": "bullish", "note": "x"},
                           {"tf": "1h", "bias": "neutral", "note": "x"}, {"tf": "15m", "bias": "bearish", "note": "x"}],
            "stance": "SUPPORT", "confidence": 0.6}
-CRITIC = {"verdict": "CAUTION", "confidence": 0.55, "summary": "Cấu trúc <ổn> nhưng funding cao",
+CRITIC = {"verdict": "CAUTION", "action": "WAIT", "action_condition": "nến 1h đóng dưới 49500",
+          "why": ["Funding <cao>: phe short đông", "Kháng cự 49800 chỉ cách entry −0.4%"],
+          "confidence": 0.55, "summary": "Cấu trúc <ổn> nhưng funding cao",
           "main_risk": "BTC yếu", "invalidation_price": 48800.0, "watch_for": "nến 1h đóng dưới 49500"}
 REVIEW = {"verdict": "CAUTION", "analyst": ANALYST, "critic": CRITIC,
           "analyst_model": "a/m", "critic_model": "c/m"}
@@ -62,7 +64,7 @@ def test_review_is_stored_and_sent_as_reply(ctx):
     assert r.status_code == 200 and r.json() == {"stored": True, "notified": True}
     body = json.loads(route.calls[0].request.content)
     assert body["reply_parameters"]["message_id"] == 77
-    assert "CAUTION" in body["text"] and "&lt;ổn&gt;" in body["text"]
+    assert "THẬN TRỌNG" in body["text"] and "&lt;cao&gt;" in body["text"]
     rec = store.get(sid)
     assert rec.review_verdict == "CAUTION" and rec.review["critic"]["main_risk"] == "BTC yếu"
     listed = client.get("/signals", headers=AUTH).json()
@@ -111,21 +113,32 @@ class _Rec:
     id, symbol, direction = 5, "ETH/USDT:USDT", "SHORT"
 
 
+def test_message_leads_with_the_verdict_and_one_action():
+    text = format_review_message(_Rec(), ReviewPayload(verdict="CAUTION", analyst=ANALYST, critic=CRITIC))
+    assert text.splitlines()[:5] == [
+        "🧐 <b>Review #5</b> · ETH SHORT",
+        "<b>⚠️ THẬN TRỌNG</b> → Gợi ý: chưa vào, chờ nến 1h đóng dưới 49500",
+        "", "<b>Vì sao</b>", "• Funding &lt;cao&gt;: phe short đông",
+    ]
+    # stored, not sent: the analyst's read, confidences, summary, risk, invalidation
+    for hidden in ("Analyst", "tin cậy", "0.55", "Cấu trúc", "BTC yếu", "48800", "Mất hiệu lực"):
+        assert hidden not in text
+    skip = format_review_message(_Rec(), ReviewPayload(verdict="REJECT", critic=dict(CRITIC, action="SKIP")))
+    assert "<b>⛔ PHẢN ĐỐI</b> → Gợi ý: bỏ qua lệnh này\n" in skip and "chờ" not in skip
+
+
 def test_message_trims_and_escapes_llm_text():
-    critic = dict(CRITIC, summary="<b>" + "x" * 1000, invalidation_price="nan")
+    critic = dict(CRITIC, why=["<b>" + "x" * 1000, "b", "c", "d"], action_condition="<i>")
     text = format_review_message(_Rec(), ReviewPayload(verdict="REJECT", analyst=ANALYST, critic=critic))
-    assert "<b>xxx" not in text and "&lt;b&gt;" in text
+    assert "<b>xxx" not in text and "&lt;b&gt;" in text and "chờ &lt;i&gt;" in text
     assert "…" in text
-    assert "Mất hiệu lực" not in text  # a non-number price is dropped, not printed
-    assert "1D ↑ · 4H ↑ · 1H ↔ · 15M ↓ — ủng hộ" in text
-    assert "⛔ REJECT" in text
+    assert "• d" not in text  # at most three reasons
 
 
-def test_message_without_analyst_still_renders():
+def test_message_for_a_review_without_action_or_why_falls_back_to_the_summary():
     text = format_review_message(_Rec(), ReviewPayload(verdict="CONFIRM", critic={"summary": "ok",
                                                                                   "invalidation_price": 10.5}))
-    assert "✅ CONFIRM" in text and "Analyst" not in text
-    assert "nến đóng trên <code>10.5</code>" in text  # SHORT: invalid above
+    assert "<b>✅ ỦNG HỘ</b>\n\nok\n" in text and "Gợi ý" not in text
 
 
 def test_stats_group_by_review_verdict():
