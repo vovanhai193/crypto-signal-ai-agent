@@ -147,23 +147,109 @@ def test_orderbook_walls():
     assert w["bid_usd"] == pytest.approx(99.9 + 99.0 * 50)
 
 
-def test_setup_odds_uptrend_favours_tp_and_is_deterministic():
-    m15 = _frame(np.linspace(100, 130, 600), spread=0.05, freq="15min")
-    trade = {"direction": "LONG", "entry": 100.0, "stop_loss": 99.0, "take_profits": [102.0]}
-    a = R.setup_odds(m15, trade, horizon_bars=96, paths=500, block=8, seed=7)
-    b = R.setup_odds(m15, trade, horizon_bars=96, paths=500, block=8, seed=7)
-    assert a == b
-    assert a["p_tp_first"] > a["p_sl_first"]
-    assert a["p_tp_first"] + a["p_sl_first"] + a["p_neither"] == pytest.approx(1.0)
-    assert a["breakeven_winrate"] == pytest.approx(1 / 3, abs=1e-3)
+def _bars(rows, start="2026-01-01", freq="1h") -> pd.DataFrame:
+    """rows: (open, high, low, close, volume)."""
+    o, h, l, c, v = (np.array(x, float) for x in zip(*rows))
+    return pd.DataFrame({"timestamp": pd.date_range(start, periods=len(rows), freq=freq, tz="UTC"),
+                         "open": o, "high": h, "low": l, "close": c, "volume": v})
 
 
-def test_setup_odds_sl_checked_first_in_same_bar():
-    # Every bar spans ±5%: both levels touched in the first bar -> stop first.
-    m15 = _frame([100.0] * 300, spread=5.0, freq="15min")
-    trade = {"direction": "SHORT", "entry": 100.0, "stop_loss": 101.0, "take_profits": [99.0]}
-    o = R.setup_odds(m15, trade, horizon_bars=10, paths=100, block=4, seed=1)
-    assert o["p_sl_first"] == 1.0
+def _mirror(df: pd.DataFrame, around: float = 200.0) -> pd.DataFrame:
+    """The same chart upside down: a LONG setup becomes the SHORT one."""
+    return df.assign(open=around - df["open"], close=around - df["close"],
+                     high=around - df["low"], low=around - df["high"])
+
+
+def _demand_chart():
+    """Flat, a red candle (the block 98.8-100.2), a close above the range
+    (confirms it), a rally to ~106, then a pullback whose wick enters it."""
+    rows = [(100, 100.3, 99.7, 100, 100)] * 20
+    rows += [(100, 100.2, 98.8, 99, 300)]                      # block candle, index 20
+    rows += [(99, 102.2, 99, 102, 400)]                        # breaks the 10-bar high
+    p = 102.0
+    for _ in range(8):
+        rows.append((p, p + 0.6, p - 0.1, p + 0.5, 150))
+        p += 0.5
+    for _ in range(10):
+        rows.append((p, p + 0.1, p - 0.7, p - 0.6, 120))
+        p -= 0.6
+    rows.append((p, p + 0.2, 99.6, p + 0.1, 200))              # wick into the block, closes above it
+    return _bars(rows)
+
+
+def test_entry_zones_finds_the_demand_block_under_entry():
+    df = _demand_chart()
+    entry = float(df["close"].iloc[-1])
+    trade = {"direction": "LONG", "entry": entry, "stop_loss": 98.5, "take_profits": [106.0]}
+    zones = R.entry_zones({"1h": df}, trade, break_bars=10, max_dist_atr=3.0,
+                          levels={"below": [{"price": 99.5, "touches": 3, "timeframes": ["4h"]}]})
+    z = zones[0]
+    assert (z["timeframe"], z["kind"], z["low"], z["high"]) == ("1h", "order_block", 98.8, 100.2)
+    assert z["visits"] == 1 and z["volume_ratio"] == pytest.approx(3.0)
+    assert z["entry_pos"] == pytest.approx(0.93, abs=0.01)  # entry 100.1 sits at the top of the block: a shallow fill
+    assert z["levels_inside"][0]["price"] == 99.5
+
+
+def test_entry_zones_are_mirrored_for_short_and_skip_zones_beyond_the_stop():
+    df = _mirror(_demand_chart())
+    entry = float(df["close"].iloc[-1])
+    short = {"direction": "SHORT", "entry": entry, "stop_loss": 101.5, "take_profits": [94.0]}
+    z = R.entry_zones({"1h": df}, short, break_bars=10, max_dist_atr=3.0)[0]
+    assert (z["low"], z["high"], z["visits"]) == (99.8, 101.2, 1)
+    # an entry lower, with the stop under the block: the block lies wholly beyond the stop
+    lower = dict(short, entry=98.0, stop_loss=99.5)
+    assert all(not (zz["low"] == 99.8 and zz["high"] == 101.2)
+               for zz in R.entry_zones({"1h": df}, lower, break_bars=10, max_dist_atr=3.0))
+
+
+def test_trade_type_facts_tell_breakout_sweep_and_pullback_apart():
+    flat = [(100, 100.5, 99.5, 100, 100)] * 60
+    brk = R.trade_type_facts(_bars(flat + [(100, 102, 99.9, 101.8, 500)]), "LONG")
+    assert brk["recent_range_break"]["bars_ago"] == 0 and brk["recent_range_break"]["level"] == 100.5
+    sweep = R.trade_type_facts(_bars(flat + [(100, 100.2, 98.0, 100.1, 400), (100.1, 100.4, 99.9, 100.3, 100)]),
+                               "LONG")
+    assert sweep["recent_sweep"]["bars_ago"] == 1 and sweep["recent_sweep"]["level"] == 99.5
+    assert sweep["recent_range_break"] is None
+    short = R.trade_type_facts(_mirror(_bars(flat + [(100, 102, 99.9, 101.8, 500)])), "SHORT")
+    assert short["recent_range_break"]["level"] == 99.5
+    assert R.trade_type_facts(_demand_chart(), "LONG")["from_extreme_atr"] > 0
+
+
+def test_reaction_facts_read_the_last_candles_in_trade_direction():
+    rows = [(100, 100.5, 99.5, 100, 100)] * 25 + [(100, 100.1, 99.0, 99.2, 100), (99.1, 100.6, 98.5, 100.5, 300)]
+    long = R.reaction_facts(_bars(rows), "LONG")
+    last = long["candles"][-1]
+    assert last["with"] and last["engulfs_prev"] and last["rel_volume"] == pytest.approx(3.0)
+    assert last["rejection_wick_atr"] > 0 and last["close_pos"] == pytest.approx(2.0 / 2.1, abs=0.01)
+    assert long["closes_with_streak"] == 1
+    short = R.reaction_facts(_mirror(_bars(rows)), "SHORT")["candles"][-1]
+    assert short["with"] and short["engulfs_prev"] and short["close_pos"] == last["close_pos"]
+
+
+def test_momentum_facts_measure_impulse_and_correction():
+    closes = [100.0] * 40 + list(np.linspace(100, 110, 11)[1:]) + list(np.linspace(110, 106, 9)[1:])
+    df = _frame(closes, spread=0.2)
+    m = R.momentum_facts(df, "LONG", lookback=30)
+    assert m["impulse"]["bars"] == 10 and m["correction"]["bars"] == 8
+    assert m["correction"]["retrace_of_impulse"] == pytest.approx((110.2 - 105.8) / (110.2 - 99.8), abs=0.01)
+    s = R.momentum_facts(_mirror(df), "SHORT", lookback=30)
+    assert s["impulse"] == m["impulse"] and s["correction"] == m["correction"]
+    assert R.momentum_facts(df.iloc[:30], "LONG", lookback=30) is None  # too short
+    # a SHORT on the rising chart: no move with the trade in the window
+    falling_for_short = R.momentum_facts(df.iloc[:50], "SHORT", lookback=10)
+    assert falling_for_short["impulse"] is None and falling_for_short["against_trade_whole_window"]
+    assert falling_for_short["move_against_atr"] > 0
+
+
+def test_volume_profile_finds_the_node_and_the_thin_path():
+    rows = [(100, 100.5, 99.5, 100, 1000)] * 40 + [(p, p + 0.5, p - 0.5, p, 10) for p in np.arange(101, 109)]
+    vp = R.volume_profile(_bars(rows), {"entry": 100.0, "stop_loss": 99.0, "take_profits": [107.0]}, bins=20)
+    assert 99.5 <= vp["poc"] <= 100.5 + 0.45 and vp["entry"]["in_value_area"]  # the busy bars, ± one bin (0.45)
+    assert vp["entry"]["density"] > 1.5
+    assert vp["path_to_first_target"]["thin_share"] > 0.5
+    assert vp["first_target"]["density"] < 0.5
+    assert R.volume_profile(_bars(rows), {"entry": 100.0, "stop_loss": 99.0, "take_profits": [120.0]},
+                            bins=20)["first_target"]["outside_profile"]
 
 
 def test_return_correlation_identical_series():

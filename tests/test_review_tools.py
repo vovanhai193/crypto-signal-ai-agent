@@ -90,7 +90,8 @@ def test_every_schema_has_a_tool(cfg):
 
 
 @pytest.mark.parametrize("name", ["get_key_levels", "get_trade_geometry", "get_liquidity_map",
-                                  "get_derivatives", "get_market_context", "get_setup_odds"])
+                                  "get_derivatives", "get_market_context", "get_entry_setup",
+                                  "get_momentum_volume"])
 def test_tools_return_facts(cfg, name):
     out = _fns(cfg)[name]()
     assert isinstance(out, dict) and "error" not in out
@@ -136,13 +137,28 @@ def test_candles_rejects_unknown_timeframe(cfg):
     assert "error" in _fns(cfg)["get_candles"](symbol="ETH/USDT:USDT", timeframe="3h")
 
 
-def test_setup_odds_horizon_follows_method(cfg):
-    m = cfg.resolve_method("trend-pullback")
-    expected = m.expire_after_bars * {"15m": 15, "1h": 60, "4h": 240}[m.preset.ltf] // 15
-    assert _fns(cfg)["get_setup_odds"]()["horizon_bars_15m"] == expected
-    assert T.horizon_bars_15m(cfg, "no-such-method") == 96
+def test_entry_setup_and_momentum_read_the_trade(cfg):
+    fns = _fns(cfg)
+    entry = fns["get_entry_setup"]()
+    assert set(entry) == {"zones", "trade_type", "reaction"} and set(entry["reaction"]) == {"1h", "15m"}
+    assert len(entry["reaction"]["1h"]["candles"]) == 3
+    mv = fns["get_momentum_volume"]()
+    assert set(mv["momentum"]) == {"4h", "1h"}
+    assert mv["volume_profile_1h"]["bars"] == cfg.reviewer.volume_profile_bars
+    short = _fns(cfg, trade=dict(TRADE, direction="SHORT", stop_loss=103.0, take_profits=[98.0]))
+    assert "error" not in short["get_entry_setup"]() and "error" not in short["get_momentum_volume"]()
 
 
-def test_submit_schemas_require_verdict_and_stance():
-    assert "stance" in T.ANALYST_SUBMIT_SCHEMA["function"]["parameters"]["required"]
-    assert "verdict" in T.CRITIC_SUBMIT_SCHEMA["function"]["parameters"]["required"]
+def test_key_levels_include_the_finest_frame(cfg):
+    out = _fns(cfg)["get_key_levels"]()
+    assert "ltf_15m" in out and set(out["ltf_15m"]) == {"above", "below"}
+
+
+def test_submit_schemas_ask_for_every_criterion_and_no_verdict():
+    from shared.review_rubric import KEYS
+
+    analyst = T.ANALYST_SUBMIT_SCHEMA["function"]["parameters"]
+    assert analyst["properties"]["criteria"]["required"] == KEYS
+    critic = T.CRITIC_SUBMIT_SCHEMA["function"]["parameters"]
+    assert "verdict" not in critic["properties"]  # code computes it
+    assert critic["properties"]["adjustments"]["items"]["properties"]["key"]["enum"] == KEYS

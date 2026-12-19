@@ -62,6 +62,7 @@ def compute_stats(records: list, recent_limit: int = 5) -> dict:
     by_fib_zone = _counts(records, lambda r: fib_label(getattr(r, "fib_zone", None)))
     # Trade Reviewer verdict (advisory): does REJECT lose more than CONFIRM?
     by_review_verdict = _counts(records, lambda r: getattr(r, "review_verdict", None) or "unreviewed")
+    by_review_criterion = review_criterion_stats(records)
     # How closed trades ended (service/management.py): STOP / TP / INVALIDATED / EXPIRED.
     by_close_reason = _counts([r for r in records if r.status != "ACTIVE"],
                               lambda r: getattr(r, "close_reason", None) or "unknown")
@@ -87,6 +88,7 @@ def compute_stats(records: list, recent_limit: int = 5) -> dict:
         "by_fib_zone": by_fib_zone,
         "by_close_reason": by_close_reason,
         "by_review_verdict": by_review_verdict,
+        "by_review_criterion": by_review_criterion,
         "recent_outcomes": recent_outcomes,
     }
 
@@ -117,6 +119,27 @@ def _breakdown(records: list, key) -> dict[str, dict]:
 _STATUS_FIELD = {"ACTIVE": "active", "CLOSED_WIN": "wins", "CLOSED_LOSS": "losses",
                  "EXPIRED": "expired", "CLOSED_BE": "breakeven"}
 _RESOLVED = ("CLOSED_WIN", "CLOSED_LOSS", "CLOSED_BE", "EXPIRED")
+
+
+def review_criterion_stats(records: list) -> dict[str, dict[str, dict]]:
+    """Per reviewer criterion (shared/review_rubric.py), the results of the
+    reviewed signals that got each score: {criterion: {"2"|"1"|"0"|"none":
+    total/wins/losses/win_rate/overall_avg_rr}}. Which criteria actually go
+    with winners — the data to keep or drop a criterion."""
+    from shared.review_rubric import KEYS
+
+    reviewed = [r for r in records if isinstance(getattr(r, "review", None), dict)
+                and isinstance(r.review.get("criteria"), dict)]
+    out: dict[str, dict[str, dict]] = {}
+    for key in KEYS:
+        def score(r, key=key):
+            item = r.review["criteria"].get(key)
+            s = item.get("score") if isinstance(item, dict) else None
+            return "none" if s is None else str(s)
+        groups = _counts(reviewed, score)
+        if groups:
+            out[key] = {k: groups[k] for k in ("2", "1", "0", "none") if k in groups}
+    return out
 
 
 def fib_label(value: bool | None) -> str:

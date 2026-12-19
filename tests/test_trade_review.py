@@ -11,16 +11,20 @@ import pytest
 from scripts import trade_review as TR
 from shared.config import load_config
 
+from shared.review_rubric import KEYS
+
+# 2 on every criterion except entry_price 1 and volume_profile without data.
+SCORES = {k: {"score": 2, "note": f"n {k}"} for k in KEYS} | {
+    "entry_price": {"score": 1, "note": "giữa vùng"}, "volume_profile": {"score": -1, "note": ""}}
 ANALYSIS = {
     "timeframes": [{"tf": t, "bias": "bullish", "note": "n"} for t in ("1d", "4h", "1h", "15m")],
-    "structure": "s", "liquidity": "l", "derivatives": "d", "market_context": "m", "geometry": "g",
-    "thesis_for": "f", "thesis_against": "a", "stance": "SUPPORT", "confidence": 0.6,
-    "invalidation_price": 95.0, "needs_to_see": "x",
+    "trade_type": "pullback", "criteria": SCORES, "thesis_for": "f", "thesis_against": "a",
 }
 CRITIQUE = {
-    "verdict": "CAUTION", "action": "WAIT", "action_condition": "nến H1 đóng trên 100", "why": ["a", "b"],
-    "confidence": 0.6, "summary": "s", "main_risk": "r", "counter_scenario": "c",
-    "scanner_points": [], "analyst_disagreements": "không có", "invalidation_price": 95.0, "watch_for": "w",
+    "adjustments": [{"key": "sl_sweep", "score": 0, "note": "đáy bằng nhau 97.9 ngay dưới SL",
+                     "evidence": "equal_levels_1h low 97.9 x3"}],
+    "conclusion": "Vùng tốt nhưng SL dễ bị quét.", "wait_condition": "nến H1 đóng trên 100",
+    "counter_scenario": "c", "scanner_points": [], "analyst_disagreements": "không có",
 }
 SIGNAL = {"id": 7, "symbol": "ETH/USDT:USDT", "direction": "LONG", "entry": 100.0, "stop_loss": 98.0,
           "take_profits": [104.0], "method": "trend-pullback", "htf": "4h", "ltf": "1h", "confidence": 0.7,
@@ -69,8 +73,12 @@ def test_two_passes_produce_a_review(cfg):
         _msg(calls=[_call("submit_review", CRITIQUE)]),
     ])
     out = TR.review_signal(SIGNAL, cfg, llm, exchange=None, out=lambda *_: None)
+    # 13 known: 11×2 + entry_price 1 + sl_sweep 0 (critic) = 23/26 = 88.5% -> CONFIRM, capped by sl_sweep = 0
+    assert out["score"] == {"points": 23, "max_points": 26, "pct": 88.5, "unknown": 1, "verdict": "CAUTION",
+                            "capped_by": ["sl_sweep"]}
     assert out["verdict"] == "CAUTION"
-    assert out["analyst"]["stance"] == "SUPPORT" and out["critic"]["main_risk"] == "r"
+    assert out["criteria"]["sl_sweep"] == {"score": 0, "note": "đáy bằng nhau 97.9 ngay dưới SL", "by": "critic"}
+    assert out["criteria"]["volume_profile"]["score"] is None and out["criteria"]["htf_trend"]["by"] == "analyst"
     assert out["analyst_model"] == out["critic_model"] == "fake/model"
     # pass models come from config
     assert llm.requests[0]["model"] == cfg.reviewer.analyst_model
@@ -87,19 +95,19 @@ def test_analyst_is_blind_and_critic_sees_everything(cfg):
         assert secret not in analyst_user
     assert "ETH/USDT:USDT" in analyst_user and "LONG" in analyst_user
     assert "LÝ_DO_BÍ_MẬT" in critic_text and "trend-pullback" in critic_text
-    assert "invalidation_price" in critic_text  # the analyst's report is passed on
+    assert "thesis_against" in critic_text and "n htf_trend" in critic_text  # the analyst's scores are passed on
 
 
 def test_incomplete_submission_is_sent_back(cfg):
-    bad = dict(ANALYSIS)
-    del bad["stance"]
-    llm = FakeLLM([_msg(calls=[_call("submit_analysis", bad)]),
-                   _msg(calls=[_call("submit_analysis", dict(ANALYSIS, stance="MAYBE"))]),
+    missing = dict(ANALYSIS, criteria={k: v for k, v in SCORES.items() if k != "momentum"})
+    bad_score = dict(ANALYSIS, criteria=SCORES | {"reaction": {"score": 3, "note": "x"}})
+    llm = FakeLLM([_msg(calls=[_call("submit_analysis", missing)]),
+                   _msg(calls=[_call("submit_analysis", bad_score)]),
                    _msg(calls=[_call("submit_analysis", ANALYSIS)])])
     result, _ = TR.run_pass(llm, {"model": "m"}, "sys", "user", {}, TR.ANALYST_SUBMIT_SCHEMA, 5, lambda *_: None)
     assert result == ANALYSIS
     errors = [m["content"] for m in llm.requests[2]["messages"] if m["role"] == "tool"]
-    assert any("stance" in e for e in errors)
+    assert any("criteria.momentum (thiếu)" in e for e in errors) and any("criteria.reaction.score" in e for e in errors)
 
 
 def test_text_without_submit_is_nudged_then_fails(cfg):
@@ -145,6 +153,15 @@ def test_pending_filters_reviewed_closed_and_old():
 def test_fallback_models_go_to_openrouter():
     assert TR._model_kwargs("a", []) == {"model": "a"}
     assert TR._model_kwargs("a", ["b"])["extra_body"] == {"models": ["a", "b"]}
+    assert TR._model_kwargs("a", [], 8000, "low")["extra_body"] == {"reasoning": {"effort": "low"}}
+
+
+def test_review_passes_cap_reasoning_from_config(cfg):
+    llm = FakeLLM([_msg(calls=[_call("submit_analysis", ANALYSIS)]), _msg(calls=[_call("submit_review", CRITIQUE)])])
+    TR.review_signal(SIGNAL, cfg, llm, exchange=None, out=lambda *_: None)
+    for request in llm.requests:
+        assert request["extra_body"]["reasoning"] == {"effort": cfg.reviewer.reasoning_effort}
+        assert request["max_tokens"] == cfg.reviewer.max_output_tokens
 
 
 def test_stringified_json_array_is_decoded():
@@ -161,8 +178,8 @@ def test_broken_nested_items_are_reported():
     items = [{"tf": "1d", "bias": "up", "note": "x"}] + ANALYSIS["timeframes"][1:]
     _, problems = TR.validate_submission(dict(ANALYSIS, timeframes=items), TR.ANALYST_SUBMIT_SCHEMA)
     assert any("timeframes[0].bias" in p for p in problems)
-    _, problems = TR.validate_submission(dict(ANALYSIS, confidence="high"), TR.ANALYST_SUBMIT_SCHEMA)
-    assert any("confidence" in p for p in problems)
+    _, problems = TR.validate_submission(dict(ANALYSIS, trade_type="scalp"), TR.ANALYST_SUBMIT_SCHEMA)
+    assert any("trade_type" in p for p in problems)
     _, problems = TR.validate_submission(dict(ANALYSIS, timeframes=ANALYSIS["timeframes"][:2]),
                                          TR.ANALYST_SUBMIT_SCHEMA)
     assert any("ít nhất 4" in p for p in problems)
@@ -210,20 +227,16 @@ def test_cron_run_stops_and_posts_nothing_on_quota(cfg, monkeypatch):
 
 def test_fields_written_as_tags_inside_a_string_are_recovered():
     # Seen live with claude-haiku-5.5: trailing fields as <tag>value</tag> text in another field.
-    args = {k: v for k, v in ANALYSIS.items()
-            if k not in ("thesis_against", "stance", "invalidation_price", "needs_to_see")}
-    args["thesis_for"] = ("ủng hộ\n<thesis_against>ngược khung lớn</thesis_against>\n<stance>NEUTRAL</stance>\n"
-                          "<invalidation_price>1539.7</invalidation_price>\n<needs_to_see>nến 1h > 1574</needs_to_see>\n")
-    args["confidence"] = 0.45
-    cleaned, problems = TR.validate_submission(args, TR.ANALYST_SUBMIT_SCHEMA)
+    args = {k: v for k, v in CRITIQUE.items() if k not in ("analyst_disagreements", "wait_condition")}
+    args["counter_scenario"] = ("ngược\n<wait_condition>nến 1h > 1574</wait_condition>\n"
+                                "<analyst_disagreements>không có</analyst_disagreements>\n")
+    cleaned, problems = TR.validate_submission(args, TR.CRITIC_SUBMIT_SCHEMA)
     assert problems == []
-    assert cleaned["thesis_for"] == "ủng hộ"
-    assert cleaned["thesis_against"] == "ngược khung lớn"
-    assert cleaned["stance"] == "NEUTRAL" and cleaned["invalidation_price"] == 1539.7
-    assert cleaned["needs_to_see"] == "nến 1h > 1574"
+    assert cleaned["counter_scenario"] == "ngược"
+    assert cleaned["wait_condition"] == "nến 1h > 1574" and cleaned["analyst_disagreements"] == "không có"
 
 
 def test_tag_salvage_never_overrides_a_real_field():
-    args = dict(ANALYSIS, thesis_for="x <stance>OPPOSE</stance>")
+    args = dict(ANALYSIS, thesis_for="x <thesis_against>khác</thesis_against>")
     cleaned, _ = TR.validate_submission(args, TR.ANALYST_SUBMIT_SCHEMA)
-    assert cleaned["stance"] == "SUPPORT"
+    assert cleaned["thesis_against"] == "a"

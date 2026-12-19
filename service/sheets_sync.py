@@ -311,6 +311,20 @@ def sync_to_sheet(
     _write(summary_ws, summary_rows)
     _style_header(summary_ws, len(summary_rows[0]))
 
+    # Trade Reviewer: results by the score each criterion got (service.stats.review_criterion_stats).
+    by_criterion = stats.get("by_review_criterion") or {}
+    if by_criterion:
+        from shared.review_rubric import LABELS
+
+        header = ["criterion", "score", "total", "wins", "losses", "win_rate", "overall_avg_rr"]
+        rows = [[f"{LABELS.get(key, key)} ({key})", score, g["total"], g["wins"], g["losses"],
+                 _round_stat("win_rate", g["win_rate"]), _round_stat("overall_avg_rr", g["overall_avg_rr"])]
+                for key, scores in by_criterion.items() for score, g in scores.items()]
+        criteria_ws = _worksheet(sh, "Review Criteria")
+        criteria_ws.clear()
+        _write(criteria_ws, [header] + rows)
+        _style_header(criteria_ws, len(header))
+
 
 def sync_shadow_to_sheet(spreadsheet_id: str, shadows: list, client=None, max_rows: int = 500) -> None:
     """Mirror shadow setups (service/models.py::ShadowSignalRecord) to two

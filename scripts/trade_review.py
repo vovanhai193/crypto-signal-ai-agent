@@ -3,10 +3,12 @@
 
 Pass 1, Analyst (`reviewer.analyst_model`), is blind: it gets the coin,
 direction, entry, stop and targets — not the method, reasons or confidence
-of the scanner — and builds its own read from the facts in
-scripts/review_tools.py. Pass 2, Critic (`reviewer.critic_model`, another
-vendor), gets the scanner's reasons and the Analyst's report, red-teams both
-and gives the verdict CONFIRM / CAUTION / REJECT.
+of the scanner — and scores the 14 criteria of shared/review_rubric.py
+(0/1/2) from the facts in scripts/review_tools.py. Pass 2, Critic
+(`reviewer.critic_model`, another vendor), gets the scanner's reasons and the
+Analyst's scores, re-scores only what it can disprove with data, and writes the
+conclusion. Code sums the scores into the verdict CONFIRM / CAUTION / REJECT
+(`reviewer.confirm_pct` / `caution_pct` / `cap_criteria` / `max_unknown`).
 
 Advisory only: the result goes to POST /signals/{id}/review, which stores it
 and replies to the signal's Telegram message. Nothing here can change a
@@ -43,11 +45,11 @@ from scripts.review_tools import (
     ReviewContext,
     make_review_tool_fns,
 )
+from shared import review_rubric as rubric
 from shared.config import load_config
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 MAX_SUBMIT_NUDGES = 2
-VERDICTS = ("CONFIRM", "CAUTION", "REJECT")
 
 
 class ReviewFailed(Exception):
@@ -72,12 +74,22 @@ def _skill(name: str) -> str:
     return (_REPO_ROOT / ".claude" / "skills" / name / "SKILL.md").read_text(encoding="utf-8")
 
 
-def _model_kwargs(model: str, fallbacks: list[str], max_tokens: int | None = None) -> dict:
+def _model_kwargs(model: str, fallbacks: list[str], max_tokens: int | None = None,
+                  reasoning_effort: str | None = None) -> dict:
+    """`reasoning_effort`: OpenRouter's `reasoning.effort` for hidden reasoning.
+    Seen live (deepseek-v4.1-flash, 14-criteria scorecard): reasoning alone
+    filled the whole output cap turn after turn, and the submission never
+    came; a `reasoning.max_tokens` cap was not honoured by that model."""
     kwargs: dict = {"model": model}
     if max_tokens:
         kwargs["max_tokens"] = max_tokens
+    extra: dict = {}
     if fallbacks:
-        kwargs["extra_body"] = {"models": [model, *fallbacks]}
+        extra["models"] = [model, *fallbacks]
+    if reasoning_effort:
+        extra["reasoning"] = {"effort": reasoning_effort}
+    if extra:
+        kwargs["extra_body"] = extra
     return kwargs
 
 
@@ -235,7 +247,7 @@ def analyst_messages(trade: dict) -> tuple[str, str]:
     """Blind by construction: only the trade's numbers reach the Analyst."""
     system = _skill("trade-review-analyst")
     user = ("Một lệnh vừa được đề xuất. Bạn KHÔNG được biết ai đề xuất hay vì sao. Tự phân tích thị trường "
-            "bằng tool rồi nộp bằng `submit_analysis`.\n\n" + _trade_text(trade))
+            "bằng tool, chấm 14 tiêu chí rồi nộp bằng `submit_analysis`.\n\n" + _trade_text(trade))
     return system, user
 
 
@@ -247,7 +259,7 @@ def critic_messages(trade: dict, scanner: dict, analysis: dict) -> tuple[str, st
         f"Scanner đề xuất (method `{scanner.get('method')}`, khung {scanner.get('htf')}/{scanner.get('ltf')}, "
         f"confidence {scanner.get('confidence')}, nhãn {scanner.get('quality_tier') or '—'}). Lý do của scanner:\n"
         f"{reasons}\n\n"
-        "Bản phân tích độc lập của Analyst (không biết lý do của scanner):\n"
+        "Bảng chấm độc lập của Analyst (không biết lý do của scanner):\n"
         + json.dumps(analysis, ensure_ascii=False, indent=1)
         + "\n\nPhản biện cả hai, kiểm bằng tool chỗ còn nghi ngờ, rồi nộp bằng `submit_review`."
     )
@@ -264,18 +276,23 @@ def review_signal(signal: dict, cfg, client, exchange, out=print) -> dict:
     tool_fns = make_review_tool_fns(ReviewContext(cfg, exchange, trade))
 
     system, user = analyst_messages(trade)
-    analysis, analyst_model = run_pass(client, _model_kwargs(rc.analyst_model, rc.fallback_models, rc.max_output_tokens), system, user,
+    analysis, analyst_model = run_pass(client, _model_kwargs(rc.analyst_model, rc.fallback_models, rc.max_output_tokens,
+                                                              rc.reasoning_effort), system, user,
                                        tool_fns, ANALYST_SUBMIT_SCHEMA, rc.max_turns, out)
     if analysis is None:
         raise ReviewFailed(f"Analyst ({analyst_model}) không nộp bản phân tích")
 
     system, user = critic_messages(trade, signal, analysis)
-    critique, critic_model = run_pass(client, _model_kwargs(rc.critic_model, rc.fallback_models, rc.max_output_tokens), system, user,
+    critique, critic_model = run_pass(client, _model_kwargs(rc.critic_model, rc.fallback_models, rc.max_output_tokens,
+                                                             rc.reasoning_effort), system, user,
                                       tool_fns, CRITIC_SUBMIT_SCHEMA, rc.max_turns, out)
-    if critique is None or critique.get("verdict") not in VERDICTS:
-        raise ReviewFailed(f"Critic ({critic_model}) không nộp phán quyết hợp lệ")
-    return {"verdict": critique["verdict"], "analyst": analysis, "critic": critique,
-            "analyst_model": analyst_model, "critic_model": critic_model}
+    if critique is None:
+        raise ReviewFailed(f"Critic ({critic_model}) không nộp phản biện")
+    # The verdict is code's: the Analyst's scores with the Critic's evidenced changes, summed.
+    criteria = rubric.merge(analysis.get("criteria") or {}, critique.get("adjustments"))
+    score = rubric.verdict(criteria, rc.confirm_pct, rc.caution_pct, rc.cap_criteria, rc.max_unknown)
+    return {"verdict": score["verdict"], "analyst": analysis, "critic": critique, "criteria": criteria,
+            "score": score, "analyst_model": analyst_model, "critic_model": critic_model}
 
 
 def pending(signals: list[dict], max_age_minutes: float, now: datetime) -> list[dict]:

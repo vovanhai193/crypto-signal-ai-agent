@@ -86,20 +86,30 @@ trần/chặn trùng/`GET /stats` mặc định — agent **không** đọc đư
 chặt hay đang đúng. Mỗi (symbol, direction, method) chỉ có 1 shadow ACTIVE.
 
 **Trade Reviewer** (`scripts/trade_review.py`, cron riêng `reviewer.cron` qua `deploy/run_review.sh`, khoá
-`.review.lock`, log `review.log`): review 2 lượt mỗi signal live đã nhận, chưa có review, tạo trong
-`reviewer.max_age_minutes`. Lượt 1 **Analyst** (`reviewer.analyst_model`, SKILL `trade-review-analyst`) **mù**:
-chỉ biết coin/hướng/entry/SL/TP, không biết method/lý do/confidence của scanner; lượt 2 **Critic**
-(`reviewer.critic_model`, khác vendor, SKILL `trade-review-critic`) đọc lý do scanner + bản Analyst, chấm từng
-lý do `valid`/`weak`/`wrong`, chốt `CONFIRM`/`CAUTION`/`REJECT`. Model rẻ (≤ $0.1/1M token vào, ~$0.007/review): analyst `deepseek/deepseek-v4.1-flash`, critic `openai/gpt-6-luna`, dự phòng `anthropic/claude-haiku-5.5` (Haiku qua OpenRouter hay viết các field cuối thành `<field>…</field>` trong 1 chuỗi — `validate_submission` gỡ lại được). Không dùng tiêu chí của SKILL scanner: fact riêng
-ở `toolkit/reviewer.py` (D1/H4/H1/M15: cấu trúc, vùng giá, hình học lệnh, pool, orderbook, phái sinh, bối cảnh
-BTC/độ rộng, `setup_odds` bootstrap), tool ở `scripts/review_tools.py` (chỉ đọc, cache 1 lần/review). Mỗi lượt
-nộp bằng tool `submit_analysis`/`submit_review` có schema (sai kiểu → trả lỗi cho model nộp lại). **Chỉ tư vấn**:
-`POST /signals/{id}/review` lưu `review`/`review_verdict` (1 lần, lần 2 → 409) và gửi tin trả lời vào tin tín hiệu
-gốc — tin chỉ có verdict, 1 gợi ý (`action` ENTER/WAIT/SKIP + `action_condition`) và ≤ 3 ý `why`; các field
-khác của Critic/Analyst chỉ lưu; không đổi signal, không chặn. Lỗi sau 1 lần thử lại → `FAILED` (lưu, không Telegram). `GET /stats` có
-`by_review_verdict`, Sheet có cột `review_verdict` + cột Summary `Review <verdict>`. Signal đóng trước lượt review
-thì không được review. Thử: `uv run python -m scripts.trade_review --trade ETH/USDT:USDT LONG 1565 1534 1612,1658
---method trend-pullback --reasons "a|b"` (luôn dry-run, ~$0.01). Thiết kế:
+`.review.lock`, log `review.log`): review 2 lượt mỗi signal live đã nhận (mọi method), chưa có review, tạo trong
+`reviewer.max_age_minutes`. Bộ tiêu chí ở `shared/review_rubric.py`: **14 tiêu chí, 5 nhóm** (vùng vào lệnh: vùng,
+phản ứng, entry, vùng khung nhỏ · stop loss: SL, quét SL · take profit: TP, cản trước TP · xu hướng & động lượng:
+khung lớn, khung nhỏ, momentum, volume profile · thị trường: BTC, phái sinh), mỗi cái 0/1/2 (`-1` khi nộp = thiếu
+dữ liệu). Lượt 1 **Analyst** (`reviewer.analyst_model`, SKILL `trade-review-analyst`) **mù** (chỉ biết
+coin/hướng/entry/SL/TP), tự xác định kiểu lệnh (pullback/breakout/reversal từ `trade_type_facts`) rồi chấm đủ 14;
+lượt 2 **Critic** (`reviewer.critic_model`, khác vendor, SKILL `trade-review-critic`) biết method + lý do scanner,
+chỉ chấm lại tiêu chí có bằng chứng (`adjustments`), viết `conclusion` + `wait_condition`. **Code ra kết luận**
+(`rubric.verdict`): % điểm ≥ `reviewer.confirm_pct` (75) CONFIRM, ≥ `caution_pct` (50) CAUTION, dưới là REJECT;
+0 điểm ở `cap_criteria` (`sl_sweep`, `tp_obstacle`) hoặc quá `max_unknown` tiêu chí thiếu dữ liệu → tối đa
+CAUTION. Model rẻ (~$0.01/review): analyst `deepseek/deepseek-v4.1-flash`, critic `openai/gpt-6-luna`, dự phòng
+`anthropic/claude-haiku-5.5` (Haiku qua OpenRouter hay viết các field cuối thành `<field>…</field>` trong 1 chuỗi —
+`validate_submission` gỡ lại được). Không dùng tiêu chí của SKILL scanner: fact riêng ở `toolkit/reviewer.py`
+(D1/H4/H1/M15: cấu trúc, vùng giá kể cả M15, hình học lệnh, pool, orderbook, phái sinh, bối cảnh BTC/độ rộng,
+vùng OB/breaker quanh entry `entry_zones`, kiểu lệnh, phản ứng nến, momentum sóng đẩy/điều chỉnh, volume profile H1;
+**không** còn `setup_odds` — bootstrap ngẫu nhiên luôn ra quanh ngưỡng hoà vốn, không nói gì về setup), tool ở
+`scripts/review_tools.py` (chỉ đọc, cache 1 lần/review). Mỗi lượt nộp bằng tool `submit_analysis`/`submit_review`
+có schema (sai kiểu → trả lỗi cho model nộp lại). **Chỉ tư vấn**: `POST /signals/{id}/review` lưu
+`review` (gồm `criteria` + `score`)/`review_verdict` (1 lần, lần 2 → 409) và gửi tin trả lời vào tin tín hiệu gốc
+(kết luận + điểm, gợi ý theo kết luận, 14 dòng ✅/➖/❌/❔, kết luận Critic); không đổi signal, không chặn. Lỗi sau 1
+lần thử lại → `FAILED` (lưu, không Telegram). `GET /stats` có `by_review_verdict` và `by_review_criterion` (kết quả
+theo điểm của từng tiêu chí), Sheet có cột `review_verdict`, cột Summary `Review <verdict>`, tab `Review Criteria`.
+Signal đóng trước lượt review thì không được review. Thử: `uv run python -m scripts.trade_review --trade
+ETH/USDT:USDT LONG 1565 1534 1612,1658 --method trend-pullback --reasons "a|b"` (luôn dry-run, ~$0.01). Thiết kế:
 [`docs/superpowers/specs/2026-12-19-trade-reviewer-design.md`](./docs/superpowers/specs/2026-12-19-trade-reviewer-design.md).
 
 **Nhiều chiến lược chạy song song** (`trend-pullback` + `liquidity-sweep` + `breakout-volume`, cả ba `live`).

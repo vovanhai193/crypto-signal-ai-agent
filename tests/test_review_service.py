@@ -23,14 +23,19 @@ GOOD = dict(
     take_profits=[51500.0], rr=1.5, confidence=0.7, reasons=["test"],
     method="trend-pullback", htf="4h", ltf="1h", candle_ts=1_700_000_000,
 )
+from shared.review_rubric import KEYS
+
 ANALYST = {"timeframes": [{"tf": "1d", "bias": "bullish", "note": "x"}, {"tf": "4h", "bias": "bullish", "note": "x"},
                           {"tf": "1h", "bias": "neutral", "note": "x"}, {"tf": "15m", "bias": "bearish", "note": "x"}],
-           "stance": "SUPPORT", "confidence": 0.6}
-CRITIC = {"verdict": "CAUTION", "action": "WAIT", "action_condition": "nến 1h đóng dưới 49500",
-          "why": ["Funding <cao>: phe short đông", "Kháng cự 49800 chỉ cách entry −0.4%"],
-          "confidence": 0.55, "summary": "Cấu trúc <ổn> nhưng funding cao",
-          "main_risk": "BTC yếu", "invalidation_price": 48800.0, "watch_for": "nến 1h đóng dưới 49500"}
-REVIEW = {"verdict": "CAUTION", "analyst": ANALYST, "critic": CRITIC,
+           "trade_type": "pullback", "thesis_for": "f", "thesis_against": "a"}
+CRITERIA = {k: {"score": 2, "note": f"tốt {k}", "by": "analyst"} for k in KEYS} | {
+    "reaction": {"score": 1, "note": "pinbar, volume chỉ 1.1× <tb>", "by": "analyst"},
+    "sl_sweep": {"score": 0, "note": "đáy bằng nhau 48950 ngay trên SL", "by": "critic"},
+    "volume_profile": {"score": None, "note": "", "by": "analyst"}}
+SCORE = {"points": 23, "max_points": 26, "pct": 88.5, "unknown": 1, "verdict": "CAUTION", "capped_by": ["sl_sweep"]}
+CRITIC = {"adjustments": [], "conclusion": "Vùng tốt <nhưng> SL dễ bị quét.", "wait_condition": "nến 1h đóng dưới 49500",
+          "counter_scenario": "BTC yếu", "scanner_points": [], "analyst_disagreements": "không có"}
+REVIEW = {"verdict": "CAUTION", "analyst": ANALYST, "critic": CRITIC, "criteria": CRITERIA, "score": SCORE,
           "analyst_model": "a/m", "critic_model": "c/m"}
 
 
@@ -64,9 +69,10 @@ def test_review_is_stored_and_sent_as_reply(ctx):
     assert r.status_code == 200 and r.json() == {"stored": True, "notified": True}
     body = json.loads(route.calls[0].request.content)
     assert body["reply_parameters"]["message_id"] == 77
-    assert "THẬN TRỌNG" in body["text"] and "&lt;cao&gt;" in body["text"]
+    assert "THẬN TRỌNG" in body["text"] and "&lt;nhưng&gt;" in body["text"]
     rec = store.get(sid)
-    assert rec.review_verdict == "CAUTION" and rec.review["critic"]["main_risk"] == "BTC yếu"
+    assert rec.review_verdict == "CAUTION" and rec.review["criteria"]["sl_sweep"]["by"] == "critic"
+    assert rec.review["score"]["pct"] == 88.5
     listed = client.get("/signals", headers=AUTH).json()
     assert listed[0]["review_verdict"] == "CAUTION"
 
@@ -113,32 +119,55 @@ class _Rec:
     id, symbol, direction = 5, "ETH/USDT:USDT", "SHORT"
 
 
-def test_message_leads_with_the_verdict_and_one_action():
-    text = format_review_message(_Rec(), ReviewPayload(verdict="CAUTION", analyst=ANALYST, critic=CRITIC))
-    assert text.splitlines()[:5] == [
-        "🧐 <b>Review #5</b> · ETH SHORT",
-        "<b>⚠️ THẬN TRỌNG</b> → Gợi ý: chưa vào, chờ nến 1h đóng dưới 49500",
-        "", "<b>Vì sao</b>", "• Funding &lt;cao&gt;: phe short đông",
-    ]
-    # stored, not sent: the analyst's read, confidences, summary, risk, invalidation
-    for hidden in ("Analyst", "tin cậy", "0.55", "Cấu trúc", "BTC yếu", "48800", "Mất hiệu lực"):
-        assert hidden not in text
-    skip = format_review_message(_Rec(), ReviewPayload(verdict="REJECT", critic=dict(CRITIC, action="SKIP")))
-    assert "<b>⛔ PHẢN ĐỐI</b> → Gợi ý: bỏ qua lệnh này\n" in skip and "chờ" not in skip
+def test_message_is_the_scorecard_by_group():
+    text = format_review_message(_Rec(), ReviewPayload(**REVIEW))
+    lines = text.splitlines()
+    assert lines[:3] == ["🧐 <b>Review #5</b> · ETH SHORT", "<b>⚠️ THẬN TRỌNG</b> · 23/26 điểm (88%)",
+                         "→ Gợi ý: chưa vào, chờ nến 1h đóng dưới 49500"]
+    assert lines[4] == "<b>Vùng vào lệnh</b>" and lines[5] == "✅ Vùng vào lệnh: tốt entry_zone"
+    assert "➖ Phản ứng: pinbar, volume chỉ 1.1× &lt;tb&gt;" in lines
+    assert "❌ Quét SL: đáy bằng nhau 48950 ngay trên SL" in lines
+    assert "❔ Volume profile: thiếu dữ liệu" in lines
+    titles = [l for l in lines if l.startswith("<b>") and l.endswith("</b>")]
+    assert titles == ["<b>Vùng vào lệnh</b>", "<b>Stop loss</b>", "<b>Take profit</b>",
+                      "<b>Xu hướng &amp; động lượng</b>", "<b>Thị trường</b>"]
+    # Telegram's HTML mode refuses a bare "&": every label is escaped
+    assert "✅ BTC &amp; thị trường: tốt btc_market" in lines and " & " not in text
+    assert "<b>Kết luận:</b> Vùng tốt &lt;nhưng&gt; SL dễ bị quét." in lines
+    assert sum(l[:2] in ("✅ ", "➖ ", "❌ ", "❔ ") for l in lines) == len(KEYS)
+
+
+def test_message_action_follows_the_code_verdict():
+    def action(verdict, wait):
+        review = dict(REVIEW, verdict=verdict, critic=dict(CRITIC, wait_condition=wait))
+        return format_review_message(_Rec(), ReviewPayload(**review)).splitlines()[2]
+
+    assert action("CONFIRM", "x") == "→ Gợi ý: có thể vào"
+    assert action("REJECT", "x") == "→ Gợi ý: bỏ qua lệnh này"
+    assert action("CAUTION", "") == "→ Gợi ý: vào nhỏ hoặc chờ thêm xác nhận"
+    assert action("CAUTION", "Chờ nến M15 đóng dưới 59.71") == "→ Gợi ý: chưa vào, chờ nến M15 đóng dưới 59.71"
+
+
+def test_long_notes_are_cut_at_a_clause():
+    note = ("Vùng cung H1 59.63–60.83 volume 2.6 lần, chưa bị vào lại lần nào; trùng mức 1d 59.95 có ba lần chạm "
+            "trước đó, và cả mức 4h 60.82 với hai lần chạm")
+    assert len(note) > 130
+    criteria = dict(CRITERIA, entry_zone={"score": 2, "note": note, "by": "analyst"})
+    line = next(l for l in format_review_message(_Rec(), ReviewPayload(**dict(REVIEW, criteria=criteria))).splitlines()
+                if l.startswith("✅ Vùng vào lệnh"))
+    assert line == ("✅ Vùng vào lệnh: Vùng cung H1 59.63–60.83 volume 2.6 lần, chưa bị vào lại lần nào; "
+                    "trùng mức 1d 59.95 có ba lần chạm trước đó…")
 
 
 def test_message_trims_and_escapes_llm_text():
-    critic = dict(CRITIC, why=["<b>" + "x" * 1000, "b", "c", "d"], action_condition="<i>")
-    text = format_review_message(_Rec(), ReviewPayload(verdict="REJECT", analyst=ANALYST, critic=critic))
-    assert "<b>xxx" not in text and "&lt;b&gt;" in text and "chờ &lt;i&gt;" in text
-    assert "…" in text
-    assert "• d" not in text  # at most three reasons
+    criteria = dict(CRITERIA, entry_zone={"score": 2, "note": "<b>" + "x" * 1000, "by": "analyst"})
+    text = format_review_message(_Rec(), ReviewPayload(**dict(REVIEW, criteria=criteria)))
+    assert "<b>xxx" not in text and "&lt;b&gt;" in text and "…" in text
 
 
-def test_message_for_a_review_without_action_or_why_falls_back_to_the_summary():
-    text = format_review_message(_Rec(), ReviewPayload(verdict="CONFIRM", critic={"summary": "ok",
-                                                                                  "invalidation_price": 10.5}))
-    assert "<b>✅ ỦNG HỘ</b>\n\nok\n" in text and "Gợi ý" not in text
+def test_message_for_a_review_from_before_the_scorecard_still_renders():
+    text = format_review_message(_Rec(), ReviewPayload(verdict="CONFIRM", critic={"summary": "ok"}))
+    assert "<b>✅ ỦNG HỘ</b>" in text and "<b>Kết luận:</b> ok" in text and "điểm" not in text
 
 
 def test_stats_group_by_review_verdict():
@@ -152,6 +181,38 @@ def test_stats_group_by_review_verdict():
     recs = [R("CLOSED_WIN", "CONFIRM", 2.0), R("CLOSED_LOSS", "REJECT", -1.0), R("ACTIVE", None, None)]
     by = compute_stats(recs)["by_review_verdict"]
     assert by["CONFIRM"]["wins"] == 1 and by["REJECT"]["losses"] == 1 and by["unreviewed"]["total"] == 1
+
+
+def test_stats_by_review_criterion_score():
+    from types import SimpleNamespace
+
+    def rec(status, rr, sweep):
+        crit = dict(CRITERIA, sl_sweep={"score": sweep, "note": "", "by": "critic"})
+        return SimpleNamespace(status=status, outcome_rr=rr, review={"criteria": crit}, review_verdict="CAUTION",
+                               method="m", model=None, quality_tier=None, fib_zone=None, close_reason=None,
+                               symbol="X", closed_at=None)
+
+    recs = [rec("CLOSED_LOSS", -1.0, 0), rec("CLOSED_LOSS", -1.0, 0), rec("CLOSED_WIN", 2.0, 2),
+            SimpleNamespace(status="CLOSED_WIN", outcome_rr=1.0, review=None, review_verdict=None, method="m",
+                            model=None, quality_tier=None, fib_zone=None, close_reason=None, symbol="X", closed_at=None)]
+    by = compute_stats(recs)["by_review_criterion"]
+    assert by["sl_sweep"]["0"]["losses"] == 2 and by["sl_sweep"]["0"]["win_rate"] == 0.0
+    assert by["sl_sweep"]["2"]["overall_avg_rr"] == 2.0
+    assert set(by["volume_profile"]) == {"none"} and by["volume_profile"]["none"]["total"] == 3  # unreviewed left out
+
+
+def test_sheet_has_a_review_criteria_tab():
+    from service.sheets_sync import sync_to_sheet
+    from tests.test_sheets_sync import _FakeClient, _FakeRecord, _FakeWorksheet
+
+    rec = _FakeRecord()
+    rec.review = {"criteria": CRITERIA}
+    client = _FakeClient()
+    client.opened.worksheets["Review Criteria"] = _FakeWorksheet()
+    sync_to_sheet("s", [rec], compute_stats([rec]), risk_per_trade_usd=20.0, client=client)
+    rows = client.opened.worksheets["Review Criteria"].updated_rows
+    assert rows[0] == ["criterion", "score", "total", "wins", "losses", "win_rate", "overall_avg_rr"]
+    assert ["Quét SL (sl_sweep)", "0", 1, 1, 0, 1.0, 2.0] in rows
 
 
 def test_reviewer_never_sees_shadows(ctx):

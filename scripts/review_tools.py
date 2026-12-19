@@ -9,6 +9,7 @@ and the Critic argue over the same numbers.
 
 from __future__ import annotations
 
+from shared.review_rubric import CRITERIA, KEYS
 from toolkit import reviewer as R
 
 _TF_MINUTES = {"5m": 5, "15m": 15, "1h": 60, "4h": 240, "1d": 1440}
@@ -33,7 +34,7 @@ REVIEW_TOOL_SCHEMAS = [
         {"symbol": _SYMBOL}, ["symbol"]),
     _fn("get_key_levels",
         "Các vùng giá quan trọng của coin đang review (gom swing 1d/4h/1h, số lần chạm, khung) gần nhất phía trên/"
-        "dưới giá, cùng đỉnh/đáy ngày và tuần trước."),
+        "dưới giá, đỉnh/đáy ngày và tuần trước, và các mức M15 gần giá (`ltf_15m`)."),
     _fn("get_trade_geometry",
         "Lệnh đang review đo theo thị trường: SL và từng TP tính bằng ATR mỗi khung, các vùng giá nằm giữa entry "
         "và TP cuối (theo R), vùng giá nằm giữa entry–SL hoặc ngay sau SL, giá live so với entry (theo R)."),
@@ -45,9 +46,15 @@ REVIEW_TOOL_SCHEMAS = [
     _fn("get_market_context",
         "Bối cảnh chung: BTC và ETH trên 1d/4h, tương quan + beta của coin với BTC (1h, 7 ngày), sức mạnh tương đối "
         "24h/7d so với BTC, độ rộng thị trường (tỷ lệ perp USDT tăng 24h, trung vị)."),
-    _fn("get_setup_odds",
-        "Xác suất chạm TP1 trước SL trong thời hạn của lệnh, bằng bootstrap nến 15m của chính coin (giả định tương "
-        "lai giống quá khứ gần — không phải dự báo), kèm winrate hoà vốn theo RR."),
+    _fn("get_entry_setup",
+        "Điểm vào của lệnh đang review: kiểu lệnh (vừa phá đỉnh/đáy range, vừa quét thanh khoản, hay đang hồi), các "
+        "vùng cầu/cung (OB, breaker H4/H1) quanh entry kèm vị trí entry trong vùng, số lần giá đã vào vùng, nến và "
+        "volume tạo vùng, mức giá cũ nằm trong vùng; và 3 nến H1 + 3 nến M15 gần nhất đọc theo hướng lệnh (thân, "
+        "râu từ chối, vị trí đóng cửa, volume, nến nuốt)."),
+    _fn("get_momentum_volume",
+        "Momentum và volume: sóng đẩy theo hướng lệnh và sóng điều chỉnh sau nó trên H4 và H1 (độ lớn, số nến, tốc độ, "
+        "volume, % hồi, phân kỳ RSI); volume profile H1 7 ngày (POC, vùng giá trị, mật độ volume ở entry/SL/TP, "
+        "đường tới TP đầu qua vùng volume mỏng hay dày)."),
     _fn("get_candles",
         "N nến đã đóng gần nhất (OHLCV) của 1 coin/khung, để tự đọc chi tiết.",
         {"symbol": _SYMBOL, "timeframe": {"type": "string", "enum": list(_TF_MINUTES)},
@@ -57,45 +64,46 @@ REVIEW_TOOL_SCHEMAS = [
 
 _BIAS = {"type": "string", "enum": ["bullish", "bearish", "neutral"]}
 
+_CRITERION = {"type": "object", "additionalProperties": False, "required": ["score", "note"], "properties": {
+    "score": {"type": "integer", "enum": [2, 1, 0, -1],
+              "description": "2 tốt, 1 trung bình, 0 xấu, -1 = thiếu dữ liệu"},
+    "note": {"type": "string", "description": "1 câu ngắn có số, tiếng Việt dễ hiểu, không lặp tên tiêu chí"}}}
+
 ANALYST_SUBMIT_SCHEMA = _fn(
     "submit_analysis",
-    "Nộp bản phân tích độc lập của bạn (gọi đúng 1 lần, khi đã phân tích xong). Viết tiếng Việt, ngắn gọn, có số.",
+    "Nộp bảng chấm 14 tiêu chí của bạn (gọi đúng 1 lần, khi đã phân tích xong). Tiếng Việt dễ hiểu, có số.",
     {
         "timeframes": {"type": "array", "minItems": 4, "maxItems": 4, "items": {
             "type": "object", "additionalProperties": False, "required": ["tf", "bias", "note"],
             "properties": {"tf": {"type": "string", "enum": ["1d", "4h", "1h", "15m"]}, "bias": _BIAS,
-                           "note": {"type": "string", "description": "1-2 câu: cấu trúc, vùng giá chính"}}}},
-        "structure": {"type": "string", "description": "góc nhìn 1: các khung đồng thuận hay mâu thuẫn"},
-        "liquidity": {"type": "string", "description": "góc nhìn 2: SL có nằm chỗ dễ bị quét, cản trên đường tới TP"},
-        "derivatives": {"type": "string", "description": "góc nhìn 3: phe nào đông, có rủi ro squeeze"},
-        "market_context": {"type": "string", "description": "góc nhìn 4: BTC/thị trường thuận hay ngược"},
-        "geometry": {"type": "string", "description": "góc nhìn 5: SL so với nhiễu, TP so với biên độ, odds so với RR"},
+                           "note": {"type": "string", "description": "1 câu: cấu trúc, vùng giá chính"}}}},
+        "trade_type": {"type": "string", "enum": ["pullback", "breakout", "reversal", "other"],
+                       "description": "kiểu lệnh đọc từ get_entry_setup: hồi về vùng / phá vỡ / đảo chiều sau quét"},
+        "criteria": {"type": "object", "additionalProperties": False, "required": KEYS,
+                     "properties": {k: dict(_CRITERION, description=f"{label}: {what}")
+                                    for k, _, label, what in CRITERIA}},
         "thesis_for": {"type": "string", "description": "luận điểm mạnh nhất ủng hộ lệnh"},
         "thesis_against": {"type": "string", "description": "luận điểm mạnh nhất chống lệnh"},
-        "stance": {"type": "string", "enum": ["SUPPORT", "NEUTRAL", "OPPOSE"]},
-        "confidence": {"type": "number", "minimum": 0, "maximum": 1},
-        "invalidation_price": {"type": "number", "description": "giá mà nếu nến đóng qua thì nhận định ủng hộ hết giá trị"},
-        "needs_to_see": {"type": "string", "description": "điều cần thấy thêm để tự tin hơn"},
     },
-    ["timeframes", "structure", "liquidity", "derivatives", "market_context", "geometry", "thesis_for",
-     "thesis_against", "stance", "confidence", "invalidation_price", "needs_to_see"],
+    ["timeframes", "trade_type", "criteria", "thesis_for", "thesis_against"],
 )
 
 CRITIC_SUBMIT_SCHEMA = _fn(
     "submit_review",
-    "Nộp phán quyết cuối (gọi đúng 1 lần). Tiếng Việt dễ hiểu, ngắn, có số; `action`, `action_condition` và "
-    "`why` sẽ hiện trên Telegram.",
+    "Nộp phản biện (gọi đúng 1 lần). Kết luận do code tính từ điểm; `conclusion` và `wait_condition` hiện trên "
+    "Telegram.",
     {
-        "verdict": {"type": "string", "enum": ["CONFIRM", "CAUTION", "REJECT"]},
-        "action": {"type": "string", "enum": ["ENTER", "WAIT", "SKIP"],
-                   "description": "gợi ý cho trader: ENTER = có thể vào như tín hiệu, WAIT = chờ điều kiện, SKIP = bỏ qua"},
-        "action_condition": {"type": "string", "maxLength": 100,
-                             "description": "WAIT: điều cần chờ, vd 'nến H1 đóng trên 28.50'; ENTER/SKIP: chuỗi rỗng"},
-        "why": {"type": "array", "minItems": 1, "maxItems": 3, "items": {"type": "string", "maxLength": 120},
-                "description": "1-3 ý ngắn vì sao, chỉ điều tin tín hiệu chưa nói"},
-        "confidence": {"type": "number", "minimum": 0, "maximum": 1},
-        "summary": {"type": "string", "maxLength": 400, "description": "2-3 câu tóm tắt (lưu lại, không hiện trên Telegram)"},
-        "main_risk": {"type": "string", "maxLength": 200},
+        "adjustments": {"type": "array", "maxItems": 14, "items": {
+            "type": "object", "additionalProperties": False, "required": ["key", "score", "note", "evidence"],
+            "properties": {"key": {"type": "string", "enum": KEYS},
+                           "score": {"type": "integer", "enum": [2, 1, 0, -1]},
+                           "note": {"type": "string", "description": "câu thay cho note của Analyst"},
+                           "evidence": {"type": "string", "description": "số liệu từ tool chứng minh điểm mới"}}},
+            "description": "chỉ các tiêu chí bạn chấm lại, có bằng chứng; [] nếu đồng ý hết"},
+        "conclusion": {"type": "string", "maxLength": 220,
+                       "description": "1-2 câu kết luận cho trader: điểm mạnh và điểm yếu chính"},
+        "wait_condition": {"type": "string", "maxLength": 100,
+                           "description": "nếu nên chờ: điều cần chờ, vd 'nến H1 đóng trên 28.50'; không thì chuỗi rỗng"},
         "counter_scenario": {"type": "string", "description": "kịch bản mạnh nhất cho chiều ngược lại, và nó mạnh tới đâu"},
         "scanner_points": {"type": "array", "maxItems": 6, "items": {
             "type": "object", "additionalProperties": False, "required": ["point", "assessment", "note"],
@@ -103,22 +111,9 @@ CRITIC_SUBMIT_SCHEMA = _fn(
                            "assessment": {"type": "string", "enum": ["valid", "weak", "wrong"]},
                            "note": {"type": "string"}}}},
         "analyst_disagreements": {"type": "string", "description": "chỗ Analyst sai/thiếu, hoặc 'không có'"},
-        "invalidation_price": {"type": "number"},
-        "watch_for": {"type": "string", "maxLength": 200, "description": "điều trader nên theo dõi sau khi vào lệnh"},
     },
-    ["verdict", "action", "action_condition", "why", "confidence", "summary", "main_risk", "counter_scenario", "scanner_points",
-     "analyst_disagreements", "invalidation_price", "watch_for"],
+    ["adjustments", "conclusion", "wait_condition", "counter_scenario", "scanner_points", "analyst_disagreements"],
 )
-
-
-def horizon_bars_15m(cfg, method_name: str | None) -> int:
-    """The trade's lifetime (method expire_after_bars × its LTF) in 15m bars;
-    24h when the method is unknown."""
-    try:
-        m = cfg.resolve_method(method_name)
-        return max(1, m.expire_after_bars * _TF_MINUTES[m.preset.ltf] // 15)
-    except Exception:
-        return 96
 
 
 class ReviewContext:
@@ -185,14 +180,28 @@ def make_review_tool_fns(ctx: ReviewContext) -> dict:
     def get_market_context():
         return ctx._get("context", lambda: R.market_context_facts(ex, ctx.symbol, cfg))
 
-    def get_setup_odds():
-        from toolkit.binance_client import fetch_ohlcv
-
+    def get_entry_setup():
         def build():
-            m15 = fetch_ohlcv(ex, ctx.symbol, "15m", rc.odds_history_bars)
-            return R.setup_odds(m15, ctx.trade, horizon_bars_15m(cfg, ctx.trade.get("method")),
-                                rc.odds_paths, rc.odds_block_bars, seed=0)
-        return ctx._get("odds", build)
+            fr = ctx.frames()
+            zone_frames = {tf: fr[tf] for tf in rc.zone_timeframes if tf in fr}
+            out = {"zones": R.entry_zones(zone_frames, ctx.trade, rc.zone_break_bars, rc.zone_max_dist_atr,
+                                          ctx.levels())}
+            if "1h" in fr:
+                out["trade_type"] = R.trade_type_facts(fr["1h"], ctx.trade["direction"])
+            out["reaction"] = {tf: R.reaction_facts(fr[tf], ctx.trade["direction"]) for tf in ("1h", "15m") if tf in fr}
+            return out
+        return ctx._get("entry_setup", build)
+
+    def get_momentum_volume():
+        def build():
+            fr = ctx.frames()
+            out = {"momentum": {tf: R.momentum_facts(fr[tf], ctx.trade["direction"], rc.momentum_lookback)
+                                for tf in ("4h", "1h") if tf in fr}}
+            if "1h" in fr:
+                out["volume_profile_1h"] = R.volume_profile(fr["1h"].iloc[-rc.volume_profile_bars:], ctx.trade,
+                                                            rc.volume_profile_bins)
+            return out
+        return ctx._get("momentum_volume", build)
 
     def get_candles(symbol: str, timeframe: str, limit: int = 60):
         from toolkit.binance_client import fetch_ohlcv
@@ -207,6 +216,7 @@ def make_review_tool_fns(ctx: ReviewContext) -> dict:
         "get_mtf_view": get_mtf_view, "get_key_levels": get_key_levels,
         "get_trade_geometry": get_trade_geometry, "get_liquidity_map": get_liquidity_map,
         "get_derivatives": get_derivatives, "get_market_context": get_market_context,
-        "get_setup_odds": get_setup_odds, "get_candles": get_candles,
+        "get_entry_setup": get_entry_setup, "get_momentum_volume": get_momentum_volume,
+        "get_candles": get_candles,
     }
     return {name: _safe(fn) for name, fn in fns.items()}

@@ -281,21 +281,26 @@ nếu giá live đã vượt SL/TP thì không lưu. Response `503` không sinh 
 ## `POST /signals/{id}/review`
 
 Trade Reviewer (`scripts/trade_review.py`, cron `reviewer.cron`) nộp bản review 2 lượt của một signal đã
-được nhận: Analyst (mù — không biết method/lý do của scanner) rồi Critic (model khác, phản biện cả hai).
+được nhận: Analyst (mù — không biết method/lý do của scanner) chấm 14 tiêu chí của `shared/review_rubric.py`
+(0/1/2, thiếu dữ liệu = `null`), Critic (model khác, biết method + lý do) chỉ chấm lại tiêu chí có bằng chứng sai.
+**Code** cộng điểm ra `verdict` (`reviewer.confirm_pct`/`caution_pct`/`cap_criteria`/`max_unknown`).
 **Chỉ tư vấn**: service lưu vào `signals.review` (JSON) + `signals.review_verdict`, gửi tin **trả lời vào
-tin tín hiệu gốc**, không đổi gì của signal. Mỗi signal chỉ nhận 1 review.
+tin tín hiệu gốc** (kết luận + điểm, gợi ý, 14 dòng ✅/➖/❌/❔ theo 5 nhóm, kết luận của Critic), không đổi gì
+của signal. Mỗi signal chỉ nhận 1 review.
 
 Body (`ReviewPayload`):
 ```json
 {
   "verdict": "CAUTION",
-  "analyst": {"timeframes": [{"tf": "1d", "bias": "bearish", "note": "..."}], "stance": "NEUTRAL",
-              "confidence": 0.55, "thesis_for": "...", "thesis_against": "...", "invalidation_price": 1539},
-  "critic": {"verdict": "CAUTION", "confidence": 0.6, "summary": "...", "main_risk": "...",
-             "scanner_points": [{"point": "...", "assessment": "valid", "note": "..."}],
-             "invalidation_price": 1539, "watch_for": "..."},
-  "analyst_model": "anthropic/claude-sonnet-5.5",
-  "critic_model": "google/gemini-3.1-pro-preview",
+  "analyst": {"timeframes": [{"tf": "1d", "bias": "bullish", "note": "..."}], "trade_type": "pullback",
+              "criteria": {"entry_zone": {"score": 2, "note": "..."}}, "thesis_for": "...", "thesis_against": "..."},
+  "critic": {"adjustments": [{"key": "sl_sweep", "score": 0, "note": "...", "evidence": "..."}],
+             "conclusion": "...", "wait_condition": "nến H1 đóng trên 28.50", "counter_scenario": "...",
+             "scanner_points": [{"point": "...", "assessment": "valid", "note": "..."}], "analyst_disagreements": "..."},
+  "criteria": {"entry_zone": {"score": 2, "note": "...", "by": "analyst"}, "sl_sweep": {"score": 0, "note": "...", "by": "critic"}},
+  "score": {"points": 16, "max_points": 26, "pct": 61.5, "unknown": 1, "verdict": "CAUTION", "capped_by": ["sl_sweep"]},
+  "analyst_model": "deepseek/deepseek-v4.1-flash",
+  "critic_model": "openai/gpt-6-luna",
   "error": null
 }
 ```
@@ -417,6 +422,7 @@ curl -s "localhost:8000/stats?method=trend-pullback&symbol=BTC/USDT:USDT&directi
 | `overall_avg_rr` | RR trung bình gộp cả WIN + LOSS + EXPIRED + BE — cái nhìn toàn cảnh hơn `expectancy_rr` |
 | `total_rr` | Tổng R của mọi lệnh đã đóng (WIN + LOSS + EXPIRED + BE). × `risk.risk_per_trade_usd` = lời/lỗ USD, chưa trừ phí/funding (tab `Summary` có dòng `total_pnl_usd`) |
 | `by_method` | Theo từng `method` (cùng định nghĩa với field tổng): `total`, `active`, `wins`, `losses`, `expired`, `breakeven`, `win_rate`, `overall_avg_rr`, `total_rr`. `by_model` cùng dạng |
+| `by_review_criterion` | Theo từng tiêu chí của reviewer rồi theo điểm nó nhận (`"2"`/`"1"`/`"0"`/`"none"`): `total`, `wins`, `losses`, `win_rate`, `overall_avg_rr` — tiêu chí nào thật sự đi kèm lệnh thắng. Sheet: tab `Review Criteria` |
 | `by_review_verdict` | Theo verdict của Trade Reviewer (`CONFIRM`/`CAUTION`/`REJECT`/`FAILED`/`unreviewed`): `total`, `wins`, `losses`, `win_rate`, `overall_avg_rr` — để đo reviewer có đúng không trước khi tính tới việc dùng nó để chặn |
 | `recent_outcomes` | Tối đa 5 signal **đã resolved** gần nhất trong tập đã lọc (gồm cả `EXPIRED`, khác với `win_rate`), mới nhất trước — cho thấy pattern gần đây mà một con số trung bình dài hạn có thể che mất |
 

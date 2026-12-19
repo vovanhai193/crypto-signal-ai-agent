@@ -1,0 +1,99 @@
+"""The Trade Reviewer's scorecard: 14 criteria, each scored 0 / 1 / 2 by the
+reviewer passes (null = no data), summed and turned into the verdict by code
+so the same scores always give the same verdict.
+
+Shared by scripts/trade_review.py (schema, verdict), service/telegram.py
+(the review message) and service/stats.py (per-criterion results). Method
+agnostic: every criterion reads the trade (entry, stop, targets) against the
+market, whatever strategy proposed it."""
+
+from __future__ import annotations
+
+# (key, group, label shown on Telegram, what the reviewer scores)
+CRITERIA: list[tuple[str, str, str, str]] = [
+    ("entry_zone", "entry", "Vùng vào lệnh",
+     "entry có nằm ở vùng cầu (LONG) / cung (SHORT) mạnh không: OB/breaker H1-H4 chưa bị chạm nhiều lần, mức "
+     "cũ đã phá nay test lại, pool vừa bị quét; có hợp lưu mức khung lớn không"),
+    ("reaction", "entry", "Phản ứng",
+     "giá đã phản ứng đúng hướng tại vùng chưa: nến xác nhận H1/M15 (thân, râu, nuốt), volume nến phản ứng"),
+    ("entry_price", "entry", "Entry",
+     "entry đã tối ưu chưa: vào sâu trong vùng hay đuổi xa khỏi vùng; giá live đã chạy xa entry chưa"),
+    ("ltf_zone", "entry", "Vùng khung nhỏ",
+     "có hỗ trợ (LONG) / kháng cự (SHORT) M15 ngay giữa entry và SL đỡ giá không"),
+    ("sl_structure", "stop", "SL",
+     "SL nằm sau cấu trúc (đáy/đỉnh swing, vùng) và đủ xa nhiễu (ATR H1/M15) chưa"),
+    ("sl_sweep", "stop", "Quét SL",
+     "có thanh khoản (đỉnh/đáy bằng nhau, đỉnh/đáy ngày-tuần, vùng nhiều lần chạm) ngay sau SL dễ bị quét không; "
+     "2 = không có, 0 = pool rõ ngay sau SL"),
+    ("tp_target", "target", "TP",
+     "TP có hợp lý không: so với biên độ (ATR H4/D1), swing gần nhất, mục tiêu tự nhiên (pool, vùng) phía trước"),
+    ("tp_obstacle", "target", "Cản trước TP",
+     "có vùng cản khung lớn (H4/D1, nhiều lần chạm) giữa entry và TP đầu không; 2 = đường thoáng, 0 = cản mạnh sát entry"),
+    ("htf_trend", "trend", "Khung lớn",
+     "D1 và H4 có ủng hộ hướng lệnh không (cấu trúc đỉnh/đáy, EMA)"),
+    ("ltf_trend", "trend", "Khung nhỏ",
+     "H1 và M15 đã quay theo hướng lệnh chưa (cấu trúc, phá swing gần nhất)"),
+    ("momentum", "trend", "Momentum",
+     "sóng đẩy theo hướng lệnh mạnh hơn sóng điều chỉnh không (tốc độ, độ dài, volume), có phân kỳ RSI chống lệnh không"),
+    ("volume_profile", "trend", "Volume profile",
+     "entry ở nút volume dày (giá được chấp nhận, đỡ tốt) hay mỏng; đường tới TP qua vùng volume mỏng (dễ đi) hay dày"),
+    ("btc_market", "market", "BTC & thị trường",
+     "BTC H4/D1 và độ rộng thị trường thuận hay ngược hướng lệnh; coin mạnh/yếu hơn BTC"),
+    ("derivatives", "market", "Phái sinh",
+     "funding, OI, tỷ lệ long/short: phe cùng hướng lệnh có quá đông (rủi ro bị xả) không"),
+]
+
+GROUPS: list[tuple[str, str]] = [
+    ("entry", "Vùng vào lệnh"), ("stop", "Stop loss"), ("target", "Take profit"),
+    ("trend", "Xu hướng & động lượng"), ("market", "Thị trường"),
+]
+
+KEYS = [k for k, *_ in CRITERIA]
+LABELS = {k: label for k, _, label, _ in CRITERIA}
+MAX_POINTS = 2
+
+
+def clean_score(value) -> int | None:
+    """0, 1, 2, or None for no data (submitted as -1); anything else is None."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)) and value in (0, 1, 2):
+        return int(value)
+    return None
+
+
+def merge(analyst: dict, adjustments: list | None) -> dict[str, dict]:
+    """The Analyst's scores with the Critic's changes applied. Each entry:
+    {"score", "note", "by"} where "by" is "analyst" or "critic"."""
+    out: dict[str, dict] = {}
+    for key in KEYS:
+        item = analyst.get(key) if isinstance(analyst, dict) else None
+        item = item if isinstance(item, dict) else {}
+        out[key] = {"score": clean_score(item.get("score")), "note": str(item.get("note") or ""), "by": "analyst"}
+    for adj in adjustments or []:
+        if not isinstance(adj, dict) or adj.get("key") not in out:
+            continue
+        out[adj["key"]] = {"score": clean_score(adj.get("score")), "note": str(adj.get("note") or ""),
+                           "by": "critic"}
+    return out
+
+
+def verdict(criteria: dict[str, dict], confirm_pct: float, caution_pct: float,
+            cap_keys: list[str], max_unknown: int) -> dict:
+    """Points, percentage and the verdict:
+    - pct ≥ confirm_pct → CONFIRM; ≥ caution_pct → CAUTION; below → REJECT;
+    - a 0 on any `cap_keys` criterion, or more than `max_unknown` criteria
+      without data, caps the verdict at CAUTION."""
+    scores = [c["score"] for c in criteria.values()]
+    known = [s for s in scores if s is not None]
+    points, max_points = sum(known), MAX_POINTS * len(known)
+    pct = round(points / max_points * 100, 1) if max_points else 0.0
+    result = "CONFIRM" if pct >= confirm_pct else "CAUTION" if pct >= caution_pct else "REJECT"
+    caps = [k for k in cap_keys if criteria.get(k, {}).get("score") == 0]
+    unknown = len(scores) - len(known)
+    if unknown > max_unknown:
+        caps.append("too_many_unknown")
+    if result == "CONFIRM" and caps:
+        result = "CAUTION"
+    return {"points": points, "max_points": max_points, "pct": pct, "unknown": unknown,
+            "verdict": result, "capped_by": caps}

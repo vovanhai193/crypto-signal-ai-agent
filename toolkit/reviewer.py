@@ -3,7 +3,8 @@
 The reviewer is a reasoning agent independent from the scanner SKILLs: it
 does not re-check their criteria (no review.checks / scorecard / high_q). It
 reads the market across timeframes and perspectives — structure, levels,
-liquidity, derivatives positioning, market context, trade geometry, odds —
+liquidity, derivatives positioning, market context, trade geometry, entry zone,
+momentum, volume profile —
 from the facts here (docs/superpowers/specs/2026-12-19-trade-reviewer-design.md).
 
 Facts only (CLAUDE.md rule 3): nothing here decides; every function returns
@@ -270,46 +271,258 @@ def orderbook_walls(order_book: dict, band_pct: float, top: int = 3) -> dict:
             "ask_usd": round(ask_usd, 2), "imbalance": _r(bid_usd / ask_usd, 3) if ask_usd else None}
 
 
-def setup_odds(m15: pd.DataFrame, trade: dict, horizon_bars: int, paths: int, block: int,
-               seed: int = 0) -> dict:
-    """Odds that TP1 is touched before the stop within `horizon_bars`, by
-    block-bootstrapping the coin's own bars (each bar as open/high/low/close
-    relative to the previous close; blocks keep short-term momentum). Stop is
-    checked first inside a bar. From trading-skills' trading-odds. Assumes
-    the future resembles the sampled past — a fact, not a forecast."""
-    c = m15["close"].to_numpy(float)
-    rh = m15["high"].to_numpy(float)[1:] / c[:-1]
-    rl = m15["low"].to_numpy(float)[1:] / c[:-1]
-    rc = c[1:] / c[:-1]
-    m = len(rc)
-    block = max(1, min(block, m))
-    n_blocks = -(-horizon_bars // block)
-    rng = np.random.default_rng(seed)
-    starts = rng.integers(0, m - block + 1, size=(paths, n_blocks))
-    idx = (starts[:, :, None] + np.arange(block)).reshape(paths, -1)[:, :horizon_bars]
-    entry, sl, tp = float(trade["entry"]), float(trade["stop_loss"]), float(trade["take_profits"][0])
-    cum = np.cumprod(rc[idx], axis=1)
-    prev = np.concatenate([np.ones((paths, 1)), cum[:, :-1]], axis=1) * entry
-    hi, lo = prev * rh[idx], prev * rl[idx]
-    if trade["direction"] == "LONG":
-        sl_hit, tp_hit = lo <= sl, hi >= tp
-    else:
-        sl_hit, tp_hit = hi >= sl, lo <= tp
-    never = horizon_bars + 1
-    first_sl = np.where(sl_hit.any(axis=1), sl_hit.argmax(axis=1), never)
-    first_tp = np.where(tp_hit.any(axis=1), tp_hit.argmax(axis=1), never)
-    tp_first = (first_tp < first_sl).mean()
-    sl_first = ((first_sl <= first_tp) & (first_sl < never)).mean()
-    rr = abs(tp - entry) / abs(entry - sl)
+def _oriented(df: pd.DataFrame, direction: str):
+    """(high, low, close) arrays in the trade's orientation: for SHORT prices
+    are negated, so "up" always means "with the trade"."""
+    h, l, c = (df[k].to_numpy(float) for k in ("high", "low", "close"))
+    return (h, l, c) if direction == "LONG" else (-l, -h, -c)
+
+
+def _visits(df: pd.DataFrame, direction: str, zone_near: float, start: int) -> int:
+    """Separate times price wicked into a zone from bar `start` on (a visit
+    ends when a bar stays clear of it). `zone_near`: the zone's near edge in
+    trade orientation (LONG: its high, negated space for SHORT)."""
+    _, low, _ = _oriented(df, direction)
+    inside = low[start:] <= zone_near
+    return int(inside[0]) + int(((~inside[:-1]) & inside[1:]).sum()) if len(inside) else 0
+
+
+def entry_zones(frames: dict[str, pd.DataFrame], trade: dict, break_bars: int, max_dist_atr: float,
+                levels: dict | None = None, count: int = 4) -> list[dict]:
+    """Order and breaker blocks (toolkit/order_blocks.py) of each frame that
+    would back the trade: demand for LONG, supply for SHORT, not beyond the
+    stop, their nearest edge within max_dist_atr × the frame's ATR of entry.
+    Per zone: `entry_pos` = where entry sits across it (0 = at the far edge,
+    the deepest fill; 1 = at the near edge; > 1 = entry is outside it, before
+    it; < 0 = past it), `dist_atr` from entry to the zone (0 inside), `visits`
+    = times price wicked into it since it formed (this pullback included),
+    the block candle's body (ATR) and volume (× median of the 20 bars before),
+    and key levels (`levels`, get_key_levels) inside it ± 0.25 ATR."""
+    from toolkit.order_blocks import find_breaker_blocks, find_order_blocks
+
+    direction = trade["direction"]
+    sign = 1 if direction == "LONG" else -1
+    entry, sl = float(trade["entry"]), float(trade["stop_loss"])
+    all_levels = list((levels or {}).get("above", [])) + list((levels or {}).get("below", []))
+    out = []
+    for tf, df in frames.items():
+        a = float(atr_series(df, ATR_PERIOD).iloc[-1])
+        if not a > 0:
+            continue
+        blocks = ([dict(b, kind="order_block") for b in find_order_blocks(df, direction, break_bars)]
+                  + find_breaker_blocks(df, direction, break_bars))
+        vol = df["volume"].to_numpy(float)
+        o, c = df["open"].to_numpy(float), df["close"].to_numpy(float)
+        for blk in blocks:
+            lo, hi = blk["low"], blk["high"]
+            near, far = (hi, lo) if direction == "LONG" else (lo, hi)
+            if (far - sl) * sign < 0 and (near - sl) * sign <= 0:
+                continue  # wholly beyond the stop
+            gap = max(0.0, (entry - near) * sign, (far - entry) * sign)
+            if gap > max_dist_atr * a:
+                continue
+            i = blk["index"]
+            prior = vol[max(0, i - 20):i]
+            med = float(np.median(prior)) if len(prior) else float("nan")
+            width = abs(near - far)
+            pos = (entry - far) * sign / width if width > 0 else None
+            near_oriented = near * sign
+            inside = [{"price": lv["price"], "touches": lv["touches"], "timeframes": lv["timeframes"]}
+                      for lv in all_levels if lo - 0.25 * a <= lv["price"] <= hi + 0.25 * a]
+            out.append({
+                "timeframe": tf, "kind": blk["kind"], "low": _price(lo), "high": _price(hi),
+                "dist_atr": _r(gap / a, 2), "entry_pos": _r(pos, 2),
+                "age_bars": len(df) - 1 - blk["formed_index"],
+                "visits": _visits(df, direction, near_oriented, blk["formed_index"] + 1),
+                "body_atr": _r(abs(c[i] - o[i]) / a, 2),
+                "volume_ratio": _r(vol[i] / med, 2) if med and med > 0 else None,
+                "levels_inside": inside,
+            })
+    out.sort(key=lambda z: (z["dist_atr"], z["timeframe"] != list(frames)[0]))
+    return out[:count]
+
+
+def trade_type_facts(h1: pd.DataFrame, direction: str, range_bars: int = 55, sweep_bars: int = 48,
+                     recent: int = 12) -> dict:
+    """What kind of entry this is, from the 1h chart in the trade's direction:
+    - `recent_range_break`: one of the last 3 closes went beyond the extreme of
+      the `range_bars` bars before it (a breakout entry);
+    - `recent_sweep`: within the last `recent` bars a wick went beyond the
+      opposite extreme of the `sweep_bars` before it and the bar closed back
+      inside (a liquidity sweep, reversal entry);
+    - `from_extreme_atr`: how far price is below (LONG) the highest high of
+      the last `sweep_bars` bars, in ATR (a pullback entry when > 0)."""
+    h, l, c = _oriented(h1, direction)
+    sign = 1 if direction == "LONG" else -1
+    a = float(atr_series(h1, ATR_PERIOD).iloc[-1])
+    n = len(h1)
+    brk = None
+    for k in range(1, 4):
+        i = n - k
+        if i - range_bars < 0:
+            break
+        level = h[i - range_bars:i].max()
+        if c[i] > level:
+            brk = {"bars_ago": k - 1, "level": _price(level * sign), "close_beyond_atr": _r((c[i] - level) / a, 2)}
+            break
+    sweep = None
+    for k in range(1, recent + 1):
+        i = n - k
+        if i - sweep_bars < 0:
+            break
+        level = l[i - sweep_bars:i].min()
+        if l[i] < level and c[i] > level:
+            sweep = {"bars_ago": k - 1, "level": _price(level * sign), "wick_beyond_atr": _r((level - l[i]) / a, 2)}
+            break
+    top = h[max(0, n - sweep_bars):].max()
+    return {"recent_range_break": brk, "recent_sweep": sweep,
+            "from_extreme_atr": _r((top - c[-1]) / a, 2) if a > 0 else None}
+
+
+def reaction_facts(df: pd.DataFrame, direction: str, bars: int = 3) -> dict:
+    """The last `bars` closed candles read in the trade's direction: `with` =
+    closed with the trade, body and rejection wick (the wick on the stop side)
+    in ATR, `close_pos` (0 = closed at the stop-side extreme, 1 = at the
+    target-side one), volume × median of the 20 bars before, and whether it
+    engulfed the previous candle's body."""
+    o = df["open"].to_numpy(float)
+    h, l, c = _oriented(df, direction)
+    o = o if direction == "LONG" else -o
+    vol = df["volume"].to_numpy(float)
+    a = float(atr_series(df, ATR_PERIOD).iloc[-1])
+    n = len(df)
+    out = []
+    for k in range(bars, 0, -1):
+        i = n - k
+        rng = h[i] - l[i]
+        prior = vol[max(0, i - 20):i]
+        med = float(np.median(prior)) if len(prior) else float("nan")
+        engulf = bool(c[i] > o[i] and c[i - 1] < o[i - 1] and c[i] >= o[i - 1] and o[i] <= c[i - 1]) if i else False
+        out.append({
+            "bars_ago": k - 1, "with": bool(c[i] > o[i]),
+            "body_atr": _r(abs(c[i] - o[i]) / a, 2),
+            "rejection_wick_atr": _r((min(o[i], c[i]) - l[i]) / a, 2),
+            "close_pos": _r((c[i] - l[i]) / rng, 2) if rng > 0 else None,
+            "rel_volume": _r(vol[i] / med, 2) if med and med > 0 else None,
+            "engulfs_prev": engulf,
+        })
+    streak = 0
+    for i in range(n - 1, 0, -1):
+        if c[i] > o[i]:
+            streak += 1
+        else:
+            break
+    return {"candles": out, "closes_with_streak": streak}
+
+
+def momentum_facts(df: pd.DataFrame, direction: str, lookback: int) -> dict | None:
+    """The latest impulse in the trade's direction and the correction after
+    it, within the last `lookback` bars: size (ATR), bars, speed (ATR/bar),
+    mean volume; the correction's retrace of the impulse; and RSI divergence
+    at the impulse's extreme (new extreme vs the previous swing extreme of the
+    window's first half, RSI lower = momentum fading). When the window holds
+    no impulse with the trade (its best price is its first bar),
+    `impulse` is null and `against_trade_whole_window` true."""
+    if len(df) < lookback + 15:
+        return None
+    h, l, c = _oriented(df, direction)
+    vol = df["volume"].to_numpy(float)
+    a = float(atr_series(df, ATR_PERIOD).iloc[-1])
+    closes = pd.Series(c if direction == "LONG" else -c)
+    r = rsi(closes, 14).to_numpy(float)
+    r = r if direction == "LONG" else 100 - r
+    n = len(df)
+    w0 = n - lookback
+    top = w0 + int(np.argmax(h[w0:]))
+    seg = l[w0:top + 1]
+    start = w0 + int(np.flatnonzero(seg == seg.min())[-1])  # the latest low: where the impulse began
+    if not a > 0:
+        return None
+    if top <= start:
+        # The window's best price for the trade is its first bar: no impulse
+        # with the trade at all, price went against it the whole window.
+        worst = l[w0:].min()
+        return {"impulse": None, "against_trade_whole_window": True,
+                "move_against_atr": _r((h[w0] - worst) / a, 2), "bars": n - w0,
+                "rsi_now": _r(r[-1], 1)}
+    imp_size, imp_bars = h[top] - l[start], top - start
+    corr_bars = n - 1 - top
+    corr_low = l[top + 1:].min() if corr_bars else h[top]
+    corr_size = h[top] - corr_low
+
+    def mean_vol(i, j):
+        return float(vol[i:j].mean()) if j > i else None
+
+    iv, cv = mean_vol(start + 1, top + 1), mean_vol(top + 1, n)
+    first_half = slice(w0, start) if start > w0 else None
+    divergence = None
+    if first_half is not None and start - w0 >= 3:
+        prev = w0 + int(np.argmax(h[first_half]))
+        if h[top] > h[prev] and np.isfinite(r[prev]) and np.isfinite(r[top]):
+            divergence = bool(r[top] < r[prev])
     return {
-        "target": _price(tp),
-        "rr": _r(rr, 2),
-        "horizon_bars_15m": horizon_bars,
-        "paths": paths,
-        "p_tp_first": _r(tp_first, 3),
-        "p_sl_first": _r(sl_first, 3),
-        "p_neither": _r(1 - tp_first - sl_first, 3),
-        "breakeven_winrate": _r(1 / (1 + rr), 3),
+        "impulse": {"size_atr": _r(imp_size / a, 2), "bars": imp_bars, "speed_atr_per_bar": _r(imp_size / a / imp_bars, 3),
+                    "mean_volume": _r(iv, 2)},
+        "correction": {"size_atr": _r(corr_size / a, 2), "bars": corr_bars,
+                       "speed_atr_per_bar": _r(corr_size / a / corr_bars, 3) if corr_bars else None,
+                       "mean_volume": _r(cv, 2), "retrace_of_impulse": _r(corr_size / imp_size, 3)},
+        "correction_vs_impulse_volume": _r(cv / iv, 2) if cv and iv else None,
+        "rsi_now": _r(r[-1], 1),
+        "rsi_divergence_at_impulse_top": divergence,
+    }
+
+
+def volume_profile(df: pd.DataFrame, trade: dict, bins: int) -> dict:
+    """Volume by price over `df` (each bar's volume spread evenly over its
+    high-low range): POC (busiest price), value area (70% of volume around the
+    POC), and the trade's prices against it — `density` = volume at that price
+    ÷ the mean bin (> 1.5 high-volume node, < 0.5 thin), whether entry is in
+    the value area, and the path from entry to the first target: share of it
+    through thin bins and its densest bin."""
+    lo, hi = float(df["low"].min()), float(df["high"].max())
+    if not hi > lo:
+        return {"error": "range rỗng"}
+    edges = np.linspace(lo, hi, bins + 1)
+    hist = np.zeros(bins)
+    for bl, bh, v in zip(df["low"].to_numpy(float), df["high"].to_numpy(float), df["volume"].to_numpy(float)):
+        i0 = min(bins - 1, int(np.searchsorted(edges, bl, side="right") - 1))
+        i1 = min(bins - 1, max(i0, int(np.searchsorted(edges, bh, side="left") - 1)))  # a high on an edge stays below it
+        hist[i0:i1 + 1] += v / (i1 - i0 + 1)
+    centres = (edges[:-1] + edges[1:]) / 2
+    med = float(hist.mean())  # reference: the volume spread evenly over the range
+    poc = int(np.argmax(hist))
+    lo_i = hi_i = poc
+    total, acc = hist.sum(), hist[poc]
+    while acc < 0.7 * total and (lo_i > 0 or hi_i < bins - 1):
+        down = hist[lo_i - 1] if lo_i > 0 else -1
+        up = hist[hi_i + 1] if hi_i < bins - 1 else -1
+        if up >= down:
+            hi_i += 1
+            acc += hist[hi_i]
+        else:
+            lo_i -= 1
+            acc += hist[lo_i]
+
+    def at(px: float) -> dict:
+        if not lo <= px <= hi:
+            return {"price": _price(px), "density": None, "outside_profile": True}
+        i = min(bins - 1, int(np.searchsorted(edges, px, side="right") - 1))
+        return {"price": _price(px), "density": _r(hist[i] / med, 2) if med else None}
+
+    entry, tp = float(trade["entry"]), float(trade["take_profits"][0])
+    a_i, b_i = sorted(int(np.clip(np.searchsorted(edges, p, side="right") - 1, 0, bins - 1)) for p in (entry, tp))
+    path = hist[a_i:b_i + 1] / med if med else np.array([])
+    densest = a_i + int(np.argmax(hist[a_i:b_i + 1])) if b_i >= a_i else None
+    return {
+        "bars": len(df), "poc": _price(centres[poc]), "value_area": {"low": _price(edges[lo_i]), "high": _price(edges[hi_i + 1])},
+        "entry": dict(at(entry), in_value_area=bool(edges[lo_i] <= entry <= edges[hi_i + 1])),
+        "stop_loss": at(float(trade["stop_loss"])),
+        "first_target": at(tp),
+        "path_to_first_target": {
+            "thin_share": _r(float((path < 0.5).mean()), 2) if len(path) else None,
+            "densest_price": _price(centres[densest]) if densest is not None else None,
+            "densest_density": _r(hist[densest] / med, 2) if densest is not None and med else None,
+        },
     }
 
 
@@ -345,6 +558,11 @@ def levels_facts(frames: dict[str, pd.DataFrame], cfg) -> dict:
     price = float(frames[tfs[-1]]["close"].iloc[-1])
     out = key_levels(htf, price, a, rc.swing, rc.level_merge_atr)
     out["merge_atr_ref"] = {"timeframe": "4h" if "4h" in frames else tfs[0], "atr": _price(a)}
+    # The finest frame's own zones (support/resistance just around entry), on its own ATR.
+    fine = frames[tfs[-1]]
+    if len(tfs) > 1:
+        fa = float(atr_series(fine, ATR_PERIOD).iloc[-1])
+        out[f"ltf_{tfs[-1]}"] = key_levels({tfs[-1]: fine}, price, fa, rc.swing, rc.level_merge_atr, count=3)
     if "1d" in frames:
         out["period"] = period_levels(frames["1d"])
     return out

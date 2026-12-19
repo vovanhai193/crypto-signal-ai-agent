@@ -14,7 +14,7 @@ from typing import Literal
 
 from dataclasses import dataclass, field
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 class ConfigError(Exception):
@@ -441,6 +441,9 @@ class ReviewerConfig(BaseModel):
     # Output cap per LLM reply. Set explicitly: a provider default (seen:
     # ~2.5k tokens on claude-haiku) cut the submit call's JSON mid-way.
     max_output_tokens: int = Field(default=8000, ge=1000)
+    # Hidden reasoning per reply (OpenRouter `reasoning.effort`): kept low so
+    # the submission always has room in max_output_tokens. None = provider default.
+    reasoning_effort: Literal["minimal", "low", "medium", "high"] | None = "low"
     # Signals older than this when the reviewer cron sees them are skipped:
     # a late review is noise on a trade that has already moved.
     max_age_minutes: float = Field(default=90, gt=0)
@@ -455,10 +458,35 @@ class ReviewerConfig(BaseModel):
     # Equal highs/lows: swings within this many ATR of each other.
     equal_tol_atr: float = Field(default=0.15, gt=0)
     orderbook_band_pct: float = Field(default=3.0, gt=0)
-    # setup_odds: block bootstrap of the coin's own 15m bars.
-    odds_paths: int = Field(default=2000, ge=100)
-    odds_block_bars: int = Field(default=8, ge=1)
-    odds_history_bars: int = Field(default=1000, ge=100, le=1500)
+    # Entry zones (toolkit/reviewer.py::entry_zones): order/breaker blocks of
+    # these frames within zone_max_dist_atr (1h ATR) of entry.
+    zone_timeframes: list[str] = Field(default_factory=lambda: ["4h", "1h"])
+    zone_break_bars: int = Field(default=10, ge=2)
+    zone_max_dist_atr: float = Field(default=3.0, gt=0)
+    # Volume profile of the last N 1h bars, in this many price bins.
+    volume_profile_bars: int = Field(default=168, ge=24, le=1000)
+    volume_profile_bins: int = Field(default=40, ge=10, le=200)
+    # Momentum: impulse vs correction over this many bars of each frame.
+    momentum_lookback: int = Field(default=60, ge=20)
+    # Verdict from the 14 criteria (shared/review_rubric.py), in % of points:
+    # ≥ confirm_pct CONFIRM, ≥ caution_pct CAUTION, else REJECT. A 0 on a
+    # cap_criteria criterion, or more than max_unknown criteria without data,
+    # caps it at CAUTION.
+    confirm_pct: float = Field(default=75, gt=0, le=100)
+    caution_pct: float = Field(default=50, ge=0, le=100)
+    cap_criteria: list[str] = Field(default_factory=lambda: ["sl_sweep", "tp_obstacle"])
+    max_unknown: int = Field(default=3, ge=0)
+
+    @model_validator(mode="after")
+    def _rubric_keys(self):
+        from shared.review_rubric import KEYS
+
+        unknown = [k for k in self.cap_criteria if k not in KEYS]
+        if unknown:
+            raise ValueError(f"reviewer.cap_criteria: tiêu chí không tồn tại {unknown} (có: {KEYS})")
+        if self.caution_pct > self.confirm_pct:
+            raise ValueError("reviewer.caution_pct phải ≤ confirm_pct")
+        return self
 
 
 class AppConfig(BaseModel):

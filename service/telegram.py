@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import html
+import re
 import time
 
 import httpx
@@ -349,9 +350,9 @@ def format_close_message(record, risk_per_trade_usd: float) -> str:
 
 
 _VERDICT_HEAD = {"CONFIRM": "✅ ỦNG HỘ", "CAUTION": "⚠️ THẬN TRỌNG", "REJECT": "⛔ PHẢN ĐỐI"}
-_ACTION = {"ENTER": "có thể vào", "WAIT": "chưa vào", "SKIP": "bỏ qua lệnh này"}
+_SCORE_ICON = {2: "✅", 1: "➖", 0: "❌", None: "❔"}
 _REVIEW_TEXT_MAX = 400
-_WHY_MAX = 140
+_NOTE_MAX = 130
 
 
 def _text(value, limit: int = _REVIEW_TEXT_MAX) -> str:
@@ -362,29 +363,58 @@ def _text(value, limit: int = _REVIEW_TEXT_MAX) -> str:
     return html.escape(s)
 
 
+def _clause(value, limit: int) -> str:
+    """LLM text shortened to `limit` characters at the last clause (";", ",")
+    or word boundary, then HTML-escaped."""
+    s = " ".join(str(value or "").split())
+    if len(s) > limit:
+        cut = s[:limit - 1]
+        at = max(cut.rfind("; "), cut.rfind(", "))
+        s = (cut[:at] if at > limit // 2 else cut[:cut.rfind(" ")] if " " in cut else cut).rstrip(" ,;") + "…"
+    return html.escape(s)
+
+
+def _review_action(verdict: str, wait: str) -> str:
+    if verdict == "CONFIRM":
+        return "→ Gợi ý: có thể vào"
+    if verdict == "REJECT":
+        return "→ Gợi ý: bỏ qua lệnh này"
+    wait = re.sub(r"^(chờ|đợi)\s+", "", wait, flags=re.IGNORECASE)  # the model often starts with it too
+    return f"→ Gợi ý: chưa vào, chờ {_clause(wait, 100)}" if wait else "→ Gợi ý: vào nhỏ hoặc chờ thêm xác nhận"
+
+
 def format_review_message(record, review) -> str:
-    """The Trade Reviewer's verdict, sent as a reply to the signal message
-    (scripts/trade_review.py): the verdict, one suggested action, up to three
-    reasons. Every free-text field came from an LLM: escaped and trimmed.
-    Advisory — the trader decides. The rest of the review (analyst read,
-    counter scenario, confidences) is stored, not sent."""
+    """The Trade Reviewer's scorecard, sent as a reply to the signal message
+    (scripts/trade_review.py): the code-computed verdict and score, the
+    suggested action, every criterion of shared/review_rubric.py by group, and
+    the Critic's conclusion. Notes and conclusion came from an LLM: escaped
+    and trimmed. Advisory — the trader decides."""
+    from shared.review_rubric import CRITERIA, GROUPS
+
     critic = review.critic or {}
     direction = str(getattr(record.direction, "value", record.direction))
     coin = record.symbol.split("/")[0]
     head = f"<b>{_VERDICT_HEAD.get(review.verdict, html.escape(review.verdict))}</b>"
-    action = critic.get("action")
-    if action in _ACTION:
-        head += f" → Gợi ý: {_ACTION[action]}"
-        condition = critic.get("action_condition")
-        if action == "WAIT" and condition and str(condition).strip():
-            head += f", chờ {_text(condition, 100)}"
-    lines = [f"🧐 <b>Review #{record.id}</b> · {html.escape(coin)} {direction}", head]
-    why = critic.get("why")
-    why = [w for w in why if str(w or "").strip()][:3] if isinstance(why, list) else []
-    if why:
-        lines += ["", "<b>Vì sao</b>", *(f"• {_text(w, _WHY_MAX)}" for w in why)]
-    elif critic.get("summary"):  # a review submitted before `why` existed
-        lines += ["", _text(critic["summary"])]
+    score = getattr(review, "score", None) or {}
+    if score.get("max_points"):
+        head += f" · {score['points']}/{score['max_points']} điểm ({score['pct']:.0f}%)"
+    lines = [f"🧐 <b>Review #{record.id}</b> · {html.escape(coin)} {direction}", head,
+             _review_action(review.verdict, str(critic.get("wait_condition") or "").strip())]
+    criteria = getattr(review, "criteria", None) or {}
+    for group, title in GROUPS:
+        rows = []
+        for key, g, label, _ in CRITERIA:
+            item = criteria.get(key)
+            if g != group or not isinstance(item, dict):
+                continue
+            s = item.get("score")
+            note = _clause(item.get("note"), _NOTE_MAX) or ("thiếu dữ liệu" if s is None else "")
+            rows.append(f"{_SCORE_ICON.get(s, '❔')} {html.escape(label)}" + (f": {note}" if note else ""))
+        if rows:
+            lines += ["", f"<b>{html.escape(title)}</b>", *rows]
+    conclusion = critic.get("conclusion") or critic.get("summary")  # summary: a review from before the scorecard
+    if conclusion:
+        lines += ["", f"<b>Kết luận:</b> {_clause(conclusion, 240)}"]
     lines += ["", "<i>Ý kiến tham khảo của AI — bạn quyết định.</i>"]
     return "\n".join(lines)
 
