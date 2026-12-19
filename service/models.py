@@ -85,6 +85,11 @@ class SignalRecord(Base):
     # Telegram message_id of the signal message — the tracker replies to it
     # when the signal closes. Null for signals sent before this existed.
     telegram_message_id: Mapped[int | None] = mapped_column(Integer, nullable=True, default=None)
+    # Trade Reviewer (scripts/trade_review.py): the stored ReviewPayload and
+    # its verdict (CONFIRM | CAUTION | REJECT | FAILED; NULL = not reviewed).
+    # Advisory only — set once by POST /signals/{id}/review.
+    review: Mapped[dict | None] = mapped_column(JSON, nullable=True, default=None)
+    review_verdict: Mapped[str | None] = mapped_column(String, nullable=True, default=None)
 
 
 class AgentRunRecord(Base):

@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-from sqlalchemy import MetaData, create_engine
+from sqlalchemy import MetaData, create_engine, update
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.schema import CreateTable
 from sqlalchemy.orm import Session
@@ -267,6 +267,29 @@ class SignalStore:
             record.telegram_notified = notified
             record.telegram_message_id = message_id
             session.commit()
+
+    def set_review(self, signal_id: int, review: dict, verdict: str) -> str:
+        """Store a signal's review once. Returns "stored", "missing" (no such
+        signal) or "exists" (already reviewed). One conditional UPDATE, so two
+        concurrent posts cannot both store (and both notify)."""
+        with Session(self._engine) as session:
+            if session.get(SignalRecord, signal_id) is None:
+                return "missing"
+            result = session.execute(
+                update(SignalRecord)
+                .where(SignalRecord.id == signal_id, SignalRecord.review_verdict.is_(None))
+                .values(review=review, review_verdict=verdict)
+            )
+            session.commit()
+            return "stored" if result.rowcount == 1 else "exists"
+
+    def get(self, signal_id: int) -> SignalRecord | None:
+        with Session(self._engine) as session:
+            record = session.get(SignalRecord, signal_id)
+            if record is None:
+                return None
+            session.expunge(record)
+        return self._normalize_datetimes(record)
 
     def record_agent_run(
         self,

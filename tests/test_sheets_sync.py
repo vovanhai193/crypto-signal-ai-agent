@@ -186,8 +186,8 @@ def test_sync_colors_each_row_background_by_status():
     ws = client.opened.worksheets["Signals"]
     formats = dict(ws.formatted_ranges)  # range -> format dict
     # win là dòng 2 (dòng 1 là header), loss là dòng 3.
-    assert formats["A2:Y2"]["backgroundColor"] == {"red": 0.85, "green": 0.94, "blue": 0.85}
-    assert formats["A3:Y3"]["backgroundColor"] == {"red": 0.97, "green": 0.85, "blue": 0.85}
+    assert formats["A2:Z2"]["backgroundColor"] == {"red": 0.85, "green": 0.94, "blue": 0.85}
+    assert formats["A3:Z3"]["backgroundColor"] == {"red": 0.97, "green": 0.85, "blue": 0.85}
 
 
 def test_sync_skips_coloring_rows_with_unknown_status():
@@ -320,7 +320,8 @@ def test_signals_and_shadow_tabs_end_with_model_excursion_and_price_columns():
     rec.model = "deepseek/deepseek-v4-flash"
     sync_to_sheet("sheet-123", [rec], compute_stats([rec]), risk_per_trade_usd=20.0, client=client)
     rows = client.opened.worksheets["Signals"].updated_rows
-    assert rows[0][-7:] == ["model", "mfe_r", "mae_r", "last_price", "current_r", "price_at", "tp1_hit_at"]
+    assert rows[0][-8:] == ["model", "mfe_r", "mae_r", "last_price", "current_r", "price_at", "tp1_hit_at",
+                            "review_verdict"]
     assert rows[1][rows[0].index("model")] == "deepseek/deepseek-v4-flash"
 
     sync_shadow_to_sheet("sheet-123", [_FakeShadow()], client=client)  # no model attr set -> ""
@@ -335,7 +336,7 @@ def test_excursions_are_rounded_into_the_sheet():
     rec.mfe_r, rec.mae_r = 1.23456, 0.5
     client = _FakeClient()
     sync_to_sheet("sheet-123", [rec], compute_stats([rec]), risk_per_trade_usd=20.0, client=client)
-    assert client.opened.worksheets["Signals"].updated_rows[1][-6:-4] == [1.23, 0.5]
+    assert client.opened.worksheets["Signals"].updated_rows[1][-7:-5] == [1.23, 0.5]
 
 
 def test_rounding_helpers():
@@ -459,9 +460,9 @@ def test_open_trades_past_tp1_show_their_own_status_and_color():
     assert [row[header.index("status")] for row in ws.updated_rows[1:]] == [
         "ACTIVE", "ACTIVE · TP1", "CLOSED_WIN"]
     colors = dict(ws.formatted_ranges)
-    assert colors["A2:Y2"]["backgroundColor"] != colors["A3:Y3"]["backgroundColor"]
-    assert colors["A3:Y3"]["backgroundColor"] not in (
-        colors["A2:Y2"]["backgroundColor"], colors["A4:Y4"]["backgroundColor"])
+    assert colors["A2:Z2"]["backgroundColor"] != colors["A3:Z3"]["backgroundColor"]
+    assert colors["A3:Z3"]["backgroundColor"] not in (
+        colors["A2:Z2"]["backgroundColor"], colors["A4:Z4"]["backgroundColor"])
 
     client = _shadow_client()
     shadow = _FakeShadow()
@@ -535,3 +536,17 @@ def test_fib_label_gets_a_column_and_its_own_summary_groups():
     groups = {(r[0], r[1], r[2]): dict(zip(header, r)) for r in rows}
     assert groups[(s1.method, "fib_zone", "in_zone")]["wins"] == 1
     assert groups[(s1.method, "fib_zone", "outside")]["losses"] == 1
+
+
+def test_review_verdict_gets_a_column_and_summary_groups():
+    a, b, c = _FakeRecord(id=1), _FakeRecord(id=2), _FakeRecord(id=3)
+    a.review_verdict, b.review_verdict = "CONFIRM", "REJECT"
+    b.status, b.outcome_rr = "CLOSED_LOSS", -1.0
+    client = _FakeClient()
+    sync_to_sheet("s", [a, b, c], compute_stats([a, b, c]), risk_per_trade_usd=20.0, client=client)
+    header, *rows = client.opened.worksheets["Signals"].updated_rows
+    assert [row[header.index("review_verdict")] for row in rows] == ["CONFIRM", "REJECT", ""]
+    summary_header, *summary = client.opened.worksheets["Summary"].updated_rows
+    assert summary_header[-2:] == ["Review CONFIRM", "Review REJECT"]
+    by = {row[0]: row for row in summary}
+    assert by["wins"][-2:] == [1, 0] and by["losses"][-2:] == [0, 1]

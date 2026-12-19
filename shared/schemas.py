@@ -72,6 +72,20 @@ class SignalPayload(BaseModel):
         return value
 
 
+class ReviewPayload(BaseModel):
+    """POST /signals/{id}/review — the Trade Reviewer's two passes on an
+    accepted signal (scripts/trade_review.py). Advisory: stored and sent as a
+    Telegram reply, never changes the signal. FAILED = the review could not
+    be completed (stored so the cron does not retry forever; no Telegram)."""
+
+    verdict: Literal["CONFIRM", "CAUTION", "REJECT", "FAILED"]
+    analyst: dict | None = None
+    critic: dict | None = None
+    analyst_model: str | None = None
+    critic_model: str | None = None
+    error: str | None = None
+
+
 class AgentRunPayload(BaseModel):
     """What the agent reports when it concludes there's no setup — the one
     outcome the service never otherwise sees, since nothing gets POSTed to

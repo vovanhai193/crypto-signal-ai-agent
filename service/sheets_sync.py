@@ -26,7 +26,7 @@ _SIGNALS_HEADER = [
     "rr", "confidence", "method", "status", "closed_at",
     "outcome_rr", "suggested_volume", "suggested_volume_usdt", "quality_tier", "fib_zone", "close_reason",
     "model", "mfe_r", "mae_r",
-    "last_price", "current_r", "price_at", "tp1_hit_at",
+    "last_price", "current_r", "price_at", "tp1_hit_at", "review_verdict",
 ]
 
 _SHADOW_HEADER = [
@@ -259,6 +259,7 @@ def sync_to_sheet(
             _round_r(getattr(r, "mfe_r", None)),
             _round_r(getattr(r, "mae_r", None)),
             *_current_cells(r),
+            getattr(r, "review_verdict", None) or "",
         ]
         for r in display_records
     ]
@@ -288,6 +289,11 @@ def sync_to_sheet(
         group = [r for r in records if fib_label(getattr(r, "fib_zone", None)) == label]
         if group:
             columns.append((name, group))
+    # Trade Reviewer verdicts (advisory), forward-tested like the labels above.
+    for verdict in ("CONFIRM", "CAUTION", "REJECT"):
+        group = [r for r in records if getattr(r, "review_verdict", None) == verdict]
+        if group:
+            columns.append((f"Review {verdict}", group))
     per_column = [compute_stats(group) for _, group in columns]
     summary_rows = [["Metric", "Value"] + [name for name, _ in columns]] + [
         [key, _round_stat(key, value)] + [_round_stat(key, s[key]) for s in per_column]

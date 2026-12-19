@@ -23,11 +23,13 @@ from service.management import Plan, open_r, resolve
 from service.sizing import suggested_notional_usdt, suggested_volume
 from service.stats import compute_shadow_stats, compute_stats
 from service.store import SignalStore
-from service.telegram import TELEGRAM_TIMEOUT, format_signal_message, send_error_alert, send_telegram
+from service.telegram import (
+    TELEGRAM_TIMEOUT, format_review_message, format_signal_message, send_error_alert, send_telegram,
+)
 from service.validate import geometry_errors, geometry_rr, validate_signal
 from toolkit.binance_client import _timeframe_to_ms
 from shared.config import ConfigError, ManagementConfig, load_config
-from shared.schemas import AgentRunPayload, ShadowSetupPayload, SignalPayload, SkipReason
+from shared.schemas import AgentRunPayload, ReviewPayload, ShadowSetupPayload, SignalPayload, SkipReason
 
 cfg = load_config()
 app = FastAPI()
@@ -327,6 +329,28 @@ def _shadow_mode_signal(store: SignalStore, payload: SignalPayload, live_price: 
                         content={"accepted": True, "mode": "shadow", "shadow": body, "notified": False})
 
 
+@app.post("/signals/{signal_id}/review", dependencies=[Depends(require_api_token)])
+def review_signal(signal_id: int, payload: ReviewPayload, store: SignalStore = Depends(get_store)):
+    """Store the Trade Reviewer's verdict on a signal (once) and send it as a
+    reply to the signal's Telegram message. Advisory only: the signal itself
+    is never changed. FAILED reviews are stored, not sent."""
+    status = store.set_review(signal_id, payload.model_dump(mode="json"), payload.verdict)
+    if status == "missing":
+        return JSONResponse(status_code=404, content={"stored": False, "errors": ["signal_not_found"]})
+    if status == "exists":
+        return JSONResponse(status_code=409, content={"stored": False, "errors": ["already_reviewed"]})
+    notified = False
+    if payload.verdict != "FAILED":
+        record = store.get(signal_id)
+        message_id = send_telegram(
+            format_review_message(record, payload),
+            os.environ["TELEGRAM_BOT_TOKEN"], os.environ["TELEGRAM_CHAT_ID"],
+            client=get_telegram_client(), reply_to=record.telegram_message_id,
+        )
+        notified = message_id is not None
+    return {"stored": True, "notified": notified}
+
+
 @app.post("/agent-runs", status_code=201, dependencies=[Depends(require_api_token)])
 def create_agent_run(payload: AgentRunPayload, store: SignalStore = Depends(get_store)):
     record = store.record_agent_run(
@@ -373,6 +397,7 @@ def list_signals(store: SignalStore = Depends(get_store)):
             "quality_tier": r.quality_tier,
             "invalidation_level": r.invalidation_level,
             "fib_zone": r.fib_zone,
+            "review_verdict": r.review_verdict,
             "management": r.management,
             "suggested_volume": suggested_volume(r.entry, r.stop_loss, cfg.risk.risk_per_trade_usd),
             "suggested_volume_usdt": suggested_notional_usdt(

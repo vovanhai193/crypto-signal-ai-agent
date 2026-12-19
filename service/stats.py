@@ -86,6 +86,8 @@ def compute_stats(records: list, recent_limit: int = 5) -> dict:
     by_quality_tier = _counts(records, lambda r: getattr(r, "quality_tier", None) or "unlabelled")
     # trend-pullback's fib label (toolkit.market.ob_fib), forward-tested as a fact.
     by_fib_zone = _counts(records, lambda r: fib_label(getattr(r, "fib_zone", None)))
+    # Trade Reviewer verdict (advisory): does REJECT lose more than CONFIRM?
+    by_review_verdict = _counts(records, lambda r: getattr(r, "review_verdict", None) or "unreviewed")
     # How closed trades ended (service/management.py): STOP / TP / INVALIDATED / EXPIRED.
     by_close_reason = _counts([r for r in records if r.status != "ACTIVE"],
                               lambda r: getattr(r, "close_reason", None) or "unknown")
@@ -109,6 +111,7 @@ def compute_stats(records: list, recent_limit: int = 5) -> dict:
         "by_quality_tier": by_quality_tier,
         "by_fib_zone": by_fib_zone,
         "by_close_reason": by_close_reason,
+        "by_review_verdict": by_review_verdict,
         "recent_outcomes": recent_outcomes,
     }
 

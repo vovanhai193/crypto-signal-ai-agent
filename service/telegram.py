@@ -333,6 +333,60 @@ def format_close_message(record, risk_per_trade_usd: float) -> str:
     return "\n".join(lines)
 
 
+_VERDICT_HEAD = {"CONFIRM": "✅ CONFIRM — củng cố", "CAUTION": "⚠️ CAUTION — thận trọng",
+                 "REJECT": "⛔ REJECT — phản đối"}
+_STANCE = {"SUPPORT": "ủng hộ", "NEUTRAL": "trung lập", "OPPOSE": "phản đối"}
+_BIAS_ARROW = {"bullish": "↑", "bearish": "↓", "neutral": "↔"}
+_REVIEW_TEXT_MAX = 400
+
+
+def _text(value, limit: int = _REVIEW_TEXT_MAX) -> str:
+    """Reviewer free text (LLM-written): trimmed and HTML-escaped."""
+    s = " ".join(str(value or "").split())
+    if len(s) > limit:
+        s = s[: limit - 1].rstrip() + "…"
+    return html.escape(s)
+
+
+def _num(value) -> float | None:
+    try:
+        x = float(value)
+    except (TypeError, ValueError):
+        return None
+    return x if x == x and abs(x) != float("inf") else None
+
+
+def format_review_message(record, review) -> str:
+    """The Trade Reviewer's verdict, sent as a reply to the signal message
+    (scripts/trade_review.py). Every free-text field came from an LLM:
+    escaped and trimmed. Advisory — the trader decides."""
+    critic, analyst = review.critic or {}, review.analyst or {}
+    direction = str(getattr(record.direction, "value", record.direction))
+    coin = record.symbol.split("/")[0]
+    lines = [f"🧐 <b>Review</b> · {html.escape(coin)} {direction} · #{record.id}",
+             f"<b>{_VERDICT_HEAD.get(review.verdict, html.escape(review.verdict))}</b>"
+             + (f" · tin cậy {conf:.2f}" if (conf := _num(critic.get("confidence"))) is not None else "")]
+    frames = [f for f in analyst.get("timeframes") or [] if isinstance(f, dict)]
+    if frames:
+        tf_text = " · ".join(f"{html.escape(str(f.get('tf', '')).upper())} {_BIAS_ARROW.get(f.get('bias'), '?')}"
+                             for f in frames)
+        stance = _STANCE.get(analyst.get("stance"), "?")
+        a_conf = _num(analyst.get("confidence"))
+        lines.append(f"Analyst (mù): {tf_text} — {stance}" + (f" ({a_conf:.2f})" if a_conf is not None else ""))
+    if critic.get("summary"):
+        lines += ["", _text(critic["summary"])]
+    if critic.get("main_risk"):
+        lines.append(f"⚠️ Rủi ro chính: {_text(critic['main_risk'], 200)}")
+    inv = _num(critic.get("invalidation_price"))
+    if inv is not None:
+        side = "dưới" if direction == "LONG" else "trên"
+        lines.append(f"🚫 Mất hiệu lực: nến đóng {side} {_price(inv)}")
+    if critic.get("watch_for"):
+        lines.append(f"👀 Theo dõi: {_text(critic['watch_for'], 200)}")
+    lines += ["", "<i>Ý kiến tham khảo của reviewer AI — bạn quyết định.</i>"]
+    return "\n".join(lines)
+
+
 def send_error_alert(
     text: str,
     bot_token: str | None,
