@@ -139,3 +139,24 @@ def test_stats_group_by_review_verdict():
     recs = [R("CLOSED_WIN", "CONFIRM", 2.0), R("CLOSED_LOSS", "REJECT", -1.0), R("ACTIVE", None, None)]
     by = compute_stats(recs)["by_review_verdict"]
     assert by["CONFIRM"]["wins"] == 1 and by["REJECT"]["losses"] == 1 and by["unreviewed"]["total"] == 1
+
+
+def test_reviewer_never_sees_shadows(ctx):
+    """Reviews cost money: only live signals are reviewed. Every kind of shadow
+    (agent-skipped, rejected by the service) lives in shadow_signals, which
+    GET /signals — the reviewer's only input — never reads."""
+    from datetime import datetime, timezone
+
+    from scripts.trade_review import pending
+
+    client, store = ctx
+    with respx.mock:
+        respx.post(TG).mock(return_value=httpx.Response(200, json={"ok": True}))
+        rejected = client.post("/signals", json=dict(GOOD, take_profits=[50100.0], rr=0.1), headers=AUTH)
+        skipped = client.post("/shadow-setups", headers=AUTH, json=dict(
+            GOOD, symbol="ETH/USDT:USDT", candle_ts=1_700_003_600, skip_reason="low_confidence"))
+    assert rejected.status_code == 422 and skipped.status_code == 201
+    assert len(store.list_all_shadows()) == 2
+    listed = client.get("/signals", headers=AUTH).json()
+    assert listed == []
+    assert pending(listed, 90, datetime.now(timezone.utc)) == []
