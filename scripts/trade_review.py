@@ -3,7 +3,7 @@
 
 Pass 1, Analyst (`reviewer.analyst_model`), is blind: it gets the coin,
 direction, entry, stop and targets — not the method, reasons or confidence
-of the scanner — and scores the 14 criteria of shared/review_rubric.py
+of the scanner — and scores the 13 criteria of shared/review_rubric.py
 (0/1/2) from the facts in scripts/review_tools.py. Pass 2, Critic
 (`reviewer.critic_model`, another vendor), gets the scanner's reasons and the
 Analyst's scores, re-scores only what it can disprove with data, and writes the
@@ -262,7 +262,7 @@ def analyst_messages(trade: dict) -> tuple[str, str]:
     """Blind by construction: only the trade's numbers reach the Analyst."""
     system = _skill("trade-review-analyst")
     user = ("Một lệnh vừa được đề xuất. Bạn KHÔNG được biết ai đề xuất hay vì sao. Tự phân tích thị trường "
-            "bằng tool, chấm 14 tiêu chí rồi nộp bằng `submit_analysis`.\n\n" + _trade_text(trade))
+            "bằng tool, chấm 13 tiêu chí rồi nộp bằng `submit_analysis`.\n\n" + _trade_text(trade))
     return system, user
 
 
@@ -331,7 +331,6 @@ def review_signal(signal: dict, cfg, client, exchange, out=print) -> dict:
         raise ReviewFailed(f"Critic ({critic_model}) không nộp phản biện")
     # The verdict is code's: the Analyst's scores with the Critic's evidenced changes, summed.
     criteria = rubric.merge(analyst_scores, critique.get("adjustments"), raise_ok if raise_rule else None)
-    criteria = rubric.cap_tp_target(criteria, rc.tp_target_max_if_obstacle)
     # Pullback methods: a pullback short of Fibo 0.382 has no entry zone (code, not the passes).
     if trade["method"] in rc.shallow_pullback_methods:
         try:

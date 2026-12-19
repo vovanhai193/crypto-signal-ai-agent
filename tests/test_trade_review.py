@@ -73,8 +73,8 @@ def test_two_passes_produce_a_review(cfg):
         _msg(calls=[_call("submit_review", CRITIQUE)]),
     ])
     out = TR.review_signal(SIGNAL, cfg, llm, exchange=None, out=lambda *_: None)
-    # 13 known: 11×2 + entry_price 1 + sl_sweep 0 (critic) = 23/26 = 88.5% -> CONFIRM, capped by sl_sweep = 0
-    assert out["score"] == {"points": 23, "max_points": 26, "pct": 88.5, "unknown": 1, "verdict": "CAUTION",
+    # 12 known: 10×2 + entry_price 1 + sl_sweep 0 (critic) = 21/24 = 87.5% -> CONFIRM, capped by sl_sweep = 0
+    assert out["score"] == {"points": 21, "max_points": 24, "pct": 87.5, "unknown": 1, "verdict": "CAUTION",
                             "capped_by": ["sl_sweep"], "rejected_by": []}
     assert out["verdict"] == "CAUTION"
     assert out["criteria"]["sl_sweep"] == {"score": 0, "note": "đáy bằng nhau 97.9 ngay dưới SL", "by": "critic"}

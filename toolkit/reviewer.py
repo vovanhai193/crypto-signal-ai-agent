@@ -180,8 +180,7 @@ def period_levels(d1: pd.DataFrame) -> dict:
 def trade_geometry(trade: dict, atrs: dict[str, float], levels: dict, live_price: float | None,
                    near_sl_atr: float = 0.5) -> dict:
     """The proposed trade measured against the market: stop and targets in
-    ATR of each timeframe, the zones standing between entry and the last
-    target (in R from entry), zones between entry and stop or just beyond it
+    ATR of each timeframe, zones between entry and stop or just beyond it
     (within near_sl_atr × the lowest-timeframe ATR), live price in R."""
     sign = 1 if trade["direction"] == "LONG" else -1
     entry, sl = float(trade["entry"]), float(trade["stop_loss"])
@@ -192,12 +191,6 @@ def trade_geometry(trade: dict, atrs: dict[str, float], levels: dict, live_price
         return _r((px - entry) * sign / risk, 2)
 
     all_levels = list(levels.get("above", [])) + list(levels.get("below", []))
-    last_tp = tps[-1]
-    obstacles = sorted(
-        (dict(lv, r=r_of(lv["price"])) for lv in all_levels
-         if 0 < (lv["price"] - entry) * sign < (last_tp - entry) * sign),
-        key=lambda lv: lv["r"],
-    )
     fine_atr = atrs[list(atrs)[-1]] if atrs else 0.0
     near_sl = []
     for lv in all_levels:
@@ -214,7 +207,6 @@ def trade_geometry(trade: dict, atrs: dict[str, float], levels: dict, live_price
         "targets": [{"price": _price(tp), "r": r_of(tp),
                      "dist_atr": {tf: _r(abs(tp - entry) / a, 2) for tf, a in atrs.items() if a}}
                     for tp in tps],
-        "obstacles_to_tp": obstacles,
         "levels_near_sl": near_sl,
         "live": None if live_price is None else {"price": _price(live_price), "r_from_entry": r_of(live_price)},
     }

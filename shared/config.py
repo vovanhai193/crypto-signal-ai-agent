@@ -489,13 +489,13 @@ class ReviewerConfig(BaseModel):
     # A push with the trade smaller than this (ATR) is noise when comparing
     # the last push with the previous one.
     momentum_min_wave_atr: float = Field(default=1.0, gt=0)
-    # Verdict from the 14 criteria (shared/review_rubric.py), in % of points:
+    # Verdict from the 13 criteria (shared/review_rubric.py), in % of points:
     # ≥ confirm_pct CONFIRM, ≥ caution_pct CAUTION, else REJECT. A 0 on a
     # cap_criteria criterion, or more than max_unknown criteria without data,
     # caps it at CAUTION.
     confirm_pct: float = Field(default=75, gt=0, le=100)
     caution_pct: float = Field(default=50, ge=0, le=100)
-    cap_criteria: list[str] = Field(default_factory=lambda: ["sl_sweep", "tp_obstacle"])
+    cap_criteria: list[str] = Field(default_factory=lambda: ["entry_zone", "sl_sweep"])
     # Pullback methods: a pullback that retraced less than this share of its
     # impulse (Fibonacci, H1) scores entry_zone 0, by code (review_rubric.apply_shallow_pullback).
     min_pullback_fib: float = Field(default=0.382, gt=0, lt=1)
@@ -505,9 +505,6 @@ class ReviewerConfig(BaseModel):
     # The Critic may raise a score only when its `evidence` cites a number from
     # a tool result it fetched in its own pass (not the scanner's reasons).
     critic_raise_needs_tool_data: bool = True
-    # tp_target is at most this when tp_obstacle is 0 (a strong barrier before
-    # TP1 makes the target unrealistic, however "natural" it looks).
-    tp_target_max_if_obstacle: int = Field(default=1, ge=0, le=2)
     max_unknown: int = Field(default=3, ge=0)
 
     @model_validator(mode="after")

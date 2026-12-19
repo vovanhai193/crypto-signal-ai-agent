@@ -284,7 +284,7 @@ nếu giá live đã vượt SL/TP thì không lưu. Response `503` không sinh 
 ## `POST /signals/{id}/review`
 
 Trade Reviewer (`scripts/trade_review.py`, cron `reviewer.cron`) nộp bản review 2 lượt của một signal đã
-được nhận: Analyst (mù — không biết method/lý do của scanner) chấm 14 tiêu chí của `shared/review_rubric.py`
+được nhận: Analyst (mù — không biết method/lý do của scanner) chấm 13 tiêu chí của `shared/review_rubric.py`
 (0/1/2, thiếu dữ liệu = `null`), Critic (model khác, biết method + lý do) chỉ chấm lại tiêu chí có bằng chứng sai.
 **Code** cộng điểm ra `verdict` (`reviewer.confirm_pct`/`caution_pct`/`cap_criteria`/`max_unknown`).
 **Chỉ tư vấn**: service lưu vào `signals.review` (JSON) + `signals.review_verdict`, gửi tin **trả lời vào

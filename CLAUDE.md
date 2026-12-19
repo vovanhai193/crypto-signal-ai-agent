@@ -87,21 +87,21 @@ chặt hay đang đúng. Mỗi (symbol, direction, method) chỉ có 1 shadow AC
 
 **Trade Reviewer** (`scripts/trade_review.py`, cron riêng `reviewer.cron` qua `deploy/run_review.sh`, khoá
 `.review.lock`, log `review.log`): review 2 lượt mỗi signal live đã nhận (mọi method), chưa có review, tạo trong
-`reviewer.max_age_minutes`. Bộ tiêu chí ở `shared/review_rubric.py`: **14 tiêu chí, 5 nhóm** (vùng vào lệnh: vùng,
-phản ứng, entry, vùng khung nhỏ · stop loss: SL, quét SL · take profit: TP, cản trước TP · xu hướng & động lượng:
+`reviewer.max_age_minutes`. Bộ tiêu chí ở `shared/review_rubric.py`: **13 tiêu chí, 5 nhóm** (vùng vào lệnh: vùng,
+phản ứng, entry, vùng khung nhỏ · stop loss: SL, quét SL · take profit: TP · xu hướng & động lượng:
 khung lớn, khung nhỏ, momentum, volume profile · thị trường: BTC, phái sinh), mỗi cái 0/1/2 (`-1` khi nộp = thiếu
 dữ liệu). Lượt 1 **Analyst** (`reviewer.analyst_model`, SKILL `trade-review-analyst`) **mù** (chỉ biết
-coin/hướng/entry/SL/TP), tự xác định kiểu lệnh (pullback/breakout/reversal từ `trade_type_facts`) rồi chấm đủ 14;
+coin/hướng/entry/SL/TP), tự xác định kiểu lệnh (pullback/breakout/reversal từ `trade_type_facts`) rồi chấm đủ 13;
 lượt 2 **Critic** (`reviewer.critic_model`, khác vendor, SKILL `trade-review-critic`) biết method + lý do scanner,
 chỉ chấm lại tiêu chí có bằng chứng (`adjustments`), viết `conclusion` + `wait_condition`. **Code ra kết luận**
 (`rubric.verdict`): % điểm ≥ `reviewer.confirm_pct` (75) CONFIRM, ≥ `caution_pct` (50) CAUTION, dưới là REJECT;
-0 điểm ở `cap_criteria` (`entry_zone`, `sl_sweep`, `tp_obstacle`) hoặc quá `max_unknown` tiêu chí thiếu dữ liệu → tối đa
+0 điểm ở `cap_criteria` (`entry_zone`, `sl_sweep`) hoặc quá `max_unknown` tiêu chí thiếu dữ liệu → tối đa
 CAUTION. Lệnh hồi (`reviewer.shallow_pullback_methods`): nhịp hồi H1 chưa tới Fibo `min_pullback_fib` (0.382) của sóng đẩy (`toolkit/reviewer.py::pullback_fib`, cũng có trong `get_entry_setup`) → **code** chấm `entry_zone` = 0 (`rubric.apply_shallow_pullback`, `by: code`), đè điểm của 2 lượt, và kết luận
 **REJECT** bất kể tổng điểm (`reviewer.shallow_pullback_rejects`, `score.rejected_by`; đo trên H1 cắt tại `candle_ts` của signal).
 Critic chỉ được **nâng** điểm khi `evidence` chép một con số có trong kết quả tool chính nó gọi trong lượt
 (`rubric.cites_tool_data`, ±0.5%, không tính entry/SL/TP và số nhỏ kiểu 3 lần/4h; `reviewer.critic_raise_needs_tool_data`):
 thiếu thì bị trả lại 1 lần, nộp lại vẫn thiếu thì giữ điểm Analyst (`critic_raise_dropped`). Hạ điểm thì không cần.
-`tp_obstacle` = 0 → `tp_target` tối đa `reviewer.tp_target_max_if_obstacle` (1) (`rubric.cap_tp_target`, `by: code`). Model rẻ (~$0.01/review): analyst `deepseek/deepseek-v4.1-flash`, critic `openai/gpt-6-luna`, dự phòng
+Tiêu chí "Cản trước TP" đã bỏ (20/12/2026): đo cản không phân biệt được với chính mục tiêu TP1. Model rẻ (~$0.01/review): analyst `deepseek/deepseek-v4.1-flash`, critic `openai/gpt-6-luna`, dự phòng
 `anthropic/claude-haiku-5.5` (Haiku qua OpenRouter hay viết các field cuối thành `<field>…</field>` trong 1 chuỗi —
 `validate_submission` gỡ lại được). Không dùng tiêu chí của SKILL scanner: fact riêng ở `toolkit/reviewer.py`
 (D1/H4/H1/M15: cấu trúc, vùng giá kể cả M15, hình học lệnh, pool, orderbook, phái sinh, bối cảnh BTC/độ rộng,
@@ -110,7 +110,7 @@ vùng OB/breaker quanh entry `entry_zones`, kiểu lệnh, phản ứng nến, m
 `scripts/review_tools.py` (chỉ đọc, cache 1 lần/review). Mỗi lượt nộp bằng tool `submit_analysis`/`submit_review`
 có schema (sai kiểu → trả lỗi cho model nộp lại). **Chỉ tư vấn**: `POST /signals/{id}/review` lưu
 `review` (gồm `criteria` + `score`)/`review_verdict` (1 lần, lần 2 → 409) và gửi tin trả lời vào tin tín hiệu gốc
-(kết luận + điểm, gợi ý theo kết luận, 14 dòng ✅/➖/❌/❔, kết luận Critic); không đổi signal, không chặn. Lỗi sau 1
+(kết luận + điểm, gợi ý theo kết luận, 13 dòng ✅/➖/❌/❔, kết luận Critic); không đổi signal, không chặn. Lỗi sau 1
 lần thử lại → `FAILED` (lưu, không Telegram). `GET /stats` có `by_review_verdict` và `by_review_criterion` (kết quả
 theo điểm của từng tiêu chí), Sheet có cột `review_verdict`, cột Summary `Review <verdict>`, tab `Review Criteria`.
 Signal đóng trước lượt review thì không được review. Thử: `uv run python -m scripts.trade_review --trade

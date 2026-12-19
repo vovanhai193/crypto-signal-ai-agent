@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ba chiến lược tìm setup và Reviewer</title>
-<meta name="claude:search" content="Trang giải thích ba chiến lược tìm setup crypto futures chạy song song: trend-pullback (thuận xu hướng, hồi về order block), liquidity-sweep (đảo chiều sau cú quét thanh khoản) và breakout-volume (theo đà phá đỉnh có volume), cùng Trade Reviewer: agent AI độc lập chấm từng tín hiệu theo 14 tiêu chí qua hai lượt (Analyst mù rồi Critic), code cộng điểm ra kết luận. Có sơ đồ luồng chạy, biểu đồ nến với ví dụ entry, SL, TP cụ thể, mẫu tin Telegram và biểu đồ số liệu replay. Giống một bản hướng dẫn chiến lược giao dịch có minh hoạ.">
+<meta name="claude:search" content="Trang giải thích ba chiến lược tìm setup crypto futures chạy song song: trend-pullback (thuận xu hướng, hồi về order block), liquidity-sweep (đảo chiều sau cú quét thanh khoản) và breakout-volume (theo đà phá đỉnh có volume), cùng Trade Reviewer: agent AI độc lập chấm từng tín hiệu theo 13 tiêu chí qua hai lượt (Analyst mù rồi Critic), code cộng điểm ra kết luận. Có sơ đồ luồng chạy, biểu đồ nến với ví dụ entry, SL, TP cụ thể, mẫu tin Telegram và biểu đồ số liệu replay. Giống một bản hướng dẫn chiến lược giao dịch có minh hoạ.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@300;400;600;700&display=swap" rel="stylesheet">
@@ -84,7 +84,7 @@ footer{padding:28px max(5vw,16px);color:var(--mute);font-size:14px;background:va
 <header class="band">
  <div class="wrap">
   <h1>Ba máy quét, một người phản biện, một người quyết định</h1>
-  <p class="lead"><b>trend-pullback</b> tìm chỗ vào lệnh thuận xu hướng khi giá hồi về order block. <b>liquidity-sweep</b> tìm chỗ đảo chiều sau khi giá quét qua một đỉnh/đáy H4 rồi quay đầu. <b>breakout-volume</b> theo đà khi một nến H1 phá đỉnh/đáy 55 giờ với volume lớn. Cả ba chỉ đề xuất entry, SL, TP để tham khảo. Service kiểm lại mọi con số, Telegram báo cho bạn. Vài phút sau, <b>Reviewer</b> (một agent AI độc lập) chấm lệnh theo 14 tiêu chí và trả lời ngay dưới tin; kết luận do code cộng điểm. <b>Bạn quyết định</b>. Hệ thống không bao giờ đặt lệnh.</p>
+  <p class="lead"><b>trend-pullback</b> tìm chỗ vào lệnh thuận xu hướng khi giá hồi về order block. <b>liquidity-sweep</b> tìm chỗ đảo chiều sau khi giá quét qua một đỉnh/đáy H4 rồi quay đầu. <b>breakout-volume</b> theo đà khi một nến H1 phá đỉnh/đáy 55 giờ với volume lớn. Cả ba chỉ đề xuất entry, SL, TP để tham khảo. Service kiểm lại mọi con số, Telegram báo cho bạn. Vài phút sau, <b>Reviewer</b> (một agent AI độc lập) chấm lệnh theo 13 tiêu chí và trả lời ngay dưới tin; kết luận do code cộng điểm. <b>Bạn quyết định</b>. Hệ thống không bao giờ đặt lệnh.</p>
   <figure class="scroll">
    <svg class="diagram" viewBox="0 0 980 400" role="img" aria-label="Luồng chạy: dữ liệu Binance đi qua ba làn song song, mỗi làn có screener và agent riêng, cùng vào service kiểm tra rồi tới Telegram và người dùng; tín hiệu đã gửi được Reviewer phản biện và trả lời vào tin Telegram">
     <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#a9bfd4"/></marker></defs>
@@ -127,7 +127,7 @@ footer{padding:28px max(5vw,16px);color:var(--mute);font-size:14px;background:va
 
      <rect x="590" y="306" width="200" height="80" rx="10" fill="#0f2f50" stroke="#c3a6ff"/>
      <text x="690" y="330" text-anchor="middle" font-weight="600" fill="#c3a6ff">Reviewer · mỗi 5 phút</text>
-     <text x="690" y="351" text-anchor="middle" fill="#a9bfd4" font-size="12">14 tiêu chí · code ra kết luận</text>
+     <text x="690" y="351" text-anchor="middle" fill="#a9bfd4" font-size="12">13 tiêu chí · code ra kết luận</text>
      <text x="690" y="370" text-anchor="middle" fill="#a9bfd4" font-size="12">chỉ tư vấn, không chặn</text>
 
      <rect x="820" y="140" width="150" height="54" rx="10" fill="#0f2f50" stroke="#1e4570"/>
@@ -449,12 +449,12 @@ Volume <code>4.68384</code> AVAX (~<code>$934</code>) · rủi ro $20
 
 <section id="reviewer" class="band">
  <div class="wrap">
-  <h2>Reviewer: chấm 14 tiêu chí, code ra kết luận</h2>
-  <p class="lead">Máy quét chấm setup theo đúng luật của nó, nên dễ "thấy cái mình muốn thấy". Reviewer là một agent AI riêng, <b>không dùng tiêu chí của máy quét</b>. Nó chấm mọi lệnh, của cả ba chiến lược, theo cùng 14 tiêu chí, mỗi tiêu chí 0–2 điểm kèm một câu có số; <b>code</b> cộng điểm ra kết luận, để cùng một bảng điểm luôn ra cùng một kết luận. Nó <b>chỉ tư vấn</b>: không sửa số, không chặn tín hiệu, không đặt lệnh.</p>
+  <h2>Reviewer: chấm 13 tiêu chí, code ra kết luận</h2>
+  <p class="lead">Máy quét chấm setup theo đúng luật của nó, nên dễ "thấy cái mình muốn thấy". Reviewer là một agent AI riêng, <b>không dùng tiêu chí của máy quét</b>. Nó chấm mọi lệnh, của cả ba chiến lược, theo cùng 13 tiêu chí, mỗi tiêu chí 0–2 điểm kèm một câu có số; <b>code</b> cộng điểm ra kết luận, để cùng một bảng điểm luôn ra cùng một kết luận. Nó <b>chỉ tư vấn</b>: không sửa số, không chặn tín hiệu, không đặt lệnh.</p>
   <div class="grid2">
    <div>
     <ol class="steps">
-     <li><span class="n">1</span><div><b>Analyst chấm mù.</b> Chỉ được biết coin, hướng, entry, SL, TP. Không biết chiến lược nào đề xuất, vì sao, độ tin cậy bao nhiêu. Nó tự nhận ra kiểu lệnh từ dữ liệu (hồi về vùng, phá vỡ, hay đảo chiều sau cú quét) rồi chấm đủ 14 tiêu chí: 2 tốt · 1 trung bình · 0 xấu · ❔ thiếu dữ liệu.<small>Model <code>deepseek-v4.1-flash</code>, suy nghĩ ngầm ở mức thấp để luôn còn chỗ nộp bài</small></div></li>
+     <li><span class="n">1</span><div><b>Analyst chấm mù.</b> Chỉ được biết coin, hướng, entry, SL, TP. Không biết chiến lược nào đề xuất, vì sao, độ tin cậy bao nhiêu. Nó tự nhận ra kiểu lệnh từ dữ liệu (hồi về vùng, phá vỡ, hay đảo chiều sau cú quét) rồi chấm đủ 13 tiêu chí: 2 tốt · 1 trung bình · 0 xấu · ❔ thiếu dữ liệu.<small>Model <code>deepseek-v4.1-flash</code>, suy nghĩ ngầm ở mức thấp để luôn còn chỗ nộp bài</small></div></li>
      <li><span class="n">2</span><div><b>Critic chấm lại chỗ sai.</b> Biết chiến lược và lý do của máy quét. Chỉ đổi điểm khi có số liệu chứng minh Analyst sai, và bắt buộc sửa khi Analyst chấm một lệnh phá vỡ hay đảo chiều như lệnh hồi về vùng (ví dụ trừ điểm vì "không có OB"). Viết 1–2 câu kết luận và điều cần chờ.<small>Model <code>gpt-6-luna</code>, khác hãng với Analyst</small></div></li>
      <li><span class="n">3</span><div><b>Code cộng điểm, service trả lời dưới tin gốc.</b> Lưu cả bảng điểm để sau này đo tiêu chí nào thật sự có ích. Lệnh shadow không được review.<small>Khoảng $0.008 mỗi lần review</small></div></li>
     </ol>
@@ -464,11 +464,11 @@ Volume <code>4.68384</code> AVAX (~<code>$934</code>) · rủi ro $20
      <div class="fig"><div class="k">⚠️ 50–75%</div><div class="v">THẬN TRỌNG</div><div class="k">Gợi ý: chưa vào, chờ điều Critic nêu; hoặc vào nhỏ.</div></div>
      <div class="fig sl"><div class="k">⛔ &lt; 50%</div><div class="v">PHẢN ĐỐI</div><div class="k">Gợi ý: bỏ qua lệnh này.</div></div>
     </div>
-    <p class="small">0 điểm ở <b>Quét SL</b> hoặc <b>Cản trước TP</b>, hoặc quá 3 tiêu chí thiếu dữ liệu, thì kết luận tối đa là THẬN TRỌNG dù tổng điểm cao. Ngưỡng nằm trong <code>reviewer</code> của <code>config.yaml</code>.</p>
+    <p class="small">0 điểm ở <b>Vùng vào lệnh</b> hoặc <b>Quét SL</b>, hoặc quá 3 tiêu chí thiếu dữ liệu, thì kết luận tối đa là THẬN TRỌNG dù tổng điểm cao. Lệnh hồi (trend-pullback) chưa tới Fibo 0.382 thì PHẢN ĐỐI luôn. Critic chỉ được nâng điểm khi trích số liệu từ tool. Ngưỡng nằm trong <code>reviewer</code> của <code>config.yaml</code>.</p>
    </div>
    <div>
     <div class="tg">🧐 <b>Review #128</b> · ETH LONG
-<b>⚠️ THẬN TRỌNG</b> · 17/28 điểm (61%)
+<b>⚠️ THẬN TRỌNG</b> · 17/26 điểm (65%)
 → Gợi ý: chưa vào, chờ nến H1 đóng trên 1573.98 với volume tăng
 
 <b>Vùng vào lệnh</b>
@@ -483,7 +483,6 @@ Volume <code>4.68384</code> AVAX (~<code>$934</code>) · rủi ro $20
 
 <b>Take profit</b>
 ➖ TP: TP 1646.96 chỉ 0.74 ATR D1, dễ đạt, nhưng nằm ngay trên kháng cự 1640.55 (4 lần chạm H4)
-❌ Cản trước TP: Kháng cự 1607.31 nằm ngay quanh mốc 1R, trước TP.
 
 <b>Xu hướng &amp; động lượng</b>
 ❌ Khung lớn: D1 vẫn giảm (LH/LL, dưới EMA50/200), chỉ H4 đã phá lên — khung lớn ngược hướng lệnh
@@ -498,11 +497,11 @@ Volume <code>4.68384</code> AVAX (~<code>$934</code>) · rủi ro $20
 <b>Kết luận:</b> Cú phá 1548 được hỗ trợ bởi H1/H4 tăng và ETH vượt BTC 3.25%, nhưng entry đã xa vùng phá; cản 1607.31 cách entry 2.44% nằm quanh 1R, D1 vẫn giảm.
 
 <i>Ý kiến tham khảo của AI — bạn quyết định.</i><span class="time">chạy thử 19/12 · ETH LONG 1568.53 / SL 1529.32 / TP 1646.96 · breakout-volume</span></div>
-    <p class="small">Tin thật do formatter của service in ra, từ một lần chạy thử với lệnh tự nhập (không phải tín hiệu thật). Analyst đọc nhầm đây là lệnh hồi và chấm ❌ "không có OB"; Critic biết đây là lệnh phá vỡ nên chấm lại ✅ theo mức vừa phá 1548. Tổng 17/28 điểm (61%), nhưng cản 1607 ngay ở 1R bị 0 điểm nên kết luận dừng ở THẬN TRỌNG.</p>
+    <p class="small">Tin thật do formatter của service in ra, từ một lần chạy thử với lệnh tự nhập (không phải tín hiệu thật). Analyst đọc nhầm đây là lệnh hồi và chấm ❌ "không có OB"; Critic biết đây là lệnh phá vỡ nên chấm lại ✅ theo mức vừa phá 1548. Tổng 17/26 điểm (65%), dưới ngưỡng 75% nên kết luận là THẬN TRỌNG.</p>
    </div>
   </div>
 
-  <h3>14 tiêu chí</h3>
+  <h3>13 tiêu chí</h3>
   <div class="scroll"><table class="stack">
    <thead><tr><th>Nhóm</th><th>Tiêu chí</th><th>Chấm dựa trên</th></tr></thead>
    <tbody>
@@ -513,7 +512,6 @@ Volume <code>4.68384</code> AVAX (~<code>$934</code>) · rủi ro $20
     <tr><td rowspan="2">Stop loss</td><td>SL</td><td>SL nằm sau đáy/đỉnh swing hay vùng, đủ xa nhiễu (ATR H1)</td></tr>
     <tr><td>Quét SL</td><td>Đỉnh/đáy bằng nhau, đỉnh/đáy ngày–tuần, vùng nhiều lần chạm ngay sau SL: chỗ giá hay quét rồi mới chạy</td></tr>
     <tr><td rowspan="2">Take profit</td><td>TP</td><td>TP so với biên độ ngày (ATR D1), có mục tiêu tự nhiên (đỉnh swing, pool, vùng H4) không</td></tr>
-    <tr><td>Cản trước TP</td><td>Vùng H4/D1 nhiều lần chạm nằm giữa entry và TP đầu</td></tr>
     <tr><td rowspan="4">Xu hướng &amp; động lượng</td><td>Khung lớn</td><td>Cấu trúc đỉnh/đáy và EMA của D1, H4</td></tr>
     <tr><td>Khung nhỏ</td><td>H1, M15 đã phá swing gần nhất theo hướng lệnh chưa</td></tr>
     <tr><td>Momentum</td><td>H4, H1: lực đẩy so với lực hồi (độ lớn, tốc độ, volume, % hồi; sóng hồi tính tới điểm sâu nhất, nhịp bật lại tính riêng), sóng đẩy sau so với sóng đẩy trước (yếu dần hay mạnh lên, có vượt đỉnh/đáy cũ), phân kỳ RSI</td></tr>

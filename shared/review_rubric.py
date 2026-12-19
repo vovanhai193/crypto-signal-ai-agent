@@ -1,4 +1,4 @@
-"""The Trade Reviewer's scorecard: 14 criteria, each scored 0 / 1 / 2 by the
+"""The Trade Reviewer's scorecard: 13 criteria, each scored 0 / 1 / 2 by the
 reviewer passes (null = no data), summed and turned into the verdict by code
 so the same scores always give the same verdict.
 
@@ -30,8 +30,6 @@ CRITERIA: list[tuple[str, str, str, str]] = [
      "2 = không có, 0 = pool rõ ngay sau SL"),
     ("tp_target", "target", "TP",
      "TP có hợp lý không: so với biên độ (ATR H4/D1), swing gần nhất, mục tiêu tự nhiên (pool, vùng) phía trước"),
-    ("tp_obstacle", "target", "Cản trước TP",
-     "có vùng cản khung lớn (H4/D1, nhiều lần chạm) giữa entry và TP đầu không; 2 = đường thoáng, 0 = cản mạnh sát entry"),
     ("htf_trend", "trend", "Khung lớn",
      "D1 và H4 có ủng hộ hướng lệnh không (cấu trúc đỉnh/đáy, EMA)"),
     ("ltf_trend", "trend", "Khung nhỏ",
@@ -116,7 +114,7 @@ def is_raise(old: int | None, new: int | None) -> bool:
 def merge(analyst: dict, adjustments: list | None, raise_ok=None) -> dict[str, dict]:
     """The Analyst's scores with the Critic's changes applied. Each entry:
     {"score", "note", "by"} where "by" is "analyst" or "critic" (or "code":
-    apply_shallow_pullback, cap_tp_target). `raise_ok(adj) -> bool`: when
+    apply_shallow_pullback). `raise_ok(adj) -> bool`: when
     given, a Critic adjustment that raises the score is applied only if it
     returns True; otherwise the Analyst's entry stays, with the dropped raise
     kept under "critic_raise_dropped"."""
@@ -134,18 +132,6 @@ def merge(analyst: dict, adjustments: list | None, raise_ok=None) -> dict[str, d
                 "score": new, "note": str(adj.get("note") or ""), "evidence": str(adj.get("evidence") or "")})
             continue
         out[adj["key"]] = {"score": new, "note": str(adj.get("note") or ""), "by": "critic"}
-    return out
-
-
-def cap_tp_target(criteria: dict[str, dict], max_score: int) -> dict[str, dict]:
-    """A strong barrier before TP1 (`tp_obstacle` 0) makes the target
-    unrealistic: `tp_target` is at most `max_score`, set by code."""
-    tp = criteria.get("tp_target") or {}
-    if (criteria.get("tp_obstacle") or {}).get("score") != 0 or tp.get("score") is None or tp["score"] <= max_score:
-        return criteria
-    out = dict(criteria)
-    out["tp_target"] = {"score": max_score, "by": "code",
-                        "note": (tp.get("note") or "").rstrip(". ") + " — nhưng có cản mạnh trước TP"}
     return out
 
 

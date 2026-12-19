@@ -109,8 +109,7 @@ def test_trade_geometry_lists_obstacle_between_entry_and_tp():
     assert g["risk"] == 2.0
     assert g["sl_atr"] == {"1h": 2.0, "4h": 1.0}
     assert g["targets"][0]["r"] == 2.0
-    assert [o["price"] for o in g["obstacles_to_tp"]] == [103.0]
-    assert g["obstacles_to_tp"][0]["r"] == 1.5
+    assert "obstacles_to_tp" not in g
     assert g["levels_near_sl"][0]["price"] == 97.9
     assert g["levels_near_sl"][0]["side"] == "beyond_sl"
     assert g["live"]["r_from_entry"] == 0.25
@@ -120,7 +119,6 @@ def test_trade_geometry_short_mirrors():
     trade = {"direction": "SHORT", "entry": 100.0, "stop_loss": 102.0, "take_profits": [96.0]}
     levels = {"above": [], "below": [{"price": 97.0, "touches": 1, "timeframes": ["4h"]}]}
     g = R.trade_geometry(trade, {"1h": 1.0}, levels, live_price=99.0)
-    assert g["obstacles_to_tp"][0]["r"] == 1.5
     assert g["live"]["r_from_entry"] == 0.5
 
 
@@ -360,17 +358,6 @@ def test_cites_tool_data_matches_fetched_numbers_not_the_trade_or_trivia():
     assert not cites_tool_data("entry 0.1342 nằm trong OB H4", seen + [0.1342], exclude=[0.1342])
     assert not cites_tool_data("OB H4 chạm 3 lần", seen)                  # counts / timeframes: trivial
     assert not cites_tool_data("scanner nói OB mạnh", seen)
-
-
-def test_tp_target_capped_when_a_strong_barrier_sits_before_tp():
-    from shared.review_rubric import cap_tp_target
-    c = {"tp_target": {"score": 2, "note": "TP ở đỉnh cũ.", "by": "analyst"},
-         "tp_obstacle": {"score": 0, "note": "cản H4", "by": "analyst"}}
-    out = cap_tp_target(c, 1)
-    assert out["tp_target"]["score"] == 1 and out["tp_target"]["by"] == "code"
-    assert out["tp_target"]["note"] == "TP ở đỉnh cũ — nhưng có cản mạnh trước TP"
-    clear = dict(c, tp_obstacle={"score": 1, "note": "", "by": "analyst"})
-    assert cap_tp_target(clear, 1) is clear
 
 
 def test_shallow_pullback_is_rejected_outright():
