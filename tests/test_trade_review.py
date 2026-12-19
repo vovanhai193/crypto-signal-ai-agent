@@ -1,0 +1,146 @@
+"""scripts/trade_review.py — the two-pass loop against a scripted fake LLM."""
+
+from __future__ import annotations
+
+import json
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+
+import pytest
+
+from scripts import trade_review as TR
+from shared.config import load_config
+
+ANALYSIS = {
+    "timeframes": [{"tf": t, "bias": "bullish", "note": "n"} for t in ("1d", "4h", "1h", "15m")],
+    "structure": "s", "liquidity": "l", "derivatives": "d", "market_context": "m", "geometry": "g",
+    "thesis_for": "f", "thesis_against": "a", "stance": "SUPPORT", "confidence": 0.6,
+    "invalidation_price": 95.0, "needs_to_see": "x",
+}
+CRITIQUE = {
+    "verdict": "CAUTION", "confidence": 0.6, "summary": "s", "main_risk": "r", "counter_scenario": "c",
+    "scanner_points": [], "analyst_disagreements": "không có", "invalidation_price": 95.0, "watch_for": "w",
+}
+SIGNAL = {"id": 7, "symbol": "ETH/USDT:USDT", "direction": "LONG", "entry": 100.0, "stop_loss": 98.0,
+          "take_profits": [104.0], "method": "trend-pullback", "htf": "4h", "ltf": "1h", "confidence": 0.7,
+          "reasons": ["LÝ_DO_BÍ_MẬT chạm OB H4"], "quality_tier": "standard", "created_at": "2026-12-19T10:00:00+00:00"}
+
+
+def _call(name, args, i=0):
+    raw = args if isinstance(args, str) else json.dumps(args)
+    fn = SimpleNamespace(name=name, arguments=raw)
+    return SimpleNamespace(id=f"c{i}", function=fn, model_dump=lambda: {"id": f"c{i}", "type": "function",
+                                                                        "function": {"name": name, "arguments": raw}})
+
+
+def _msg(content=None, calls=None):
+    return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=content, tool_calls=calls))],
+                           model="fake/model", usage=None)
+
+
+class FakeLLM:
+    """Replies in order; records every request."""
+
+    def __init__(self, replies):
+        self.replies = list(replies)
+        self.requests = []
+        self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._create))
+
+    def _create(self, **kwargs):
+        self.requests.append(kwargs)
+        return self.replies.pop(0)
+
+
+@pytest.fixture
+def cfg():
+    return load_config()
+
+
+@pytest.fixture(autouse=True)
+def _stub_tools(monkeypatch):
+    monkeypatch.setattr(TR, "make_review_tool_fns", lambda ctx: {"get_key_levels": lambda: {"above": [], "below": []}})
+
+
+def test_two_passes_produce_a_review(cfg):
+    llm = FakeLLM([
+        _msg(calls=[_call("get_key_levels", {})]),
+        _msg(calls=[_call("submit_analysis", ANALYSIS)]),
+        _msg(calls=[_call("submit_review", CRITIQUE)]),
+    ])
+    out = TR.review_signal(SIGNAL, cfg, llm, exchange=None, out=lambda *_: None)
+    assert out["verdict"] == "CAUTION"
+    assert out["analyst"]["stance"] == "SUPPORT" and out["critic"]["main_risk"] == "r"
+    assert out["analyst_model"] == out["critic_model"] == "fake/model"
+    # pass models come from config
+    assert llm.requests[0]["model"] == cfg.reviewer.analyst_model
+    assert llm.requests[2]["model"] == cfg.reviewer.critic_model
+
+
+def test_analyst_is_blind_and_critic_sees_everything(cfg):
+    llm = FakeLLM([_msg(calls=[_call("submit_analysis", ANALYSIS)]),
+                   _msg(calls=[_call("submit_review", CRITIQUE)])])
+    TR.review_signal(SIGNAL, cfg, llm, exchange=None, out=lambda *_: None)
+    analyst_user = llm.requests[0]["messages"][1]["content"]
+    critic_text = json.dumps(llm.requests[1]["messages"], ensure_ascii=False)
+    for secret in ("LÝ_DO_BÍ_MẬT", "trend-pullback", "0.7", "standard"):
+        assert secret not in analyst_user
+    assert "ETH/USDT:USDT" in analyst_user and "LONG" in analyst_user
+    assert "LÝ_DO_BÍ_MẬT" in critic_text and "trend-pullback" in critic_text
+    assert "invalidation_price" in critic_text  # the analyst's report is passed on
+
+
+def test_incomplete_submission_is_sent_back(cfg):
+    bad = dict(ANALYSIS)
+    del bad["stance"]
+    llm = FakeLLM([_msg(calls=[_call("submit_analysis", bad)]),
+                   _msg(calls=[_call("submit_analysis", dict(ANALYSIS, stance="MAYBE"))]),
+                   _msg(calls=[_call("submit_analysis", ANALYSIS)])])
+    result, _ = TR.run_pass(llm, {"model": "m"}, "sys", "user", {}, TR.ANALYST_SUBMIT_SCHEMA, 5, lambda *_: None)
+    assert result == ANALYSIS
+    errors = [m["content"] for m in llm.requests[2]["messages"] if m["role"] == "tool"]
+    assert any("stance" in e for e in errors)
+
+
+def test_text_without_submit_is_nudged_then_fails(cfg):
+    llm = FakeLLM([_msg("đang nghĩ"), _msg("vẫn nghĩ"), _msg("hết")])
+    result, _ = TR.run_pass(llm, {"model": "m"}, "sys", "user", {}, TR.ANALYST_SUBMIT_SCHEMA, 10, lambda *_: None)
+    assert result is None
+    assert len(llm.requests) == TR.MAX_SUBMIT_NUDGES + 1
+
+
+def test_failed_analyst_raises(cfg):
+    llm = FakeLLM([_msg("a"), _msg("b"), _msg("c")])
+    with pytest.raises(TR.ReviewFailed):
+        TR.review_signal(SIGNAL, cfg, llm, exchange=None, out=lambda *_: None)
+
+
+def test_retry_then_failed_payload(cfg, monkeypatch):
+    calls = []
+
+    def boom(*a, **k):
+        calls.append(1)
+        raise TimeoutError("slow")
+
+    monkeypatch.setattr(TR, "review_signal", boom)
+    out = TR._review_with_retry(SIGNAL, cfg, None, None, lambda *_: None)
+    assert out == {"verdict": "FAILED", "error": "TimeoutError: slow"}
+    assert len(calls) == 2
+
+
+def test_pending_filters_reviewed_closed_and_old():
+    now = datetime(2026, 12, 19, 12, 0, tzinfo=timezone.utc)
+    fresh = (now - timedelta(minutes=10)).isoformat()
+    old = (now - timedelta(minutes=200)).isoformat()
+    sigs = [
+        {"id": 1, "created_at": fresh, "review_verdict": None, "status": "ACTIVE"},
+        {"id": 2, "created_at": fresh, "review_verdict": "CONFIRM", "status": "ACTIVE"},
+        {"id": 3, "created_at": old, "review_verdict": None, "status": "ACTIVE"},
+        {"id": 4, "created_at": "garbage", "review_verdict": None},
+        {"id": 5, "created_at": (now - timedelta(minutes=5)).replace(tzinfo=None).isoformat()},
+    ]
+    assert [s["id"] for s in TR.pending(sigs, 90, now)] == [1, 5]
+
+
+def test_fallback_models_go_to_openrouter():
+    assert TR._model_kwargs("a", []) == {"model": "a"}
+    assert TR._model_kwargs("a", ["b"])["extra_body"] == {"models": ["a", "b"]}

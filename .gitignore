@@ -16,3 +16,4 @@ data/
 .superpowers/
 .agent.lock
 .agent-*.lock
+.review.lock

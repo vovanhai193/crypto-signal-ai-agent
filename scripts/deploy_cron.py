@@ -7,6 +7,7 @@ deploy/provision.sh calls this, so adding a method needs no shell edit:
 
 One line per method with a `cron`: deploy/run_agent.sh --method <name>
 (its own lock), appending to the method's log (ResolvedMethod.log_file).
+Plus the Trade Reviewer (`reviewer.cron`): deploy/run_review.sh -> review.log.
 """
 
 from __future__ import annotations
@@ -17,17 +18,26 @@ import shlex
 from shared.config import AppConfig, load_config
 
 
+REVIEW_LOG = "review.log"
+
+
 def cron_lines(cfg: AppConfig, user: str, app_dir: str) -> list[str]:
-    return [
+    lines = [
         f"{m.cron} {user} {app_dir}/deploy/run_agent.sh --method {shlex.quote(m.name)} "
         f">> {app_dir}/{m.log_file} 2>&1"
         for m in cfg.resolved_methods()
         if m.cron
     ]
+    if cfg.reviewer.cron:
+        lines.append(f"{cfg.reviewer.cron} {user} {app_dir}/deploy/run_review.sh >> {app_dir}/{REVIEW_LOG} 2>&1")
+    return lines
 
 
 def log_files(cfg: AppConfig, app_dir: str) -> list[str]:
-    return [f"{app_dir}/{m.log_file}" for m in cfg.resolved_methods() if m.cron]
+    logs = [f"{app_dir}/{m.log_file}" for m in cfg.resolved_methods() if m.cron]
+    if cfg.reviewer.cron:
+        logs.append(f"{app_dir}/{REVIEW_LOG}")
+    return logs
 
 
 def main() -> None:
