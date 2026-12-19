@@ -78,6 +78,7 @@ việc này; xem mục `POST /agent-runs` bên dưới để biết nhánh kết
 | `htf` / `ltf` | string | ✓ | Khung giờ dùng, ví dụ `4h` / `1h` |
 | `candle_ts` | int | ✓ | Unix timestamp (giây) của nến xác nhận — dùng để dedupe và tránh double-fire |
 | `quality_tier` | `"high_q"` \| `"standard"` | | Nhãn High-Q chép từ snapshot (`review.high_q.passed`); Telegram hiện ⭐, Sheet `Summary` có cột High-Q riêng |
+| `scorecard` | string | | Dòng điểm 📊 trên Telegram, `scripts/local_run.py` tự gắn field `scorecard` của snapshot cuối (`toolkit/scorecard.py`, code tạo; LLM không điền). Chỉ hiển thị, không lưu DB |
 | `invalidation_level` | float | | Mức mà một nến **đã đóng** quay lại vượt qua trong vài nến đầu thì lệnh hỏng (liquidity-sweep: chính pool bị quét). Phải nằm **giữa** `entry` và `stop_loss` (`invalid_invalidation_level`). Chỉ có tác dụng khi plan quản lý lệnh của method có `invalidation_bars` |
 
 Body sai kiểu/thiếu field (lỗi schema pydantic) trả **422** theo format chuẩn của FastAPI

@@ -299,29 +299,31 @@ Signal phải đúng hình dạng `shared/schemas.py::SignalPayload`: `symbol`, 
 (`"LONG"` hoặc `"SHORT"`), `entry`, `stop_loss`, `take_profits`, `rr`, `confidence`,
 `reasons`, `method`, `htf`, `ltf`, `candle_ts`.
 
-`reasons` là thứ người nhận đọc trên Telegram — viết **ngắn, dễ hiểu, bằng tiếng Việt thường**,
-như nhắn cho một trader khác. Đúng **5–6 ý**, mỗi ý **một câu ngắn (dưới ~100 ký tự)**, theo thứ tự:
-1. **Xu hướng** khung lớn — vd "4h giảm rõ: giá dưới EMA20, EMA20 dưới EMA50".
-2. **Điểm vào** — nhịp hồi đã chạm OB khung nào, vùng giá nào, nến xác nhận là nến gì, vào giá nào.
+Tin Telegram do service in sẵn, **từ số của bạn và của code**: chiến lược + High-Q, coin + hướng +
+`confidence`, Entry · SL, các TP kèm R, khối lượng, dòng điểm 📊 (`scorecard`), các bước quản lý lệnh
+(chốt từng phần, dời SL, thoát sớm). `reasons` nằm cuối tin, nên **không lặp lại** bất cứ thứ gì ở trên:
+không chép giá entry/SL/TP, RR, khối lượng, điểm số, không viết "sai nếu chạm SL", không câu chung chung
+đúng với mọi lệnh. Mỗi ý phải là điều người đọc **chưa thấy** trong các con số.
+
+`reasons`: **3–4 ý**, mỗi ý **một câu ngắn (dưới ~90 ký tự)**, tiếng Việt thường, như nhắn cho
+một trader khác, theo thứ tự:
+1. **Điểm vào** — nhịp hồi đã chạm OB khung nào, vùng giá nào, nến phản ứng là nến gì.
    **Viết đúng dữ liệu, không chép câu mẫu**:
    - Nến xác nhận: `close > open` là **nến tăng**, `close < open` là **nến giảm** — xem đúng nến
      cuối của `fetch_ohlcv`. Nến ngược chiều lệnh thì ghi rõ là ngược chiều, không gọi là nến mạnh.
-   - Vd (SHORT, nến giảm): "Giá hồi chạm OB 1h 47100–47350, nến 15:00 giảm — vào 46976.9". Vd (SHORT, 3
-     nến thân ngắn, nến cuối tăng): "Giá hồi chạm OB 4h 146–148 rồi chững lại 3 nến; nến 04:00 tăng,
-     ngược chiều lệnh — vào 145.51".
-3. **SL và TP** — SL dựa vào đâu, TP là mức nào, RR, vd "SL trên đỉnh nhịp hồi 47280; TP hỗ
-   trợ 4h 45620.9 (RR 2.7)"; TP1 là `trend_extreme` thì gọi là "đáy/đỉnh gần nhất", không gọi là
-   mức 4h. Có chướng ngại trước TP1 thì thêm vài chữ, vd "phải qua 46200".
-4. **Điểm cộng/trừ** chính đã ảnh hưởng `confidence` (chỉ cái quan trọng nhất), vd "Nến từ
-   chối mạnh; nhịp hồi còn non nên hạ confidence".
-5. **Sai khi** — giá chạm SL là lệnh thua (không chờ nến đóng), vd "Sai nếu giá chạm 47473".
-6. **Vào thận trọng** — chép `stop_entry.level` và `valid_bars`, vd (LONG) "Vào thận trọng: buy-stop
-   182.6, hiệu lực 3 giờ" / (SHORT) "Vào thận trọng: sell-stop 46890, hiệu lực 3 giờ" (giờ = số nến ×
+   - Vd (SHORT, nến giảm): "Hồi chạm OB 1h 47100–47350, nến 15:00 giảm mạnh". Vd (SHORT, 3 nến thân
+     ngắn, nến cuối tăng): "Hồi chạm OB 4h 146–148 rồi chững 3 nến; nến 04:00 tăng, ngược chiều lệnh".
+2. **SL/TP dựa vào đâu** — chỉ phần con số không nói được: SL trên/dưới gì, TP1 là "đỉnh/đáy gần
+   nhất" (`trend_extreme`) hay mức 4h, chướng ngại trước TP1, vd "SL trên đỉnh hồi; TP1 là đáy gần
+   nhất, phải qua 46200".
+3. **Rủi ro chính** — điểm trừ quan trọng nhất (cái đã làm hạ `confidence`), vd "Nhịp hồi còn non,
+   có thể hồi sâu thêm". Không có điểm trừ đáng kể thì nêu điểm cộng mạnh nhất.
+4. **Vào thận trọng** — chép `stop_entry.level` và `valid_bars`, vd (LONG) "Thận trọng: buy-stop
+   182.6, hiệu lực 3 giờ" / (SHORT) "Thận trọng: sell-stop 46890, hiệu lực 3 giờ" (giờ = số nến ×
    khung LTF). Bỏ ý này khi `stop_entry` là `null`.
 
-Không liệt kê lại từng điều kiện đã kiểm, không dùng tên field kỹ thuật (`ema_gap_atr`,
-`sl_distance_atr`, `pullback_extreme`...), không chép chuỗi số dài — chỉ giữ con số người đọc
-cần (giá vào, SL, TP, RR). Phần lập luận đầy đủ để ở câu trả lời cuối, không nhồi vào `reasons`.
+Không dùng tên field kỹ thuật (`ema_gap_atr`, `sl_distance_atr`...). Phần lập luận đầy đủ để ở câu
+trả lời cuối, không nhồi vào `reasons`.
 
 `confidence` (0.0–1.0):
 - Nhiều yếu tố phụ thuận và hợp lưu rõ ràng → từ 0.7 trở lên.

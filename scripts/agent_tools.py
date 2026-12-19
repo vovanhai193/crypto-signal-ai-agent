@@ -103,7 +103,7 @@ TOOL_SCHEMAS = [
                     "take_profits": {"type": "array", "items": {"type": "number"}},
                     "rr": {"type": "number"},
                     "confidence": {"type": "number"},
-                    "reasons": {"type": "array", "items": {"type": "string"}, "maxItems": 5, "description": "4-5 câu ngắn, tiếng Việt dễ hiểu cho người đọc Telegram — xem mục Bắt buộc trong SKILL"},
+                    "reasons": {"type": "array", "items": {"type": "string"}, "maxItems": 4, "description": "3-4 câu ngắn, tiếng Việt dễ hiểu cho người đọc Telegram, không lặp số entry/SL/TP/RR — xem SKILL"},
                     "method": {"type": "string"},
                     "htf": {"type": "string"},
                     "ltf": {"type": "string"},

@@ -28,7 +28,20 @@ def test_format_includes_suggested_volume():
     # risk_per_trade_usd=20 -> volume = 20/1000 = 0.02
     text = format_signal_message(PAYLOAD, risk_per_trade_usd=20.0)
     assert "0.02" in text
-    assert "$20/lệnh" in text  # số tiền rủi ro phải xuất hiện gắn với volume, không chỉ "20" đâu đó
+    assert "· rủi ro $20" in text  # số tiền rủi ro phải xuất hiện gắn với volume, không chỉ "20" đâu đó
+
+
+def test_signal_message_shows_the_scorecard_line_escaped():
+    text = format_signal_message(PAYLOAD.model_copy(update={"scorecard": "tin cậy 0.62 · pool 2.5/5 <x>"}), 20.0)
+    assert "📊 tin cậy 0.62 · pool 2.5/5 &lt;x&gt;\n" in text
+    assert "📊" not in format_signal_message(PAYLOAD, 20.0)
+
+
+def test_signal_message_states_the_expiry_and_labels_a_single_tp():
+    one = format_signal_message(PAYLOAD.model_copy(update={"take_profits": [52000.0]}), 20.0, expire_hours=24)
+    assert "TP <code>52000.0</code> (2.00R)" in one and "TP1" not in one
+    assert "Chưa chạm SL/TP sau 24h: đóng ở giá lúc đó" in one
+    assert "Chưa chạm" not in format_signal_message(PAYLOAD, 20.0)
 
 
 def test_format_drops_the_advisory_only_phrase():
@@ -357,8 +370,8 @@ def test_signal_message_shows_rr_per_tp_and_rounds_the_stop():
     text = format_signal_message(PAYLOAD.model_copy(update=dict(
         symbol="UNI/USDT:USDT", direction=Direction.SHORT, entry=3.784, stop_loss=3.841205354944707,
         take_profits=[3.645, 3.37], rr=7.237084716984255)), 20.0)
-    assert "TP1: <code>3.645</code> (2.43R)" in text and "TP2: <code>3.37</code> (7.24R)" in text
-    assert "SL: <code>3.841205</code>" in text
+    assert "TP1 <code>3.645</code> (2.43R) · TP2 <code>3.37</code> (7.24R)" in text
+    assert "SL <code>3.841205</code>" in text
     assert "\nRR:" not in text and "7.237084716984255" not in text
 
 

@@ -39,6 +39,10 @@ class SignalPayload(BaseModel):
     # management.invalidation_bars; liquidity-sweep: the swept pool). Must lie
     # between entry and the stop side (service/validate.py).
     invalidation_level: float | None = None
+    # The latest snapshot's `scorecard` (toolkit/scorecard.py), stamped by
+    # scripts/local_run.py (not a tool-schema field the LLM fills): one line
+    # of scores for the Telegram message. Display only, not stored.
+    scorecard: str | None = None
 
     @field_validator("candle_ts")
     @classmethod

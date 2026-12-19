@@ -151,3 +151,7 @@ def test_review_facts_for_the_test_chart(flip):
     assert set(facts["checks"]) == {"no_close_back", "choch_bars", "sweep_volume", "confidence"}
     assert set(facts["flags"]) == {"pool_score", "wick", "entry_near_pool", "room"}
     assert facts["confidence"]["score"] >= 0.5 and facts["high_q"]["passed"] is False
+    # the Telegram score line is built from these real facts
+    from toolkit.scorecard import liquidity_sweep
+    line = liquidity_sweep(facts)
+    assert line.startswith("pool ") and f"CHoCH sau {setup['choch'].bars} nến" in line and "High-Q " in line

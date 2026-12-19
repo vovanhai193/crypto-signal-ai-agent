@@ -25,6 +25,7 @@ from service.stats import compute_shadow_stats, compute_stats
 from service.store import SignalStore
 from service.telegram import TELEGRAM_TIMEOUT, format_signal_message, send_error_alert, send_telegram
 from service.validate import geometry_errors, geometry_rr, validate_signal
+from toolkit.binance_client import _timeframe_to_ms
 from shared.config import ConfigError, ManagementConfig, load_config
 from shared.schemas import AgentRunPayload, ShadowSetupPayload, SignalPayload, SkipReason
 
@@ -37,6 +38,15 @@ app = FastAPI()
 # dedupe. One uvicorn process (service/Dockerfile), so a process lock is
 # enough. Network calls (Binance, Telegram) stay outside it.
 _SIGNAL_WRITE_LOCK = threading.Lock()
+
+
+def _expire_hours(cfg, payload: SignalPayload) -> float | None:
+    """How long the tracker keeps this signal open (the method's
+    expire_after_bars LTF bars), for the Telegram message. None if unknown."""
+    try:
+        return cfg.resolve_method(payload.method).expire_after_bars * _timeframe_to_ms(payload.ltf) / 3_600_000
+    except (ConfigError, ValueError):
+        return None
 
 
 @app.exception_handler(Exception)
@@ -262,7 +272,8 @@ def create_signal(
     bot_token = os.environ["TELEGRAM_BOT_TOKEN"]
     chat_id = os.environ["TELEGRAM_CHAT_ID"]
     message_id = send_telegram(
-        format_signal_message(payload, cfg.risk.risk_per_trade_usd, Plan.from_json(record.management)),
+        format_signal_message(payload, cfg.risk.risk_per_trade_usd, Plan.from_json(record.management),
+                              expire_hours=_expire_hours(cfg, payload)),
         bot_token,
         chat_id,
         client=telegram_client,

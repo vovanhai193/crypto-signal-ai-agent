@@ -22,16 +22,24 @@ def _code(value: object) -> str:
     return f"<code>{value}</code>"
 
 
-def format_signal_message(payload: SignalPayload, risk_per_trade_usd: float, plan: Plan | None = None) -> str:
+def format_signal_message(payload: SignalPayload, risk_per_trade_usd: float, plan: Plan | None = None,
+                          expire_hours: float | None = None) -> str:
     """`plan`: the management plan stored with the signal (service/app.py
-    resolves it from the method's config); None = the legacy rules."""
-    take_profit_lines = "\n".join(
-        f"  TP{i + 1}: {_code(tp)} ({_rr_at(payload, tp):.2f}R)" for i, tp in enumerate(payload.take_profits)
+    resolves it from the method's config); None = the legacy rules.
+    `expire_hours`: when the tracker closes it at market if still open."""
+    many = len(payload.take_profits) > 1
+    take_profits = " · ".join(
+        f"TP{i + 1 if many else ''} {_code(tp)} ({_rr_at(payload, tp):.2f}R)" for i, tp in enumerate(payload.take_profits)
     )
     # Reasons (and, in principle, method/symbol) are free text the agent
     # writes from SKILL.md — must be HTML-escaped now that parse_mode=HTML
     # is in use, or a stray "<"/"&" breaks Telegram's HTML parsing entirely.
-    reasons_lines = "\n".join(f"  - {html.escape(reason)}" for reason in payload.reasons)
+    reasons_lines = "\n".join(f"• {html.escape(reason)}" for reason in payload.reasons)
+    # The snapshot's code-built score line (toolkit/scorecard.py), copied by the agent.
+    management = _management_lines(payload, plan, payload.ltf)
+    if expire_hours:
+        management += f"Chưa chạm SL/TP sau {expire_hours:g}h: đóng ở giá lúc đó\n"
+    scores = f"📊 {html.escape(payload.scorecard[:200])}\n" if payload.scorecard else ""
     volume = suggested_volume(payload.entry, payload.stop_loss, risk_per_trade_usd)
     notional_usdt = suggested_notional_usdt(payload.entry, payload.stop_loss, risk_per_trade_usd)
     # Strategy first: several run side by side and the trader decides per
@@ -39,13 +47,13 @@ def format_signal_message(payload: SignalPayload, risk_per_trade_usd: float, pla
     return (
         f"<b>{html.escape(payload.method)}</b>{' · ⭐ High-Q' if payload.quality_tier == 'high_q' else ''}\n"
         f"{html.escape(payload.symbol)} {payload.direction.value} · độ tin cậy {payload.confidence:.2f}\n"
-        f"Entry: {_code(payload.entry)}\n"
-        f"SL: {_code(_round_price(payload.stop_loss))}\n"
-        f"{take_profit_lines}\n"
-        f"Volume gợi ý: {_code(f'{volume:.6g}')} (~{_code(f'${notional_usdt:.6g}')} USDT) "
-        f"(rủi ro ${risk_per_trade_usd:g}/lệnh)\n"
-        f"{_management_lines(payload, plan, payload.ltf)}"
-        f"Reasons:\n{reasons_lines}"
+        f"Entry {_code(payload.entry)} · SL {_code(_round_price(payload.stop_loss))}\n"
+        f"{take_profits}\n"
+        f"Khối lượng {_code(f'{volume:.6g}')} (~{_code(f'${notional_usdt:.0f}')}) · rủi ro ${risk_per_trade_usd:g}\n"
+        f"{scores}"
+        # blocks: levels / management / reasons, a blank line between
+        f"{'\n' + management if management else ''}"
+        f"\n{reasons_lines}"
     )
 
 

@@ -217,3 +217,40 @@ def test_add_column_tolerates_a_column_added_concurrently(tmp_path):
     with engine.begin() as conn:
         conn.exec_driver_sql("CREATE TABLE t (id INTEGER, model VARCHAR)")
         _add_column_if_missing(conn, "t", "model", "VARCHAR")  # must not raise
+
+
+def test_analyze_symbol_stamps_the_snapshot_scorecard_on_emit_signal(monkeypatch):
+    # The Telegram score line comes from the latest snapshot, never from the
+    # LLM: whatever it writes into `scorecard` is overwritten.
+    from types import SimpleNamespace
+
+    import scripts.local_run as lr
+    from shared.config import load_config
+
+    cfg = load_config("config/config.yaml")
+
+    def call(i, name, args):
+        return SimpleNamespace(id=f"c{i}", function=SimpleNamespace(name=name, arguments=json.dumps(args)),
+                               model_dump=lambda: {"id": f"c{i}", "type": "function",
+                                                   "function": {"name": name, "arguments": "{}"}})
+
+    def turn(calls, content=None):
+        return SimpleNamespace(model="m", usage=None,
+                               choices=[SimpleNamespace(message=SimpleNamespace(content=content, tool_calls=calls))])
+
+    turns = iter([
+        turn([call(1, "get_market_snapshot", {"symbol": "X"})]),
+        turn([call(2, "get_market_snapshot", {"symbol": "X"})]),
+        turn([call(3, "emit_signal", {"symbol": "X", "scorecard": "OB 5.5/5.5 (made up)"})]),
+        turn(None, "KẾT LUẬN: gửi"),
+    ])
+    snaps = iter([{"scorecard": "old"}, {"scorecard": "phá 1.3 ATR · volume 2.4×"}])
+    client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=lambda **k: next(turns))))
+    emitted = []
+    tool_fns = {
+        "get_market_snapshot": lambda symbol: next(snaps),
+        "emit_signal": lambda **kw: emitted.append(kw) or {"status_code": 201, "body": {}},
+    }
+    lr._analyze_symbol("X", False, cfg, client, tool_fns, "http://x", "t", out=lambda *_: None)
+
+    assert emitted == [{"symbol": "X", "scorecard": "phá 1.3 ATR · volume 2.4×", "model": "m"}]

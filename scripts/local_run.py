@@ -179,9 +179,10 @@ def _log_no_setup(
 _MODEL_STAMPED_TOOLS = {"emit_signal", "record_shadow_setup"}
 
 
-def _stamp_model(raw_arguments: str, model: str) -> str:
-    """Set `model` in a tool call's JSON arguments. Malformed/non-object
-    JSON is returned untouched so _call_tool reports it to the LLM."""
+def _stamp_model(raw_arguments: str, model: str, **extra) -> str:
+    """Set `model` (and `extra` fields) in a tool call's JSON arguments.
+    Malformed/non-object JSON is returned untouched so _call_tool reports it
+    to the LLM."""
     try:
         args = json.loads(raw_arguments)
     except json.JSONDecodeError:
@@ -189,6 +190,7 @@ def _stamp_model(raw_arguments: str, model: str) -> str:
     if not isinstance(args, dict):
         return raw_arguments
     args["model"] = model
+    args.update(extra)
     return json.dumps(args, ensure_ascii=False)
 
 
@@ -236,6 +238,7 @@ def _analyze_symbol(
     ]
     emitted = False
     shadow_recorded = False
+    last_scorecard = None  # the latest snapshot's score line, stamped on emit_signal
     answered_by = cfg.agent.model
     nudges = 0
 
@@ -295,9 +298,15 @@ def _analyze_symbol(
         for call in message.tool_calls:
             out(f"tool_call: {call.function.name}({call.function.arguments})")
             arguments = call.function.arguments
-            if call.function.name in _MODEL_STAMPED_TOOLS:
+            if call.function.name == "emit_signal":
+                # The Telegram score line: the latest snapshot's, set here so
+                # the LLM never types (or rewrites) those numbers.
+                arguments = _stamp_model(arguments, answered_by, scorecard=last_scorecard)
+            elif call.function.name in _MODEL_STAMPED_TOOLS:
                 arguments = _stamp_model(arguments, answered_by)
             result = _call_tool(call.function.name, arguments, tool_fns)
+            if call.function.name == "get_market_snapshot" and "error" not in result:
+                last_scorecard = result.get("scorecard")
             out(f"tool_result: {json.dumps(result, ensure_ascii=False, default=str)[:800]}")
             # True only once the POST actually reached the service — a
             # locally-rejected payload or an unreachable service both come

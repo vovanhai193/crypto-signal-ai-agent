@@ -21,6 +21,7 @@ import numpy as np
 import pandas as pd
 
 from shared.config import AppConfig, ResolvedMethod, load_config
+from toolkit import scorecard
 from toolkit import liquidity as L
 from toolkit.filters import crowding, session, volatility
 from toolkit.market import take_profit_plan
@@ -483,6 +484,7 @@ def build_snapshot(exchange, symbol: str, cfg: AppConfig, method: ResolvedMethod
         "open_interest_change": _oi_change(exchange, symbol),
         "sweep_geometry": geometry,
         "review": review,
+        "scorecard": scorecard.liquidity_sweep(review),
         "replay_note": REPLAY_NOTE,
     }
 

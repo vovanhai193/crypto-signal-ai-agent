@@ -23,6 +23,7 @@ import numpy as np
 import pandas as pd
 
 from shared.config import AppConfig, ResolvedMethod, load_config
+from toolkit import scorecard
 from toolkit.indicators import atr, ema
 
 METHOD = "breakout-volume"
@@ -213,6 +214,7 @@ def build_snapshot(exchange, symbol: str, cfg: AppConfig, method: ResolvedMethod
         "last_closed_ts": int(_ts_ms(h1)[-1]),
         "breakout": facts,
         "geometry": geometry,
+        "scorecard": scorecard.breakout_volume(facts),
         "confidence": {"score": cfg.breakout.confidence,
                        "note": "cố định: replay không tìm được yếu tố xếp hạng bên trong luật"},
         "recent_bars": _bars(h1, 12),

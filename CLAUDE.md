@@ -112,7 +112,11 @@ Luật giữa các method (`service/validate.py`):
   có `max_active` và tổng ≤ `max_active_total` (10 + 5 + 5 = 20); `max_active_per_symbol` ≥ số method
   live (3: mỗi method 1 lệnh/coin); mỗi method một phút cron, một khoá, một log riêng.
 
-Telegram ghi tên chiến lược ở dòng đầu kèm `confidence`. Tab `Summary` có 1 cột mỗi method,
+Tin Telegram (`service/telegram.py::format_signal_message`), 3 khối cách nhau 1 dòng trống: (1) chiến
+lược + ⭐ High-Q, coin + hướng + `confidence`, Entry · SL, TP kèm R, khối lượng, dòng 📊 điểm số (field
+`scorecard` của snapshot cuối, do `toolkit/scorecard.py` tạo, `local_run` tự gắn vào `emit_signal` —
+LLM không gõ số này); (2) các bước quản lý
+lệnh + giờ hết hạn (`expire_after_bars` × LTF); (3) `reasons` 2–4 ý, **không lặp** số đã có ở trên. Tab `Summary` có 1 cột mỗi method,
 `Shadow Summary` tách theo method. `mode: shadow`: tín hiệu hợp lệ thành shadow
 `method_shadow_mode` (không Telegram, không chiếm trần; `agent_runs.outcome = SHADOW`). DB cũ có
 khoá (symbol, direction, candle_ts) được `SignalStore._migrate_candle_key` dựng lại bảng một lần

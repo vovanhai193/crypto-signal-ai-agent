@@ -14,6 +14,7 @@ import pandas as pd
 from datetime import datetime
 
 from shared.config import AppConfig, ResolvedMethod, load_config
+from toolkit import scorecard
 from toolkit.indicators import atr, ema, rsi, swing_highs, swing_lows
 from toolkit.filters import crowding, oi_change, session, volatility
 from toolkit.order_blocks import score_order_block, touched_order_block
@@ -563,6 +564,7 @@ def build_snapshot(
         "timeframes": {"htf": htf, "ltf": ltf},
         "setup_geometry": geometry,
         "review": review,
+        "scorecard": scorecard.trend_pullback(review),
         "funding_rate": funding_rate,
         "orderbook": {
             "best_bid": float(order_book["bids"][0][0]),

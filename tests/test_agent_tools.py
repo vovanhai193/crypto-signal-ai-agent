@@ -35,8 +35,9 @@ def test_tool_schemas_emit_signal_matches_signal_payload_fields():
     emit_schema = next(t for t in TOOL_SCHEMAS if t["function"]["name"] == "emit_signal")
     schema_fields = set(emit_schema["function"]["parameters"]["properties"])
     # `model` is stamped by scripts/local_run.py from the API response, so it
-    # is deliberately NOT something the LLM can fill in.
-    payload_fields = set(SignalPayload.model_fields) - {"model"}
+    # is deliberately NOT something the LLM can fill in; so is `scorecard`
+    # (the latest snapshot's score line).
+    payload_fields = set(SignalPayload.model_fields) - {"model", "scorecard"}
     assert schema_fields == payload_fields
 
 

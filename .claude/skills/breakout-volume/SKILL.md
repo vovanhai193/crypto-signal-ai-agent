@@ -126,15 +126,19 @@ này đã qua: không gửi, kết luận không có setup.
 - `candle_ts` = `geometry.candle_ts` (giờ mở nến phá, giây), không bao giờ dùng giờ hiện tại.
 - `quality_tier` = `"standard"`. Không có `invalidation_level`.
 
-`reasons`: 4–5 câu ngắn, tiếng Việt dễ hiểu, viết cho trader đọc trên điện thoại:
-1. Phá đỉnh/đáy 55 nến ở mức nào (`range_level`), cú phá mạnh bao nhiêu ATR (`break_atr`), volume gấp mấy lần.
-2. Bối cảnh: `htf_trend` (nhịp đầu của xu hướng mới hay tiếp diễn), giá cách EMA20 bao xa, nến phá đầu
-   tiên hay không, funding nếu đáng chú ý.
-3. Entry (giá hiện tại; nếu `move_since_close_atr` lớn thì ghi "giá đã chạy thêm X ATR từ lúc nến
-   đóng"), SL 2 ATR, TP 2R.
-4. **Rủi ro chính**: cú phá thất bại, giá quay lại vào vùng cũ. Nếu `back_inside_range` là `true`
-   thì ghi rõ "giá đã quay về dưới/trên mức phá" — trader cân nhắc kỹ.
-5. Tỉ lệ thắng của kiểu lệnh này dưới 50%: lời nhờ lệnh thắng 2R, không nhờ thắng nhiều.
+
+Tin Telegram do service in sẵn, **từ số của bạn và của code**: chiến lược + High-Q, coin + hướng +
+`confidence`, Entry · SL, các TP kèm R, khối lượng, dòng điểm 📊 (`scorecard`), các bước quản lý lệnh
+(chốt từng phần, dời SL, thoát sớm). `reasons` nằm cuối tin, nên **không lặp lại** bất cứ thứ gì ở trên:
+không chép giá entry/SL/TP, RR, khối lượng, điểm số, không viết "sai nếu chạm SL", không câu chung chung
+đúng với mọi lệnh. Mỗi ý phải là điều người đọc **chưa thấy** trong các con số.
+
+`reasons`: **2–3 ý**, mỗi ý một câu ngắn (dưới ~90 ký tự), tiếng Việt dễ hiểu:
+1. **Cú phá** — phá đỉnh/đáy 55 nến ở mức nào (`range_level`) và đó là nhịp đầu của xu hướng mới hay
+   tiếp diễn (`htf_trend`). Vd "Phá đỉnh 55 giờ 197.5, nhịp đầu sau 2 ngày đi ngang".
+2. **Rủi ro chính**: cú phá thất bại, giá quay lại vùng cũ. `back_inside_range` là `true` thì ghi
+   "Giá đã quay về dưới/trên mức phá 197.5"; funding cực đoan cùng chiều phá thì nêu.
+3. Chỉ khi `move_since_close_atr` ≥ 0.5: "Giá đã chạy thêm X ATR từ lúc nến đóng".
 
 ## Ghi lại setup bị bỏ (shadow)
 

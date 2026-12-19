@@ -249,16 +249,20 @@ Chép nguyên, không thêm, bớt hay đổi mức.
 - `candle_ts` = `sweep_geometry.candle_ts`, không bao giờ dùng giờ hiện tại.
 - `direction` = `sweep_geometry.direction`.
 
-`reasons`: 4–6 câu ngắn, tiếng Việt dễ hiểu, viết cho trader đọc trên điện thoại:
-1. Pool nào bị quét (mức, `side`, `equal`/`touches`), lần quét thứ mấy, râu sâu bao nhiêu ATR.
-2. CHoCH ở mức nào, **sau bao nhiêu nến M15** kể từ giờ quét.
-3. Điểm tin cậy: các mục cộng/trừ chính của `review.confidence.parts` kèm số liệu (volume, OI,
-   funding), và điểm pool.
-4. SL (`cluster_extreme`, `sl_distance_atr`) và TP (RR từng mức).
-5. **Rủi ro chính** của setup này theo bảng thống kê (ví dụ: "CHoCH đến nhanh, nhóm hay là breakout
-   thật"; "SL sát, dễ bị quét lần hai"; "TP xa").
-6. **Dấu hiệu setup hỏng**: một nến M15 đóng lại vượt pool `<mức>` trong 4 nến đầu — hệ thống tự
-   tính là thoát ở đó; trader cân nhắc thoát theo thay vì chờ SL.
+
+Tin Telegram do service in sẵn, **từ số của bạn và của code**: chiến lược + High-Q, coin + hướng +
+`confidence`, Entry · SL, các TP kèm R, khối lượng, dòng điểm 📊 (`scorecard`), các bước quản lý lệnh
+(chốt từng phần, dời SL, thoát sớm). `reasons` nằm cuối tin, nên **không lặp lại** bất cứ thứ gì ở trên:
+không chép giá entry/SL/TP, RR, khối lượng, điểm số, không viết "sai nếu chạm SL", không câu chung chung
+đúng với mọi lệnh. Mỗi ý phải là điều người đọc **chưa thấy** trong các con số.
+
+`reasons`: **3 ý**, mỗi ý một câu ngắn (dưới ~90 ký tự), tiếng Việt dễ hiểu:
+1. **Cú quét** — pool nào (mức; đỉnh/đáy ngày, tuần hay swing H4; mấy đỉnh/đáy bằng nhau), lần quét
+   thứ mấy, CHoCH M15 ở mức nào. Vd "Quét đáy ngày trước 2.415 (lần 1), CHoCH M15 phá 2.452".
+2. **Vì sao tin cậy cao/thấp** — 1–2 mục cộng/trừ chính của `review.confidence.parts` bằng lời, vd
+   "OI giảm sau quét: phe phá bị xả" (số đã ở dòng điểm, không chép lại).
+3. **Rủi ro chính** theo bảng thống kê, vd "SL sát, dễ bị quét lần hai"; "TP2 xa".
+Dòng thoát sớm (nến M15 đóng lại vượt pool) service đã tự in, không viết lại.
 
 ## Ghi lại setup bị bỏ (shadow)
 

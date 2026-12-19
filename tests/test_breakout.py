@@ -111,6 +111,7 @@ def test_snapshot_contract_is_plain_json():
     # live (now=None): bars after "now" are dropped by real wall time, so all count as closed
     assert snap["breakout"]["direction"] == "LONG"
     assert snap["geometry"]["entry_source"] == "orderbook_mid"
+    assert snap["scorecard"].startswith("phá ") and "volume " in snap["scorecard"]
     assert snap["geometry"]["entry_reference"] == pytest.approx(106.3)
     assert snap["confidence"]["score"] == CFG.breakout.confidence
     text = json.dumps(snap)  # no numpy / datetime left
@@ -211,3 +212,26 @@ def test_facts_match_the_replay_rule():
         assert f["break_atr"] == pytest.approx(sign * (close[t] - ref) / a[t])
         assert f["rel_volume"] == pytest.approx(vol[t] / vm[t])
     assert seen == {"LONG", "SHORT"}
+
+
+def test_scorecards_are_one_short_line_per_method():
+    from toolkit import scorecard
+    trend = scorecard.trend_pullback({
+        "trend_strength": {"htf_ema_gap_atr": 0.912}, "ob_score": {"score": 3.8}, "reaction_quality": {"count": 2},
+        "filters": {"volatility": {"atr_pct_h1": 1.07}, "session": {"label": "prime"}},
+        "high_q": {"ob_score": True, "reaction": True, "rr1": True, "passed": False},
+        "checks": {"trend_strength": False, "reaction": True},
+    })
+    # counted over the ⭐'s own conditions (flags + mandatory checks): never "n/n" without the star
+    assert trend == "xu hướng H4 0.91 ATR · OB 3.8/5.5 · phản ứng 2/3 · ATR 1.1% · giờ chính · High-Q 4/5"
+    sweep = scorecard.liquidity_sweep({
+        "confidence": {"score": 0.62}, "pool_score": {"score": 2.5},
+        "sweep_quality": {"rel_volume": 2.14, "wick_beyond_pool_atr": 0.41}, "choch_bars": 7,
+        "oi_change_after_sweep_pct": -1.23, "high_q": {"a": True, "b": True, "passed": True},
+        "checks": {"c": True},
+    })
+    assert sweep == "pool 2.5/5 · râu 0.4 ATR · volume quét 2.1× · CHoCH sau 7 nến · OI -1.2% · High-Q 3/3"
+    brk = scorecard.breakout_volume({"break_atr": 1.32, "rel_volume": 2.4, "ema_fast_distance_atr": 3.06,
+                                     "htf_trend": "with", "first_close_beyond": True})
+    assert brk == "phá 1.3 ATR · volume 2.4× · cách EMA20 3.1 ATR · H4 cùng chiều · nến phá đầu tiên"
+    assert scorecard.trend_pullback(None) is None and scorecard.breakout_volume(None) is None
