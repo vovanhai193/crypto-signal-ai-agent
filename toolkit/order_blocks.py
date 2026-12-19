@@ -4,11 +4,55 @@ SHORT wording (LONG is the mirror image): when a candle closes below the lows
 of the `break_bars` candles before it (a break of structure), the last green
 candle of that window is the supply order block, zone = its full range. It
 stays valid until a candle of its own timeframe closes above it.
+
+Validity (`BlockRules`, config `setup_geometry.order_block_*`): the block
+candle needs a real body (ATR at that candle) and a zone no taller than a cap
+(ATR at the last bar), both of its own timeframe; a breaker needs a clean close through; ages count from the block
+candle itself; and the trend extreme must have left the zone before the
+pullback counts as a touch. A block that fails is not a block at all.
 """
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
+import numpy as np
 import pandas as pd
+
+from toolkit.indicators import atr as atr_series
+
+
+@dataclass(frozen=True)
+class BlockRules:
+    """Validity bars, all in ATR of the block's own timeframe except
+    `leave_atr` (LTF ATR). Zeros / None = no bar (the old behaviour)."""
+    min_body_atr: float = 0.0        # the block candle's body, vs the ATR at that candle
+    max_height_atr: float | None = None  # the zone, wick to wick, vs the ATR at the last bar
+    breaker_break_atr: float = 0.0   # a breaker's first close through, beyond the block
+    leave_atr: float = 0.0           # trend extreme beyond the block's near edge (LTF ATR)
+    atr_period: int = 14
+
+    @classmethod
+    def from_config(cls, params, atr_period: int) -> "BlockRules":
+        return cls(params.order_block_min_body_atr, params.order_block_max_height_atr,
+                   params.order_block_breaker_break_atr, params.order_block_leave_atr, atr_period)
+
+
+def _atr_values(df, period: int) -> np.ndarray:
+    a = atr_series(df, period).to_numpy(float)
+    return np.where(np.isnan(a), (df["high"] - df["low"]).to_numpy(float), a)
+
+
+def _block_candle(o, c, a, j: int, break_bars: int, rules: BlockRules) -> int | None:
+    """Last candle in the break window whose body (short space: green) is real."""
+    return next((i for i in range(j, j - break_bars - 1, -1)
+                 if c[i] - o[i] > 0 and c[i] - o[i] >= rules.min_body_atr * a[i]), None)
+
+
+def _height_ok(h, l, a, i: int, rules: BlockRules) -> bool:
+    """Zone height against the ATR at the last bar, not the block's own: a zone
+    is traded now, and a calm-day ATR makes an old storm candle a wide zone."""
+    return rules.max_height_atr is None or h[i] - l[i] <= rules.max_height_atr * a[-1]
 
 
 def _short_space(df, direction: str):
@@ -17,17 +61,18 @@ def _short_space(df, direction: str):
     return (-o, -l, -h, -c) if direction == "LONG" else (o, h, l, c)
 
 
-def find_order_blocks(df, direction: str, break_bars: int) -> list[dict]:
+def find_order_blocks(df, direction: str, break_bars: int, rules: BlockRules = BlockRules()) -> list[dict]:
     """Blocks still valid at the last bar, oldest first. `index` is the block's
     candle, `formed_index` the bar whose close confirmed it."""
     o, h, l, c = _short_space(df, direction)
+    a = _atr_values(df, rules.atr_period)
     formed: dict[int, int] = {}
     for j in range(break_bars + 1, len(df)):
         first_break = c[j] < l[j - break_bars:j].min() and c[j - 1] >= l[j - 1 - break_bars:j - 1].min()
         if not first_break:
             continue
-        block = next((i for i in range(j, j - break_bars - 1, -1) if c[i] > o[i]), None)
-        if block is not None:
+        block = _block_candle(o, c, a, j, break_bars, rules)
+        if block is not None and _height_ok(h, l, a, block, rules):
             formed.setdefault(block, j)
     return [
         {"index": i, "formed_index": j, "low": float(df["low"].iloc[i]), "high": float(df["high"].iloc[i])}
@@ -39,11 +84,16 @@ def find_order_blocks(df, direction: str, break_bars: int) -> list[dict]:
 def touched_order_block(
     frames: dict[str, pd.DataFrame], ltf_df, direction: str, bars_since_extreme: int,
     break_bars: int, max_age: dict[str, int], include_breakers: bool = False,
+    rules: BlockRules = BlockRules(),
 ) -> dict | None:
     """The order block the current pullback reached: a wick of an LTF bar after
     the trend extreme entered it and no such bar closed beyond it. `frames` is
     searched in order (put the HTF first); within one, the newest block wins.
-    `max_age`: bars of that timeframe since the block formed. A block on the LTF
+    `max_age`: bars of that timeframe since the block CANDLE (not the break
+    that confirmed it: a breaker can be confirmed weeks after its candle) and
+    since the confirming break. The trend extreme the pullback started from
+    must lie at least `rules.leave_atr` LTF ATR beyond the block's near edge:
+    price has to leave a zone before it can come back to it. A block on the LTF
     itself must have formed by the trend extreme, or it belongs to the pullback.
     `include_breakers`: breaker blocks (find_breaker_blocks) count too, after
     order blocks of the same age. The result's `kind` says which; `index` is
@@ -52,16 +102,23 @@ def touched_order_block(
         return None
     _, high, _, close = _short_space(ltf_df.iloc[-bars_since_extreme:], direction)
     reach, highest_close = high.max(), close.max()
+    _, _, lows, _ = _short_space(ltf_df, direction)
+    extreme = lows[len(ltf_df) - 1 - bars_since_extreme]
+    ltf_atr = float(_atr_values(ltf_df, rules.atr_period)[-1])
     for timeframe, df in frames.items():
         last = len(df) - 1
         newest_allowed = last - bars_since_extreme if df is ltf_df else last
-        blocks = [dict(b, kind="order_block") for b in find_order_blocks(df, direction, break_bars)]
+        blocks = [dict(b, kind="order_block") for b in find_order_blocks(df, direction, break_bars, rules)]
         if include_breakers:
-            blocks = sorted(blocks + find_breaker_blocks(df, direction, break_bars), key=lambda b: b["formed_index"])
+            blocks = sorted(blocks + find_breaker_blocks(df, direction, break_bars, rules),
+                            key=lambda b: b["formed_index"])
         for block in reversed(blocks):
-            if not last - max_age[timeframe] <= block["formed_index"] <= newest_allowed:
+            oldest = last - max_age[timeframe]
+            if not (oldest <= block["index"] and oldest <= block["formed_index"] <= newest_allowed):
                 continue
             near, far = (-block["high"], -block["low"]) if direction == "LONG" else (block["low"], block["high"])
+            if near - extreme < rules.leave_atr * ltf_atr:
+                continue
             if reach >= near and highest_close <= far:
                 return {
                     "timeframe": timeframe, "low": block["low"], "high": block["high"],
@@ -73,26 +130,28 @@ def touched_order_block(
 
 # ------------------------------------------------- docs/strategies-review.md
 
-def find_breaker_blocks(df, direction: str, break_bars: int) -> list[dict]:
+def find_breaker_blocks(df, direction: str, break_bars: int, rules: BlockRules = BlockRules()) -> list[dict]:
     """Breaker blocks for a `direction` trade, oldest first: order blocks of the
     OPPOSITE side that price closed through (their own invalidation), now
     retested from the other side. LONG: a supply block (last green candle
     before a down-break) that a later candle closed above becomes support.
     Valid until a candle closes back through it (below its low for LONG).
-    `formed_index` = the bar whose close broke through it."""
+    `formed_index` = the bar whose close broke through it by at least
+    `rules.breaker_break_atr` ATR: a close a tick beyond is not a break."""
     other = "SHORT" if direction == "LONG" else "LONG"
     o, h, l, c = _short_space(df, other)
+    a = _atr_values(df, rules.atr_period)
     out = []
     seen: set[int] = set()
     for j in range(break_bars + 1, len(df)):
         first_break = c[j] < l[j - break_bars:j].min() and c[j - 1] >= l[j - 1 - break_bars:j - 1].min()
         if not first_break:
             continue
-        block = next((i for i in range(j, j - break_bars - 1, -1) if c[i] > o[i]), None)
-        if block is None or block in seen:
+        block = _block_candle(o, c, a, j, break_bars, rules)
+        if block is None or block in seen or not _height_ok(h, l, a, block, rules):
             continue
         seen.add(block)
-        broken = [k for k in range(j + 1, len(df)) if c[k] > h[block]]
+        broken = [k for k in range(j + 1, len(df)) if c[k] > h[block] + rules.breaker_break_atr * a[k]]
         if not broken:
             continue
         b = broken[0]

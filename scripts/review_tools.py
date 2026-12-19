@@ -10,6 +10,7 @@ and the Critic argue over the same numbers.
 from __future__ import annotations
 
 from shared.review_rubric import CRITERIA, KEYS
+from toolkit import order_blocks as OB
 from toolkit import reviewer as R
 
 _TF_MINUTES = {"5m": 5, "15m": 15, "1h": 60, "4h": 240, "1d": 1440}
@@ -139,6 +140,11 @@ class ReviewContext:
     def levels(self) -> dict:
         return self._get("levels", lambda: R.levels_facts(self.frames(), self.cfg))
 
+    def pullback_fib(self) -> dict | None:
+        fr, g = self.frames(), self.cfg.setup_geometry
+        return self._get("pullback_fib", lambda: R.pullback_fib(fr["1h"], self.trade, g.leg_lookback_bars,
+                                                                g.fib_impulse_bars) if "1h" in fr else None)
+
     def atrs(self) -> dict:
         return {tf: float(R.atr_series(df, R.ATR_PERIOD).iloc[-1]) for tf, df in self.frames().items()}
 
@@ -185,10 +191,13 @@ def make_review_tool_fns(ctx: ReviewContext) -> dict:
         def build():
             fr = ctx.frames()
             zone_frames = {tf: fr[tf] for tf in rc.zone_timeframes if tf in fr}
+            # Same validity as the scanner's blocks (the reviewer has no pullback, so no leave rule).
+            rules = OB.BlockRules.from_config(cfg.setup_geometry, R.ATR_PERIOD)
             out = {"zones": R.entry_zones(zone_frames, ctx.trade, rc.zone_break_bars, rc.zone_max_dist_atr,
-                                          ctx.levels())}
+                                          ctx.levels(), rules=rules)}
             if "1h" in fr:
                 out["trade_type"] = R.trade_type_facts(fr["1h"], ctx.trade["direction"])
+                out["pullback_fib"] = ctx.pullback_fib()
             out["reaction"] = {tf: R.reaction_facts(fr[tf], ctx.trade["direction"]) for tf in ("1h", "15m") if tf in fr}
             return out
         return ctx._get("entry_setup", build)

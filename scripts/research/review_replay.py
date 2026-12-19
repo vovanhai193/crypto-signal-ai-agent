@@ -19,6 +19,7 @@ The holdout (data/research/recent) was spent on 2026-12-19 and is not read.
 
 from __future__ import annotations
 
+import os
 import pickle
 import sys
 from multiprocessing import Pool as Procs
@@ -33,7 +34,7 @@ from toolkit import liquidity as L
 
 RAW = Path("data/research/hist/raw")
 OF = Path("data/research/hist/orderflow")
-OUT = Path("data/research/hist/review")
+OUT = Path(os.environ.get("REVIEW_REPLAY_OUT", "data/research/hist/review"))  # A/B runs write elsewhere
 SPLIT = int(pd.Timestamp("2025-07-01", tz="UTC").timestamp() * 1000)
 FEE = 0.001  # round trip, of notional
 DAY = 86_400_000

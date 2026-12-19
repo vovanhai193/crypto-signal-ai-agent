@@ -13,7 +13,8 @@ from __future__ import annotations
 CRITERIA: list[tuple[str, str, str, str]] = [
     ("entry_zone", "entry", "Vùng vào lệnh",
      "entry có nằm ở vùng cầu (LONG) / cung (SHORT) mạnh không: OB/breaker H1-H4 chưa bị chạm nhiều lần, mức "
-     "cũ đã phá nay test lại, pool vừa bị quét; có hợp lưu mức khung lớn không"),
+     "cũ đã phá nay test lại, pool vừa bị quét; có hợp lưu mức khung lớn không; lệnh hồi: nhịp hồi đã tới Fibo "
+     "0.382 của sóng đẩy chưa (chưa tới = 0, code chấm)"),
     ("reaction", "entry", "Phản ứng",
      "giá đã phản ứng đúng hướng tại vùng chưa: nến xác nhận H1/M15 (thân, râu, nuốt), volume nến phản ứng"),
     ("entry_price", "entry", "Entry",
@@ -64,7 +65,8 @@ def clean_score(value) -> int | None:
 
 def merge(analyst: dict, adjustments: list | None) -> dict[str, dict]:
     """The Analyst's scores with the Critic's changes applied. Each entry:
-    {"score", "note", "by"} where "by" is "analyst" or "critic"."""
+    {"score", "note", "by"} where "by" is "analyst" or "critic" (or "code":
+    apply_shallow_pullback)."""
     out: dict[str, dict] = {}
     for key in KEYS:
         item = analyst.get(key) if isinstance(analyst, dict) else None
@@ -75,6 +77,22 @@ def merge(analyst: dict, adjustments: list | None) -> dict[str, dict]:
             continue
         out[adj["key"]] = {"score": clean_score(adj.get("score")), "note": str(adj.get("note") or ""),
                            "by": "critic"}
+    return out
+
+
+def apply_shallow_pullback(criteria: dict[str, dict], fib: dict | None, min_depth: float) -> dict[str, dict]:
+    """A pullback that has not retraced `min_depth` (0.382) of its impulse has
+    no entry zone, however strong the trend: `entry_zone` is 0, set by code
+    ("by": "code") over whatever the passes scored. No fib fact = unchanged."""
+    if not fib or fib.get("pullback_depth") is None or fib["pullback_depth"] >= min_depth:
+        return criteria
+    out = dict(criteria)
+    level = fib["trend_extreme"] + (fib["impulse_start"] - fib["trend_extreme"]) * min_depth
+    out["entry_zone"] = {
+        "score": 0, "by": "code",
+        "note": f"Hồi nông: mới {fib['pullback_depth'] * 100:.0f}% sóng đẩy, chưa tới Fibo {min_depth:g} "
+                f"({level:.6g}); entry ở {fib['entry_fib'] * 100:.0f}%",
+    }
     return out
 
 

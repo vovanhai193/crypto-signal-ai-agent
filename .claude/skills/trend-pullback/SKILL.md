@@ -44,6 +44,9 @@ thứ tự EMA HTF đang chỉ (`null` nếu thứ tự EMA HTF không rõ):
   nhịp hồi đã chạm: vùng cung (SHORT) / cầu (LONG), là nến ngược màu cuối cùng trước cú phá cấu
   trúc. `kind` = `"order_block"`, hoặc `"breaker"`: OB **phía bên kia** đã bị giá đóng cửa xuyên
   qua, nay đổi vai (cung cũ thành cầu cho LONG). `null` = chưa chạm vùng nào. Xem "Điều kiện bắt buộc 3".
+  Code đã loại sẵn vùng không phải OB thật: nến OB không có thân (doji), vùng cao quá 1.5 ATR, nến OB
+  quá cũ (tính từ chính nến đó), breaker chỉ bị phá sát mép, hoặc giá chưa từng rời vùng (đỉnh/đáy xu
+  hướng cách mép vùng < 1 ATR). `null` thì không có OB — **không tự tìm vùng khác trong nến**.
 - `stop_entry` = `{level, valid_bars, distance_atr}` — mức cho **cách vào thận trọng**: lệnh chờ
   buy-stop (LONG) ở đỉnh / sell-stop (SHORT) ở đáy của nến phản ứng (nến LTF vừa đóng), hiệu lực
   `valid_bars` nến. Chỉ để gợi ý cho trader trong `reasons`; `entry` của tín hiệu vẫn là

@@ -300,3 +300,53 @@ def test_momentum_compares_the_last_push_with_the_previous_one():
     # a single push in the window: nothing to compare
     single = _frame([100.0] * 40 + list(np.linspace(100, 110, 11)[1:]) + [109.0] * 4, spread=0.2)
     assert R.momentum_facts(single, "LONG", lookback=30)["waves"] is None
+
+
+# --- pullback depth (Fibonacci) and the shallow-pullback rule -------------------
+
+def test_ada_signal_40_pullback_is_shallow_and_entry_zone_is_zeroed_by_code():
+    """ADA #40 (19/12 16:00 UTC, LONG 0.1342): impulse 0.1249 -> 0.1362, the
+    pullback only reached 0.1331 (27%); the Critic had scored entry_zone 2."""
+    from pathlib import Path
+
+    from shared import review_rubric as rubric
+    from toolkit.reviewer import pullback_fib
+
+    h1 = pd.read_csv(Path(__file__).parent / "fixtures" / "ada_1h_2026-12-19T16.csv")
+    h1["timestamp"] = pd.to_datetime(h1["ts"], unit="ms", utc=True)
+    fib = pullback_fib(h1, {"direction": "LONG", "entry": 0.1342}, leg_bars=30, impulse_bars=48)
+    assert (fib["impulse_start"], fib["trend_extreme"], fib["pullback_extreme"]) == (0.1249, 0.1362, 0.1331)
+    assert fib["pullback_depth"] == pytest.approx(0.274, abs=1e-3)
+    assert fib["entry_fib"] == pytest.approx(0.177, abs=1e-3)
+
+    criteria = {k: {"score": 1, "note": "", "by": "analyst"} for k in rubric.KEYS}
+    criteria["entry_zone"] = {"score": 2, "note": "scanner nói chạm OB", "by": "critic"}
+    out = rubric.apply_shallow_pullback(criteria, fib, 0.382)
+    assert out["entry_zone"]["score"] == 0 and out["entry_zone"]["by"] == "code"
+    assert "27%" in out["entry_zone"]["note"] and "0.131883" in out["entry_zone"]["note"]
+    assert criteria["entry_zone"]["score"] == 2  # input untouched
+    v = rubric.verdict(out, 75, 50, ["entry_zone"], 3)
+    assert "entry_zone" in v["capped_by"]
+
+
+def test_deep_enough_pullback_or_no_fact_keeps_the_score():
+    from shared import review_rubric as rubric
+
+    criteria = {k: {"score": 2, "note": "", "by": "analyst"} for k in rubric.KEYS}
+    deep = {"pullback_depth": 0.5, "entry_fib": 0.45, "impulse_start": 90.0, "trend_extreme": 100.0}
+    assert rubric.apply_shallow_pullback(criteria, deep, 0.382) is criteria
+    assert rubric.apply_shallow_pullback(criteria, None, 0.382) is criteria
+
+
+def test_pullback_fib_short_mirror():
+    from toolkit.reviewer import pullback_fib
+
+    # SHORT: impulse 110 -> 100 (low at bar 5), pullback up to 104 (40%).
+    rows = [(110, 110, 109, 109)] + [(109 - i * 2, 109 - i * 2, 107 - i * 2, 107 - i * 2) for i in range(4)] \
+        + [(101, 101.5, 100, 100.5), (100.5, 104, 100.5, 103), (103, 103.5, 102, 102.5)]
+    df = pd.DataFrame(rows, columns=["open", "high", "low", "close"]).astype(float)
+    df["timestamp"] = pd.date_range("2026-01-01", periods=len(df), freq="h", tz="UTC")
+    fib = pullback_fib(df, {"direction": "SHORT", "entry": 102.5}, leg_bars=30, impulse_bars=48)
+    assert (fib["impulse_start"], fib["trend_extreme"]) == (110.0, 100.0)
+    assert fib["pullback_depth"] == pytest.approx(0.4) and fib["entry_fib"] == pytest.approx(0.25)
+    assert fib["levels"]["0.5"] == pytest.approx(105.0)

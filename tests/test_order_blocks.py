@@ -61,12 +61,13 @@ def test_touch_is_judged_after_the_trend_extreme(bounce_high, bounce_close, touc
     assert block["candle_ts"] == int(htf["timestamp"].iloc[4].timestamp())
 
 
-def test_old_blocks_expire():
+def test_old_blocks_expire_counting_from_the_block_candle():
+    # block candle at 4, break at 5, last bar 10: the candle is 6 bars old.
     htf = _df(_FLAT + [_OB, _BREAK] + [(96, 97, 95, 96)] * 5)
     ltf = _df([(103, 103, 95, 96), (96, 101, 96, 98)])
     kwargs = dict(bars_since_extreme=1, break_bars=3)
-    assert touched_order_block({"4h": htf}, ltf, "SHORT", max_age={"4h": 5}, **kwargs) is not None
-    assert touched_order_block({"4h": htf}, ltf, "SHORT", max_age={"4h": 4}, **kwargs) is None
+    assert touched_order_block({"4h": htf}, ltf, "SHORT", max_age={"4h": 6}, **kwargs) is not None
+    assert touched_order_block({"4h": htf}, ltf, "SHORT", max_age={"4h": 5}, **kwargs) is None
 
 
 def test_ltf_blocks_must_exist_before_the_pullback_and_htf_wins():
@@ -81,3 +82,89 @@ def test_ltf_blocks_must_exist_before_the_pullback_and_htf_wins():
     # Seen from an extreme at index 4, a block formed at 5 is part of the pullback.
     late = touched_order_block({"1h": ltf}, ltf, "SHORT", max_age={"1h": 120}, bars_since_extreme=2, break_bars=3)
     assert late is None
+
+
+# --- validity (BlockRules) -------------------------------------------------------
+
+from pathlib import Path
+
+from shared.config import load_config
+from toolkit.order_blocks import BlockRules, find_breaker_blocks
+
+_FIX = Path(__file__).parent / "fixtures"
+
+
+def _csv(name):
+    df = pd.read_csv(_FIX / name)
+    df["timestamp"] = pd.to_datetime(df["ts"], unit="ms", utc=True)
+    return df
+
+
+def test_ada_signal_40_wick_breaker_from_two_weeks_ago_is_not_a_block():
+    """ADA #40 (19/12 16:00 UTC, LONG 0.1342): the "OB 1h" was the 04/12 20:00
+    candle (0.1316-0.1355, ~3 ATR tall, tiny body) turned breaker by a close
+    one tick above it, and price never left it before the 'touch'."""
+    h1, h4 = _csv("ada_1h_2026-12-19T16.csv"), _csv("ada_4h_2026-12-19T16.csv")
+    p = load_config().setup_geometry
+    kwargs = dict(bars_since_extreme=6, break_bars=p.order_block_break_bars,
+                  max_age={"4h": p.order_block_max_age_htf, "1h": p.order_block_max_age_ltf}, include_breakers=True)
+    # Before 20/12: no validity bars, and age counted from the break (9 bars).
+    old = touched_order_block({"4h": h4, "1h": h1}, h1, "LONG", **dict(kwargs, max_age={"4h": 60, "1h": 500}))
+    assert (old["low"], old["high"], old["kind"]) == (0.1316, 0.1355, "breaker")
+    # The block candle is 356 H1 bars old: the age rule alone drops it...
+    assert touched_order_block({"4h": h4, "1h": h1}, h1, "LONG", **kwargs) is None
+    # ...and so do the validity bars of config.yaml.
+    new = touched_order_block({"4h": h4, "1h": h1}, h1, "LONG", rules=BlockRules.from_config(p, 14),
+                              **dict(kwargs, max_age={"4h": 60, "1h": 500}))
+    assert new is None
+
+
+def test_each_ada_rule_alone_rejects_the_block():
+    h1, h4 = _csv("ada_1h_2026-12-19T16.csv"), _csv("ada_4h_2026-12-19T16.csv")
+    kwargs = dict(bars_since_extreme=6, break_bars=10, max_age={"4h": 60, "1h": 500}, include_breakers=True)
+    for rules in (BlockRules(max_height_atr=1.5), BlockRules(breaker_break_atr=0.3), BlockRules(leave_atr=1.0)):
+        got = touched_order_block({"4h": h4, "1h": h1}, h1, "LONG", rules=rules, **kwargs)
+        assert got is None or (got["low"], got["high"]) != (0.1316, 0.1355), rules
+
+
+def _flat_atr(rows, n=16):
+    """Pad with quiet 2-wide bars so ATR(14) ~ 2 at the interesting part."""
+    return [(101, 102, 100, 101)] * n + rows
+
+
+def test_doji_is_skipped_for_the_last_candle_with_a_real_body():
+    # SHORT: real green (body 1.5) then a green doji (body 0.1), then the break.
+    rows = _flat_atr([(100.5, 102.5, 100, 102), (102, 102.6, 101.5, 102.1), (102, 102, 97, 97.5)])
+    df = _df(rows)
+    [old] = find_order_blocks(df, "SHORT", break_bars=3)
+    assert old["index"] == 17
+    [new] = find_order_blocks(df, "SHORT", break_bars=3, rules=BlockRules(min_body_atr=0.3))
+    assert new["index"] == 16
+
+
+def test_a_zone_taller_than_the_cap_is_not_a_block():
+    rows = _flat_atr([(100.5, 106, 99, 103), (103, 103, 96, 96.5)])  # 7 tall vs ATR ~2
+    df = _df(rows)
+    assert len(find_order_blocks(df, "SHORT", break_bars=3)) == 1
+    assert find_order_blocks(df, "SHORT", break_bars=3, rules=BlockRules(max_height_atr=1.5)) == []
+
+
+def test_breaker_needs_a_clean_close_through():
+    # supply block (green 100-102 before a down-break), then a close above 102.
+    base = [(100, 101, 99, 100)] * 16 + [(100, 102, 99.8, 101.8)] + [(101, 101.5, 100.5, 101)] * 5 \
+        + [(100.5, 100.6, 97, 97.2)] + [(97.2, 99, 97, 98.8)]
+    tick = _df(base + [(98.8, 102.2, 98.5, 102.05)])
+    clean = _df(base + [(98.8, 103.5, 98.5, 103.2)])
+    rules = BlockRules(breaker_break_atr=0.3)
+    assert len(find_breaker_blocks(tick, "LONG", 10)) == 1
+    assert find_breaker_blocks(tick, "LONG", 10, rules) == []
+    assert len(find_breaker_blocks(clean, "LONG", 10, rules)) == 1
+
+
+def test_price_must_leave_the_zone_before_a_touch_counts():
+    htf = _df(_FLAT + [_OB, _BREAK])                    # SHORT block 100-104
+    near = _df([(100, 100, 99.5, 99.6), (99.6, 100.5, 99.6, 100)])   # extreme 99.5: 0.5 below
+    far = _df([(103, 103, 95, 96), (96, 100.5, 96, 98)])             # extreme 95: 5 below
+    kwargs = dict(bars_since_extreme=1, break_bars=3, max_age={"4h": 60}, rules=BlockRules(leave_atr=1.0, atr_period=1))
+    assert touched_order_block({"4h": htf}, near, "SHORT", **kwargs) is None
+    assert touched_order_block({"4h": htf}, far, "SHORT", **kwargs) is not None

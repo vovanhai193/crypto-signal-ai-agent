@@ -77,7 +77,12 @@ setup_geometry:                # ===== SL/RR tính sẵn trong snapshot (fact, a
   long_wick_ratio: 0.5         # ...hoặc râu ngược chiều lệnh ≥ N × cả nến (xem pullback_reaction)
   order_block_break_bars: 10   # OB = nến ngược màu cuối cùng trước cú đóng cửa phá đáy/đỉnh N nến trước
   order_block_max_age_htf: 60  # OB quá N nến HTF thì bỏ
-  order_block_max_age_ltf: 120 # OB quá N nến LTF thì bỏ
+  order_block_max_age_ltf: 120 # OB quá N nến LTF thì bỏ — tuổi tính từ chính nến OB (và từ cú phá)
+  # Thế nào thì KHÔNG phải OB (20/12/2026, lệnh ADA #40: breaker từ nến 15 ngày trước, cao 3 ATR, phá 1 tick):
+  order_block_min_body_atr: 0.3      # nến OB phải có thân ≥ N × ATR khung của nó (nến doji bị bỏ, lấy nến ngược màu có thân trước đó)
+  order_block_max_height_atr: 1.5    # vùng OB (râu tới râu) cao quá N × ATR hiện tại của khung đó thì bỏ
+  order_block_breaker_break_atr: 0.3 # breaker: nến phải đóng vượt vùng ≥ N × ATR mới tính là phá
+  order_block_leave_atr: 1.0         # đỉnh/đáy xu hướng phải cách mép gần của vùng ≥ N × ATR LTF: giá rời vùng rồi mới tính là quay lại chạm
   # --- docs/strategies-review.md (19/12/2026). Fact + checks trong snapshot (`review`), SKILL quyết.
   order_block_breakers: true   # breaker block cũng tính là vùng chạm
   min_ob_score: 3.5            # điểm OB (toolkit/order_blocks.py::score_order_block, 0..5.5) — chỉ là fact, KHÔNG bắt buộc (replay 19/12: ≥ 3.5 làm tệ hơn)
@@ -216,5 +221,7 @@ reviewer:                      # ===== Trade Reviewer: review 2 lượt mỗi t�
   # Kết luận do code tính từ 14 tiêu chí (0/1/2 điểm, shared/review_rubric.py), theo % điểm:
   confirm_pct: 75              # ≥ 75% → ỦNG HỘ
   caution_pct: 50              # ≥ 50% → THẬN TRỌNG, dưới → PHẢN ĐỐI
-  cap_criteria: [sl_sweep, tp_obstacle]   # 0 điểm ở tiêu chí này → tối đa THẬN TRỌNG
+  cap_criteria: [entry_zone, sl_sweep, tp_obstacle]   # 0 điểm ở tiêu chí này → tối đa THẬN TRỌNG
+  min_pullback_fib: 0.382      # lệnh hồi: nhịp hồi chưa tới Fibo 0.382 của sóng đẩy H1 → code chấm "Vùng vào lệnh" = 0 (mọi thứ khác không cứu được)
+  shallow_pullback_methods: [trend-pullback]   # method nào là lệnh hồi (breakout/sweep không có nhịp hồi)
   max_unknown: 3               # quá 3 tiêu chí thiếu dữ liệu → tối đa THẬN TRỌNG

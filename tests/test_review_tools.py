@@ -140,7 +140,7 @@ def test_candles_rejects_unknown_timeframe(cfg):
 def test_entry_setup_and_momentum_read_the_trade(cfg):
     fns = _fns(cfg)
     entry = fns["get_entry_setup"]()
-    assert set(entry) == {"zones", "trade_type", "reaction"} and set(entry["reaction"]) == {"1h", "15m"}
+    assert set(entry) == {"zones", "trade_type", "reaction", "pullback_fib"} and set(entry["reaction"]) == {"1h", "15m"}
     assert len(entry["reaction"]["1h"]["candles"]) == 3
     mv = fns["get_momentum_volume"]()
     assert set(mv["momentum"]) == {"4h", "1h"}

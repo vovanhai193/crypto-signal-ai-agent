@@ -17,7 +17,7 @@ from shared.config import AppConfig, ResolvedMethod, load_config
 from toolkit import scorecard
 from toolkit.indicators import atr, ema, rsi, swing_highs, swing_lows
 from toolkit.filters import crowding, oi_change, session, volatility
-from toolkit.order_blocks import score_order_block, touched_order_block
+from toolkit.order_blocks import BlockRules, score_order_block, touched_order_block
 
 # Descriptive context only (not a trading guardrail) — how many bars on each
 # side define a swing point for the S/R summary. Not promoted to config.yaml
@@ -436,6 +436,7 @@ def _snapshot_geometry(htf: dict, ltf: dict, htf_df, ltf_df, cfg: AppConfig, pre
         params.order_block_break_bars,
         {preset.htf: params.order_block_max_age_htf, preset.ltf: params.order_block_max_age_ltf},
         include_breakers=params.order_block_breakers,
+        rules=BlockRules.from_config(params, cfg.risk.atr_period),
     ) if leg is not None else None
     close = ltf_df["close"]
     geometry.update(pullback_zone_touch(

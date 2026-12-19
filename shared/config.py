@@ -255,6 +255,12 @@ class SetupGeometryConfig(BaseModel):
     # ...and it is ignored this many candles of its own timeframe later.
     order_block_max_age_htf: int = Field(default=60, ge=1)
     order_block_max_age_ltf: int = Field(default=120, ge=1)
+    # Validity (toolkit/order_blocks.py::BlockRules): what is not a block at
+    # all. Ages above count from the block candle too. Defaults = no bar.
+    order_block_min_body_atr: float = Field(default=0.0, ge=0)        # block candle body, ATR of its TF
+    order_block_max_height_atr: float | None = Field(default=None, gt=0)  # zone height (wick to wick)
+    order_block_breaker_break_atr: float = Field(default=0.0, ge=0)   # breaker: close through by ≥ N ATR
+    order_block_leave_atr: float = Field(default=0.0, ge=0)           # trend extreme beyond near edge, LTF ATR
 
     # --- docs/strategies-review.md (2026-12-19). Facts in the snapshot; the
     # thresholds that decide are SKILL.md's, these only shape the numbers.
@@ -478,6 +484,10 @@ class ReviewerConfig(BaseModel):
     confirm_pct: float = Field(default=75, gt=0, le=100)
     caution_pct: float = Field(default=50, ge=0, le=100)
     cap_criteria: list[str] = Field(default_factory=lambda: ["sl_sweep", "tp_obstacle"])
+    # Pullback methods: a pullback that retraced less than this share of its
+    # impulse (Fibonacci, H1) scores entry_zone 0, by code (review_rubric.apply_shallow_pullback).
+    min_pullback_fib: float = Field(default=0.382, gt=0, lt=1)
+    shallow_pullback_methods: list[str] = Field(default_factory=lambda: ["trend-pullback"])
     max_unknown: int = Field(default=3, ge=0)
 
     @model_validator(mode="after")

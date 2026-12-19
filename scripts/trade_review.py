@@ -273,7 +273,8 @@ def review_signal(signal: dict, cfg, client, exchange, out=print) -> dict:
     trade = {k: signal[k] for k in ("symbol", "direction", "entry", "stop_loss", "take_profits")}
     trade["method"] = signal.get("method")
     trade["created_at"] = signal.get("created_at")
-    tool_fns = make_review_tool_fns(ReviewContext(cfg, exchange, trade))
+    ctx = ReviewContext(cfg, exchange, trade)
+    tool_fns = make_review_tool_fns(ctx)
 
     system, user = analyst_messages(trade)
     analysis, analyst_model = run_pass(client, _model_kwargs(rc.analyst_model, rc.fallback_models, rc.max_output_tokens,
@@ -290,6 +291,14 @@ def review_signal(signal: dict, cfg, client, exchange, out=print) -> dict:
         raise ReviewFailed(f"Critic ({critic_model}) không nộp phản biện")
     # The verdict is code's: the Analyst's scores with the Critic's evidenced changes, summed.
     criteria = rubric.merge(analysis.get("criteria") or {}, critique.get("adjustments"))
+    # Pullback methods: a pullback short of Fibo 0.382 has no entry zone (code, not the passes).
+    if trade["method"] in rc.shallow_pullback_methods:
+        try:
+            fib = ctx.pullback_fib()
+        except Exception as exc:  # noqa: BLE001 — a missing fact leaves the passes' score
+            out(f"pullback_fib: {type(exc).__name__}: {exc}")
+            fib = None
+        criteria = rubric.apply_shallow_pullback(criteria, fib, rc.min_pullback_fib)
     score = rubric.verdict(criteria, rc.confirm_pct, rc.caution_pct, rc.cap_criteria, rc.max_unknown)
     return {"verdict": score["verdict"], "analyst": analysis, "critic": critique, "criteria": criteria,
             "score": score, "analyst_model": analyst_model, "critic_model": critic_model}

@@ -48,6 +48,9 @@ Thường 7–9 lần gọi tool là đủ. Đừng gọi lại tool đã có k�
   to (`body_atr` ≥ 1) hoặc volume cao (`volume_ratio` ≥ 1.5), và có mức cũ nằm trong vùng (`levels_inside`).
   1 = có vùng nhưng đã bị vào nhiều lần (`visits` ≥ 3) hoặc nến tạo vùng yếu, hoặc chỉ là một mức S/R đơn lẻ.
   0 = không có vùng nào đỡ trong 1 ATR dưới entry.
+  **Độ sâu nhịp hồi** (`get_entry_setup().pullback_fib`: `pullback_depth`, `entry_fib`, `levels`): vùng hồi hợp lý
+  bắt đầu từ Fibo 0.382 của sóng đẩy. `pullback_depth` < 0.382 (hồi nông) → **0**, dù xu hướng mạnh tới đâu; code
+  cũng tự chấm 0 trong trường hợp này. Vùng OB chồng lên 0.5–0.618 là hợp lưu tốt.
 - breakout: chấm **mức vừa phá** — 2 = phá đỉnh range rõ (`close_beyond_atr` ≥ 0.5), mức đó là vùng nhiều lần
   chạm (`get_key_levels`, `touches` ≥ 3) giờ thành hỗ trợ ngay dưới entry; 1 = phá sát mép; 0 = giá đã quay lại
   dưới mức phá.

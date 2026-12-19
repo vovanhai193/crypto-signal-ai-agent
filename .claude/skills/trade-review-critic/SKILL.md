@@ -19,7 +19,10 @@ cộng điểm ra kết luận — bạn **không** tự chọn kết luận, n�
 - **Hai chiều như nhau**: Analyst có thể chấm quá khắt (bỏ sót một vùng đỡ, một cú quét đã xảy ra) hoặc quá dễ
   (không thấy đáy bằng nhau ngay dưới SL, cản H4 trước TP). Sửa cả hai.
 - **Chấm theo kiểu lệnh.** Bạn biết method của scanner:
-  - `trend-pullback` — hồi về OB trong xu hướng: `entry_zone`/`reaction` là trọng tâm.
+  - `trend-pullback` — hồi về OB trong xu hướng: `entry_zone`/`reaction` là trọng tâm. Nhịp hồi chưa tới Fibo
+    0.382 (`get_entry_setup().pullback_fib.pullback_depth`) thì `entry_zone` = 0 do code chấm — đừng nâng. Lý do
+    "chạm OB" của scanner **không phải bằng chứng**: chỉ nâng `entry_zone` khi `get_entry_setup().zones` có vùng
+    chứa entry.
   - `breakout-volume` — vào ngay sau cú phá đỉnh/đáy range: không có "vùng hồi"; `entry_zone` chấm theo mức vừa
     phá, `momentum` theo chính cú phá. Đừng để lệnh phá vỡ bị 0 điểm chỉ vì không có OB.
   - `liquidity-sweep` — đảo chiều sau khi quét pool: `entry_zone` chấm theo pool vừa bị quét; ngược H4 là bản chất

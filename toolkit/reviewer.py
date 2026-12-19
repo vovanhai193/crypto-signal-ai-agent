@@ -287,8 +287,45 @@ def _visits(df: pd.DataFrame, direction: str, zone_near: float, start: int) -> i
     return int(inside[0]) + int(((~inside[:-1]) & inside[1:]).sum()) if len(inside) else 0
 
 
+def pullback_fib(h1: pd.DataFrame, trade: dict, leg_bars: int, impulse_bars: int) -> dict | None:
+    """Fibonacci depth of the pullback the trade enters on (H1): the trend
+    extreme of the last `leg_bars` bars, the impulse from the opposite extreme
+    of the `impulse_bars` bars before it, and how far (0 = at the extreme,
+    1 = back at the impulse start) the pullback and the entry sit. Same
+    definition as the scanner's `review.ob_fib` (toolkit/market.py). None when
+    the latest bar is the extreme (no pullback) or the impulse is flat."""
+    from toolkit.market import pullback_leg
+
+    direction = trade["direction"]
+    long = direction == "LONG"
+    leg = pullback_leg(h1, direction, leg_bars)
+    if leg is None:
+        return None
+    peak = len(h1) - 1 - leg["bars_since_trend_extreme"]
+    window = h1.iloc[max(0, peak - impulse_bars):peak + 1]
+    start = float(window["low"].min() if long else window["high"].max())
+    extreme = leg["trend_extreme"]
+    size = extreme - start if long else start - extreme
+    if size <= 0:
+        return None
+
+    def frac(price: float) -> float:
+        return round((extreme - price) / size if long else (price - extreme) / size, 3)
+
+    def price_at(f: float) -> float:
+        return extreme - f * size if long else extreme + f * size
+
+    return {
+        "impulse_start": start, "trend_extreme": extreme,
+        "pullback_extreme": leg["pullback_extreme"],
+        "pullback_depth": frac(leg["pullback_extreme"]),
+        "entry_fib": frac(float(trade["entry"])),
+        "levels": {str(f): price_at(f) for f in (0.382, 0.5, 0.618, 0.786)},
+    }
+
+
 def entry_zones(frames: dict[str, pd.DataFrame], trade: dict, break_bars: int, max_dist_atr: float,
-                levels: dict | None = None, count: int = 4) -> list[dict]:
+                levels: dict | None = None, count: int = 4, rules=None) -> list[dict]:
     """Order and breaker blocks (toolkit/order_blocks.py) of each frame that
     would back the trade: demand for LONG, supply for SHORT, not beyond the
     stop, their nearest edge within max_dist_atr × the frame's ATR of entry.
@@ -298,7 +335,9 @@ def entry_zones(frames: dict[str, pd.DataFrame], trade: dict, break_bars: int, m
     = times price wicked into it since it formed (this pullback included),
     the block candle's body (ATR) and volume (× median of the 20 bars before),
     and key levels (`levels`, get_key_levels) inside it ± 0.25 ATR."""
-    from toolkit.order_blocks import find_breaker_blocks, find_order_blocks
+    from toolkit.order_blocks import BlockRules, find_breaker_blocks, find_order_blocks
+
+    rules = rules or BlockRules()
 
     direction = trade["direction"]
     sign = 1 if direction == "LONG" else -1
@@ -309,8 +348,8 @@ def entry_zones(frames: dict[str, pd.DataFrame], trade: dict, break_bars: int, m
         a = float(atr_series(df, ATR_PERIOD).iloc[-1])
         if not a > 0:
             continue
-        blocks = ([dict(b, kind="order_block") for b in find_order_blocks(df, direction, break_bars)]
-                  + find_breaker_blocks(df, direction, break_bars))
+        blocks = ([dict(b, kind="order_block") for b in find_order_blocks(df, direction, break_bars, rules)]
+                  + find_breaker_blocks(df, direction, break_bars, rules))
         vol = df["volume"].to_numpy(float)
         o, c = df["open"].to_numpy(float), df["close"].to_numpy(float)
         for blk in blocks:
