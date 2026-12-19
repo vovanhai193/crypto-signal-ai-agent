@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ba chiến lược tìm setup và Reviewer</title>
-<meta name="claude:search" content="Trang giải thích ba chiến lược tìm setup crypto futures chạy song song: trend-pullback (thuận xu hướng, hồi về order block), liquidity-sweep (đảo chiều sau cú quét thanh khoản) và breakout-volume (theo đà phá đỉnh có volume), cùng Trade Reviewer: agent AI độc lập phản biện từng tín hiệu qua hai lượt (Analyst mù rồi Critic). Có sơ đồ luồng chạy, biểu đồ nến với ví dụ entry, SL, TP cụ thể, mẫu tin Telegram và biểu đồ số liệu replay. Giống một bản hướng dẫn chiến lược giao dịch có minh hoạ.">
+<meta name="claude:search" content="Trang giải thích ba chiến lược tìm setup crypto futures chạy song song: trend-pullback (thuận xu hướng, hồi về order block), liquidity-sweep (đảo chiều sau cú quét thanh khoản) và breakout-volume (theo đà phá đỉnh có volume), cùng Trade Reviewer: agent AI độc lập chấm từng tín hiệu theo 14 tiêu chí qua hai lượt (Analyst mù rồi Critic), code cộng điểm ra kết luận. Có sơ đồ luồng chạy, biểu đồ nến với ví dụ entry, SL, TP cụ thể, mẫu tin Telegram và biểu đồ số liệu replay. Giống một bản hướng dẫn chiến lược giao dịch có minh hoạ.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@300;400;600;700&display=swap" rel="stylesheet">
@@ -84,7 +84,7 @@ footer{padding:28px max(5vw,16px);color:var(--mute);font-size:14px;background:va
 <header class="band">
  <div class="wrap">
   <h1>Ba máy quét, một người phản biện, một người quyết định</h1>
-  <p class="lead"><b>trend-pullback</b> tìm chỗ vào lệnh thuận xu hướng khi giá hồi về order block. <b>liquidity-sweep</b> tìm chỗ đảo chiều sau khi giá quét qua một đỉnh/đáy H4 rồi quay đầu. <b>breakout-volume</b> theo đà khi một nến H1 phá đỉnh/đáy 55 giờ với volume lớn. Cả ba chỉ đề xuất entry, SL, TP để tham khảo. Service kiểm lại mọi con số, Telegram báo cho bạn. Vài phút sau, <b>Reviewer</b> (một agent AI độc lập) đọc lại thị trường và trả lời ngay dưới tin: củng cố hay phản biện lệnh. <b>Bạn quyết định</b>. Hệ thống không bao giờ đặt lệnh.</p>
+  <p class="lead"><b>trend-pullback</b> tìm chỗ vào lệnh thuận xu hướng khi giá hồi về order block. <b>liquidity-sweep</b> tìm chỗ đảo chiều sau khi giá quét qua một đỉnh/đáy H4 rồi quay đầu. <b>breakout-volume</b> theo đà khi một nến H1 phá đỉnh/đáy 55 giờ với volume lớn. Cả ba chỉ đề xuất entry, SL, TP để tham khảo. Service kiểm lại mọi con số, Telegram báo cho bạn. Vài phút sau, <b>Reviewer</b> (một agent AI độc lập) chấm lệnh theo 14 tiêu chí và trả lời ngay dưới tin; kết luận do code cộng điểm. <b>Bạn quyết định</b>. Hệ thống không bao giờ đặt lệnh.</p>
   <figure class="scroll">
    <svg class="diagram" viewBox="0 0 980 400" role="img" aria-label="Luồng chạy: dữ liệu Binance đi qua ba làn song song, mỗi làn có screener và agent riêng, cùng vào service kiểm tra rồi tới Telegram và người dùng; tín hiệu đã gửi được Reviewer phản biện và trả lời vào tin Telegram">
     <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#a9bfd4"/></marker></defs>
@@ -127,7 +127,7 @@ footer{padding:28px max(5vw,16px);color:var(--mute);font-size:14px;background:va
 
      <rect x="590" y="306" width="200" height="80" rx="10" fill="#0f2f50" stroke="#c3a6ff"/>
      <text x="690" y="330" text-anchor="middle" font-weight="600" fill="#c3a6ff">Reviewer · mỗi 5 phút</text>
-     <text x="690" y="351" text-anchor="middle" fill="#a9bfd4" font-size="12">Analyst mù → Critic</text>
+     <text x="690" y="351" text-anchor="middle" fill="#a9bfd4" font-size="12">14 tiêu chí · code ra kết luận</text>
      <text x="690" y="370" text-anchor="middle" fill="#a9bfd4" font-size="12">chỉ tư vấn, không chặn</text>
 
      <rect x="820" y="140" width="150" height="54" rx="10" fill="#0f2f50" stroke="#1e4570"/>
@@ -157,7 +157,7 @@ footer{padding:28px max(5vw,16px);color:var(--mute);font-size:14px;background:va
      <text x="794" y="159" fill="#a9bfd4" font-size="12">đạt</text>
     </g>
    </svg>
-   <figcaption>Mỗi chiến lược có screener, agent, lịch chạy, khoá và log riêng. Chúng chỉ gặp nhau ở service, nơi quyết định tín hiệu nào hợp lệ. Sau đó Reviewer phản biện tín hiệu, và tracker theo dõi TP/SL mỗi 5 phút; cả hai đều trả lời ngay dưới tin gốc.</figcaption>
+   <figcaption>Mỗi chiến lược có screener, agent, lịch chạy, khoá và log riêng. Chúng chỉ gặp nhau ở service, nơi quyết định tín hiệu nào hợp lệ. Sau đó Reviewer chấm điểm tín hiệu, và tracker theo dõi TP/SL mỗi 5 phút; cả hai đều trả lời ngay dưới tin gốc.</figcaption>
   </figure>
  </div>
 </header>
@@ -227,22 +227,33 @@ footer{padding:28px max(5vw,16px);color:var(--mute);font-size:14px;background:va
     </div>
     <p class="mute">ATR chỉ 0.81% giá nên buffer là 0.6 ATR (biến động cao hơn thì 0.8–1.0 ATR). SL cách entry 1.68 ATR, trong trần 3.5. Đỉnh 186.1 chỉ ở 1.65R mà không có volume cao nên không thành TP1. Nhãn High-Q cần RR1 ≥ 1.8, nên lệnh này là "standard". Agent dùng thẳng các số này; service tính lại RR một lần nữa.</p>
     <p class="mute"><b>Vào thận trọng:</b> tin có thêm mức buy-stop ở đỉnh nến phản ứng (182.2), hiệu lực 3 giờ. Bạn có thể vào ngay, hoặc chỉ vào khi giá vượt mức đó. Replay: chờ vượt thì ít lệnh hơn ~18%, winrate cao hơn ~2 điểm, R trung bình như nhau. Chờ nến H1 thứ hai đóng xác nhận, ADX hay Supertrend đều không giúp (<code>docs/research/trend-confirmation.md</code>).</p>
-    <div class="tg"><b>trend-pullback</b>
-SOL/USDT:USDT LONG · độ tin cậy 0.70
-Entry <code>182.0</code> · SL <code>179.51</code>
-TP1 <code>185.73</code> (1.50R) · TP2 <code>190.5</code> (3.41R)
-Khối lượng <code>8.03213</code> (~<code>$1462</code>) · rủi ro $20
-📊 xu hướng H4 0.90 ATR · OB 4.5/5.5 · phản ứng 3/3 · ATR 0.8% · giờ thường · High-Q 8/9
+    <div class="tg">🟢 <b>SOL LONG</b> · trend-pullback · tin cậy 70%
 
-Chạm TP1: chốt 40%, dời SL về entry
-Chạm 2.5R <code>188.225</code>: chốt 40%
-20% còn lại: SL kéo theo đáy/đỉnh swing 1h gần nhất, tới TP cuối
-Chưa chạm SL/TP sau 24h: đóng ở giá lúc đó
+Entry <code>182.0</code>
+SL <code>179.51</code> (−1.4%)
+TP1 <code>185.73</code> (+2.0% · 1.50R)
+TP2 <code>190.5</code> (+4.7% · 3.41R)
+Volume <code>8.03213</code> SOL (~<code>$1462</code>) · rủi ro $20
 
-• Hồi 6 nến chạm OB 1h 179.9–181.3, nến xanh nuốt nến đỏ, đóng trên EMA20
-• SL dưới đáy hồi 180.4; phải qua đỉnh 186.1 sau TP1
-• TP1 chỉ 1.5R nên không High-Q
-• Thận trọng: buy-stop 182.2, hiệu lực 3 giờ<span class="time">mẫu minh hoạ</span></div>
+Setup 6/7 — chưa đạt ⭐ (thiếu: TP đầu đủ xa)
+✅ Xu hướng H4 rõ (EMA20–EMA50 cách 0.90 ATR)
+✅ Nến xác nhận bật lên tốt (3/3 dấu hiệu)
+✅ Biến động vừa phải (1 nến H1 ≈ 0.8% giá)
+➖ Giờ thường
+✅ Vùng OB mạnh: 4.5/5.5 điểm
+✅ OB ở vùng Fibo đẹp: 48%–66% sóng đẩy
+⚠️ Thiếu: TP đầu đủ xa
+
+<b>Quản lý lệnh</b>
+• Chạm TP1: chốt 40%, dời SL về entry
+• Chạm 2.5R <code>188.225</code>: chốt 40%
+• 20% còn lại: kéo SL theo đáy swing 1h, tới TP cuối
+
+<b>Nhận định của AI</b>
+• Hồi 6 nến chạm OB 1h 179.9–181.3, nến vừa đóng nuốt nến hồi, đóng trên EMA20
+• SL dưới đáy hồi 180.4; TP2 là đỉnh swing H4 190.5
+• ⚠️ Đỉnh 186.1 ngay sau TP1 (+2.3% từ entry), dễ bị chặn
+• Vào chắc hơn: chờ giá vượt 182.2 (buy-stop), trong 3 giờ tới<span class="time">mẫu minh hoạ · đúng định dạng service in ra</span></div>
    </div>
   </div>
  </div>
@@ -298,20 +309,29 @@ Chưa chạm SL/TP sau 24h: đóng ở giá lúc đó
      <div class="fig"><div class="k">TP2 · pool H4 ≥ 2.4R</div><div class="v">không có</div></div>
     </div>
     <p class="mute">Đáy 2,940 (1.38R) và 2,895 (2.2R) đều không đủ xa cho TP2, nên lệnh chỉ có 1 TP và đóng hết ở đó. Đáy 2,940 nằm trước TP1 và cách dưới 1.4R, nên lệnh không được nhãn High-Q.</p>
-    <div class="tg"><b>liquidity-sweep</b>
-ETH/USDT:USDT SHORT · độ tin cậy 0.90
-Entry <code>3016.0</code> · SL <code>3071.0</code>
-TP <code>2922.5</code> (1.70R)
-Khối lượng <code>0.363636</code> (~<code>$1097</code>) · rủi ro $20
-📊 pool 1.5/5 · râu 0.6 ATR · volume quét 2.3× · CHoCH sau 9 nến · OI -1.3% · High-Q 9/10
+    <div class="tg">🔴 <b>ETH SHORT</b> · liquidity-sweep · tin cậy 90%
 
-Chạm 1.3R <code>2944.5</code>: dời SL về <code>3007.75</code> (entry +0.15R)
-Thoát sớm nếu nến 15' đóng lại vượt <code>3050</code> trong 4 nến đầu
-Chưa chạm SL/TP sau 24h: đóng ở giá lúc đó
+Entry <code>3016.0</code>
+SL <code>3071.0</code> (+1.8%)
+TP <code>2922.5</code> (−3.1% · 1.70R)
+Volume <code>0.363636</code> ETH (~<code>$1097</code>) · rủi ro $20
 
+Setup 6/7 — chưa đạt ⭐ (thiếu: đủ khoảng trống tới pool kế)
+➖ Pool thanh khoản 1.5/5 điểm
+✅ Râu quét qua pool 0.6 ATR
+✅ Volume nến quét 2.3× trung bình
+✅ M15 đổi cấu trúc (CHoCH) sau 9 nến
+➖ OI sau cú quét -1.3%
+⚠️ Thiếu: đủ khoảng trống tới pool kế
+
+<b>Quản lý lệnh</b>
+• Chạm 1.3R <code>2944.5</code>: dời SL về <code>3007.75</code> (entry +0.15R)
+• Thoát sớm nếu nến 15' đóng lại vượt <code>3050</code> trong 4 nến đầu
+
+<b>Nhận định của AI</b>
 • Quét 2 đỉnh bằng nhau H4 3,048/3,050 (lần 1), CHoCH M15 phá 3,022
 • Nến quét đóng sát đáy, OI giảm sau quét: phe mua đuổi bị xả
-• Đáy 2,940 nằm trước TP, dễ bị đỡ ở đó<span class="time">mẫu minh hoạ</span></div>
+• ⚠️ Đáy 2,940 nằm trước TP (−2.5% từ entry), dễ bị đỡ ở đó<span class="time">mẫu minh hoạ · đúng định dạng service in ra</span></div>
    </div>
   </div>
  </div>
@@ -345,17 +365,22 @@ Chưa chạm SL/TP sau 24h: đóng ở giá lúc đó
      <div class="fig"><div class="k">Giữ tối đa</div><div class="v">24 giờ</div></div>
     </div>
     <p class="mute">SL 2 ATR khá rộng: nến phá thường có râu dài, SL sát dưới nến phá cho kết quả tệ hơn trong replay. Winrate của kiểu lệnh này dưới 50%; lời đến từ lệnh thắng 2R.</p>
-    <div class="tg"><b>breakout-volume</b>
-AVAX/USDT:USDT LONG · độ tin cậy 0.60
-Entry <code>199.5</code> · SL <code>195.23</code>
-TP <code>208.03</code> (2.00R)
-Khối lượng <code>4.68384</code> (~<code>$934</code>) · rủi ro $20
-📊 phá 1.3 ATR · volume 2.5× · cách EMA20 1.7 ATR · H4 cùng chiều · nến phá đầu tiên
+    <div class="tg">🟢 <b>AVAX LONG</b> · breakout-volume · tin cậy 60%
 
-Chưa chạm SL/TP sau 24h: đóng ở giá lúc đó
+Entry <code>199.5</code>
+SL <code>195.23</code> (−2.1%)
+TP <code>208.03</code> (+4.3% · 2.00R)
+Volume <code>4.68384</code> AVAX (~<code>$934</code>) · rủi ro $20
 
+✅ Đóng vượt đỉnh 20 nến 1.3 ATR
+✅ Volume 2.5× trung bình
+➖ Cách EMA20 1.7 ATR
+✅ H4 cùng chiều
+✅ Nến phá đầu tiên
+
+<b>Nhận định của AI</b>
 • Phá đỉnh 55 giờ 197.5 sau 1 ngày đi ngang 193.5–196.6
-• Rủi ro: cú phá thất bại, giá quay về dưới 197.5<span class="time">mẫu minh hoạ</span></div>
+• ⚠️ Cú phá có thể thất bại: giá quay về dưới 197.5<span class="time">mẫu minh hoạ · đúng định dạng service in ra</span></div>
    </div>
   </div>
  </div>
@@ -394,27 +419,29 @@ Chưa chạm SL/TP sau 24h: đóng ở giá lúc đó
 <section id="telegram" class="band alt">
  <div class="wrap">
   <h2>Đọc một tin Telegram</h2>
-  <p class="lead">Tin nào cũng có 3 khối, cách nhau một dòng trống. Mọi con số do code và service tính; agent chỉ viết vài dòng lý do ở cuối, và không lặp lại số đã có ở trên.</p>
+  <p class="lead">Tin nào cũng có tối đa 5 khối, cách nhau một dòng trống. Mọi con số do code và service tính; agent chỉ viết vài dòng nhận định ở cuối, và không lặp lại số đã có ở trên.</p>
   <div class="grid2">
    <div>
     <ol class="steps">
-     <li><span class="n">1</span><div><b>Lệnh.</b> Chiến lược (⭐ nếu High-Q), coin, hướng, độ tin cậy; Entry · SL; các TP kèm R; khối lượng gợi ý cho rủi ro $20; dòng điểm 📊.<small>Bấm vào số để copy.</small></div></li>
-     <li><span class="n">2</span><div><b>Quản lý lệnh.</b> Chốt từng phần, dời SL, thoát sớm, hạn 24 giờ: đúng kế hoạch tracker dùng để chấm lệnh.</div></li>
-     <li><span class="n">3</span><div><b>Lý do.</b> 2–4 ý: setup là gì, rủi ro chính, (trend-pullback) mức vào thận trọng.</div></li>
+     <li><span class="n">1</span><div><b>Tiêu đề.</b> 🟢 LONG / 🔴 SHORT, coin, chiến lược, ⭐ High-Q nếu đạt, độ tin cậy của agent (%).</div></li>
+     <li><span class="n">2</span><div><b>Mức giá.</b> Entry; SL và từng TP kèm % giá so với entry (TP kèm thêm R); Volume gợi ý cho rủi ro $20.<small>Bấm vào số để copy.</small></div></li>
+     <li><span class="n">3</span><div><b>Chấm điểm setup.</b> Mỗi dòng một điều kiện, nói bằng lời: ✅ đạt · ⚠️ yếu hoặc thiếu điều kiện ⭐ · ➖ chỉ để biết.</div></li>
+     <li><span class="n">4</span><div><b>Quản lý lệnh.</b> Chốt từng phần, dời SL, thoát sớm: đúng kế hoạch tracker dùng để chấm lệnh. Thời hạn chỉ ghi ở dòng phần còn lại ("giữ tối đa 24h").</div></li>
+     <li><span class="n">5</span><div><b>Nhận định của AI.</b> 2–4 ý: setup là gì, rủi ro chính (đánh dấu ⚠️), (trend-pullback) mức vào chắc hơn. Không ghi giờ nến: dữ liệu là giờ UTC, còn bạn đọc giờ Việt Nam.</div></li>
     </ol>
     <p class="small">Khoảng 5 phút sau khi tin tới, Reviewer trả lời ngay dưới tin gốc (xem <a href="#reviewer">Reviewer</a>). Khi lệnh chạm TP1, khoá lời hay đóng, tracker cũng trả lời dưới tin gốc kèm lời/lỗ theo R và $.</p>
    </div>
    <div>
-    <h3>Dòng 📊 của từng chiến lược</h3>
+    <h3>Khối chấm điểm của từng chiến lược</h3>
     <div class="scroll"><table class="stack">
-     <thead><tr><th>Chiến lược</th><th>Dòng điểm gồm</th></tr></thead>
+     <thead><tr><th>Chiến lược</th><th>Các dòng</th></tr></thead>
      <tbody>
-      <tr><td>trend-pullback</td><td>Độ mạnh xu hướng H4 (khoảng cách EMA, ATR), điểm order block /5.5, phản ứng /3, ATR% H1, phiên giờ, High-Q đạt mấy điều kiện</td></tr>
-      <tr><td>liquidity-sweep</td><td>Điểm pool /5, râu vượt pool (ATR), volume nến quét, CHoCH sau mấy nến M15, OI sau cú quét, High-Q</td></tr>
-      <tr><td>breakout-volume</td><td>Cú phá mạnh bao nhiêu ATR, volume, khoảng cách tới EMA20, xu hướng H4, có phải nến phá đầu tiên</td></tr>
+      <tr><td>trend-pullback</td><td>Xu hướng H4 rõ/yếu, nến xác nhận bật lên (x/3 dấu hiệu), biến động (ATR% H1), giờ giao dịch, vùng OB mạnh/yếu (/5.5), vị trí OB trên Fibo của sóng đẩy (➖ chỉ để biết, không tính ⭐)</td></tr>
+      <tr><td>liquidity-sweep</td><td>Điểm pool (/5), râu quét qua pool, volume nến quét, CHoCH M15 sau mấy nến, OI sau cú quét</td></tr>
+      <tr><td>breakout-volume</td><td>Đóng vượt đỉnh/đáy 20 nến bao nhiêu ATR, volume, khoảng cách tới EMA20, xu hướng H4, có phải nến phá đầu tiên. Không có ⭐</td></tr>
      </tbody>
     </table></div>
-    <p class="small">"High-Q 8/9" đếm trên đúng các điều kiện của nhãn ⭐ (điều kiện bắt buộc + điều kiện High-Q): chỉ khi đủ hết mới có sao. Dòng này do script tự gắn từ snapshot, LLM không gõ số.</p>
+    <p class="small">Dòng đầu <b>"Setup 6/7"</b> đếm các điều kiện của nhãn ⭐ (điều kiện bắt buộc + điều kiện High-Q), mỗi điều kiện tính <b>một lần</b>: đủ 7/7 mới có sao. Nếu thiếu 1–2 điều kiện, tên chúng nằm ngay trên dòng đó; điều kiện thiếu nào chưa có dòng riêng thì có thêm dòng "⚠️ Thiếu: …". Khối này do script tự gắn từ snapshot, LLM không gõ số.</p>
    </div>
   </div>
  </div>
@@ -422,49 +449,80 @@ Chưa chạm SL/TP sau 24h: đóng ở giá lúc đó
 
 <section id="reviewer" class="band">
  <div class="wrap">
-  <h2>Reviewer: ý kiến thứ hai, không nghe máy quét</h2>
-  <p class="lead">Máy quét chấm setup theo đúng luật của nó, nên dễ "thấy cái mình muốn thấy". Reviewer là một agent AI riêng, <b>không dùng tiêu chí của máy quét</b>. Nó tự đọc thị trường trên 4 khung, từ 5 góc nhìn, rồi củng cố hoặc phản biện lệnh. Nó <b>chỉ tư vấn</b>: không sửa số, không chặn tín hiệu, không đặt lệnh.</p>
+  <h2>Reviewer: chấm 14 tiêu chí, code ra kết luận</h2>
+  <p class="lead">Máy quét chấm setup theo đúng luật của nó, nên dễ "thấy cái mình muốn thấy". Reviewer là một agent AI riêng, <b>không dùng tiêu chí của máy quét</b>. Nó chấm mọi lệnh, của cả ba chiến lược, theo cùng 14 tiêu chí, mỗi tiêu chí 0–2 điểm kèm một câu có số; <b>code</b> cộng điểm ra kết luận, để cùng một bảng điểm luôn ra cùng một kết luận. Nó <b>chỉ tư vấn</b>: không sửa số, không chặn tín hiệu, không đặt lệnh.</p>
   <div class="grid2">
    <div>
     <ol class="steps">
-     <li><span class="n">1</span><div><b>Analyst đọc mù.</b> Chỉ được biết coin, hướng, entry, SL, TP. Không biết chiến lược nào đề xuất, vì sao, độ tin cậy bao nhiêu, để nhận định không bị dẫn dắt. Nó đọc D1 → H4 → H1 → M15 rồi nộp bias từng khung, luận điểm ủng hộ, luận điểm phản đối, và mức giá làm lệnh hết giá trị.<small>Model <code>deepseek-v4.1-flash</code></small></div></li>
-     <li><span class="n">2</span><div><b>Critic phản biện cả hai.</b> Đọc lý do của máy quét và bản của Analyst. Chấm từng lý do là đúng, yếu hay sai bằng dữ liệu, tự kiểm lại chỗ hai bên bất đồng, dựng kịch bản ngược mạnh nhất, rồi chốt verdict.<small>Model <code>gpt-6-luna</code>, khác hãng với Analyst</small></div></li>
-     <li><span class="n">3</span><div><b>Trả lời dưới tin gốc.</b> Service lưu verdict và gửi tin trả lời ngay dưới tín hiệu. Lệnh shadow không được review.<small>Khoảng $0.007 mỗi lần review</small></div></li>
+     <li><span class="n">1</span><div><b>Analyst chấm mù.</b> Chỉ được biết coin, hướng, entry, SL, TP. Không biết chiến lược nào đề xuất, vì sao, độ tin cậy bao nhiêu. Nó tự nhận ra kiểu lệnh từ dữ liệu (hồi về vùng, phá vỡ, hay đảo chiều sau cú quét) rồi chấm đủ 14 tiêu chí: 2 tốt · 1 trung bình · 0 xấu · ❔ thiếu dữ liệu.<small>Model <code>deepseek-v4.1-flash</code>, suy nghĩ ngầm ở mức thấp để luôn còn chỗ nộp bài</small></div></li>
+     <li><span class="n">2</span><div><b>Critic chấm lại chỗ sai.</b> Biết chiến lược và lý do của máy quét. Chỉ đổi điểm khi có số liệu chứng minh Analyst sai, và bắt buộc sửa khi Analyst chấm một lệnh phá vỡ hay đảo chiều như lệnh hồi về vùng (ví dụ trừ điểm vì "không có OB"). Viết 1–2 câu kết luận và điều cần chờ.<small>Model <code>gpt-6-luna</code>, khác hãng với Analyst</small></div></li>
+     <li><span class="n">3</span><div><b>Code cộng điểm, service trả lời dưới tin gốc.</b> Lưu cả bảng điểm để sau này đo tiêu chí nào thật sự có ích. Lệnh shadow không được review.<small>Khoảng $0.008 mỗi lần review</small></div></li>
     </ol>
-    <h3>Ba verdict</h3>
+    <h3>Ba kết luận, theo % điểm</h3>
     <div class="figs">
-     <div class="fig tp"><div class="k">✅</div><div class="v">CONFIRM</div><div class="k">Dữ liệu độc lập xác nhận luận điểm; kịch bản ngược yếu hơn rõ.</div></div>
-     <div class="fig"><div class="k">⚠️</div><div class="v">CAUTION</div><div class="k">Có cơ sở, nhưng có một rủi ro cụ thể đáng kể. Cân nhắc vào nhỏ hoặc chờ.</div></div>
-     <div class="fig sl"><div class="k">⛔</div><div class="v">REJECT</div><div class="k">Có ít nhất một fact cụ thể, có số, chống lại lệnh.</div></div>
+     <div class="fig tp"><div class="k">✅ ≥ 75%</div><div class="v">ỦNG HỘ</div><div class="k">Gợi ý: có thể vào.</div></div>
+     <div class="fig"><div class="k">⚠️ 50–75%</div><div class="v">THẬN TRỌNG</div><div class="k">Gợi ý: chưa vào, chờ điều Critic nêu; hoặc vào nhỏ.</div></div>
+     <div class="fig sl"><div class="k">⛔ &lt; 50%</div><div class="v">PHẢN ĐỐI</div><div class="k">Gợi ý: bỏ qua lệnh này.</div></div>
     </div>
+    <p class="small">0 điểm ở <b>Quét SL</b> hoặc <b>Cản trước TP</b>, hoặc quá 3 tiêu chí thiếu dữ liệu, thì kết luận tối đa là THẬN TRỌNG dù tổng điểm cao. Ngưỡng nằm trong <code>reviewer</code> của <code>config.yaml</code>.</p>
    </div>
    <div>
-    <div class="tg">🧐 <b>Review</b> · ETH LONG · #128
-<b>⚠️ CAUTION — thận trọng</b> · tin cậy 0.79
-Analyst (mù): 1D ↓ · 4H ↑ · 1H ↑ · 15M ↑ — trung lập (0.55)
+    <div class="tg">🧐 <b>Review #128</b> · ETH LONG
+<b>⚠️ THẬN TRỌNG</b> · 17/28 điểm (61%)
+→ Gợi ý: chưa vào, chờ nến H1 đóng trên 1573.98 với volume tăng
 
-LONG có xác nhận ngắn hạn: H4 EMA20 1453.8 &gt; EMA50 1447.3 và phá 1508.5; H1 quét vùng 1547–1556 rồi bật lên. Nhưng giá còn ngay dưới 1574 và cản 1607 (5 lần chạm) nằm sát trước TP1; xu hướng ngày/BTC vẫn giảm, odds chạm TP1 trước SL chỉ 44.3%.
-⚠️ Rủi ro chính: Bị từ chối ở 1574/1607 rồi quay lại mất hỗ trợ 1539.7; biến động H1 ở phân vị 95 làm SL dễ bị quét.
-🚫 Mất hiệu lực: nến đóng dưới <code>1539.7</code>
-👀 Theo dõi: Theo dõi phản ứng tại 1574 rồi 1607; nến 1h đóng dưới 1539.7 là dấu hiệu cấu trúc hồi thất bại.
+<b>Vùng vào lệnh</b>
+✅ Vùng vào lệnh: Entry bám sát vùng vừa phá 1548; breakout vượt rõ mức này.
+✅ Phản ứng: Nến H1 tăng nuốt nến trước, đóng gần cao nhất; dù volume thấp.
+✅ Entry: Giá còn sát entry, không phải đuổi xa sau cú phá.
+➖ Vùng khung nhỏ: M15 có 1557.03 và 1548.74 giữa entry-SL, nhưng chỉ 1-2 lần chạm; hỗ trợ mạnh 1540.97 sát SL
 
-<i>Ý kiến tham khảo của reviewer AI — bạn quyết định.</i><span class="time">chạy thử 19/12 · ETH LONG 1565 / SL 1534 / TP 1612, 1658</span></div>
-    <p class="small">Tin thật do formatter của service in ra, từ một lần chạy thử với lệnh tự nhập (không phải tín hiệu thật). Trong lần đó Critic chấm cả 3 lý do của máy quét là đúng, nhưng vẫn chốt thận trọng vì vùng cản 1607 nằm ngay trước TP1.</p>
+<b>Stop loss</b>
+✅ SL: SL 1529.32 nằm sau vùng 1540.97 (6 lần chạm 1d/4h/1h), cách 1.9 ATR H1 — đủ xa nhiễu
+➖ Quét SL: Chỉ có mức 1514.0 (4 lần chạm) cách SL ~0.75 ATR H1, không có pool/đáy ngày-tuần ngay dưới
+
+<b>Take profit</b>
+➖ TP: TP 1646.96 chỉ 0.74 ATR D1, dễ đạt, nhưng nằm ngay trên kháng cự 1640.55 (4 lần chạm H4)
+❌ Cản trước TP: Kháng cự 1607.31 nằm ngay quanh mốc 1R, trước TP.
+
+<b>Xu hướng &amp; động lượng</b>
+❌ Khung lớn: D1 vẫn giảm (LH/LL, dưới EMA50/200), chỉ H4 đã phá lên — khung lớn ngược hướng lệnh
+✅ Khung nhỏ: H1 phá đỉnh 1573.98 cách 3 nến, M15 phá 1579.0 cách 11 nến, cả hai đã quay lên
+➖ Momentum: Hồi chỉ 13% sóng đẩy và volume 0.47×, nhưng tốc độ điều chỉnh nhanh gấp ~3× sóng đẩy
+➖ Volume profile: Entry 1568.53 nằm trên vùng giá trị (mật độ mỏng) nhưng đường tới TP 67% qua vùng mỏng
+
+<b>Thị trường</b>
+➖ BTC &amp; thị trường: ETH vượt trội và thị trường rộng tăng, nhưng BTC D1 vẫn yếu.
+➖ Phái sinh: Funding thấp và OI tăng, nhưng lực mua ngắn hạn chưa xác nhận.
+
+<b>Kết luận:</b> Cú phá 1548 được hỗ trợ bởi H1/H4 tăng và ETH vượt BTC 3.25%, nhưng entry đã xa vùng phá; cản 1607.31 cách entry 2.44% nằm quanh 1R, D1 vẫn giảm.
+
+<i>Ý kiến tham khảo của AI — bạn quyết định.</i><span class="time">chạy thử 19/12 · ETH LONG 1568.53 / SL 1529.32 / TP 1646.96 · breakout-volume</span></div>
+    <p class="small">Tin thật do formatter của service in ra, từ một lần chạy thử với lệnh tự nhập (không phải tín hiệu thật). Analyst đọc nhầm đây là lệnh hồi và chấm ❌ "không có OB"; Critic biết đây là lệnh phá vỡ nên chấm lại ✅ theo mức vừa phá 1548. Tổng 17/28 điểm (61%), nhưng cản 1607 ngay ở 1R bị 0 điểm nên kết luận dừng ở THẬN TRỌNG.</p>
    </div>
   </div>
 
-  <h3>Năm góc nhìn của Analyst</h3>
+  <h3>14 tiêu chí</h3>
   <div class="scroll"><table class="stack">
-   <thead><tr><th>Góc nhìn</th><th>Đọc gì</th><th>Ví dụ ETH LONG ở trên</th></tr></thead>
+   <thead><tr><th>Nhóm</th><th>Tiêu chí</th><th>Chấm dựa trên</th></tr></thead>
    <tbody>
-    <tr><td>Cấu trúc &amp; xu hướng</td><td>Chuỗi đỉnh/đáy HH-HL hay LH-LL, lần phá cấu trúc gần nhất, EMA 20/50/200 và độ dốc, RSI, ATR so với lịch sử, trên từng khung D1/H4/H1/M15</td><td>D1 giảm, H4 trở xuống tăng: LONG ngược xu hướng ngày</td></tr>
-    <tr><td>Thanh khoản</td><td>Vùng giá nhiều lần chạm, đỉnh/đáy bằng nhau chưa bị quét, đỉnh/đáy ngày và tuần trước, tường lệnh lớn trong orderbook: SL có nằm ngay chỗ dễ bị quét, có cản trước TP</td><td>SL đặt qua vùng 1539.7 (5 lần chạm) là điểm cộng; cản 1607 sát trước TP1</td></tr>
-    <tr><td>Vị thế phái sinh</td><td>Funding, OI 1h/4h/24h, tỷ lệ long/short theo tài khoản và theo top trader, taker mua/bán: phe nào đang đông, có nguy cơ bị xả</td><td>Funding 0.01%, OI +3.3%/24h cùng giá tăng: tiền mới vào, phe long không đông</td></tr>
-    <tr><td>Bối cảnh thị trường</td><td>BTC và ETH trên D1/H4, tương quan và beta với BTC, sức mạnh tương đối, tỷ lệ coin tăng trong 24h</td><td>Tương quan BTC 0.88, BTC ngày còn giảm; ETH mạnh hơn BTC 8% trong 7 ngày, 86% coin đang tăng</td></tr>
-    <tr><td>Hình học lệnh</td><td>SL và TP tính theo ATR từng khung, vùng giá giữa entry và TP, xác suất chạm TP1 trước SL bằng cách mô phỏng lại hành vi giá 15m của chính coin</td><td>SL 1.45 ATR H1, nhưng một nến H1 hôm trước dài 47 điểm, lớn hơn khoảng SL 31 điểm; xác suất 44% so với hoà vốn 40%</td></tr>
+    <tr><td rowspan="4">Vùng vào lệnh</td><td>Vùng vào lệnh</td><td>OB/breaker H4–H1 quanh entry: giá đã vào vùng mấy lần, nến tạo vùng thân to hay volume cao, có mức cũ nằm trong vùng. Lệnh phá vỡ: mức vừa phá. Lệnh đảo chiều: pool vừa bị quét</td></tr>
+    <tr><td>Phản ứng</td><td>3 nến H1 và 3 nến M15 gần nhất đọc theo hướng lệnh: thân, râu từ chối, vị trí đóng cửa, volume, nến nuốt</td></tr>
+    <tr><td>Entry</td><td>Entry nằm sâu hay ở mép vùng, hay đã đuổi xa khỏi vùng; giá live đã chạy xa entry chưa</td></tr>
+    <tr><td>Vùng khung nhỏ</td><td>Mức M15 nằm giữa entry và SL đỡ giá</td></tr>
+    <tr><td rowspan="2">Stop loss</td><td>SL</td><td>SL nằm sau đáy/đỉnh swing hay vùng, đủ xa nhiễu (ATR H1)</td></tr>
+    <tr><td>Quét SL</td><td>Đỉnh/đáy bằng nhau, đỉnh/đáy ngày–tuần, vùng nhiều lần chạm ngay sau SL: chỗ giá hay quét rồi mới chạy</td></tr>
+    <tr><td rowspan="2">Take profit</td><td>TP</td><td>TP so với biên độ ngày (ATR D1), có mục tiêu tự nhiên (đỉnh swing, pool, vùng H4) không</td></tr>
+    <tr><td>Cản trước TP</td><td>Vùng H4/D1 nhiều lần chạm nằm giữa entry và TP đầu</td></tr>
+    <tr><td rowspan="4">Xu hướng &amp; động lượng</td><td>Khung lớn</td><td>Cấu trúc đỉnh/đáy và EMA của D1, H4</td></tr>
+    <tr><td>Khung nhỏ</td><td>H1, M15 đã phá swing gần nhất theo hướng lệnh chưa</td></tr>
+    <tr><td>Momentum</td><td>Sóng đẩy theo hướng lệnh so với sóng điều chỉnh (H4, H1): độ lớn, tốc độ, volume, % hồi, phân kỳ RSI</td></tr>
+    <tr><td>Volume profile</td><td>Profile H1 7 ngày: entry ở nút volume dày hay mỏng, đường tới TP đầu qua vùng mỏng (dễ đi) hay dày</td></tr>
+    <tr><td rowspan="2">Thị trường</td><td>BTC &amp; thị trường</td><td>BTC H4/D1, tương quan với BTC, sức mạnh so với BTC, tỷ lệ coin tăng 24h</td></tr>
+    <tr><td>Phái sinh</td><td>Funding, OI, tỷ lệ long/short, taker mua/bán: phe cùng hướng lệnh có quá đông không</td></tr>
    </tbody>
   </table></div>
-  <div class="warn">Reviewer cũng là AI và có thể sai. Chưa có dữ liệu cho thấy verdict của nó giúp chọn lệnh tốt hơn. Sau khoảng 4 tuần, so kết quả theo verdict (cột <code>review_verdict</code> và cột <i>Review CONFIRM / CAUTION / REJECT</i> trong tab Summary): nếu lệnh bị REJECT thua nhiều hơn rõ, khi đó mới cân nhắc dùng nó để lọc.</div>
+  <div class="warn">Reviewer cũng là AI và có thể sai; điểm do model rẻ chấm từ fact của code. Chưa có dữ liệu cho thấy kết luận của nó giúp chọn lệnh tốt hơn. Sau 30–50 lệnh, xem tab <i>Review Criteria</i> trên Sheet (kết quả lệnh theo điểm của từng tiêu chí) và các cột <i>Review CONFIRM / CAUTION / REJECT</i> trong tab Summary: bỏ tiêu chí không phân biệt được lệnh thắng với lệnh thua, và chỉ khi lệnh bị PHẢN ĐỐI thua nhiều hơn rõ mới cân nhắc dùng nó để lọc.</div>
  </div>
 </section>
 
