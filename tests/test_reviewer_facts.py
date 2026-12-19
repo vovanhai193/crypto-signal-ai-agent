@@ -360,11 +360,9 @@ def test_cites_tool_data_matches_fetched_numbers_not_the_trade_or_trivia():
     assert not cites_tool_data("scanner nói OB mạnh", seen)
 
 
-def test_shallow_pullback_is_rejected_outright():
+def test_shallow_pullback_caps_at_caution_never_forces_reject():
     from shared.review_rubric import KEYS, apply_shallow_pullback, verdict
     criteria = {k: {"score": 2, "note": "", "by": "analyst"} for k in KEYS}
     fib = {"pullback_depth": 0.27, "trend_extreme": 110.0, "impulse_start": 100.0, "entry_fib": 0.2}
-    shallow = apply_shallow_pullback(criteria, fib, 0.382)
-    v = verdict(shallow, 75, 50, ["entry_zone"], 3, ["shallow_pullback"])
-    assert v["verdict"] == "REJECT" and v["rejected_by"] == ["shallow_pullback"] and v["pct"] > 90
-    assert verdict(shallow, 75, 50, ["entry_zone"], 3)["verdict"] == "CAUTION"   # rule off: only capped
+    v = verdict(apply_shallow_pullback(criteria, fib, 0.382), 75, 50, ["entry_zone"], 3)
+    assert v["verdict"] == "CAUTION" and v["capped_by"] == ["entry_zone"]

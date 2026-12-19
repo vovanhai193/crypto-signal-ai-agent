@@ -96,8 +96,8 @@ lượt 2 **Critic** (`reviewer.critic_model`, khác vendor, SKILL `trade-review
 chỉ chấm lại tiêu chí có bằng chứng (`adjustments`), viết `conclusion` + `wait_condition`. **Code ra kết luận**
 (`rubric.verdict`): % điểm ≥ `reviewer.confirm_pct` (75) CONFIRM, ≥ `caution_pct` (50) CAUTION, dưới là REJECT;
 0 điểm ở `cap_criteria` (`entry_zone`, `sl_sweep`) hoặc quá `max_unknown` tiêu chí thiếu dữ liệu → tối đa
-CAUTION. Lệnh hồi (`reviewer.shallow_pullback_methods`): nhịp hồi H1 chưa tới Fibo `min_pullback_fib` (0.382) của sóng đẩy (`toolkit/reviewer.py::pullback_fib`, cũng có trong `get_entry_setup`) → **code** chấm `entry_zone` = 0 (`rubric.apply_shallow_pullback`, `by: code`), đè điểm của 2 lượt, và kết luận
-**REJECT** bất kể tổng điểm (`reviewer.shallow_pullback_rejects`, `score.rejected_by`; đo trên H1 cắt tại `candle_ts` của signal).
+CAUTION. Lệnh hồi (`reviewer.shallow_pullback_methods`): nhịp hồi H1 chưa tới Fibo `min_pullback_fib` (0.382) của sóng đẩy (`toolkit/reviewer.py::pullback_fib`, cũng có trong `get_entry_setup`) → **code** chấm `entry_zone` = 0 (`rubric.apply_shallow_pullback`, `by: code`), đè điểm của 2 lượt (đo trên H1 cắt tại
+`candle_ts` của signal; 0 ở `entry_zone` → tối đa CAUTION).
 Critic chỉ được **nâng** điểm khi `evidence` chép một con số có trong kết quả tool chính nó gọi trong lượt
 (`rubric.cites_tool_data`, ±0.5%, không tính entry/SL/TP và số nhỏ kiểu 3 lần/4h; `reviewer.critic_raise_needs_tool_data`):
 thiếu thì bị trả lại 1 lần, nộp lại vẫn thiếu thì giữ điểm Analyst (`critic_raise_dropped`). Hạ điểm thì không cần.

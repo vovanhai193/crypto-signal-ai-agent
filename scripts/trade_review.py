@@ -339,8 +339,7 @@ def review_signal(signal: dict, cfg, client, exchange, out=print) -> dict:
             out(f"pullback_fib: {type(exc).__name__}: {exc}")
             fib = None
         criteria = rubric.apply_shallow_pullback(criteria, fib, rc.min_pullback_fib)
-    score = rubric.verdict(criteria, rc.confirm_pct, rc.caution_pct, rc.cap_criteria, rc.max_unknown,
-                           ["shallow_pullback"] if rc.shallow_pullback_rejects else [])
+    score = rubric.verdict(criteria, rc.confirm_pct, rc.caution_pct, rc.cap_criteria, rc.max_unknown)
     return {"verdict": score["verdict"], "analyst": analysis, "critic": critique, "criteria": criteria,
             "score": score, "analyst_model": analyst_model, "critic_model": critic_model}
 

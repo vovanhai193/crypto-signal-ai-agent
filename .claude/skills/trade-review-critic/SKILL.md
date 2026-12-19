@@ -20,13 +20,11 @@ cộng điểm ra kết luận — bạn **không** tự chọn kết luận, n�
   đúng một con số trong kết quả tool bạn đã gọi (vd `get_entry_setup: OB H4 99.12–99.87`). Lý do của scanner,
   note của Analyst hay entry/SL/TP của lệnh không tính. Thiếu thì bị trả lại 1 lần để gọi tool; nộp lại vẫn
   thiếu thì code giữ điểm của Analyst. Hạ điểm không cần điều kiện này (vẫn ghi `evidence`).
-- **Code tự áp luật hồi nông, đừng tốn công chấm ngược lại**: lệnh hồi (`trend-pullback`) chưa tới Fibo 0.382
-  thì kết luận là PHẢN ĐỐI, bất kể tổng điểm.
 - **Hai chiều như nhau**: Analyst có thể chấm quá khắt (bỏ sót một vùng đỡ, một cú quét đã xảy ra) hoặc quá dễ
   (không thấy đáy bằng nhau ngay dưới SL, TP vượt xa mọi mục tiêu). Sửa cả hai.
 - **Chấm theo kiểu lệnh.** Bạn biết method của scanner:
   - `trend-pullback` — hồi về OB trong xu hướng: `entry_zone`/`reaction` là trọng tâm. Nhịp hồi chưa tới Fibo
-    0.382 (`get_entry_setup().pullback_fib.pullback_depth`) thì `entry_zone` = 0 và kết luận PHẢN ĐỐI, do code — đừng nâng. Lý do
+    0.382 (`get_entry_setup().pullback_fib.pullback_depth`) thì `entry_zone` = 0 do code chấm — đừng nâng. Lý do
     "chạm OB" của scanner **không phải bằng chứng**: chỉ nâng `entry_zone` khi `get_entry_setup().zones` có vùng
     chứa entry.
   - `breakout-volume` — vào ngay sau cú phá đỉnh/đáy range: không có "vùng hồi"; `entry_zone` chấm theo mức vừa

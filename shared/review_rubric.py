@@ -152,10 +152,8 @@ def apply_shallow_pullback(criteria: dict[str, dict], fib: dict | None, min_dept
 
 
 def verdict(criteria: dict[str, dict], confirm_pct: float, caution_pct: float,
-            cap_keys: list[str], max_unknown: int, reject_rules: list[str] = ()) -> dict:
+            cap_keys: list[str], max_unknown: int) -> dict:
     """Points, percentage and the verdict:
-    - a criterion set by a code rule listed in `reject_rules` (its "rule",
-      e.g. "shallow_pullback") → REJECT whatever the points;
     - pct ≥ confirm_pct → CONFIRM; ≥ caution_pct → CAUTION; below → REJECT;
     - a 0 on any `cap_keys` criterion, or more than `max_unknown` criteria
       without data, caps the verdict at CAUTION."""
@@ -170,8 +168,5 @@ def verdict(criteria: dict[str, dict], confirm_pct: float, caution_pct: float,
         caps.append("too_many_unknown")
     if result == "CONFIRM" and caps:
         result = "CAUTION"
-    rejected = [c["rule"] for c in criteria.values() if c.get("rule") in reject_rules]
-    if rejected:
-        result = "REJECT"
     return {"points": points, "max_points": max_points, "pct": pct, "unknown": unknown,
-            "verdict": result, "capped_by": caps, "rejected_by": rejected}
+            "verdict": result, "capped_by": caps}

@@ -75,7 +75,7 @@ def test_two_passes_produce_a_review(cfg):
     out = TR.review_signal(SIGNAL, cfg, llm, exchange=None, out=lambda *_: None)
     # 12 known: 10×2 + entry_price 1 + sl_sweep 0 (critic) = 21/24 = 87.5% -> CONFIRM, capped by sl_sweep = 0
     assert out["score"] == {"points": 21, "max_points": 24, "pct": 87.5, "unknown": 1, "verdict": "CAUTION",
-                            "capped_by": ["sl_sweep"], "rejected_by": []}
+                            "capped_by": ["sl_sweep"]}
     assert out["verdict"] == "CAUTION"
     assert out["criteria"]["sl_sweep"] == {"score": 0, "note": "đáy bằng nhau 97.9 ngay dưới SL", "by": "critic"}
     assert out["criteria"]["volume_profile"]["score"] is None and out["criteria"]["htf_trend"]["by"] == "analyst"
