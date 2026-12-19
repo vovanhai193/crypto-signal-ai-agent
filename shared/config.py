@@ -381,6 +381,28 @@ class FiltersConfig(BaseModel):
     oi_up_pct: float = 2.0
 
 
+class BreakoutConfig(BaseModel):
+    """Facts of the breakout-volume method (toolkit/breakout.py), from the H1
+    replay of 2026-12-19 (docs/research/breakout-volume.md): an H1 close beyond
+    the previous `range_bars` bars' high/low, by >= min_break_atr ATR, on >=
+    min_rel_volume x the mean volume of the previous volume_mean_bars bars.
+    Stop sl_atr ATR H1 from entry, one target at tp_r R."""
+
+    range_bars: int = Field(default=55, gt=1)
+    # The break size is measured from this shorter range's high/low (the
+    # replay's definition: close beyond the 55-bar high, >= 1 ATR beyond the 20-bar one).
+    break_ref_bars: int = Field(default=20, gt=1)
+    min_rel_volume: float = Field(default=2.0, gt=0)
+    volume_mean_bars: int = Field(default=50, gt=1)
+    min_break_atr: float = Field(default=1.0, ge=0)
+    sl_atr: float = Field(default=2.0, gt=0)
+    tp_r: float = Field(default=2.0, gt=0)
+    ema_period: int = Field(default=20, gt=1)   # distance to it is a fact only
+    # The replay found nothing that ranks setups inside the rule: one fixed
+    # confidence, lowered by the SKILL only (losing streak).
+    confidence: float = Field(default=0.6, ge=0, le=1)
+
+
 class MonitorConfig(BaseModel):
     """Thresholds for scripts/monitor.py (cron health report)."""
 
@@ -410,6 +432,7 @@ class AppConfig(BaseModel):
     setup_geometry: SetupGeometryConfig = Field(default_factory=SetupGeometryConfig)
     liquidity: LiquidityConfig = Field(default_factory=LiquidityConfig)
     filters: FiltersConfig = Field(default_factory=FiltersConfig)
+    breakout: BreakoutConfig = Field(default_factory=BreakoutConfig)
     monitor: MonitorConfig = Field(default_factory=MonitorConfig)
 
     def method_names(self) -> list[str]:

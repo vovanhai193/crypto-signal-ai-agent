@@ -85,7 +85,7 @@ trần/chặn trùng/`GET /stats` mặc định — agent **không** đọc đư
 `GET /stats?source=shadow` (có `by_skip_reason`) để biết quy tắc nào trong SKILL.md đang quá
 chặt hay đang đúng. Mỗi (symbol, direction, method) chỉ có 1 shadow ACTIVE.
 
-**Nhiều chiến lược chạy song song** (`trend-pullback` + `liquidity-sweep`, cả hai `live`).
+**Nhiều chiến lược chạy song song** (`trend-pullback` + `liquidity-sweep` + `breakout-volume`, cả ba `live`).
 Một method = 3 thứ, không có `if method == ...` ở chỗ nào khác:
 - **Code**: `toolkit/strategies.py` (registry) trỏ tới screener (`run_screener(cfg, method)`, chỉ
   loại) và snapshot (`build_snapshot(exchange, symbol, cfg, method, now=None)`) của nó.
@@ -108,6 +108,9 @@ Luật giữa các method (`service/validate.py`):
   trader, bất kể chiến lược nào tìm ra lệnh.
 - `max_active` của method: trần riêng (`max_active_method_exceeded`), để method chạy dày
   (liquidity-sweep, 15'/lần) không chiếm hết chỗ.
+- **Không method nào chặn method khác** (bất biến có test ở `tests/test_breakout.py`): mọi method live
+  có `max_active` và tổng ≤ `max_active_total` (10 + 5 + 5 = 20); `max_active_per_symbol` ≥ số method
+  live (3: mỗi method 1 lệnh/coin); mỗi method một phút cron, một khoá, một log riêng.
 
 Telegram ghi tên chiến lược ở dòng đầu kèm `confidence`. Tab `Summary` có 1 cột mỗi method,
 `Shadow Summary` tách theo method. `mode: shadow`: tín hiệu hợp lệ thành shadow
@@ -119,6 +122,14 @@ liquidity-sweep: preset `sweep` (H4 pool / H1 cú quét / M15 CHoCH); fact ở `
 (dùng chung với replay) + `toolkit/sweep.py`. Pool gồm cả đỉnh/đáy ngày/tuần trước (`period_pools`). Replay cơ học hơi lỗ sau phí; SKILL là **scanner cho
 trader** (gửi setup kèm độ tin cậy và rủi ro chính, trader quyết định):
 [`docs/research/liquidity-sweep.md`](./docs/research/liquidity-sweep.md).
+
+breakout-volume: preset `swing` (H4 chỉ là fact, H1 quyết định); fact ở `toolkit/breakout.py`
+(config `breakout`). Nến H1 đóng vượt đỉnh/đáy 55 nến, vượt đỉnh/đáy 20 nến ≥ 1 ATR, volume ≥ 2×
+trung bình 50 nến; SL 2 ATR, 1 TP 2R, đóng hết, giữ 24h; `confidence` cố định 0.6. Entry = giá live
+(orderbook) lúc snapshot, không phải giá đóng nến, để không bị `price_drift_exceeded`. Luật cơ học duy
+nhất dương sau phí ở cả dev lẫn validation (+0.11R/lệnh, chưa chắc về thống kê); `breakout_facts`
+khớp đúng từng nến với replay `scripts/research/breakout_replay.py`:
+[`docs/research/breakout-volume.md`](./docs/research/breakout-volume.md).
 
 **Bản rà soát chiến lược** ([`docs/strategies-review.md`](./docs/strategies-review.md), áp 19/12/2026):
 mỗi snapshot có khối `review` — fact + `checks` (điều kiện bắt buộc của review) + `high_q` (nhãn
@@ -167,7 +178,7 @@ Deploy lên EC2 (service + agent loop chạy chung 1 máy, qua `localhost`): `de
 - agent: mỗi method một dòng `deploy/run_agent.sh --method <tên>` (bọc `uv run python -m
   scripts.local_run` bằng `flock` — lượt trước chưa xong thì lượt sau tự bỏ qua), lịch lấy từ
   `method.methods.<tên>.cron` (`scripts/deploy_cron.py`): trend-pullback `:02` mỗi giờ,
-  liquidity-sweep `1,16,31,46`. Đổi lịch/khung giờ = sửa config rồi chạy lại `provision.sh`.
+  liquidity-sweep `1,16,31,46`, breakout-volume `:04` mỗi giờ. Đổi lịch/khung giờ = sửa config rồi chạy lại `provision.sh`.
 
 `service.base_url` trong `config/config.yaml` trỏ `http://localhost:8000` theo đúng kiến trúc này —
 chỉ đổi sang domain thật khi làm dashboard public (Caddy + TLS, chưa xây).
@@ -181,6 +192,8 @@ uv run python -m toolkit.screener                       # candidates hiện tạ
 uv run python -m toolkit.market snapshot BTC/USDT:USDT  # fact dạng JSON
 uv run python -m toolkit.sweep screen                   # candidates liquidity-sweep
 uv run python -m toolkit.sweep snapshot ETH/USDT:USDT   # fact liquidity-sweep
+uv run python -m toolkit.breakout screen                # candidates breakout-volume
+uv run python -m toolkit.breakout snapshot ETH/USDT:USDT  # fact breakout-volume
 uv run python -m scripts.research.liquidity_sweep core  # replay (cần data/research/)
 uv run python -m service.tracker     # chạy 1 lần (local, cần DATABASE_URL đã export trong shell)
 # Trên VPS thật: KHÔNG chạy `uv run` trần ngoài container — service/app.py và

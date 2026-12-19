@@ -11,12 +11,15 @@ def test_one_cron_line_per_method_with_its_own_log():
         "2 * * * * ubuntu /app/deploy/run_agent.sh --method trend-pullback >> /app/agent_run.log 2>&1",
         "1,16,31,46 * * * * ubuntu /app/deploy/run_agent.sh --method liquidity-sweep "
         ">> /app/agent_liquidity-sweep.log 2>&1",
+        "4 * * * * ubuntu /app/deploy/run_agent.sh --method breakout-volume >> /app/agent_breakout-volume.log 2>&1",
     ]
-    assert log_files(cfg, "/app") == ["/app/agent_run.log", "/app/agent_liquidity-sweep.log"]
+    assert log_files(cfg, "/app") == ["/app/agent_run.log", "/app/agent_liquidity-sweep.log",
+                                      "/app/agent_breakout-volume.log"]
 
 
 def test_a_method_without_cron_gets_no_line():
     cfg = load_config("config/config.yaml").model_copy(deep=True)
     cfg.method.methods["liquidity-sweep"].cron = None
-    assert [line.split("--method ")[1].split()[0] for line in cron_lines(cfg, "u", "/a")] == ["trend-pullback"]
-    assert log_files(cfg, "/a") == ["/a/agent_run.log"]
+    names = [line.split("--method ")[1].split()[0] for line in cron_lines(cfg, "u", "/a")]
+    assert names == ["trend-pullback", "breakout-volume"]
+    assert log_files(cfg, "/a") == ["/a/agent_run.log", "/a/agent_breakout-volume.log"]

@@ -1,0 +1,213 @@
+"""breakout-volume: facts on known candles, geometry, screener, snapshot
+contract, and the invariants that keep the three methods from blocking
+each other."""
+
+import json
+from datetime import datetime, timedelta, timezone
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from service.store import OpenSignalInfo
+from service.validate import validate_signal
+from shared.config import load_config
+from shared.schemas import Direction, SignalPayload
+from toolkit import breakout as B
+from toolkit.strategies import get_strategy
+
+CFG = load_config()
+H1 = 3_600_000
+T0 = 1_780_000_000_000
+
+
+def _frame(n=120, base=100.0, last=None, last_volume=1000.0):
+    """n flat-ish H1 bars around `base` (high base+1, low base-1, volume 1000),
+    then one more bar `last` = (open, high, low, close)."""
+    rows = []
+    for i in range(n):
+        c = base + (0.3 if i % 2 else -0.3)
+        rows.append((T0 + i * H1, base, base + 1.0, base - 1.0, c, 1000.0))
+    if last is not None:
+        rows.append((T0 + n * H1, *last, last_volume))
+    df = pd.DataFrame(rows, columns=["ts", "open", "high", "low", "close", "volume"])
+    return df.assign(timestamp=pd.to_datetime(df.ts, unit="ms", utc=True)).drop(columns="ts")
+
+
+def test_long_breakout_facts():
+    # range high 101, ATR ~2.x; close 106 = well beyond, volume 3x
+    f = B.breakout_facts(_frame(last=(100.5, 106.5, 100.0, 106.0), last_volume=3000.0), CFG)
+    assert f["direction"] == "LONG" and f["range_level"] == pytest.approx(101.0)
+    assert f["rel_volume"] == pytest.approx(3.0)
+    assert f["break_atr"] == pytest.approx((106.0 - 101.0) / f["atr"])
+    assert f["checks"] == {"range_break": True, "volume": True, "volatility": True}
+    assert f["first_close_beyond"] is True
+    assert f["bar_ts"] == T0 + 120 * H1
+
+
+def test_short_breakout_is_mirrored():
+    f = B.breakout_facts(_frame(last=(99.5, 100.0, 93.5, 94.0), last_volume=2500.0), CFG)
+    assert f["direction"] == "SHORT" and f["range_level"] == pytest.approx(99.0)
+    assert f["break_atr"] == pytest.approx((99.0 - 94.0) / f["atr"])
+    assert all(f["checks"].values())
+
+
+def test_close_inside_the_range_is_no_breakout():
+    assert B.breakout_facts(_frame(last=(100.0, 103.0, 99.0, 100.8), last_volume=5000.0), CFG) is None
+
+
+def test_small_break_and_low_volume_fail_their_checks():
+    small = B.breakout_facts(_frame(last=(100.5, 101.6, 100.0, 101.4), last_volume=3000.0), CFG)
+    assert small["direction"] == "LONG" and small["checks"]["range_break"] is False
+    quiet = B.breakout_facts(_frame(last=(100.5, 106.5, 100.0, 106.0), last_volume=1500.0), CFG)
+    assert quiet["checks"] == {"range_break": True, "volume": False, "volatility": True}
+
+
+def test_too_few_bars_gives_no_facts():
+    assert B.breakout_facts(_frame(n=30, last=(100.5, 106.5, 100.0, 106.0), last_volume=3000.0), CFG) is None
+
+
+def test_geometry_is_two_atr_stop_and_one_target_at_two_r():
+    f = B.breakout_facts(_frame(last=(100.5, 106.5, 100.0, 106.0), last_volume=3000.0), CFG)
+    g = B.breakout_geometry(f, 106.4, CFG, "orderbook_mid")
+    assert g["stop_loss"] == pytest.approx(106.4 - 2 * f["atr"])
+    assert g["take_profits"] == [pytest.approx(106.4 + 4 * f["atr"])] and g["rr"] == 2.0
+    assert g["move_since_close_atr"] == pytest.approx(0.4 / f["atr"])
+    assert g["back_inside_range"] is False
+    assert g["candle_ts"] == f["bar_ts"] // 1000  # seconds, the breakout bar
+    back = B.breakout_geometry(f, 100.9, CFG, "orderbook_mid")
+    assert back["back_inside_range"] is True
+
+
+def test_screener_keeps_only_full_breakouts():
+    ok = B.screen_symbol("X/USDT:USDT", _frame(last=(100.5, 106.5, 100.0, 106.0), last_volume=3000.0), CFG)
+    assert ok is not None and ok.direction == "LONG"
+    assert B.screen_symbol("X/USDT:USDT", _frame(last=(100.5, 106.5, 100.0, 106.0), last_volume=1500.0), CFG) is None
+    assert B.screen_symbol("X/USDT:USDT", _frame(), CFG) is None
+
+
+class _Exchange:
+    """ccxt stand-in: same bars for every timeframe, a book around 106.3."""
+
+    def __init__(self, df):
+        self.rows = [[int(t.timestamp() * 1000), o, h, lo, c, v] for t, o, h, lo, c, v in
+                     df[["timestamp", "open", "high", "low", "close", "volume"]].itertuples(index=False)]
+
+    def fetch_ohlcv(self, symbol, timeframe, since=None, limit=None):
+        return self.rows[-limit:] if limit else self.rows
+
+    def fetch_order_book(self, symbol, limit=5):
+        return {"bids": [[106.2, 1]], "asks": [[106.4, 1]]}
+
+    def fetch_funding_rate(self, symbol):
+        return {"fundingRate": 0.0001}
+
+
+def test_snapshot_contract_is_plain_json():
+    df = _frame(last=(100.5, 106.5, 100.0, 106.0), last_volume=3000.0)
+    after = df["timestamp"].iloc[-1].to_pydatetime() + timedelta(hours=1, minutes=4)
+    method = CFG.resolve_method("breakout-volume")
+    snap = get_strategy("breakout-volume").build_snapshot(_Exchange(df), "X/USDT:USDT", CFG, method)
+    # live (now=None): bars after "now" are dropped by real wall time, so all count as closed
+    assert snap["breakout"]["direction"] == "LONG"
+    assert snap["geometry"]["entry_source"] == "orderbook_mid"
+    assert snap["geometry"]["entry_reference"] == pytest.approx(106.3)
+    assert snap["confidence"]["score"] == CFG.breakout.confidence
+    text = json.dumps(snap)  # no numpy / datetime left
+    assert '"range_break": true' in text
+    past = get_strategy("breakout-volume").build_snapshot(_Exchange(df), "X/USDT:USDT", CFG, method, now=after)
+    assert past["geometry"]["entry_source"] == "breakout_close"
+
+
+def test_a_breakout_signal_passes_the_service_checks():
+    f = B.breakout_facts(_frame(last=(100.5, 106.5, 100.0, 106.0), last_volume=3000.0), CFG)
+    g = B.breakout_geometry(f, 106.3, CFG, "orderbook_mid")
+    m = CFG.resolve_method("breakout-volume")
+    p = SignalPayload(symbol="X/USDT:USDT", direction=g["direction"], entry=g["entry_reference"],
+                      stop_loss=g["stop_loss"], take_profits=g["take_profits"], rr=g["rr"], confidence=0.6,
+                      reasons=["t"], method=m.name, htf=m.preset.htf, ltf=m.preset.ltf, candle_ts=g["candle_ts"],
+                      quality_tier="standard")
+    r = validate_signal(p, CFG.risk, CFG.signals, live_price=106.3, open_signals=[], ltf_atr=f["atr"],
+                        method_max_active=m.max_active, min_rr=m.min_rr, min_rr_tp2=m.min_rr_tp2)
+    assert r.accepted, r.errors
+
+
+# ---------------------------------------------------------------- methods side by side
+
+def _live():
+    return [m for m in CFG.resolved_methods() if m.mode == "live"]
+
+
+def test_method_caps_fit_inside_the_shared_total():
+    # Each method has its own cap and they add up to at most the shared total:
+    # a method at its cap can never take another method's slots.
+    caps = [m.max_active for m in _live()]
+    assert all(c is not None for c in caps)
+    assert sum(caps) <= CFG.signals.max_active_total
+
+
+def test_every_method_can_hold_one_trade_per_coin():
+    assert CFG.signals.max_active_per_symbol >= len(_live())
+
+
+def test_each_method_has_its_own_cron_minute_and_log():
+    methods = [m for m in CFG.resolved_methods() if m.cron]
+    assert len({m.log_file for m in methods}) == len(methods)
+    first_minutes = [m.cron.split()[0].split(",")[0] for m in methods]
+    assert len(set(first_minutes)) == len(first_minutes)  # no two runs start on the same minute
+
+
+def test_other_methods_at_their_caps_do_not_block_a_breakout():
+    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    opened = []
+    for m in _live():
+        if m.name == "breakout-volume":
+            continue
+        opened += [OpenSignalInfo(symbol=f"{m.name}{i}/USDT:USDT", direction=Direction.LONG,
+                                  opened_at=now - timedelta(hours=2), method=m.name) for i in range(m.max_active)]
+    # ...and the same coin already held LONG by both other methods
+    opened += [OpenSignalInfo(symbol="X/USDT:USDT", direction=Direction.LONG, opened_at=now - timedelta(hours=1),
+                              method=name) for name in ("trend-pullback", "liquidity-sweep")]
+    f = B.breakout_facts(_frame(last=(100.5, 106.5, 100.0, 106.0), last_volume=3000.0), CFG)
+    g = B.breakout_geometry(f, 106.3, CFG, "orderbook_mid")
+    m = CFG.resolve_method("breakout-volume")
+    p = SignalPayload(symbol="X/USDT:USDT", direction="LONG", entry=g["entry_reference"], stop_loss=g["stop_loss"],
+                      take_profits=g["take_profits"], rr=g["rr"], confidence=0.6, reasons=["t"], method=m.name,
+                      htf="4h", ltf="1h", candle_ts=g["candle_ts"])
+    # the shared total counts the two same-coin trades too: keep them inside it
+    signals = CFG.signals.model_copy(update={"max_active_total": len(opened) + m.max_active})
+    r = validate_signal(p, CFG.risk, signals, live_price=106.3, open_signals=opened, ltf_atr=f["atr"], now=now,
+                        method_max_active=m.max_active)
+    assert r.accepted, r.errors
+
+
+def test_facts_match_the_replay_rule():
+    """toolkit.breakout and scripts/research/breakout_replay.py must agree on
+    the same bars: range, break size and relative volume."""
+    rng = np.random.default_rng(7)
+    close = 100 + np.cumsum(rng.normal(0, 1, 400))
+    high, low = close + rng.uniform(0.2, 1.5, 400), close - rng.uniform(0.2, 1.5, 400)
+    vol = rng.uniform(500, 1500, 400)
+    df = pd.DataFrame({"ts": T0 + np.arange(400) * H1, "open": close, "high": high, "low": low, "close": close,
+                       "volume": vol})
+    from toolkit.indicators import atr
+    a = atr(df, CFG.risk.atr_period).to_numpy()
+    hh = df.high.rolling(55).max().shift(1).to_numpy()
+    ll = df.low.rolling(55).min().shift(1).to_numpy()
+    hh20 = df.high.rolling(20).max().shift(1).to_numpy()
+    ll20 = df.low.rolling(20).min().shift(1).to_numpy()
+    vm = df.volume.rolling(50).mean().shift(1).to_numpy()
+    seen = set()
+    for t in range(120, 400):
+        f = B.breakout_facts(df.iloc[:t + 1], CFG)
+        if f is None:
+            assert ll[t] <= close[t] <= hh[t]
+            continue
+        seen.add(f["direction"])
+        level = hh[t] if f["direction"] == "LONG" else ll[t]
+        sign = 1 if f["direction"] == "LONG" else -1
+        assert f["range_level"] == pytest.approx(level)
+        ref = hh20[t] if f["direction"] == "LONG" else ll20[t]
+        assert f["break_atr"] == pytest.approx(sign * (close[t] - ref) / a[t])
+        assert f["rel_volume"] == pytest.approx(vol[t] / vm[t])
+    assert seen == {"LONG", "SHORT"}

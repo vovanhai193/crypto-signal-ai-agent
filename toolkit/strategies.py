@@ -57,6 +57,7 @@ STRATEGIES: dict[str, Strategy] = {
     for s in (
         Strategy("trend-pullback", "toolkit.screener:run_screener", "toolkit.market:build_snapshot"),
         Strategy("liquidity-sweep", "toolkit.sweep:run_screener", "toolkit.sweep:build_snapshot"),
+        Strategy("breakout-volume", "toolkit.breakout:run_screener", "toolkit.breakout:build_snapshot"),
     )
 }
 

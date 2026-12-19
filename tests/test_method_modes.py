@@ -63,7 +63,10 @@ def test_config_resolves_each_method():
     assert (tp.cron, ls.cron) == ("2 * * * *", "1,16,31,46 * * * *")
     assert (tp.log_file, ls.log_file) == ("agent_run.log", "agent_liquidity-sweep.log")
     assert cfg.resolve_method() == tp
-    assert [m.name for m in cfg.resolved_methods()] == ["trend-pullback", "liquidity-sweep"]
+    bv = cfg.resolve_method("breakout-volume")
+    assert (bv.mode, bv.preset.htf, bv.preset.ltf, bv.cron, bv.log_file) == (
+        "live", "4h", "1h", "4 * * * *", "agent_breakout-volume.log")
+    assert [m.name for m in cfg.resolved_methods()] == ["trend-pullback", "liquidity-sweep", "breakout-volume"]
     with pytest.raises(ConfigError):
         cfg.resolve_method("nope")
 

@@ -53,3 +53,12 @@ shadow. Số lệnh 50–120/tuần trên 62 coin: cần trần/xếp hạng đ�
 
 Ví dụ PUMP 17/12: luật đơn giản ra LONG lúc 10:00 và 11:00 (UTC+7, volume 1.5–1.6×, cách EMA20
 2.8–3.7 ATR) khi EMA20 H4 còn dưới EMA50 — nhịp mà trend-pullback và liquidity-sweep đều bỏ lỡ.
+
+## Đã xây (19/12/2026)
+
+Method `breakout-volume` (`toolkit/breakout.py`, `.claude/skills/breakout-volume/SKILL.md`), `live`,
+đúng biến thể "phá mạnh" + đóng hết ở 2R trong 24h. Độ vượt ≥ 1 ATR đo từ đỉnh/đáy **20** nến (đúng
+cách replay đo), giá đóng phải vượt đỉnh/đáy 55 nến. Đã kiểm trên SOL, ENA, DOGE: code live chọn
+đúng từng nến như replay (151 / 145 / 188, không lệch). Trần riêng 5 lệnh, tối đa 3 coin phân tích
+mỗi lượt (xếp theo volume, chỉ để cắt — không có xếp hạng nào giữ được qua replay).
+

@@ -259,6 +259,7 @@ Body giống `SignalPayload` nhưng **không có `rr`** (service tự tính từ
 `low_confidence` | `pullback_not_reached` (luật đã bỏ 15/12/2026, agent không còn gửi) | `pullback_too_young` | `no_order_block_touch` | `no_ltf_reaction` |
 luật từ `docs/strategies-review.md` (19/12/2026): `weak_trend` | `weak_reaction` |
 `volatility_out_of_band` | `crowded_futures` | `weak_sweep` | `choch_too_fast` | `closed_back_beyond_pool` |
+`small_breakout` | `weak_breakout_volume` (breakout-volume) |
 (`low_ob_score`, `low_pool_score`, `entry_far_from_pool`, `no_room_to_pool`: luật đã bỏ sau replay 19/12, agent không còn gửi) |
 `rejected_by_service` | `method_shadow_mode` (hai mã cuối do service đặt) | `other`.
 Mỗi (symbol, direction, **method**) chỉ có 1 shadow ACTIVE.

@@ -105,6 +105,9 @@ class SkipReason(str, Enum):
     WEAK_SWEEP = "weak_sweep"                    # sweep bar volume below min_sweep_volume
     CHOCH_TOO_FAST = "choch_too_fast"
     CLOSED_BACK_BEYOND_POOL = "closed_back_beyond_pool"
+    # breakout-volume (toolkit/breakout.py `checks`).
+    SMALL_BREAKOUT = "small_breakout"            # no close beyond the range, or < min_break_atr beyond it
+    WEAK_BREAKOUT_VOLUME = "weak_breakout_volume"
     # Retired after the 2026-12-19 replay (now facts, `review.flags`); kept so
     # a stored row stays valid, not offered to the agent.
     LOW_POOL_SCORE = "low_pool_score"

@@ -32,7 +32,8 @@ method:                        # ===== phương pháp trade =====
     trend-pullback:
       mode: live               # live | shadow — shadow: chỉ chấm điểm, không Telegram, không chiếm trần
       timeframes: swing
-      cron: "2 * * * *"        # lượt agent: mỗi giờ phút :02 (sau khi nến 1h đóng) — provision.sh sinh dòng cron từ đây
+      cron: "2 * * * *"
+      max_active: 10           # trần riêng: 10 + 5 (sweep) + 5 (breakout) = trần chung 20 — không method nào chiếm hết chỗ của method khác        # lượt agent: mỗi giờ phút :02 (sau khi nến 1h đóng) — provision.sh sinh dòng cron từ đây
       min_rr_tp2: 2.8          # TP2 = swing H4 cách entry ≥ 2.8R (docs/strategies-review.md); chỉ được chặt hơn risk.*
       management:              # quản lý lệnh (service/management.py) — lưu cùng mỗi lệnh lúc tạo, đổi ở đây không chấm lại lệnh cũ
         partials_two_tp: [[tp1, 0.4], [2.5, 0.4]]   # 40% ở TP1, 40% ở 2.5R, 20% còn lại chạy tới TP2 / trailing
@@ -56,6 +57,16 @@ method:                        # ===== phương pháp trade =====
         lock_stop_r: 0.15
         lock_only_before_first_target: false
         invalidation_bars: 4                        # 4 nến M15 đầu: 1 nến đóng lại vượt pool → thoát ngay (fail cứng)
+    breakout-volume:           # docs/research/breakout-volume.md — nến H1 phá đỉnh/đáy 55 nến ≥ 1 ATR, volume ≥ 2×
+      mode: live
+      timeframes: swing        # H4 chỉ là fact (xu hướng); quyết định trên H1
+      cron: "4 * * * *"        # mỗi giờ phút :04 — lệch phút với trend-pullback (:02) và sweep (:01) để không dồn request Binance
+      max_candidates_per_run: 3
+      expire_after_bars: 24    # 24 × 1h = 24h, như replay
+      max_active: 5
+      management:              # như replay: đóng hết ở TP 2R, không chốt từng phần, không dời SL
+        partials_one_tp: []
+        lock_at_r: null
 
 setup_geometry:                # ===== SL/RR tính sẵn trong snapshot (fact, agent vẫn tự quyết) — xem docs/research/sl-geometry.md =====
   leg_lookback_bars: 30        # số nến LTF tìm ngược đỉnh/đáy xu hướng mà nhịp hồi bắt đầu từ đó
@@ -106,6 +117,16 @@ filters:                       # ===== lọc chung cả 2 method (fact trong sna
   funding_short_min: -0.0004   # không SHORT khi funding < −0.04% và OI 4h tăng ≥ oi_up_pct
   oi_up_pct: 2.0
 
+breakout:                      # ===== fact của breakout-volume (toolkit/breakout.py) — replay 19/12/2026 =====
+  range_bars: 55               # phá đỉnh/đáy của 55 nến H1 trước
+  break_ref_bars: 20           # ...và đóng vượt đỉnh/đáy 20 nến trước...
+  min_break_atr: 1.0           # ...≥ 1 ATR H1 (đúng cách replay đo)
+  min_rel_volume: 2.0          # volume ≥ 2× trung bình 50 nến trước
+  volume_mean_bars: 50
+  sl_atr: 2.0                  # SL = entry ∓ 2 ATR H1
+  tp_r: 2.0                    # 1 TP ở 2R, đóng hết
+  confidence: 0.6              # replay không tìm được yếu tố xếp hạng trong luật này → 1 mức cố định
+
 screener:                      # bộ lọc thô — quyết định một run có tốn tiền hay không
   require_htf_trend: true
   min_atr_pct: 0.8             # loại coin chết
@@ -129,7 +150,7 @@ risk:                          # ===== RR và guardrail (service enforce, không
 
 signals:
   dedupe_hours: 12             # không nhận lại cùng (symbol, direction) trong N giờ
-  max_active_per_symbol: 2
+  max_active_per_symbol: 3    # = số method live: mỗi method tối đa 1 lệnh/coin mà không chặn method khác (dedupe theo method)
   max_active_total: 20
   expire_after_bars: 24        # entry chưa khớp sau N nến → EXPIRED (24 bars × ltf 1h = 24h, khớp nhịp swing)
   tracker_timeframe: 15m       # nến dùng để xét chạm SL/TP, KỂ CẢ nến đang chạy (5m | 15m | 1h...) — EXPIRED vẫn đếm theo ltf
