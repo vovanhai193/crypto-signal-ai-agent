@@ -132,7 +132,7 @@ Tin Telegram (`service/telegram.py::format_signal_message`), 3 khối cách nhau
 lược + ⭐ High-Q, coin + hướng + `confidence`, Entry · SL, TP kèm R, khối lượng, dòng 📊 điểm số (field
 `scorecard` của snapshot cuối, do `toolkit/scorecard.py` tạo, `local_run` tự gắn vào `emit_signal` —
 LLM không gõ số này); (2) các bước quản lý
-lệnh + giờ hết hạn (`expire_after_bars` × LTF); (3) `reasons` 2–4 ý, **không lặp** số đã có ở trên. Tab `Summary` có 1 cột mỗi method,
+lệnh + giờ hết hạn (`expire_after_bars` × LTF); (3) `reasons` 2–4 ý, **không lặp** số đã có ở trên. Tab `Summary` có cột `Tất cả` + 1 cột mỗi method (kèm dòng `total_rr` và `total_pnl_usd` = tổng R × `risk_per_trade_usd`, chưa trừ phí),
 `Shadow Summary` tách theo method. `mode: shadow`: tín hiệu hợp lệ thành shadow
 `method_shadow_mode` (không Telegram, không chiếm trần; `agent_runs.outcome = SHADOW`). DB cũ có
 khoá (symbol, direction, candle_ts) được `SignalStore._migrate_candle_key` dựng lại bảng một lần

@@ -39,7 +39,7 @@ _SHADOW_HEADER = [
 # Scalar fields of compute_stats() shown per group on the Shadow Summary tab.
 _SHADOW_SUMMARY_METRICS = [
     "total_signals", "active", "closed", "wins", "losses", "expired", "breakeven", "win_rate",
-    "avg_win_rr", "avg_loss_rr", "expectancy_rr", "overall_avg_rr",
+    "avg_win_rr", "avg_loss_rr", "expectancy_rr", "overall_avg_rr", "total_rr",
 ]
 
 # Giờ Việt Nam cho người đọc Sheet — khác GET /signals (service/app.py),
@@ -221,6 +221,10 @@ def _round_stat(key: str, value):
     return round(value, 3 if "rate" in key else 2)
 
 
+def _pnl_usd(total_rr, risk_per_trade_usd: float):
+    return None if total_rr is None else round(total_rr * risk_per_trade_usd, 2)
+
+
 def _fib_cell(r) -> str:
     """fib_zone shown as ✓ / ✗, blank when unlabelled (other methods, old rows)."""
     value = getattr(r, "fib_zone", None)
@@ -269,7 +273,7 @@ def sync_to_sheet(
 
     summary_ws = _worksheet(sh, "Summary")
     summary_ws.clear()
-    # "Value" = every method (the `stats` passed in), then one column per
+    # "Tất cả" = every method (the `stats` passed in), then one column per
     # method: each strategy is judged on its own numbers.
     # Excludes by_method (dict) and recent_outcomes (list of dicts) — a
     # Sheets cell can only hold a scalar; gspread performs no client-side
@@ -295,10 +299,15 @@ def sync_to_sheet(
         if group:
             columns.append((f"Review {verdict}", group))
     per_column = [compute_stats(group) for _, group in columns]
-    summary_rows = [["Metric", "Value"] + [name for name, _ in columns]] + [
+    summary_rows = [["Metric", "Tất cả"] + [name for name, _ in columns]] + [
         [key, _round_stat(key, value)] + [_round_stat(key, s[key]) for s in per_column]
         for key, value in stats.items() if not isinstance(value, (dict, list))
     ]
+    # Money at today's risk_per_trade_usd, before fees/funding (like the close
+    # message on Telegram). Old trades sized at another 1R are re-priced too.
+    summary_rows.append(
+        ["total_pnl_usd"] + [_pnl_usd(s["total_rr"], risk_per_trade_usd) for s in [stats, *per_column]]
+    )
     _write(summary_ws, summary_rows)
     _style_header(summary_ws, len(summary_rows[0]))
 

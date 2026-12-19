@@ -231,7 +231,19 @@ def test_sync_adds_metric_value_header_to_summary_tab():
     stats = compute_stats([_FakeRecord()])
     sync_to_sheet("sheet-123", [_FakeRecord()], stats, risk_per_trade_usd=20.0, client=client)
     summary_rows = client.opened.worksheets["Summary"].updated_rows
-    assert summary_rows[0] == ["Metric", "Value", _FakeRecord().method]
+    assert summary_rows[0] == ["Metric", "Tất cả", _FakeRecord().method]
+
+
+def test_summary_shows_total_r_and_pnl_in_usd_per_column():
+    client = _FakeClient()
+    records = [_FakeRecord(id=1, method="a", status="CLOSED_WIN", outcome_rr=2.0),
+               _FakeRecord(id=2, method="b", status="CLOSED_LOSS", outcome_rr=-1.0),
+               _FakeRecord(id=3, method="b", status="ACTIVE", outcome_rr=None, closed_at=None)]
+    sync_to_sheet("sheet-123", records, compute_stats(records), risk_per_trade_usd=20.0, client=client)
+    rows = {row[0]: row[1:] for row in client.opened.worksheets["Summary"].updated_rows}
+    assert rows["Metric"] == ["Tất cả", "a", "b"]
+    assert rows["total_rr"] == [1.0, 2.0, -1.0]
+    assert rows["total_pnl_usd"] == [20.0, 40.0, -20.0]
 
 
 # --- Shadow tabs -------------------------------------------------------------
@@ -506,7 +518,7 @@ def test_summary_has_one_column_per_method():
     client = _FakeClient()
     sync_to_sheet("s", [a, b], compute_stats([a, b]), risk_per_trade_usd=20.0, client=client)
     header, *rows = client.opened.worksheets["Summary"].updated_rows
-    assert header == ["Metric", "Value", "liquidity-sweep", a.method]
+    assert header == ["Metric", "Tất cả", "liquidity-sweep", a.method]
     by = {row[0]: row for row in rows}
     assert by["wins"][1:] == [1, 0, 1] and by["losses"][1:] == [1, 1, 0]
 

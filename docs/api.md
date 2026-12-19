@@ -108,7 +108,7 @@ chạm mức khoá (SL dời về entry + `lock_stop`); `close_reason` (khi đã
 lấy từ response (kể cả khi OpenRouter chuyển sang `agent.fallback_models`) và tự gắn vào; không
 có trong tool schema nên LLM không khai được. Lưu vào `signals.model` và dòng `agent_runs`
 tương ứng; cũng có ở `POST /shadow-setups`, `POST /agent-runs`, `GET /signals`, `GET /agent-runs`.
-`GET /stats` có `by_model` (`total`, `wins`, `losses`, `expired`, `win_rate`, `overall_avg_rr`;
+`GET /stats` có `by_model` (cùng dạng `by_method`: `total`, `active`, `wins`, `losses`, `expired`, `breakeven`, `win_rate`, `overall_avg_rr`, `total_rr`;
 bản ghi cũ chưa có model nằm ở `unknown`).
 ### Response
 
@@ -396,8 +396,10 @@ curl -s "localhost:8000/stats?method=trend-pullback&symbol=BTC/USDT:USDT&directi
   "avg_expired_rr": 0.3,
   "overall_avg_rr": 0.72,
   "expectancy_rr": 0.86,
+  "total_rr": 14.4,
   "by_method": {
-    "trend-pullback": {"wins": 9, "losses": 6, "win_rate": 0.6}
+    "trend-pullback": {"total": 23, "active": 3, "wins": 9, "losses": 6, "expired": 4, "breakeven": 1,
+                       "win_rate": 0.6, "overall_avg_rr": 0.72, "total_rr": 14.4}
   },
   "recent_outcomes": [
     {"symbol": "BTC/USDT:USDT", "status": "CLOSED_LOSS", "outcome_rr": -1.0, "closed_at": "2026-12-12T08:00:00+00:00"},
@@ -413,7 +415,8 @@ curl -s "localhost:8000/stats?method=trend-pullback&symbol=BTC/USDT:USDT&directi
 | `win_rate`, `expectancy_rr` | **Chỉ** tính trên WIN/LOSS (lệnh đã thật sự chạm SL/TP) — không gộp `EXPIRED`, để không đọc nhầm expectancy của một phần nhỏ signal thành expectancy của cả hệ thống |
 | `avg_win_rr` / `avg_loss_rr` / `avg_expired_rr` | RR trung bình theo từng nhóm — RR ở đây là RR **thực đạt được**, tính lại bởi `service/tracker.py` khi đóng signal, không phải RR agent khai lúc gửi |
 | `overall_avg_rr` | RR trung bình gộp cả WIN + LOSS + EXPIRED + BE — cái nhìn toàn cảnh hơn `expectancy_rr` |
-| `by_method` | Breakdown winrate theo từng `method` (hữu ích khi có ≥ 2 phương pháp cùng chạy) |
+| `total_rr` | Tổng R của mọi lệnh đã đóng (WIN + LOSS + EXPIRED + BE). × `risk.risk_per_trade_usd` = lời/lỗ USD, chưa trừ phí/funding (tab `Summary` có dòng `total_pnl_usd`) |
+| `by_method` | Theo từng `method` (cùng định nghĩa với field tổng): `total`, `active`, `wins`, `losses`, `expired`, `breakeven`, `win_rate`, `overall_avg_rr`, `total_rr`. `by_model` cùng dạng |
 | `by_review_verdict` | Theo verdict của Trade Reviewer (`CONFIRM`/`CAUTION`/`REJECT`/`FAILED`/`unreviewed`): `total`, `wins`, `losses`, `win_rate`, `overall_avg_rr` — để đo reviewer có đúng không trước khi tính tới việc dùng nó để chặn |
 | `recent_outcomes` | Tối đa 5 signal **đã resolved** gần nhất trong tập đã lọc (gồm cả `EXPIRED`, khác với `win_rate`), mới nhất trước — cho thấy pattern gần đây mà một con số trung bình dài hạn có thể che mất |
 

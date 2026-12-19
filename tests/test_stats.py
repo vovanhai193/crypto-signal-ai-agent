@@ -54,6 +54,36 @@ def test_breakdown_by_method():
     assert stats["by_method"]["breakout-retest"]["win_rate"] == pytest.approx(1.0)
 
 
+def test_by_method_carries_the_same_fields_as_the_top_level():
+    records = [
+        _FakeRecord(status="CLOSED_WIN", outcome_rr=2.0, method="m"),
+        _FakeRecord(status="CLOSED_LOSS", outcome_rr=-1.0, method="m"),
+        _FakeRecord(status="EXPIRED", outcome_rr=0.4, method="m"),
+        _FakeRecord(status="CLOSED_BE", outcome_rr=0.0, method="m"),
+        _FakeRecord(status="ACTIVE", outcome_rr=None, closed_at=None, method="m"),
+        _FakeRecord(status="CLOSED_LOSS", outcome_rr=-1.0, method="other"),
+    ]
+    stats = compute_stats(records)
+    m = stats["by_method"]["m"]
+    assert m == {"total": 5, "active": 1, "wins": 1, "losses": 1, "expired": 1, "breakeven": 1,
+                 "win_rate": 0.5, "overall_avg_rr": pytest.approx(1.4 / 4), "total_rr": pytest.approx(1.4)}
+    mine = compute_stats([r for r in records if r.method == "m"])
+    for key in ("active", "wins", "losses", "expired", "breakeven", "win_rate", "overall_avg_rr", "total_rr"):
+        assert m[key] == pytest.approx(mine[key])
+    assert stats["by_method"]["other"]["total_rr"] == pytest.approx(-1.0)
+
+
+def test_total_rr_sums_every_closed_trade_and_is_none_without_any():
+    stats = compute_stats([
+        _FakeRecord(status="CLOSED_WIN", outcome_rr=2.0),
+        _FakeRecord(status="CLOSED_LOSS", outcome_rr=-1.0),
+        _FakeRecord(status="EXPIRED", outcome_rr=-0.3),
+        _FakeRecord(status="ACTIVE", outcome_rr=None, closed_at=None),
+    ])
+    assert stats["total_rr"] == pytest.approx(0.7)
+    assert compute_stats([_FakeRecord(status="ACTIVE", outcome_rr=None, closed_at=None)])["total_rr"] is None
+
+
 def test_expired_signals_get_their_own_average_and_overall_blended_average():
     # Important #5 (final review): EXPIRED có outcome_rr (mark-to-market)
     # nhưng trước đó compute_stats bỏ qua hoàn toàn nhóm này — với

@@ -31,6 +31,8 @@ def compute_stats(records: list, recent_limit: int = 5) -> dict:
     # their signals while believing it describes the whole book.
     resolved = wins + losses + expired + breakeven
     overall_avg_rr = sum(r.outcome_rr for r in resolved) / len(resolved) if resolved else None
+    # Sum of R over every closed trade: × risk_per_trade_usd = P&L before fees/funding.
+    total_rr = sum(r.outcome_rr for r in resolved) if resolved else None
 
     # Shows the agent a recent pattern (e.g. "last 2 SHORTs on this exact
     # coin both lost") that a long-run win_rate average would smooth away —
@@ -50,38 +52,10 @@ def compute_stats(records: list, recent_limit: int = 5) -> dict:
         for r in recent
     ]
 
-    by_method: dict[str, dict] = {}
-    for record in closed:
-        bucket = by_method.setdefault(record.method, {"wins": 0, "losses": 0})
-        bucket["wins" if record.status == "CLOSED_WIN" else "losses"] += 1
-    for bucket in by_method.values():
-        total = bucket["wins"] + bucket["losses"]
-        bucket["win_rate"] = bucket["wins"] / total if total else None
-
-    # Every record (not just closed), grouped by the model that produced it —
-    # the base for comparing models. Records from before the column existed
-    # fall under "unknown".
-    by_model: dict[str, dict] = {}
-    for record in records:
-        key = getattr(record, "model", None) or "unknown"
-        bucket = by_model.setdefault(key, {"total": 0, "wins": 0, "losses": 0, "expired": 0, "breakeven": 0, "sum_rr": 0.0, "resolved": 0})
-        bucket["total"] += 1
-        if record.status == "CLOSED_WIN":
-            bucket["wins"] += 1
-        elif record.status == "CLOSED_LOSS":
-            bucket["losses"] += 1
-        elif record.status == "EXPIRED":
-            bucket["expired"] += 1
-        elif record.status == "CLOSED_BE":
-            bucket["breakeven"] += 1
-        if record.status in ("CLOSED_WIN", "CLOSED_LOSS", "CLOSED_BE", "EXPIRED"):
-            bucket["resolved"] += 1
-            bucket["sum_rr"] += record.outcome_rr
-    for bucket in by_model.values():
-        decided = bucket["wins"] + bucket["losses"]
-        bucket["win_rate"] = bucket["wins"] / decided if decided else None
-        bucket["overall_avg_rr"] = bucket.pop("sum_rr") / bucket["resolved"] if bucket["resolved"] else None
-        del bucket["resolved"]
+    # Every record (not just closed): per strategy, and per model that
+    # produced it (records from before the column existed fall under "unknown").
+    by_method = _breakdown(records, lambda r: r.method)
+    by_model = _breakdown(records, lambda r: getattr(r, "model", None) or "unknown")
 
     by_quality_tier = _counts(records, lambda r: getattr(r, "quality_tier", None) or "unlabelled")
     # trend-pullback's fib label (toolkit.market.ob_fib), forward-tested as a fact.
@@ -106,6 +80,7 @@ def compute_stats(records: list, recent_limit: int = 5) -> dict:
         "avg_expired_rr": avg_expired_rr,
         "overall_avg_rr": overall_avg_rr,
         "expectancy_rr": expectancy_rr,
+        "total_rr": total_rr,
         "by_method": by_method,
         "by_model": by_model,
         "by_quality_tier": by_quality_tier,
@@ -114,6 +89,34 @@ def compute_stats(records: list, recent_limit: int = 5) -> dict:
         "by_review_verdict": by_review_verdict,
         "recent_outcomes": recent_outcomes,
     }
+
+
+def _breakdown(records: list, key) -> dict[str, dict]:
+    """total / active / wins / losses / expired / breakeven / win_rate /
+    overall_avg_rr / total_rr per key(record) — the same definitions as the
+    top-level fields."""
+    out: dict[str, dict] = {}
+    for record in records:
+        b = out.setdefault(key(record), {"total": 0, "active": 0, "wins": 0, "losses": 0, "expired": 0,
+                                         "breakeven": 0, "_rr": []})
+        b["total"] += 1
+        field = _STATUS_FIELD.get(record.status)
+        if field:
+            b[field] += 1
+        if record.status in _RESOLVED and record.outcome_rr is not None:
+            b["_rr"].append(record.outcome_rr)
+    for b in out.values():
+        decided = b["wins"] + b["losses"]
+        b["win_rate"] = b["wins"] / decided if decided else None
+        rr = b.pop("_rr")
+        b["overall_avg_rr"] = sum(rr) / len(rr) if rr else None
+        b["total_rr"] = sum(rr) if rr else None
+    return out
+
+
+_STATUS_FIELD = {"ACTIVE": "active", "CLOSED_WIN": "wins", "CLOSED_LOSS": "losses",
+                 "EXPIRED": "expired", "CLOSED_BE": "breakeven"}
+_RESOLVED = ("CLOSED_WIN", "CLOSED_LOSS", "CLOSED_BE", "EXPIRED")
 
 
 def fib_label(value: bool | None) -> str:
