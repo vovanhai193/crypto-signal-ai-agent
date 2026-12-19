@@ -143,3 +143,54 @@ def test_filters_volatility_session_crowding():
     assert crowding("LONG", 0.0006, 1.0, f)["crowded"] is False
     assert crowding("SHORT", -0.0005, 3.0, f)["crowded"] is True
     assert crowding("SHORT", None, 3.0, f)["crowded"] is None
+
+
+# --- fib position of the touched block (review.ob_fib) ------------------------------------
+
+def _fib_rows(lows_highs):
+    return _df([(lo, hi, lo, hi) for lo, hi in lows_highs])
+
+
+def test_ob_fib_measures_the_block_on_the_impulse_long():
+    from toolkit.market import ob_fib
+
+    # an older, lower low (50) lies outside the 4-bar impulse window: start = 100
+    df = _fib_rows([(50, 60), (100, 110), (120, 150), (150, 180), (170, 200), (150, 190), (145, 160)])
+    leg = {"trend_extreme": 200.0, "pullback_extreme": 145.0, "bars_since_trend_extreme": 2}
+    f = ob_fib(df, "LONG", leg, {"low": 140.0, "high": 150.0}, impulse_bars=3, zone=(0.5, 0.618))
+    assert f["impulse_start"] == 100.0 and f["trend_extreme"] == 200.0
+    assert (f["ob_fib_near"], f["ob_fib_far"]) == (0.5, 0.6)
+    assert f["pullback_depth"] == 0.55 and f["in_zone"] is True
+    shallow = ob_fib(df, "LONG", leg, {"low": 175.0, "high": 185.0}, impulse_bars=3, zone=(0.5, 0.618))
+    assert (shallow["ob_fib_near"], shallow["ob_fib_far"], shallow["in_zone"]) == (0.15, 0.25, False)
+
+
+def test_ob_fib_mirrors_for_short_and_needs_a_block_and_a_leg():
+    from toolkit.market import ob_fib
+
+    df = _fib_rows([(190, 200), (150, 180), (100, 130), (110, 150), (140, 160)])
+    leg = {"trend_extreme": 100.0, "pullback_extreme": 160.0, "bars_since_trend_extreme": 2}
+    f = ob_fib(df, "SHORT", leg, {"low": 145.0, "high": 155.0}, impulse_bars=48, zone=(0.5, 0.618))
+    assert f["impulse_start"] == 200.0
+    assert (f["ob_fib_near"], f["ob_fib_far"], f["in_zone"]) == (0.45, 0.55, True)
+    assert f["pullback_depth"] == 0.6
+    # touching the zone's far edge counts; ending short of it does not
+    assert ob_fib(df, "SHORT", leg, {"low": 160.0, "high": 170.0}, 48, (0.5, 0.618))["in_zone"] is True
+    assert ob_fib(df, "SHORT", leg, {"low": 163.0, "high": 170.0}, 48, (0.5, 0.618))["in_zone"] is False
+    assert ob_fib(df, "SHORT", leg, None, 48, (0.5, 0.618)) is None
+    assert ob_fib(df, "SHORT", None, {"low": 1.0, "high": 2.0}, 48, (0.5, 0.618)) is None
+
+
+def test_scorecard_shows_the_fib_position_with_a_tick_in_the_zone():
+    from toolkit import scorecard
+
+    base = {
+        "trend_strength": {"htf_ema_gap_atr": 0.912}, "ob_score": {"score": 3.8}, "reaction_quality": {"count": 2},
+        "filters": {"volatility": {"atr_pct_h1": 1.07}, "session": {"label": "prime"}},
+        "high_q": {"passed": False}, "checks": {"reaction": True},
+    }
+    inside = scorecard.trend_pullback(base | {"ob_fib": {"ob_fib_near": 0.523, "ob_fib_far": 0.611, "in_zone": True}})
+    assert "OB 3.8/5.5 · Fibo OB 0.52–0.61 ✓ · phản ứng" in inside
+    outside = scorecard.trend_pullback(base | {"ob_fib": {"ob_fib_near": 0.3, "ob_fib_far": 0.38, "in_zone": False}})
+    assert "Fibo OB 0.30–0.38 ·" in outside and "✓" not in outside
+    assert "Fibo" not in scorecard.trend_pullback(base | {"ob_fib": None})

@@ -62,6 +62,12 @@ và **`review`** — các dữ kiện của bản rà soát chiến lược (`do
   test** từ lúc hình thành (+1.5), gần EMA20 LTF (+1 / +0.5). `null` khi chưa chạm vùng nào.
   **Không phải điều kiện bắt buộc**: replay 19/12/2026 cho thấy lọc điểm ≥ 3.5 làm kết quả tệ hơn
   (`docs/research/strategies-review-replay.md`). Dùng để mô tả vùng trong `reasons` và cho nhãn High-Q.
+- `ob_fib` = `{impulse_start, trend_extreme, ob_fib_near, ob_fib_far, pullback_depth, zone, in_zone}`
+  — vùng đã chạm nằm ở mức Fibonacci nào của sóng đẩy (0 = đỉnh/đáy xu hướng, 1 = điểm bắt đầu sóng
+  đẩy). `in_zone` = vùng chồng lên `zone` (0.5–0.618). `null` khi chưa chạm vùng nào. **Chỉ là fact,
+  không phải điều kiện và không cộng/trừ `confidence`**: replay 19/12/2026 chưa cho thấy nó tốt hơn ổn
+  định (`docs/research/trend-fib.md`), đang được forward test. Số này đã có trong dòng điểm của
+  Telegram, đừng chép lại vào `reasons`.
 - `reaction_quality` = `{close_beyond_ema_engulf, volume_ok, pattern, count, ...}` — 3 dấu hiệu
   phản ứng mạnh trên nến vừa đóng: (a) đóng qua EMA20 LTF **và** lấy lại ≥ 60% thân nến hồi gần
   nhất; (b) volume ≥ 1.4× trung vị 12 nến trước; (c) `pattern` = `"engulfing"` hoặc `"pinbar"`

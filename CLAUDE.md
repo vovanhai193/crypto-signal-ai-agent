@@ -149,6 +149,11 @@ Sau replay, 3 luật làm tệ hơn **không còn bắt buộc**, chỉ là fact
 `review.flags`, dùng cho High-Q); sweep chỉ bắt buộc CHoCH ≥ 5 nến + volume nến quét ≥ 1.7× + không
 đóng lại vượt pool + `confidence` ≥ 0.40. Replay A/B: `scripts/research/review_replay.py`, kết quả ở
 [`docs/research/strategies-review-replay.md`](./docs/research/strategies-review-replay.md).
+trend-pullback còn có `review.ob_fib` (`toolkit/market.py::ob_fib`, config `setup_geometry.fib_*`): vùng
+đã chạm ở Fibo nào của sóng đẩy 48 nến H1; `in_zone` = chồng lên 0.5–0.618. **Chỉ là fact + nhãn** (dòng
+📊 "Fibo OB … ✓"), `local_run` tự gắn `fib_zone` vào signal/shadow như `scorecard` — lưu DB, Sheet có cột
+`fib_zone` + cột Summary `Fibo ✓`/`Fibo ✗` + nhóm `fib_zone` ở Shadow Summary, `GET /stats` có
+`by_fib_zone`. Đang forward test, chưa thành luật: [`docs/research/trend-fib.md`](./docs/research/trend-fib.md).
 
 **Thêm một chiến lược**: (1) `.claude/skills/<tên>/SKILL.md`; (2) module toolkit có 2 hàm trên;
 (3) 1 dòng `Strategy(...)` trong `toolkit/strategies.py`; (4) `method.methods.<tên>` trong config

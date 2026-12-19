@@ -84,6 +84,8 @@ def compute_stats(records: list, recent_limit: int = 5) -> dict:
         del bucket["resolved"]
 
     by_quality_tier = _counts(records, lambda r: getattr(r, "quality_tier", None) or "unlabelled")
+    # trend-pullback's fib label (toolkit.market.ob_fib), forward-tested as a fact.
+    by_fib_zone = _counts(records, lambda r: fib_label(getattr(r, "fib_zone", None)))
     # How closed trades ended (service/management.py): STOP / TP / INVALIDATED / EXPIRED.
     by_close_reason = _counts([r for r in records if r.status != "ACTIVE"],
                               lambda r: getattr(r, "close_reason", None) or "unknown")
@@ -105,9 +107,15 @@ def compute_stats(records: list, recent_limit: int = 5) -> dict:
         "by_method": by_method,
         "by_model": by_model,
         "by_quality_tier": by_quality_tier,
+        "by_fib_zone": by_fib_zone,
         "by_close_reason": by_close_reason,
         "recent_outcomes": recent_outcomes,
     }
+
+
+def fib_label(value: bool | None) -> str:
+    """`fib_zone` as a group name: in_zone / outside / unlabelled."""
+    return "unlabelled" if value is None else "in_zone" if value else "outside"
 
 
 def _counts(records: list, key) -> dict[str, dict]:

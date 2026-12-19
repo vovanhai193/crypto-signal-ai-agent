@@ -135,3 +135,16 @@ def test_stats_break_down_by_quality_tier_and_close_reason():
                                               "overall_avg_rr": pytest.approx(0.55)}
     assert s["by_quality_tier"]["unlabelled"]["total"] == 1
     assert set(s["by_close_reason"]) == {"TP", "STOP", "INVALIDATED"}
+
+
+def test_stats_split_by_fib_label():
+    from dataclasses import replace
+
+    win, loss = _FakeRecord(status="CLOSED_WIN", outcome_rr=2.0), _FakeRecord(status="CLOSED_LOSS", outcome_rr=-1.0)
+    records = [win, loss, _FakeRecord(status="ACTIVE", outcome_rr=None)]
+    for r, label in zip(records, (True, False, None)):
+        r.fib_zone = label
+    by = compute_stats(records)["by_fib_zone"]
+    assert by["in_zone"]["wins"] == 1 and by["outside"]["losses"] == 1 and by["unlabelled"]["total"] == 1
+    # records from before the column existed count as unlabelled
+    assert compute_stats([replace(win)])["by_fib_zone"]["unlabelled"]["wins"] == 1

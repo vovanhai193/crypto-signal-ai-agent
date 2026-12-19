@@ -243,3 +243,13 @@ def test_shadow_stats_break_down_service_rejections_by_guardrail_error(client, s
     client.post("/signals", json={**LIVE, "take_profits": [50500.0], "rr": 0.5}, headers=AUTH)
     stats = client.get("/stats", params={"source": "shadow"}, headers=AUTH).json()
     assert stats["by_service_error"]["rr_below_min"]["total_signals"] == 1
+
+
+def test_fib_label_is_stored_on_signals_and_shadows_and_carried_into_a_rejected_shadow(store):
+    signal = store.save(SignalPayload(**LIVE, fib_zone=True))
+    assert store.list_open()[0].fib_zone is True and signal.fib_zone is True
+    store.save_shadow(ShadowSetupPayload(**SHADOW, fib_zone=False), rr=0.21)
+    assert store.list_open_shadows()[0].fib_zone is False
+    rejected = ShadowSetupPayload.from_signal(SignalPayload(**LIVE, fib_zone=True), "rejected_by_service")
+    assert rejected.fib_zone is True
+    assert ShadowSetupPayload(**SHADOW).fib_zone is None  # other methods / no block: unlabelled

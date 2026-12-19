@@ -372,6 +372,7 @@ def list_signals(store: SignalStore = Depends(get_store)):
             "partials_hit": r.partials_hit,
             "quality_tier": r.quality_tier,
             "invalidation_level": r.invalidation_level,
+            "fib_zone": r.fib_zone,
             "management": r.management,
             "suggested_volume": suggested_volume(r.entry, r.stop_loss, cfg.risk.risk_per_trade_usd),
             "suggested_volume_usdt": suggested_notional_usdt(

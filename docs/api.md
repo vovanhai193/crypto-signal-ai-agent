@@ -79,6 +79,7 @@ việc này; xem mục `POST /agent-runs` bên dưới để biết nhánh kết
 | `candle_ts` | int | ✓ | Unix timestamp (giây) của nến xác nhận — dùng để dedupe và tránh double-fire |
 | `quality_tier` | `"high_q"` \| `"standard"` | | Nhãn High-Q chép từ snapshot (`review.high_q.passed`); Telegram hiện ⭐, Sheet `Summary` có cột High-Q riêng |
 | `scorecard` | string | | Dòng điểm 📊 trên Telegram, `scripts/local_run.py` tự gắn field `scorecard` của snapshot cuối (`toolkit/scorecard.py`, code tạo; LLM không điền). Chỉ hiển thị, không lưu DB |
+| `fib_zone` | bool | | trend-pullback: vùng đã chạm chồng lên Fibo 0.5–0.618 của sóng đẩy (`review.ob_fib.in_zone`). `scripts/local_run.py` tự gắn từ snapshot cuối, cả ở `POST /shadow-setups`; LLM không điền. Lưu DB, có ở `GET /signals`, cột `fib_zone` (✓/✗) trên Sheet, `GET /stats` có `by_fib_zone` (`in_zone`/`outside`/`unlabelled`). Chỉ là nhãn để forward test, không phải điều kiện |
 | `invalidation_level` | float | | Mức mà một nến **đã đóng** quay lại vượt qua trong vài nến đầu thì lệnh hỏng (liquidity-sweep: chính pool bị quét). Phải nằm **giữa** `entry` và `stop_loss` (`invalid_invalidation_level`). Chỉ có tác dụng khi plan quản lý lệnh của method có `invalidation_bars` |
 
 Body sai kiểu/thiếu field (lỗi schema pydantic) trả **422** theo format chuẩn của FastAPI
@@ -304,6 +305,7 @@ hiệu quả quá khứ (đó là `GET /stats`).
     "suggested_volume": 0.02,
     "suggested_volume_usdt": 1000.0,
     "quality_tier": "standard",
+    "fib_zone": true,
     "invalidation_level": null,
     "partials_hit": 0,
     "management": {"exits": [{"price": 51500.0, "fraction": 0.4, "label": "TP1"}], "final": 52500.0, "...": "..."}

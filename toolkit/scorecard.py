@@ -21,17 +21,27 @@ def _high_q(review: dict) -> str:
     return f"High-Q {sum(held)}/{len(held)}"
 
 
+def _fib(fib: dict | None) -> str | None:
+    """Where the block sits on the impulse (toolkit.market.ob_fib); ✓ when it
+    overlaps the zone (0.5-0.618)."""
+    if not fib:
+        return None
+    return f"Fibo OB {fib['ob_fib_near']:.2f}–{fib['ob_fib_far']:.2f}" + (" ✓" if fib["in_zone"] else "")
+
+
 def trend_pullback(review: dict | None) -> str | None:
     """`review`: toolkit.market.review_facts."""
     if not review:
         return None
     ob = review.get("ob_score")
+    fib = review.get("ob_fib")
     reaction = review.get("reaction_quality")
     vol = review["filters"]["volatility"]
     session = review["filters"]["session"]["label"]
     return _join([
         f"xu hướng H4 {review['trend_strength']['htf_ema_gap_atr']:.2f} ATR",
         f"OB {ob['score']:.1f}/5.5" if ob else None,
+        _fib(fib),
         f"phản ứng {reaction['count'] if reaction else 0}/3",
         f"ATR {vol['atr_pct_h1']:.1f}%",
         _SESSION.get(session, session),

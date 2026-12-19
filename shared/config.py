@@ -287,6 +287,11 @@ class SetupGeometryConfig(BaseModel):
     # Trend strength (HTF).
     min_htf_ema_gap_atr: float = Field(default=0.5, ge=0)
     max_htf_close_to_ema_atr: float = Field(default=2.2, gt=0)
+    # Fibonacci position of the touched block (review.ob_fib): fact and label
+    # only, never a bar. Impulse = from the extreme of the `fib_impulse_bars`
+    # LTF bars before the trend extreme to the trend extreme.
+    fib_impulse_bars: int = Field(default=48, ge=2)
+    fib_zone: tuple[float, float] = (0.5, 0.618)
     order_block_breakers: bool = False   # breaker blocks count as touched blocks too
     # The review's mandatory bars, shown in the snapshot's `checks`.
     min_ob_score: float = 3.5   # fact only (`ob_score`): not a mandatory bar since the 2026-12-19 replay

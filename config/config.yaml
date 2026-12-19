@@ -91,6 +91,8 @@ setup_geometry:                # ===== SL/RR tính sẵn trong snapshot (fact, a
   stop_entry_valid_bars: 3     # gợi ý "vào thận trọng": lệnh chờ buy/sell-stop vượt đỉnh/đáy nến phản ứng, hiệu lực N nến LTF (docs/research/trend-confirmation.md)
   min_htf_ema_gap_atr: 0.7     # EMA20−EMA50 H4 ≥ 0.7 ATR H4
   max_htf_close_to_ema_atr: 2.2
+  fib_impulse_bars: 48         # Fibo của OB (review.ob_fib): sóng đẩy = từ đáy (LONG) / đỉnh (SHORT) của 48 nến H1 trước đỉnh/đáy xu hướng tới đỉnh/đáy đó
+  fib_zone: [0.5, 0.618]       # ...OB chồng lên vùng này = nhãn "Fibo ✓". CHỈ là fact + nhãn, không phải điều kiện (replay 19/12: chưa ổn định, đang forward test)
 
 liquidity:                     # ===== fact của liquidity-sweep (toolkit/liquidity.py) — mặc định = luật base của replay =====
   pool_swing: 5                # đỉnh/đáy H4: ±N nến (chỉ biết được sau N nến bên phải đã đóng)

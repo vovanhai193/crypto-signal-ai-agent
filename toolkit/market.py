@@ -453,6 +453,41 @@ def _snapshot_geometry(htf: dict, ltf: dict, htf_df, ltf_df, cfg: AppConfig, pre
     return geometry
 
 
+def ob_fib(ltf_df, direction: str, leg: dict | None, block: dict | None, impulse_bars: int,
+           zone: tuple[float, float]) -> dict | None:
+    """Where the touched block sits on the impulse that made the trend extreme,
+    as Fibonacci retracement (0 = the extreme, 1 = the impulse start). The
+    impulse starts at the lowest low (LONG) / highest high (SHORT) of the
+    `impulse_bars` LTF bars before the trend extreme. `in_zone`: the block
+    overlaps `zone` (0.5-0.618). `pullback_depth`: how far the pullback itself
+    went. A fact for the label and forward stats only — the 2026-12-19 replay
+    (docs/research/trend-fib.md) did not show it steadily better."""
+    if leg is None or block is None:
+        return None
+    long = direction == "LONG"
+    peak = len(ltf_df) - 1 - leg["bars_since_trend_extreme"]
+    window = ltf_df.iloc[max(0, peak - impulse_bars):peak + 1]
+    start = float(window["low"].min() if long else window["high"].max())
+    extreme = leg["trend_extreme"]
+    size = extreme - start if long else start - extreme
+    if size <= 0:
+        return None
+
+    def frac(price: float) -> float:
+        return (extreme - price) / size if long else (price - extreme) / size
+
+    near, far = sorted((frac(block["low"]), frac(block["high"])))
+    return {
+        "impulse_start": start,
+        "trend_extreme": extreme,
+        "ob_fib_near": round(near, 3),
+        "ob_fib_far": round(far, 3),
+        "pullback_depth": round(frac(leg["pullback_extreme"]), 3),
+        "zone": list(zone),
+        "in_zone": bool(near <= zone[1] and far >= zone[0]),
+    }
+
+
 def review_facts(htf: dict, ltf: dict, htf_df, ltf_df, geometry: dict | None, cfg: AppConfig, preset,
                  funding_rate: float | None, oi: dict | None) -> dict | None:
     """docs/strategies-review.md facts for the trend-pullback snapshot: the
@@ -487,6 +522,7 @@ def review_facts(htf: dict, ltf: dict, htf_df, ltf_df, geometry: dict | None, cf
         )
     else:
         out["ob_score"] = None
+    out["ob_fib"] = ob_fib(ltf_df, direction, leg, block, params.fib_impulse_bars, params.fib_zone)
     out["reaction_quality"] = reaction_quality(
         ltf_df, direction, ltf["atr"], ltf["ema_fast"], leg["bars_since_trend_extreme"], params,
     ) if leg is not None else None

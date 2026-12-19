@@ -19,12 +19,12 @@ from datetime import datetime, timedelta, timezone
 from service.management import open_r, plan_for
 from service.sizing import suggested_notional_usdt, suggested_volume
 from shared.config import ManagementConfig
-from service.stats import compute_shadow_stats, compute_stats
+from service.stats import compute_shadow_stats, compute_stats, fib_label
 
 _SIGNALS_HEADER = [
     "id", "created_at", "symbol", "direction", "entry", "stop_loss", "take_profits",
     "rr", "confidence", "method", "status", "closed_at",
-    "outcome_rr", "suggested_volume", "suggested_volume_usdt", "quality_tier", "close_reason",
+    "outcome_rr", "suggested_volume", "suggested_volume_usdt", "quality_tier", "fib_zone", "close_reason",
     "model", "mfe_r", "mae_r",
     "last_price", "current_r", "price_at", "tp1_hit_at",
 ]
@@ -32,7 +32,7 @@ _SIGNALS_HEADER = [
 _SHADOW_HEADER = [
     "id", "created_at", "symbol", "direction", "skip_reason", "errors", "entry", "stop_loss",
     "take_profits", "rr", "confidence", "method", "status", "closed_at", "outcome_rr",
-    "quality_tier", "close_reason", "model",
+    "quality_tier", "fib_zone", "close_reason", "model",
     "mfe_r", "mae_r", "last_price", "current_r", "price_at", "tp1_hit_at",
 ]
 
@@ -221,6 +221,12 @@ def _round_stat(key: str, value):
     return round(value, 3 if "rate" in key else 2)
 
 
+def _fib_cell(r) -> str:
+    """fib_zone shown as ✓ / ✗, blank when unlabelled (other methods, old rows)."""
+    value = getattr(r, "fib_zone", None)
+    return "" if value is None else "✓" if value else "✗"
+
+
 def sync_to_sheet(
     spreadsheet_id: str, records: list, stats: dict, risk_per_trade_usd: float,
     client=None, max_rows: int = 500,
@@ -248,7 +254,7 @@ def sync_to_sheet(
             _round_r(r.outcome_rr),
             _round_sig(suggested_volume(r.entry, r.stop_loss, risk_per_trade_usd), _VOLUME_SIG),
             round(suggested_notional_usdt(r.entry, r.stop_loss, risk_per_trade_usd), 2),
-            getattr(r, "quality_tier", None) or "", getattr(r, "close_reason", None) or "",
+            getattr(r, "quality_tier", None) or "", _fib_cell(r), getattr(r, "close_reason", None) or "",
             getattr(r, "model", None) or "",
             _round_r(getattr(r, "mfe_r", None)),
             _round_r(getattr(r, "mae_r", None)),
@@ -277,6 +283,11 @@ def sync_to_sheet(
         columns.append(("High-Q", high_q))
         columns += [(f"{m} · High-Q", [r for r in high_q if r.method == m]) for m in methods
                     if any(r.method == m for r in high_q)]
+    # trend-pullback's fib label (toolkit.market.ob_fib): forward test of a fact.
+    for label, name in (("in_zone", "Fibo ✓"), ("outside", "Fibo ✗")):
+        group = [r for r in records if fib_label(getattr(r, "fib_zone", None)) == label]
+        if group:
+            columns.append((name, group))
     per_column = [compute_stats(group) for _, group in columns]
     summary_rows = [["Metric", "Value"] + [name for name, _ in columns]] + [
         [key, _round_stat(key, value)] + [_round_stat(key, s[key]) for s in per_column]
@@ -306,7 +317,7 @@ def sync_shadow_to_sheet(spreadsheet_id: str, shadows: list, client=None, max_ro
             ", ".join(r.errors or []), _round_price(r.entry), _round_price(r.stop_loss),
             _tp_text(r.take_profits), _round_r(r.rr), _round_r(r.confidence), r.method,
             _display_status(r), _format_ts(r.closed_at), _round_r(r.outcome_rr),
-            getattr(r, "quality_tier", None) or "", getattr(r, "close_reason", None) or "",
+            getattr(r, "quality_tier", None) or "", _fib_cell(r), getattr(r, "close_reason", None) or "",
             getattr(r, "model", None) or "",
             _round_r(getattr(r, "mfe_r", None)),
             _round_r(getattr(r, "mae_r", None)),
@@ -326,6 +337,10 @@ def sync_shadow_to_sheet(spreadsheet_id: str, shadows: list, client=None, max_ro
         groups.append((method, "all", "", stats))
         groups += [(method, "skip_reason", k, v) for k, v in stats["by_skip_reason"].items()]
         groups += [(method, "service_error", k, v) for k, v in stats["by_service_error"].items()]
+        groups += [(method, "fib_zone", k, compute_shadow_stats([r for r in shadows if r.method == method
+                                                                and fib_label(getattr(r, "fib_zone", None)) == k]))
+                   for k in ("in_zone", "outside")
+                   if any(r.method == method and fib_label(getattr(r, "fib_zone", None)) == k for r in shadows)]
     summary_header = ["method", "group", "value"] + _SHADOW_SUMMARY_METRICS
     summary_rows = [summary_header] + [
         [method, group, value] + [_round_stat(m, g[m]) for m in _SHADOW_SUMMARY_METRICS]

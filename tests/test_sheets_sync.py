@@ -186,8 +186,8 @@ def test_sync_colors_each_row_background_by_status():
     ws = client.opened.worksheets["Signals"]
     formats = dict(ws.formatted_ranges)  # range -> format dict
     # win là dòng 2 (dòng 1 là header), loss là dòng 3.
-    assert formats["A2:X2"]["backgroundColor"] == {"red": 0.85, "green": 0.94, "blue": 0.85}
-    assert formats["A3:X3"]["backgroundColor"] == {"red": 0.97, "green": 0.85, "blue": 0.85}
+    assert formats["A2:Y2"]["backgroundColor"] == {"red": 0.85, "green": 0.94, "blue": 0.85}
+    assert formats["A3:Y3"]["backgroundColor"] == {"red": 0.97, "green": 0.85, "blue": 0.85}
 
 
 def test_sync_skips_coloring_rows_with_unknown_status():
@@ -459,9 +459,9 @@ def test_open_trades_past_tp1_show_their_own_status_and_color():
     assert [row[header.index("status")] for row in ws.updated_rows[1:]] == [
         "ACTIVE", "ACTIVE · TP1", "CLOSED_WIN"]
     colors = dict(ws.formatted_ranges)
-    assert colors["A2:X2"]["backgroundColor"] != colors["A3:X3"]["backgroundColor"]
-    assert colors["A3:X3"]["backgroundColor"] not in (
-        colors["A2:X2"]["backgroundColor"], colors["A4:X4"]["backgroundColor"])
+    assert colors["A2:Y2"]["backgroundColor"] != colors["A3:Y3"]["backgroundColor"]
+    assert colors["A3:Y3"]["backgroundColor"] not in (
+        colors["A2:Y2"]["backgroundColor"], colors["A4:Y4"]["backgroundColor"])
 
     client = _shadow_client()
     shadow = _FakeShadow()
@@ -508,3 +508,30 @@ def test_summary_has_one_column_per_method():
     assert header == ["Metric", "Value", "liquidity-sweep", a.method]
     by = {row[0]: row for row in rows}
     assert by["wins"][1:] == [1, 0, 1] and by["losses"][1:] == [1, 1, 0]
+
+
+def test_fib_label_gets_a_column_and_its_own_summary_groups():
+    from service.sheets_sync import sync_shadow_to_sheet
+
+    a, b, c = _FakeRecord(id=1), _FakeRecord(id=2), _FakeRecord(id=3)
+    a.fib_zone, b.fib_zone = True, False
+    b.status, b.outcome_rr = "CLOSED_LOSS", -1.0
+    client = _FakeClient()
+    sync_to_sheet("s", [a, b, c], compute_stats([a, b, c]), risk_per_trade_usd=20.0, client=client)
+    header, *rows = client.opened.worksheets["Signals"].updated_rows
+    assert [row[header.index("fib_zone")] for row in rows] == ["✓", "✗", ""]
+    summary_header, *summary = client.opened.worksheets["Summary"].updated_rows
+    assert summary_header[-2:] == ["Fibo ✓", "Fibo ✗"]
+    by = {row[0]: row for row in summary}
+    assert by["wins"][-2:] == [1, 0] and by["losses"][-2:] == [0, 1]
+
+    client = _shadow_client()
+    s1, s2 = _FakeShadow(id=1), _FakeShadow(id=2, status="CLOSED_LOSS", outcome_rr=-1.0)
+    s1.fib_zone, s2.fib_zone = True, False
+    sync_shadow_to_sheet("s", [s1, s2], client=client)
+    shadow_header, *shadow_rows = client.opened.worksheets["Shadow"].updated_rows
+    assert [row[shadow_header.index("fib_zone")] for row in shadow_rows] == ["✓", "✗"]
+    header, *rows = client.opened.worksheets["Shadow Summary"].updated_rows
+    groups = {(r[0], r[1], r[2]): dict(zip(header, r)) for r in rows}
+    assert groups[(s1.method, "fib_zone", "in_zone")]["wins"] == 1
+    assert groups[(s1.method, "fib_zone", "outside")]["losses"] == 1

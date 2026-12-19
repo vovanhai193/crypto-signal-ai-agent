@@ -75,6 +75,9 @@ class SignalRecord(Base):
     quality_tier: Mapped[str | None] = mapped_column(String, nullable=True, default=None)
     # A close back beyond it early in the trade ends it (liquidity-sweep: the pool).
     invalidation_level: Mapped[float | None] = mapped_column(Float, nullable=True, default=None)
+    # trend-pullback: the touched block overlaps fib 0.5-0.618 (stamped by
+    # scripts/local_run.py from the snapshot). Label for stats only.
+    fib_zone: Mapped[bool | None] = mapped_column(Boolean, nullable=True, default=None)
     # Whether send_telegram_message actually succeeded — previously computed
     # in service/app.py and returned to the caller as `notified`, but never
     # persisted, so a failed notification left no trace to audit later.
@@ -170,3 +173,6 @@ class ShadowSignalRecord(Base):
     quality_tier: Mapped[str | None] = mapped_column(String, nullable=True, default=None)
     # A close back beyond it early in the trade ends it (liquidity-sweep: the pool).
     invalidation_level: Mapped[float | None] = mapped_column(Float, nullable=True, default=None)
+    # trend-pullback: the touched block overlaps fib 0.5-0.618 (stamped by
+    # scripts/local_run.py from the snapshot). Label for stats only.
+    fib_zone: Mapped[bool | None] = mapped_column(Boolean, nullable=True, default=None)

@@ -43,6 +43,10 @@ class SignalPayload(BaseModel):
     # scripts/local_run.py (not a tool-schema field the LLM fills): one line
     # of scores for the Telegram message. Display only, not stored.
     scorecard: str | None = None
+    # trend-pullback: the touched block overlaps fib 0.5-0.618 of the impulse
+    # (snapshot review.ob_fib.in_zone), stamped by scripts/local_run.py like
+    # `scorecard`. Stored for per-label stats; never a bar.
+    fib_zone: bool | None = None
 
     @field_validator("candle_ts")
     @classmethod
@@ -144,6 +148,7 @@ class ShadowSetupPayload(BaseModel):
     model: str | None = None
     quality_tier: Literal["high_q", "standard"] | None = None
     invalidation_level: float | None = None
+    fib_zone: bool | None = None  # as SignalPayload.fib_zone
 
     _non_empty_tps = field_validator("take_profits")(SignalPayload.take_profits_non_empty.__func__)
     _candle_ts_seconds = field_validator("candle_ts")(SignalPayload.candle_ts_in_seconds.__func__)

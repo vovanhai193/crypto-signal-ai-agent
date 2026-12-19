@@ -170,7 +170,7 @@ def test_analyze_symbol_stamps_the_answering_model_on_shadow_and_no_setup(monkey
 
     lr._analyze_symbol("X", False, cfg, client, tool_fns, "http://x", "t", out=lambda *_: None)
 
-    assert shadow_args == [{"symbol": "X", "model": "anthropic/claude-haiku-5.5"}]
+    assert shadow_args == [{"symbol": "X", "model": "anthropic/claude-haiku-5.5", "fib_zone": None}]
     assert no_setup == ["anthropic/claude-haiku-5.5"]
 
 
@@ -253,4 +253,44 @@ def test_analyze_symbol_stamps_the_snapshot_scorecard_on_emit_signal(monkeypatch
     }
     lr._analyze_symbol("X", False, cfg, client, tool_fns, "http://x", "t", out=lambda *_: None)
 
-    assert emitted == [{"symbol": "X", "scorecard": "phá 1.3 ATR · volume 2.4×", "model": "m"}]
+    assert emitted == [{"symbol": "X", "scorecard": "phá 1.3 ATR · volume 2.4×", "model": "m", "fib_zone": None}]
+
+
+def test_analyze_symbol_stamps_the_snapshot_fib_label_on_emit_and_shadow():
+    # fib_zone comes from the latest snapshot's review.ob_fib, never from the
+    # LLM — on emit_signal and on record_shadow_setup alike.
+    from types import SimpleNamespace
+
+    import scripts.local_run as lr
+    from shared.config import load_config
+
+    cfg = load_config("config/config.yaml")
+
+    def call(i, name, args):
+        return SimpleNamespace(id=f"c{i}", function=SimpleNamespace(name=name, arguments=json.dumps(args)),
+                               model_dump=lambda: {"id": f"c{i}", "type": "function",
+                                                   "function": {"name": name, "arguments": "{}"}})
+
+    def turn(calls, content=None):
+        return SimpleNamespace(model="m", usage=None,
+                               choices=[SimpleNamespace(message=SimpleNamespace(content=content, tool_calls=calls))])
+
+    turns = iter([
+        turn([call(1, "get_market_snapshot", {"symbol": "X"})]),
+        turn([call(2, "emit_signal", {"symbol": "X", "fib_zone": False}),
+              call(3, "record_shadow_setup", {"symbol": "X"})]),
+        turn(None, "KẾT LUẬN: gửi"),
+    ])
+    snap = {"scorecard": "s", "review": {"ob_fib": {"in_zone": True, "ob_fib_near": 0.52, "ob_fib_far": 0.6}}}
+    client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=lambda **k: next(turns))))
+    emitted, shadows = [], []
+    tool_fns = {
+        "get_market_snapshot": lambda symbol: snap,
+        "emit_signal": lambda **kw: emitted.append(kw) or {"status_code": 201, "body": {}},
+        "record_shadow_setup": lambda **kw: shadows.append(kw) or {"status_code": 201, "body": {}},
+    }
+    lr._analyze_symbol("X", False, cfg, client, tool_fns, "http://x", "t", out=lambda *_: None)
+
+    assert emitted[0]["fib_zone"] is True and shadows[0]["fib_zone"] is True
+    assert lr._fib_zone({"review": None}) is None and lr._fib_zone({}) is None
+    assert lr._fib_zone({"review": {"ob_fib": None}}) is None
