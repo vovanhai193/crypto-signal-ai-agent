@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Hai chiến lược tìm setup</title>
-<meta name="claude:search" content="Trang giải thích hai chiến lược tìm setup crypto futures chạy song song: trend-pullback (thuận xu hướng, hồi về order block) và liquidity-sweep (đảo chiều sau cú quét thanh khoản). Có sơ đồ luồng chạy, biểu đồ nến với ví dụ entry, SL, TP cụ thể, mẫu tin Telegram và biểu đồ số liệu replay. Giống một bản hướng dẫn chiến lược giao dịch có minh hoạ.">
+<title>Ba chiến lược tìm setup và Reviewer</title>
+<meta name="claude:search" content="Trang giải thích ba chiến lược tìm setup crypto futures chạy song song: trend-pullback (thuận xu hướng, hồi về order block), liquidity-sweep (đảo chiều sau cú quét thanh khoản) và breakout-volume (theo đà phá đỉnh có volume), cùng Trade Reviewer: agent AI độc lập phản biện từng tín hiệu qua hai lượt (Analyst mù rồi Critic). Có sơ đồ luồng chạy, biểu đồ nến với ví dụ entry, SL, TP cụ thể, mẫu tin Telegram và biểu đồ số liệu replay. Giống một bản hướng dẫn chiến lược giao dịch có minh hoạ.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@300;400;600;700&display=swap" rel="stylesheet">
@@ -83,10 +83,10 @@ footer{padding:28px max(5vw,16px);color:var(--mute);font-size:14px;background:va
 
 <header class="band">
  <div class="wrap">
-  <h1>Ba máy quét chạy song song, một người quyết định</h1>
-  <p class="lead"><b>trend-pullback</b> tìm chỗ vào lệnh thuận xu hướng khi giá hồi về order block. <b>liquidity-sweep</b> tìm chỗ đảo chiều sau khi giá quét qua một đỉnh/đáy H4 rồi quay đầu. <b>breakout-volume</b> theo đà khi một nến H1 phá đỉnh/đáy 55 giờ với volume lớn. Cả ba chỉ đề xuất entry, SL, TP để tham khảo. Service kiểm lại mọi con số, Telegram báo cho bạn, và <b>bạn quyết định</b>. Hệ thống không bao giờ đặt lệnh.</p>
+  <h1>Ba máy quét, một người phản biện, một người quyết định</h1>
+  <p class="lead"><b>trend-pullback</b> tìm chỗ vào lệnh thuận xu hướng khi giá hồi về order block. <b>liquidity-sweep</b> tìm chỗ đảo chiều sau khi giá quét qua một đỉnh/đáy H4 rồi quay đầu. <b>breakout-volume</b> theo đà khi một nến H1 phá đỉnh/đáy 55 giờ với volume lớn. Cả ba chỉ đề xuất entry, SL, TP để tham khảo. Service kiểm lại mọi con số, Telegram báo cho bạn. Vài phút sau, <b>Reviewer</b> (một agent AI độc lập) đọc lại thị trường và trả lời ngay dưới tin: củng cố hay phản biện lệnh. <b>Bạn quyết định</b>. Hệ thống không bao giờ đặt lệnh.</p>
   <figure class="scroll">
-   <svg class="diagram" viewBox="0 0 980 400" role="img" aria-label="Luồng chạy: dữ liệu Binance đi qua ba làn song song, mỗi làn có screener và agent riêng, cùng vào service kiểm tra rồi tới Telegram và người dùng">
+   <svg class="diagram" viewBox="0 0 980 400" role="img" aria-label="Luồng chạy: dữ liệu Binance đi qua ba làn song song, mỗi làn có screener và agent riêng, cùng vào service kiểm tra rồi tới Telegram và người dùng; tín hiệu đã gửi được Reviewer phản biện và trả lời vào tin Telegram">
     <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#a9bfd4"/></marker></defs>
     <g font-family="Hanken Grotesk,sans-serif" font-size="13" fill="#f4f8fc">
      <rect x="10" y="160" width="120" height="80" rx="10" fill="#0f2f50" stroke="#1e4570"/>
@@ -125,6 +125,11 @@ footer{padding:28px max(5vw,16px);color:var(--mute);font-size:14px;background:va
      <text x="604" y="235" fill="#a9bfd4" font-size="12">trần riêng: 10 · 5 · 5</text>
      <text x="604" y="254" fill="#a9bfd4" font-size="12">không chặn lẫn nhau</text>
 
+     <rect x="590" y="306" width="200" height="80" rx="10" fill="#0f2f50" stroke="#c3a6ff"/>
+     <text x="690" y="330" text-anchor="middle" font-weight="600" fill="#c3a6ff">Reviewer · mỗi 5 phút</text>
+     <text x="690" y="351" text-anchor="middle" fill="#a9bfd4" font-size="12">Analyst mù → Critic</text>
+     <text x="690" y="370" text-anchor="middle" fill="#a9bfd4" font-size="12">chỉ tư vấn, không chặn</text>
+
      <rect x="820" y="140" width="150" height="54" rx="10" fill="#0f2f50" stroke="#1e4570"/>
      <text x="895" y="172" text-anchor="middle" font-weight="600">Telegram</text>
      <rect x="820" y="220" width="150" height="54" rx="10" fill="#8fd3ff"/>
@@ -142,13 +147,17 @@ footer{padding:28px max(5vw,16px);color:var(--mute);font-size:14px;background:va
       <path d="M540 351 C570 351 565 240 588 240"/>
       <line x1="790" y1="167" x2="818" y2="167"/>
       <line x1="895" y1="194" x2="895" y2="218"/>
+      <line x1="690" y1="270" x2="690" y2="304"/>
+      <path d="M790 346 C812 346 806 186 818 186"/>
      </g>
+     <text x="698" y="292" fill="#a9bfd4" font-size="12">tín hiệu đã gửi</text>
+     <text x="801" y="300" fill="#c3a6ff" font-size="12" transform="rotate(-90 801 300)">trả lời dưới tin</text>
      <text x="548" y="66" fill="#a9bfd4" font-size="12">đề xuất</text>
      <text x="548" y="376" fill="#a9bfd4" font-size="12">đề xuất</text>
      <text x="794" y="159" fill="#a9bfd4" font-size="12">đạt</text>
     </g>
    </svg>
-   <figcaption>Mỗi chiến lược có screener, agent, lịch chạy, khoá và log riêng. Chúng chỉ gặp nhau ở service, nơi quyết định tín hiệu nào hợp lệ. Sau đó tracker theo dõi TP/SL mỗi 5 phút và trả lời ngay dưới tin gốc.</figcaption>
+   <figcaption>Mỗi chiến lược có screener, agent, lịch chạy, khoá và log riêng. Chúng chỉ gặp nhau ở service, nơi quyết định tín hiệu nào hợp lệ. Sau đó Reviewer phản biện tín hiệu, và tracker theo dõi TP/SL mỗi 5 phút; cả hai đều trả lời ngay dưới tin gốc.</figcaption>
   </figure>
  </div>
 </header>
@@ -160,6 +169,7 @@ footer{padding:28px max(5vw,16px);color:var(--mute);font-size:14px;background:va
  <a href="#breakout-volume">breakout-volume</a>
  <a href="#quan-ly">Quản lý lệnh</a>
  <a href="#telegram">Đọc tin Telegram</a>
+ <a href="#reviewer">Reviewer</a>
  <a href="#song-song">Chạy song song</a>
  <a href="#so-lieu">Số liệu replay</a>
 </nav>
@@ -392,7 +402,7 @@ Chưa chạm SL/TP sau 24h: đóng ở giá lúc đó
      <li><span class="n">2</span><div><b>Quản lý lệnh.</b> Chốt từng phần, dời SL, thoát sớm, hạn 24 giờ: đúng kế hoạch tracker dùng để chấm lệnh.</div></li>
      <li><span class="n">3</span><div><b>Lý do.</b> 2–4 ý: setup là gì, rủi ro chính, (trend-pullback) mức vào thận trọng.</div></li>
     </ol>
-    <p class="small">Khi lệnh chạm TP1, khoá lời hay đóng, tracker trả lời ngay dưới tin gốc kèm lời/lỗ theo R và $.</p>
+    <p class="small">Khoảng 5 phút sau khi tin tới, Reviewer trả lời ngay dưới tin gốc (xem <a href="#reviewer">Reviewer</a>). Khi lệnh chạm TP1, khoá lời hay đóng, tracker cũng trả lời dưới tin gốc kèm lời/lỗ theo R và $.</p>
    </div>
    <div>
     <h3>Dòng 📊 của từng chiến lược</h3>
@@ -410,12 +420,60 @@ Chưa chạm SL/TP sau 24h: đóng ở giá lúc đó
  </div>
 </section>
 
-<section id="song-song" class="band">
+<section id="reviewer" class="band">
+ <div class="wrap">
+  <h2>Reviewer: ý kiến thứ hai, không nghe máy quét</h2>
+  <p class="lead">Máy quét chấm setup theo đúng luật của nó, nên dễ "thấy cái mình muốn thấy". Reviewer là một agent AI riêng, <b>không dùng tiêu chí của máy quét</b>. Nó tự đọc thị trường trên 4 khung, từ 5 góc nhìn, rồi củng cố hoặc phản biện lệnh. Nó <b>chỉ tư vấn</b>: không sửa số, không chặn tín hiệu, không đặt lệnh.</p>
+  <div class="grid2">
+   <div>
+    <ol class="steps">
+     <li><span class="n">1</span><div><b>Analyst đọc mù.</b> Chỉ được biết coin, hướng, entry, SL, TP. Không biết chiến lược nào đề xuất, vì sao, độ tin cậy bao nhiêu, để nhận định không bị dẫn dắt. Nó đọc D1 → H4 → H1 → M15 rồi nộp bias từng khung, luận điểm ủng hộ, luận điểm phản đối, và mức giá làm lệnh hết giá trị.<small>Model <code>deepseek-v4.1-flash</code></small></div></li>
+     <li><span class="n">2</span><div><b>Critic phản biện cả hai.</b> Đọc lý do của máy quét và bản của Analyst. Chấm từng lý do là đúng, yếu hay sai bằng dữ liệu, tự kiểm lại chỗ hai bên bất đồng, dựng kịch bản ngược mạnh nhất, rồi chốt verdict.<small>Model <code>gpt-6-luna</code>, khác hãng với Analyst</small></div></li>
+     <li><span class="n">3</span><div><b>Trả lời dưới tin gốc.</b> Service lưu verdict và gửi tin trả lời ngay dưới tín hiệu. Lệnh shadow không được review.<small>Khoảng $0.007 mỗi lần review</small></div></li>
+    </ol>
+    <h3>Ba verdict</h3>
+    <div class="figs">
+     <div class="fig tp"><div class="k">✅</div><div class="v">CONFIRM</div><div class="k">Dữ liệu độc lập xác nhận luận điểm; kịch bản ngược yếu hơn rõ.</div></div>
+     <div class="fig"><div class="k">⚠️</div><div class="v">CAUTION</div><div class="k">Có cơ sở, nhưng có một rủi ro cụ thể đáng kể. Cân nhắc vào nhỏ hoặc chờ.</div></div>
+     <div class="fig sl"><div class="k">⛔</div><div class="v">REJECT</div><div class="k">Có ít nhất một fact cụ thể, có số, chống lại lệnh.</div></div>
+    </div>
+   </div>
+   <div>
+    <div class="tg">🧐 <b>Review</b> · ETH LONG · #128
+<b>⚠️ CAUTION — thận trọng</b> · tin cậy 0.79
+Analyst (mù): 1D ↓ · 4H ↑ · 1H ↑ · 15M ↑ — trung lập (0.55)
+
+LONG có xác nhận ngắn hạn: H4 EMA20 1453.8 &gt; EMA50 1447.3 và phá 1508.5; H1 quét vùng 1547–1556 rồi bật lên. Nhưng giá còn ngay dưới 1574 và cản 1607 (5 lần chạm) nằm sát trước TP1; xu hướng ngày/BTC vẫn giảm, odds chạm TP1 trước SL chỉ 44.3%.
+⚠️ Rủi ro chính: Bị từ chối ở 1574/1607 rồi quay lại mất hỗ trợ 1539.7; biến động H1 ở phân vị 95 làm SL dễ bị quét.
+🚫 Mất hiệu lực: nến đóng dưới <code>1539.7</code>
+👀 Theo dõi: Theo dõi phản ứng tại 1574 rồi 1607; nến 1h đóng dưới 1539.7 là dấu hiệu cấu trúc hồi thất bại.
+
+<i>Ý kiến tham khảo của reviewer AI — bạn quyết định.</i><span class="time">chạy thử 19/12 · ETH LONG 1565 / SL 1534 / TP 1612, 1658</span></div>
+    <p class="small">Tin thật do formatter của service in ra, từ một lần chạy thử với lệnh tự nhập (không phải tín hiệu thật). Trong lần đó Critic chấm cả 3 lý do của máy quét là đúng, nhưng vẫn chốt thận trọng vì vùng cản 1607 nằm ngay trước TP1.</p>
+   </div>
+  </div>
+
+  <h3>Năm góc nhìn của Analyst</h3>
+  <div class="scroll"><table class="stack">
+   <thead><tr><th>Góc nhìn</th><th>Đọc gì</th><th>Ví dụ ETH LONG ở trên</th></tr></thead>
+   <tbody>
+    <tr><td>Cấu trúc &amp; xu hướng</td><td>Chuỗi đỉnh/đáy HH-HL hay LH-LL, lần phá cấu trúc gần nhất, EMA 20/50/200 và độ dốc, RSI, ATR so với lịch sử, trên từng khung D1/H4/H1/M15</td><td>D1 giảm, H4 trở xuống tăng: LONG ngược xu hướng ngày</td></tr>
+    <tr><td>Thanh khoản</td><td>Vùng giá nhiều lần chạm, đỉnh/đáy bằng nhau chưa bị quét, đỉnh/đáy ngày và tuần trước, tường lệnh lớn trong orderbook: SL có nằm ngay chỗ dễ bị quét, có cản trước TP</td><td>SL đặt qua vùng 1539.7 (5 lần chạm) là điểm cộng; cản 1607 sát trước TP1</td></tr>
+    <tr><td>Vị thế phái sinh</td><td>Funding, OI 1h/4h/24h, tỷ lệ long/short theo tài khoản và theo top trader, taker mua/bán: phe nào đang đông, có nguy cơ bị xả</td><td>Funding 0.01%, OI +3.3%/24h cùng giá tăng: tiền mới vào, phe long không đông</td></tr>
+    <tr><td>Bối cảnh thị trường</td><td>BTC và ETH trên D1/H4, tương quan và beta với BTC, sức mạnh tương đối, tỷ lệ coin tăng trong 24h</td><td>Tương quan BTC 0.88, BTC ngày còn giảm; ETH mạnh hơn BTC 8% trong 7 ngày, 86% coin đang tăng</td></tr>
+    <tr><td>Hình học lệnh</td><td>SL và TP tính theo ATR từng khung, vùng giá giữa entry và TP, xác suất chạm TP1 trước SL bằng cách mô phỏng lại hành vi giá 15m của chính coin</td><td>SL 1.45 ATR H1, nhưng một nến H1 hôm trước dài 47 điểm, lớn hơn khoảng SL 31 điểm; xác suất 44% so với hoà vốn 40%</td></tr>
+   </tbody>
+  </table></div>
+  <div class="warn">Reviewer cũng là AI và có thể sai. Chưa có dữ liệu cho thấy verdict của nó giúp chọn lệnh tốt hơn. Sau khoảng 4 tuần, so kết quả theo verdict (cột <code>review_verdict</code> và cột <i>Review CONFIRM / CAUTION / REJECT</i> trong tab Summary): nếu lệnh bị REJECT thua nhiều hơn rõ, khi đó mới cân nhắc dùng nó để lọc.</div>
+ </div>
+</section>
+
+<section id="song-song" class="band alt">
  <div class="wrap">
   <h2>Một giờ của hệ thống</h2>
   <p class="lead">Mỗi chiến lược chạy theo lịch riêng (phút khác nhau), với khoá và log riêng: lượt của chiến lược này không chặn lượt của chiến lược kia. Có test giữ bất biến này khi thêm chiến lược.</p>
-  <figure class="chart"><svg id="c-hour" role="img" aria-label="Dòng thời gian 60 phút: liquidity-sweep chạy ở phút 1, 16, 31, 46; trend-pullback ở phút 2; breakout-volume ở phút 4; tracker mỗi 5 phút; Google Sheet ở phút 8 và 38"></svg>
-   <figcaption>Lịch lấy từ <code>method.methods.&lt;tên&gt;.cron</code> trong config. Thêm chiến lược mới thì thêm một dòng trên trục này.</figcaption></figure>
+  <figure class="chart"><svg id="c-hour" role="img" aria-label="Dòng thời gian 60 phút: liquidity-sweep chạy ở phút 1, 16, 31, 46; trend-pullback ở phút 2; breakout-volume ở phút 4; tracker và reviewer mỗi 5 phút; Google Sheet ở phút 8 và 38"></svg>
+   <figcaption>Lịch lấy từ <code>method.methods.&lt;tên&gt;.cron</code> trong config. Reviewer có lịch riêng (<code>reviewer.cron</code>) và khoá riêng: lượt review chậm không bao giờ chặn lượt quét. Thêm chiến lược mới thì thêm một dòng trên trục này.</figcaption></figure>
   <div class="grid2">
    <div>
     <h3>Khi nhiều chiến lược cùng chọn một coin</h3>
@@ -437,7 +495,7 @@ Chưa chạm SL/TP sau 24h: đóng ở giá lúc đó
  </div>
 </section>
 
-<section id="so-lieu" class="band alt">
+<section id="so-lieu" class="band">
  <div class="wrap">
   <h2>Số liệu replay</h2>
   <p class="lead">Replay cơ học liquidity-sweep 2 năm, 62 coin, không có LLM. Với mỗi lệnh, nhìn tiếp 3 ngày sau entry để biết lệnh thua thuộc loại nào. Dev = 7/2024–6/2025 (1,256 lệnh), Validation = 7/2025–6/2026 (1,566 lệnh).</p>
@@ -482,11 +540,11 @@ Chưa chạm SL/TP sau 24h: đóng ở giá lúc đó
  </div>
 </section>
 
-<footer>Nguồn: <code>.claude/skills/*/SKILL.md</code>, <code>docs/strategies-review.md</code>, <code>docs/research/strategies-review-replay.md</code>, <code>docs/research/liquidity-sweep.md</code>, <code>docs/research/breakout-volume.md</code>, <code>docs/research/trend-confirmation.md</code>, config 19/12/2026. Ba ví dụ SOL, ETH, AVAX là số giả định, dựng để minh hoạ đúng luật; tin Telegram mẫu do đúng formatter của service in ra.</footer>
+<footer>Nguồn: <code>.claude/skills/*/SKILL.md</code> (gồm <code>trade-review-analyst</code>, <code>trade-review-critic</code>), <code>docs/superpowers/specs/2026-12-19-trade-reviewer-design.md</code>, <code>docs/strategies-review.md</code>, <code>docs/research/strategies-review-replay.md</code>, <code>docs/research/liquidity-sweep.md</code>, <code>docs/research/breakout-volume.md</code>, <code>docs/research/trend-confirmation.md</code>, config 19/12/2026. Ba ví dụ SOL, ETH, AVAX là số giả định, dựng để minh hoạ đúng luật; tin Telegram mẫu do đúng formatter của service in ra.</footer>
 
 <script>
 {
-const SKY='#8fd3ff',PINK='#ff5c8a',AMB='#ffc65c',INK='#f4f8fc',MUTE='#a9bfd4',LINE='#1e4570';
+const SKY='#8fd3ff',PINK='#ff5c8a',AMB='#ffc65c',VIO='#c3a6ff',INK='#f4f8fc',MUTE='#a9bfd4',LINE='#1e4570';
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 const TP=[[172.0,172.8,171.6,172.5],[172.5,173.4,172.2,173.1],[173.1,173.5,172.4,172.8],[172.8,174.0,172.6,173.8],[173.8,174.6,173.3,174.3],[174.3,174.5,173.5,173.9],[173.9,175.2,173.7,175.0],[175.0,176.1,174.8,175.8],[175.8,176.0,175.0,175.4],[175.4,176.9,175.2,176.7],[176.7,177.8,176.4,177.5],[177.5,178.6,177.1,178.3],[178.3,179.0,177.6,177.9],[177.9,179.6,177.7,179.4],[179.4,180.9,179.2,180.6],[180.6,181.6,180.2,181.2],[181.2,181.3,179.9,180.2],[180.2,182.6,180.0,182.4],[182.4,183.9,182.1,183.6],[183.6,184.4,183.0,184.1],[184.1,185.6,183.8,185.3],[185.3,186.1,184.6,185.0],[185.0,185.2,183.6,183.9],[183.9,184.3,182.7,183.0],[183.0,183.4,181.8,182.1],[182.1,182.6,181.2,181.6],[181.6,181.9,180.4,181.0],[181.0,182.2,180.8,182.0]];
@@ -547,8 +605,8 @@ function draw(svg){
 }
 
 function hour(svg){
- const W=Math.max(320,svg.clientWidth||700),H=228,l=150,r=W-16,x=m=>l+(r-l)*m/60;
- const lanes=[['liquidity-sweep',[1,16,31,46],PINK],['trend-pullback',[2],SKY],['breakout-volume',[4],AMB],['tracker',[0,5,10,15,20,25,30,35,40,45,50,55],MUTE],['Google Sheet',[8,38],INK]];
+ const W=Math.max(320,svg.clientWidth||700),H=266,l=150,r=W-16,x=m=>l+(r-l)*m/60;
+ const lanes=[['liquidity-sweep',[1,16,31,46],PINK],['trend-pullback',[2],SKY],['breakout-volume',[4],AMB],['tracker',[0,5,10,15,20,25,30,35,40,45,50,55],MUTE],['reviewer',[0,5,10,15,20,25,30,35,40,45,50,55],VIO],['Google Sheet',[8,38],INK]];
  let s='';[0,15,30,45,60].forEach(m=>{s+=`<line x1="${x(m)}" x2="${x(m)}" y1="10" y2="${H-26}" stroke="${LINE}"/><text x="${x(m)}" y="${H-8}" fill="${MUTE}" font-size="12" text-anchor="middle">:${String(m%60).padStart(2,'0')}</text>`});
  lanes.forEach(([name,ms,c],k)=>{const yy=28+k*38;s+=`<text x="0" y="${yy+4}" fill="${c}" font-size="13" font-weight="600">${name}</text><line x1="${l}" x2="${r}" y1="${yy}" y2="${yy}" stroke="${LINE}"/>`;
   ms.forEach(m=>{s+=`<circle cx="${x(m)}" cy="${yy}" r="${k<3?7:4}" fill="${c}"/>`;if(k<3)s+=`<text x="${x(m)+(k?10:0)}" y="${yy-12}" fill="${c}" font-size="11.5" text-anchor="${k?'start':'middle'}">:${String(m).padStart(2,'0')}</text>`})});
