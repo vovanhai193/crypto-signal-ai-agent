@@ -427,6 +427,37 @@ class MonitorConfig(BaseModel):
     min_credit_usd: float = 2.0
 
 
+class ReviewerConfig(BaseModel):
+    """Trade Reviewer (scripts/trade_review.py): a two-pass reasoning review of
+    each accepted live signal — a blind Analyst, then a Critic on another model
+    (docs/superpowers/specs/2026-12-19-trade-reviewer-design.md). Advisory only."""
+
+    enabled: bool = False
+    analyst_model: str = "anthropic/claude-sonnet-5.5"
+    critic_model: str = "google/gemini-3.1-pro-preview"
+    fallback_models: list[str] = Field(default_factory=list)
+    # Tool-calling turns per pass (Analyst / Critic each).
+    max_turns: int = Field(default=10, ge=2)
+    # Signals older than this when the reviewer cron sees them are skipped:
+    # a late review is noise on a trade that has already moved.
+    max_age_minutes: float = Field(default=90, gt=0)
+    cron: str | None = None
+    timeframes: list[str] = Field(default_factory=lambda: ["1d", "4h", "1h", "15m"])
+    # Closed candles fetched per timeframe for get_mtf_view.
+    bars: int = Field(default=250, ge=60, le=1000)
+    # Fractal half-width for swings (structure, levels, equal highs/lows).
+    swing: int = Field(default=3, ge=1)
+    # Swings closer than this many ATR (of the timeframe) are one level.
+    level_merge_atr: float = Field(default=0.5, gt=0)
+    # Equal highs/lows: swings within this many ATR of each other.
+    equal_tol_atr: float = Field(default=0.15, gt=0)
+    orderbook_band_pct: float = Field(default=3.0, gt=0)
+    # setup_odds: block bootstrap of the coin's own 15m bars.
+    odds_paths: int = Field(default=2000, ge=100)
+    odds_block_bars: int = Field(default=8, ge=1)
+    odds_history_bars: int = Field(default=1000, ge=100, le=1500)
+
+
 class AppConfig(BaseModel):
     universe: UniverseConfig
     timeframes: TimeframesConfig
@@ -442,6 +473,7 @@ class AppConfig(BaseModel):
     filters: FiltersConfig = Field(default_factory=FiltersConfig)
     breakout: BreakoutConfig = Field(default_factory=BreakoutConfig)
     monitor: MonitorConfig = Field(default_factory=MonitorConfig)
+    reviewer: ReviewerConfig = Field(default_factory=ReviewerConfig)
 
     def method_names(self) -> list[str]:
         return [self.method.active] + [m for m in self.method.methods if m != self.method.active]
