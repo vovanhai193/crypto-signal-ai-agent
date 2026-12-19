@@ -278,6 +278,37 @@ nếu giá live đã vượt SL/TP thì không lưu. Response `503` không sinh 
 | `200` | `{"duplicate": true}` | Đã có shadow ACTIVE, hoặc signal thật ACTIVE, cùng `symbol`+`direction` — một setup lặp lại mỗi giờ chỉ tính 1 lần |
 | `422` | `{"recorded": false, "errors": ["invalid_sl_side"]}` | Sai hình học — không theo dõi được |
 
+## `POST /signals/{id}/review`
+
+Trade Reviewer (`scripts/trade_review.py`, cron `reviewer.cron`) nộp bản review 2 lượt của một signal đã
+được nhận: Analyst (mù — không biết method/lý do của scanner) rồi Critic (model khác, phản biện cả hai).
+**Chỉ tư vấn**: service lưu vào `signals.review` (JSON) + `signals.review_verdict`, gửi tin **trả lời vào
+tin tín hiệu gốc**, không đổi gì của signal. Mỗi signal chỉ nhận 1 review.
+
+Body (`ReviewPayload`):
+```json
+{
+  "verdict": "CAUTION",
+  "analyst": {"timeframes": [{"tf": "1d", "bias": "bearish", "note": "..."}], "stance": "NEUTRAL",
+              "confidence": 0.55, "thesis_for": "...", "thesis_against": "...", "invalidation_price": 1539},
+  "critic": {"verdict": "CAUTION", "confidence": 0.6, "summary": "...", "main_risk": "...",
+             "scanner_points": [{"point": "...", "assessment": "valid", "note": "..."}],
+             "invalidation_price": 1539, "watch_for": "..."},
+  "analyst_model": "anthropic/claude-sonnet-5.5",
+  "critic_model": "google/gemini-3.1-pro-preview",
+  "error": null
+}
+```
+`verdict`: `CONFIRM` | `CAUTION` | `REJECT` | `FAILED`. `FAILED` (review không hoàn thành sau 1 lần thử lại)
+được lưu để cron không thử lại mãi, **không** gửi Telegram.
+
+| Code | Khi nào |
+|---|---|
+| `200` | `{"stored": true, "notified": <bool>}` |
+| `404` | `{"errors": ["signal_not_found"]}` |
+| `409` | `{"errors": ["already_reviewed"]}` — không gửi Telegram lần 2 |
+| `422` | Body sai schema (vd `verdict` lạ) |
+
 ## `GET /signals`
 
 Danh sách signal đang `ACTIVE` (chưa đóng). Dùng để kiểm tra nhanh, không phải nơi agent đọc lại
@@ -306,6 +337,7 @@ hiệu quả quá khứ (đó là `GET /stats`).
     "suggested_volume_usdt": 1000.0,
     "quality_tier": "standard",
     "fib_zone": true,
+    "review_verdict": "CAUTION",
     "invalidation_level": null,
     "partials_hit": 0,
     "management": {"exits": [{"price": 51500.0, "fraction": 0.4, "label": "TP1"}], "final": 52500.0, "...": "..."}
@@ -382,6 +414,7 @@ curl -s "localhost:8000/stats?method=trend-pullback&symbol=BTC/USDT:USDT&directi
 | `avg_win_rr` / `avg_loss_rr` / `avg_expired_rr` | RR trung bình theo từng nhóm — RR ở đây là RR **thực đạt được**, tính lại bởi `service/tracker.py` khi đóng signal, không phải RR agent khai lúc gửi |
 | `overall_avg_rr` | RR trung bình gộp cả WIN + LOSS + EXPIRED + BE — cái nhìn toàn cảnh hơn `expectancy_rr` |
 | `by_method` | Breakdown winrate theo từng `method` (hữu ích khi có ≥ 2 phương pháp cùng chạy) |
+| `by_review_verdict` | Theo verdict của Trade Reviewer (`CONFIRM`/`CAUTION`/`REJECT`/`FAILED`/`unreviewed`): `total`, `wins`, `losses`, `win_rate`, `overall_avg_rr` — để đo reviewer có đúng không trước khi tính tới việc dùng nó để chặn |
 | `recent_outcomes` | Tối đa 5 signal **đã resolved** gần nhất trong tập đã lọc (gồm cả `EXPIRED`, khác với `win_rate`), mới nhất trước — cho thấy pattern gần đây mà một con số trung bình dài hạn có thể che mất |
 
 Mọi field RR/win_rate có thể là `null` nếu chưa có dữ liệu thuộc nhóm đó (ví dụ chưa có signal nào
@@ -394,5 +427,6 @@ Mọi field RR/win_rate có thể là `null` nếu chưa có dữ liệu thuộc
 | `200` | GET thành công; hoặc POST trùng signal đã mở (`duplicate: true`) |
 | `201` | POST signal mới, được guardrail chấp nhận |
 | `401` | Thiếu/sai `Authorization` |
+| `404` / `409` | `POST /signals/{id}/review`: signal không tồn tại / đã có review |
 | `422` | Body sai schema (lỗi pydantic, format `{"detail": [...]}`) **hoặc** bị guardrail từ chối (format `{"accepted": false, "errors": [...]}`) — phân biệt bằng key `detail` vs `accepted` |
 | `503` | Không lấy được giá live hoặc ATR LTF từ Binance — thử lại sau, không phải lỗi payload |

@@ -85,6 +85,22 @@ trần/chặn trùng/`GET /stats` mặc định — agent **không** đọc đư
 `GET /stats?source=shadow` (có `by_skip_reason`) để biết quy tắc nào trong SKILL.md đang quá
 chặt hay đang đúng. Mỗi (symbol, direction, method) chỉ có 1 shadow ACTIVE.
 
+**Trade Reviewer** (`scripts/trade_review.py`, cron riêng `reviewer.cron` qua `deploy/run_review.sh`, khoá
+`.review.lock`, log `review.log`): review 2 lượt mỗi signal live đã nhận, chưa có review, tạo trong
+`reviewer.max_age_minutes`. Lượt 1 **Analyst** (`reviewer.analyst_model`, SKILL `trade-review-analyst`) **mù**:
+chỉ biết coin/hướng/entry/SL/TP, không biết method/lý do/confidence của scanner; lượt 2 **Critic**
+(`reviewer.critic_model`, khác vendor, SKILL `trade-review-critic`) đọc lý do scanner + bản Analyst, chấm từng
+lý do `valid`/`weak`/`wrong`, chốt `CONFIRM`/`CAUTION`/`REJECT`. Không dùng tiêu chí của SKILL scanner: fact riêng
+ở `toolkit/reviewer.py` (D1/H4/H1/M15: cấu trúc, vùng giá, hình học lệnh, pool, orderbook, phái sinh, bối cảnh
+BTC/độ rộng, `setup_odds` bootstrap), tool ở `scripts/review_tools.py` (chỉ đọc, cache 1 lần/review). Mỗi lượt
+nộp bằng tool `submit_analysis`/`submit_review` có schema (sai kiểu → trả lỗi cho model nộp lại). **Chỉ tư vấn**:
+`POST /signals/{id}/review` lưu `review`/`review_verdict` (1 lần, lần 2 → 409) và gửi tin trả lời vào tin tín hiệu
+gốc; không đổi signal, không chặn. Lỗi sau 1 lần thử lại → `FAILED` (lưu, không Telegram). `GET /stats` có
+`by_review_verdict`, Sheet có cột `review_verdict` + cột Summary `Review <verdict>`. Signal đóng trước lượt review
+thì không được review. Thử: `uv run python -m scripts.trade_review --trade ETH/USDT:USDT LONG 1565 1534 1612,1658
+--method trend-pullback --reasons "a|b"` (luôn dry-run, ~$0.15). Thiết kế:
+[`docs/superpowers/specs/2026-12-19-trade-reviewer-design.md`](./docs/superpowers/specs/2026-12-19-trade-reviewer-design.md).
+
 **Nhiều chiến lược chạy song song** (`trend-pullback` + `liquidity-sweep` + `breakout-volume`, cả ba `live`).
 Một method = 3 thứ, không có `if method == ...` ở chỗ nào khác:
 - **Code**: `toolkit/strategies.py` (registry) trỏ tới screener (`run_screener(cfg, method)`, chỉ
@@ -179,6 +195,7 @@ Deploy lên EC2 (service + agent loop chạy chung 1 máy, qua `localhost`): `de
 - tracker mỗi 5' (`*/5`), exec vào container, bọc `flock` trong container (lượt trước chưa xong thì bỏ qua, im lặng)
 - Google Sheet `8,38 * * * *` — exec vào container chạy `python -m service.sheets_sync`, chỉ đọc DB; tracker và
   agent không ghi Sheet
+- reviewer `reviewer.cron` (`*/5`) — `deploy/run_review.sh`, khoá riêng, không chặn agent
 - monitor `40 */4 * * *` — `scripts/monitor.py` chạy trên host (không trong container): báo
   Telegram tình trạng service/container, ổ đĩa/RAM/CPU, độ mới + lỗi của các cron khác (đọc
   `agent_run.log`/`tracker.log`), số kết luận agent trong 4h (`GET /agent-runs`), hạn mức key +

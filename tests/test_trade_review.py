@@ -144,3 +144,24 @@ def test_pending_filters_reviewed_closed_and_old():
 def test_fallback_models_go_to_openrouter():
     assert TR._model_kwargs("a", []) == {"model": "a"}
     assert TR._model_kwargs("a", ["b"])["extra_body"] == {"models": ["a", "b"]}
+
+
+def test_stringified_json_array_is_decoded():
+    args = dict(ANALYSIS, timeframes=json.dumps(ANALYSIS["timeframes"]))
+    cleaned, problems = TR.validate_submission(args, TR.ANALYST_SUBMIT_SCHEMA)
+    assert problems == [] and cleaned["timeframes"] == ANALYSIS["timeframes"]
+
+
+def test_broken_nested_items_are_reported():
+    # Seen live: a model sent timeframes as a string with a malformed item.
+    broken = '[{"tf":"1d","bias":"bearish","note":"x"},{"4h","bias":"bullish"}]'
+    _, problems = TR.validate_submission(dict(ANALYSIS, timeframes=broken), TR.ANALYST_SUBMIT_SCHEMA)
+    assert problems and "timeframes" in problems[0]
+    items = [{"tf": "1d", "bias": "up", "note": "x"}] + ANALYSIS["timeframes"][1:]
+    _, problems = TR.validate_submission(dict(ANALYSIS, timeframes=items), TR.ANALYST_SUBMIT_SCHEMA)
+    assert any("timeframes[0].bias" in p for p in problems)
+    _, problems = TR.validate_submission(dict(ANALYSIS, confidence="high"), TR.ANALYST_SUBMIT_SCHEMA)
+    assert any("confidence" in p for p in problems)
+    _, problems = TR.validate_submission(dict(ANALYSIS, timeframes=ANALYSIS["timeframes"][:2]),
+                                         TR.ANALYST_SUBMIT_SCHEMA)
+    assert any("ít nhất 4" in p for p in problems)

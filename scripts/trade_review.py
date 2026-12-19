@@ -64,13 +64,52 @@ def _model_kwargs(model: str, fallbacks: list[str]) -> dict:
     return kwargs
 
 
-def _missing_fields(args: dict, schema: dict) -> list[str]:
-    params = schema["function"]["parameters"]
-    missing = [k for k in params["required"] if k not in args]
-    for key, spec in params["properties"].items():
-        if key in args and "enum" in spec and args[key] not in spec["enum"]:
-            missing.append(f"{key} (phải là một trong {spec['enum']})")
-    return missing
+_TYPES = {"string": (str,), "number": (int, float), "integer": (int,), "array": (list,), "object": (dict,)}
+
+
+def _check(value, spec: dict, path: str, problems: list[str]):
+    """Shallow JSON-schema check of one submitted value; returns it, with a
+    stringified JSON array/object decoded (some models send those as text)."""
+    kind = spec.get("type")
+    if kind in ("array", "object") and isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except json.JSONDecodeError:
+            problems.append(f"{path} (phải là {kind} JSON, không phải chuỗi)")
+            return value
+    if kind in _TYPES and (not isinstance(value, _TYPES[kind]) or isinstance(value, bool)):
+        problems.append(f"{path} (phải là {kind})")
+        return value
+    if "enum" in spec and value not in spec["enum"]:
+        problems.append(f"{path} (phải là một trong {spec['enum']})")
+    if kind == "array":
+        if len(value) < spec.get("minItems", 0):
+            problems.append(f"{path} (cần ít nhất {spec['minItems']} phần tử)")
+        item = spec.get("items") or {}
+        value = [_check(v, item, f"{path}[{i}]", problems) for i, v in enumerate(value)]
+    if kind == "object" and "properties" in spec:
+        value = _check_object(value, spec, path, problems)
+    return value
+
+
+def _check_object(args: dict, spec: dict, path: str, problems: list[str]) -> dict:
+    out = dict(args)
+    for key in spec.get("required", []):
+        if key not in args:
+            problems.append(f"{path}{key} (thiếu)" if not path else f"{path}.{key} (thiếu)")
+    for key, sub in spec["properties"].items():
+        if key in args:
+            out[key] = _check(args[key], sub, f"{path}.{key}" if path else key, problems)
+    return out
+
+
+def validate_submission(args, schema: dict) -> tuple[dict | None, list[str]]:
+    """(cleaned arguments, []) or (None, problems) for a submit tool call."""
+    if not isinstance(args, dict):
+        return None, ["(phải là object JSON)"]
+    problems: list[str] = []
+    cleaned = _check_object(args, schema["function"]["parameters"], "", problems)
+    return (None, problems) if problems else (cleaned, [])
 
 
 def run_pass(client, model_kwargs: dict, system: str, user: str, tool_fns: dict, submit_schema: dict,
@@ -111,10 +150,10 @@ def run_pass(client, model_kwargs: dict, system: str, user: str, tool_fns: dict,
                 except json.JSONDecodeError as exc:
                     result = {"error": f"JSON không hợp lệ: {exc}"}
                 else:
-                    missing = _missing_fields(args, submit_schema) if isinstance(args, dict) else ["(không phải object)"]
-                    if not missing:
-                        return args, answered
-                    result = {"error": f"thiếu/sai field: {', '.join(missing)} — gọi lại {submit} đủ field"}
+                    cleaned, problems = validate_submission(args, submit_schema)
+                    if cleaned is not None:
+                        return cleaned, answered
+                    result = {"error": f"thiếu/sai field: {', '.join(problems)} — gọi lại {submit} cho đúng"}
             else:
                 result = _call_tool(name, raw, tool_fns)
             text = json.dumps(result, ensure_ascii=False, default=str)
