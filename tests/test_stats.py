@@ -187,3 +187,39 @@ def test_stats_split_by_zone_type():
     by = compute_stats([win, loss, other])["by_zone_type"]
     assert by["order_block+ema50"]["wins"] == 1 and by["prior_high"]["losses"] == 1
     assert by["unlabelled"]["total"] == 1   # other methods / rows from before the column
+
+
+def test_weekly_stats_groups_closed_trades_by_week_in_utc7():
+    from dataclasses import dataclass
+    from datetime import datetime, timedelta, timezone
+
+    from service.stats import weekly_stats
+
+    @dataclass
+    class R:
+        status: str
+        outcome_rr: float | None
+        created_at: datetime
+        closed_at: datetime | None
+        method: str = "trend-pullback"
+
+    utc = timezone.utc
+    ict = timezone(timedelta(hours=7))
+    recs = [
+        # Sunday 2026-12-13 18:00 UTC = Monday 01:00 UTC+7: the week of 14/12, not 7/12.
+        R("CLOSED_WIN", 2.0, datetime(2026, 12, 13, 10, tzinfo=utc), datetime(2026, 12, 13, 18, tzinfo=utc)),
+        R("CLOSED_LOSS", -1.0, datetime(2026, 12, 15, tzinfo=utc), datetime(2026, 12, 16), method="breakout-volume"),
+        R("EXPIRED", 0.5, datetime(2026, 12, 16, tzinfo=utc), datetime(2026, 12, 18, tzinfo=utc)),
+        R("CLOSED_BE", 0.0, datetime(2026, 12, 20, tzinfo=utc), datetime(2026, 12, 22, tzinfo=utc)),
+        R("ACTIVE", None, datetime(2026, 12, 22, tzinfo=utc), None),
+    ]
+    weeks = weekly_stats(recs, ict)
+    assert [str(w["week_start"]) for w in weeks] == ["2026-12-21", "2026-12-14", "2026-12-07"]
+    w = weeks[1]
+    assert (w["closed"], w["wins"], w["losses"], w["expired"]) == (3, 1, 1, 1)
+    assert w["win_rate"] == 0.5 and w["total_rr"] == 1.5 and w["avg_rr"] == 0.5
+    assert w["by_method"] == {"trend-pullback": 2.5, "breakout-volume": -1.0}
+    assert w["opened"] == 3  # created 15/12, 16/12, 20/12 (UTC+7 week of 14/12)
+    assert weeks[0]["breakeven"] == 1 and weeks[0]["win_rate"] is None and weeks[0]["opened"] == 1
+    # the week of 7/12 only opened a trade (created Sunday 17:00 UTC+7), closed nothing
+    assert weeks[2]["opened"] == 1 and weeks[2]["closed"] == 0 and weeks[2]["total_rr"] is None

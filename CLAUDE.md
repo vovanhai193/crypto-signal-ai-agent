@@ -391,7 +391,7 @@ nên các trần này tự giải phóng theo thời gian — không cần xóa 
 Sheet chỉ được `service/sheets_sync.py::sync_all` ghi một chiều (cron riêng, mỗi 30') — agent không bao giờ có
 credential này.
 
-Tab trên Sheet: `Signals` + `Summary` (signal thật), `Shadow` + `Shadow Summary` (shadow setup —
+Tab trên Sheet: `Signals` + `Summary` (signal thật), `Weekly` (mỗi tuần T2–CN giờ UTC+7 một dòng, lệnh tính vào tuần nó **đóng**: số lệnh mới/đã đóng, thắng/thua/hoà/hết hạn, winrate, tổng R, lãi/lỗ USD, R theo từng method — `service/stats.py::weekly_stats`, không có trong `GET /stats` để không làm dài kết quả tool của agent), `Shadow` + `Shadow Summary` (shadow setup —
 `Shadow Summary` có 1 dòng cho tổng, mỗi `skip_reason`, mỗi mã lỗi guardrail: winrate/expectancy
 để quyết định quy tắc nào trong SKILL.md quá chặt). Lệnh mở đã chốt từng phần hiện status
 `ACTIVE · <nhãn mức chốt>` (`TP1`, `2.5R`, `3R`...), đã chạm mức khoá mà chưa chốt hiện

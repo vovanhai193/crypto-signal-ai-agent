@@ -19,7 +19,7 @@ from datetime import datetime, timedelta, timezone
 from service.management import open_r, plan_for
 from service.sizing import suggested_notional_usdt, suggested_volume
 from shared.config import ManagementConfig
-from service.stats import compute_shadow_stats, compute_stats, fib_label
+from service.stats import compute_shadow_stats, compute_stats, fib_label, weekly_stats
 
 _SIGNALS_HEADER = [
     "id", "created_at", "symbol", "direction", "entry", "stop_loss", "take_profits",
@@ -311,6 +311,22 @@ def sync_to_sheet(
     )
     _write(summary_ws, summary_rows)
     _style_header(summary_ws, len(summary_rows[0]))
+
+    # One row per week (Monday–Sunday, UTC+7) of the trades that closed in it.
+    weekly = weekly_stats(records, _ICT)
+    if weekly:
+        header = ["Tuần (T2–CN)", "Lệnh mới", "Đã đóng", "Thắng", "Thua", "Hoà", "Hết hạn", "Winrate",
+                  "Tổng R", "Lãi/lỗ USD", "R TB/lệnh"] + [f"R {m}" for m in methods]
+        rows = [[f"{w['week_start']:%d/%m} – {w['week_start'] + timedelta(days=6):%d/%m/%Y}", w["opened"],
+                 w["closed"], w["wins"], w["losses"], w["breakeven"], w["expired"],
+                 _round_stat("win_rate", w["win_rate"]), _round_r(w["total_rr"]),
+                 _pnl_usd(w["total_rr"], risk_per_trade_usd), _round_r(w["avg_rr"])]
+                + [_round_r(w["by_method"].get(m)) if m in w["by_method"] else "" for m in methods]
+                for w in weekly]
+        weekly_ws = _worksheet(sh, "Weekly")
+        weekly_ws.clear()
+        _write(weekly_ws, [header] + rows)
+        _style_header(weekly_ws, len(header))
 
     # Trade Reviewer: results by the score each criterion got (service.stats.review_criterion_stats).
     by_criterion = stats.get("by_review_criterion") or {}

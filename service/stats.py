@@ -186,3 +186,49 @@ def compute_shadow_stats(records: list) -> dict:
         for error in service_errors
     }
     return stats
+
+
+def weekly_stats(records: list, tz) -> list[dict]:
+    """Closed trades grouped by the week (Monday–Sunday in `tz`) they closed
+    in: the R banked that week. Newest week first. Each row: week_start
+    (date), opened (signals created that week), closed, wins, losses,
+    breakeven, expired, win_rate (WIN/LOSS only, like compute_stats),
+    total_rr, avg_rr, by_method {method: total_rr}. A naive timestamp is
+    read as UTC (how the DB stores it)."""
+    from datetime import timedelta, timezone
+
+    def week(dt):
+        if dt is None:
+            return None
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        day = dt.astimezone(tz).date()
+        return day - timedelta(days=day.weekday())
+
+    out: dict = {}
+
+    def row(start):
+        return out.setdefault(start, {"week_start": start, "opened": 0, "closed": 0, "wins": 0, "losses": 0,
+                                      "breakeven": 0, "expired": 0, "_rr": [], "by_method": {}})
+
+    for r in records:
+        start = week(r.created_at)
+        if start is not None:
+            row(start)["opened"] += 1
+        if r.status not in _RESOLVED or r.outcome_rr is None:
+            continue
+        start = week(r.closed_at)
+        if start is None:
+            continue
+        b = row(start)
+        b["closed"] += 1
+        b[_STATUS_FIELD[r.status]] += 1
+        b["_rr"].append(r.outcome_rr)
+        b["by_method"][r.method] = b["by_method"].get(r.method, 0.0) + r.outcome_rr
+    for b in out.values():
+        decided = b["wins"] + b["losses"]
+        b["win_rate"] = b["wins"] / decided if decided else None
+        rr = b.pop("_rr")
+        b["total_rr"] = sum(rr) if rr else None
+        b["avg_rr"] = sum(rr) / len(rr) if rr else None
+    return [out[k] for k in sorted(out, reverse=True)]
