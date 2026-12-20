@@ -81,7 +81,7 @@ và **`review`** — các dữ kiện của bản rà soát chiến lược (`do
   Telegram, đừng chép lại vào `reasons`.
 - `confirmation` = `{pattern, volume_ratio, volume_ok, close_beyond_ema_slow, ok}` — nến LTF vừa đóng
   có phải nến xác nhận không, **cần đủ cả 3**: (a) `pattern` = `"engulfing"` (nến cùng chiều lệnh, thân
-  bao trọn thân nến trước — nến trước phải là nến ngược chiều có thân thật) hoặc `"pinbar"` (râu ngược
+  bao trọn thân nến ngược chiều ngay trước nó; nến đó nhỏ thì tính cả nến ngược chiều liền trước nữa, tối đa 2 nến — `engulfed_bars` = số nến bị nhấn chìm — cả chuỗi phải có thân thật) hoặc `"pinbar"` (râu ngược
   nhịp hồi ≥ 2× thân và ≥ 50% cả nến, đóng ở 1/3 phía lệnh); (b) volume ≥ `params.reaction_volume` ×
   trung vị 12 nến trước; (c) đóng qua EMA50 LTF (trên với LONG). `ok` = đủ cả 3.
 - `filters` = `{volatility, session, crowding, open_interest_change}`:

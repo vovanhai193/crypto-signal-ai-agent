@@ -61,6 +61,30 @@ def test_engulfing_a_doji_is_not_a_pattern():
 
 
 @pytest.mark.parametrize("long", [True, False])
+def test_engulfing_two_red_candles_when_the_last_is_small(long):
+    # ENA 2026-12-20 12:00 UTC (ATR 1 = 0.00228): a 0.25-ATR red, a 0.13-ATR red,
+    # then a green closing above the first red's open: together 0.38 ATR > 0.3.
+    rows = _QUIET + [(100.0, 100.1, 99.7, 99.75), (99.75, 99.8, 99.5, 99.62), (99.62, 100.4, 99.6, 100.1)]
+    df = _df(rows if long else _mirror(rows), [100.0] * 15 + [180.0])
+    out = confirmation_candle(df, "LONG" if long else "SHORT", 1.0, 99.0 if long else 101.0, P)
+    assert out["pattern"] == "engulfing" and out["engulfed_bars"] == 2 and out["ok"]
+
+
+def test_engulfing_two_bars_needs_both_red_covered_and_a_real_body():
+    two_red = [(100.0, 100.1, 99.7, 99.75), (99.75, 99.8, 99.5, 99.62)]
+    short_close = _QUIET + two_red + [(99.62, 100.0, 99.6, 99.9)]           # below the first red's open
+    assert confirmation_candle(_df(short_close), "LONG", 1.0, 99.0, P)["pattern"] is None
+    tiny = _QUIET + [(99.8, 99.9, 99.7, 99.75), (99.75, 99.8, 99.6, 99.65), (99.65, 100.2, 99.6, 100.1)]
+    assert confirmation_candle(_df(tiny), "LONG", 1.0, 99.0, P)["pattern"] is None     # 0.15 ATR together
+    green_between = _QUIET + [(100.0, 100.1, 99.5, 99.55), (99.55, 99.7, 99.5, 99.6),
+                              (99.6, 99.7, 99.4, 99.5), (99.5, 100.4, 99.4, 100.1)]
+    assert confirmation_candle(_df(green_between), "LONG", 1.0, 99.0, P)["pattern"] is None
+    one_bar = SetupGeometryConfig(order_block_leave_atr=1.0, engulf_max_bars=1)
+    rows = _QUIET + two_red + [(99.62, 100.4, 99.6, 100.1)]
+    assert confirmation_candle(_df(rows), "LONG", 1.0, 99.0, one_bar)["pattern"] is None
+
+
+@pytest.mark.parametrize("long", [True, False])
 def test_pinbar_long_lower_wick_closing_in_the_top_third(long):
     pin = (100.0, 100.4, 98.0, 100.3)     # wick 2.0, body 0.3, range 2.4, close in top third
     rows = _QUIET + [_RED, pin]

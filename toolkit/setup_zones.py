@@ -155,8 +155,11 @@ def block_at_reaction(block: dict | None, ltf_df: pd.DataFrame, direction: str, 
 def confirmation_candle(ltf_df: pd.DataFrame, direction: str, atr: float, ema_slow_last: float, params) -> dict:
     """The last closed LTF candle as confirmation, three facts (all needed):
     - `pattern`: "engulfing" — a candle with the trade whose body covers the
-      body of the candle before, itself a real candle against the trade
-      (body > `small_body_atr` ATR); or "pinbar" — a wick against the
+      bodies of the run of candles against the trade right before it (up to
+      `engulf_max_bars`, nearest first), the run together a real move (from
+      its highest open to its last close > `small_body_atr` ATR): a small red
+      just before is looked past to the red before it (`engulfed_bars` = how
+      many were covered, 0 when not engulfing); or "pinbar" — a wick against the
       pullback at least `pin_wick_body` × the body and `pin_wick_range` of the
       range, closing in the third of the range toward the trade; else None;
     - `volume_ratio` ≥ `reaction_volume` × the median of the
@@ -165,9 +168,19 @@ def confirmation_candle(ltf_df: pd.DataFrame, direction: str, atr: float, ema_sl
     o, h, l, c = _long_space(ltf_df, direction)
     sign = 1 if direction == "LONG" else -1
     body = c[-1] - o[-1]
-    prev_body = o[-2] - c[-2] if len(ltf_df) > 1 else 0.0
-    engulfing = bool(body > 0 and prev_body > params.small_body_atr * atr
-                     and c[-1] >= o[-2] and o[-1] <= c[-2])
+    engulfed_bars = 0
+    if body > 0 and len(ltf_df) > 1 and o[-1] <= c[-2]:
+        top = -np.inf
+        for k in range(1, min(params.engulf_max_bars, len(ltf_df) - 1) + 1):
+            if o[-1 - k] <= c[-1 - k]:          # not against the trade: the run ends
+                break
+            top = max(top, o[-1 - k])
+            if c[-1] < top:                     # this candle's body is not covered
+                break
+            if top - c[-2] > params.small_body_atr * atr:
+                engulfed_bars = k
+                break
+    engulfing = engulfed_bars > 0
     rng = h[-1] - l[-1]
     wick = min(o[-1], c[-1]) - l[-1]
     pinbar = bool(rng > 0 and wick >= params.pin_wick_body * abs(body) and wick >= params.pin_wick_range * rng
@@ -182,6 +195,7 @@ def confirmation_candle(ltf_df: pd.DataFrame, direction: str, atr: float, ema_sl
     beyond = bool(c[-1] > ema_slow_last * sign)
     return {
         "pattern": pattern,
+        "engulfed_bars": engulfed_bars,
         "volume_ratio": None if ratio != ratio else round(float(ratio), 3),
         "volume_ok": volume_ok,
         "close_beyond_ema_slow": beyond,

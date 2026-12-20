@@ -311,6 +311,7 @@ class SetupGeometryConfig(BaseModel):
     prior_high_tol_atr: float = Field(default=0.25, ge=0)        # ...retested: wick within N ATR
     pin_wick_body: float = Field(default=2.0, gt=0)              # pinbar: wick against the pullback ≥ N × body
     pin_wick_range: float = Field(default=0.5, gt=0, le=1)       # ...and ≥ this share of the candle
+    engulf_max_bars: int = Field(default=2, ge=1)                # engulfing may cover a run of up to N against-trade candles
     min_pullback_fib: float = Field(default=0.382, ge=0, lt=1)   # pullback depth on its impulse (Fibonacci)
     max_entry_to_zone_atr: float = Field(default=1.0, gt=0)      # entry to the reacted zone, LTF ATR
     high_q_min_confluence: int = Field(default=2, ge=1)          # High-Q: zones reacted at (+1 in the fib band)
