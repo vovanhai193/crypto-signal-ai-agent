@@ -85,6 +85,25 @@ def test_engulfing_two_bars_needs_both_red_covered_and_a_real_body():
 
 
 @pytest.mark.parametrize("long", [True, False])
+def test_morning_and_evening_star(long):
+    # TAO 2026-12-20 10:00-12:00 UTC (ATR 1 ≈ 2.05): a big red, a doji, a green
+    # closing past the red body's midpoint but under its open (no engulfing).
+    star = [(101.0, 101.1, 99.0, 99.2), (99.2, 99.5, 99.0, 99.25), (99.25, 100.4, 99.2, 100.3)]
+    df = _df(_QUIET + star if long else _mirror(_QUIET + star), [100.0] * 15 + [180.0])
+    out = confirmation_candle(df, "LONG" if long else "SHORT", 1.0, 99.0 if long else 101.0, P)
+    assert out["pattern"] == ("morning_star" if long else "evening_star") and out["ok"]
+
+
+def test_star_needs_a_real_first_body_a_small_middle_and_a_close_past_the_midpoint():
+    def pattern(rows):
+        return confirmation_candle(_df(_QUIET + rows), "LONG", 1.0, 99.0, P)["pattern"]
+    assert pattern([(101.0, 101.1, 99.0, 99.2), (99.2, 99.5, 99.0, 99.25), (99.25, 100.2, 99.2, 100.0)]) is None
+    assert pattern([(99.4, 99.5, 99.0, 99.2), (99.2, 99.5, 99.0, 99.25), (99.25, 100.4, 99.2, 100.3)]) is None
+    assert pattern([(101.0, 101.1, 99.0, 99.2), (99.2, 99.9, 99.1, 99.8), (99.8, 100.4, 99.7, 100.3)]) is None   # middle body 0.6
+    assert pattern([(99.2, 101.1, 99.0, 101.0), (101.0, 101.2, 100.8, 101.05), (101.05, 102, 101, 101.9)]) is None
+
+
+@pytest.mark.parametrize("long", [True, False])
 def test_pinbar_long_lower_wick_closing_in_the_top_third(long):
     pin = (100.0, 100.4, 98.0, 100.3)     # wick 2.0, body 0.3, range 2.4, close in top third
     rows = _QUIET + [_RED, pin]

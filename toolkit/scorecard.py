@@ -110,7 +110,8 @@ def _depth_line(fib: dict | None, min_depth: float, ok: bool) -> str | None:
     return _line(WEAK, f"Hồi nông: mới {depth:.0%} sóng đẩy (cần ≥ {min_depth:.1%})")
 
 
-_PATTERNS = {"engulfing": "nến nhấn chìm", "pinbar": "pinbar râu dài"}
+_PATTERNS = {"engulfing": "nến nhấn chìm", "morning_star": "sao mai", "evening_star": "sao hôm",
+             "pinbar": "pinbar râu dài"}
 
 
 def _confirmation_line(c: dict | None, min_volume: float, direction: str | None) -> str | None:
