@@ -64,7 +64,7 @@ class _FakeWorksheet:
 
 class _FakeSpreadsheet:
     def __init__(self):
-        self.worksheets = {"Signals": _FakeWorksheet(), "Summary": _FakeWorksheet()}
+        self.worksheets = {"Signals": _FakeWorksheet(), "Summary": _FakeWorksheet(), "Weekly": _FakeWorksheet()}
 
     def worksheet(self, title):
         return self.worksheets[title]
@@ -562,3 +562,21 @@ def test_review_verdict_gets_a_column_and_summary_groups():
     assert summary_header[-2:] == ["Review CONFIRM", "Review REJECT"]
     by = {row[0]: row for row in summary}
     assert by["wins"][-2:] == [1, 0] and by["losses"][-2:] == [0, 1]
+
+
+def test_weekly_tab_one_row_per_week_with_r_and_usd_per_method():
+    client = _FakeClient()
+    records = [
+        _FakeRecord(id=1, method="a", status="CLOSED_WIN", outcome_rr=2.0,
+                    created_at=datetime(2026, 12, 14, tzinfo=timezone.utc),
+                    closed_at=datetime(2026, 12, 15, tzinfo=timezone.utc)),
+        _FakeRecord(id=2, method="b", status="CLOSED_LOSS", outcome_rr=-1.0,
+                    created_at=datetime(2026, 12, 15, tzinfo=timezone.utc),
+                    closed_at=datetime(2026, 12, 22, tzinfo=timezone.utc)),
+    ]
+    sync_to_sheet("sheet-123", records, compute_stats(records), risk_per_trade_usd=20.0, client=client)
+    rows = client.opened.worksheets["Weekly"].updated_rows
+    assert rows[0] == ["Tuần (T2–CN)", "Lệnh mới", "Đã đóng", "Thắng", "Thua", "Hoà", "Hết hạn", "Winrate",
+                       "Tổng R", "Lãi/lỗ USD", "R TB/lệnh", "R a", "R b"]
+    assert rows[1] == ["21/12 – 27/12/2026", 0, 1, 0, 1, 0, 0, 0.0, -1.0, -20.0, -1.0, "", -1.0]
+    assert rows[2] == ["14/12 – 20/12/2026", 2, 1, 1, 0, 0, 0, 1.0, 2.0, 40.0, 2.0, 2.0, ""]
