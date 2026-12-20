@@ -103,6 +103,19 @@ def test_star_needs_a_real_first_body_a_small_middle_and_a_close_past_the_midpoi
     assert pattern([(99.2, 101.1, 99.0, 101.0), (101.0, 101.2, 100.8, 101.05), (101.05, 102, 101, 101.9)]) is None
 
 
+def test_star_needs_a_bottom_middle_and_a_real_third_body():
+    """Code review 2026-12-20: a green middle already past the midpoint, then a
+    doji, is not a morning star."""
+    def pattern(rows):
+        return confirmation_candle(_df(_QUIET + rows), "LONG", 1.0, 99.0, P)["pattern"]
+    red = (101.0, 101.05, 100.6, 100.69)
+    assert pattern([red, (100.69, 101.0, 100.6, 100.98), (100.98, 101.05, 100.9, 100.99)]) is None
+    # middle at the bottom, then a doji that gapped past the midpoint
+    assert pattern([(101.0, 101.1, 99.0, 99.2), (99.2, 99.5, 99.0, 99.25), (100.15, 100.25, 100.1, 100.2)]) is None
+    # middle sits above the midpoint of the first body
+    assert pattern([(101.0, 101.1, 99.0, 99.2), (100.1, 100.4, 100.0, 100.3), (100.3, 101.0, 100.2, 100.9)]) is None
+
+
 @pytest.mark.parametrize("long", [True, False])
 def test_pinbar_long_lower_wick_closing_in_the_top_third(long):
     pin = (100.0, 100.4, 98.0, 100.3)     # wick 2.0, body 0.3, range 2.4, close in top third

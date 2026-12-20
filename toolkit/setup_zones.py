@@ -161,8 +161,9 @@ def confirmation_candle(ltf_df: pd.DataFrame, direction: str, atr: float, ema_sl
       just before is looked past to the red before it (`engulfed_bars` = how
       many were covered, 0 when not engulfing); or "morning_star" (LONG) /
       "evening_star" (SHORT) — three candles: a real one against the trade
-      (body > `small_body_atr` ATR), a small one (body ≤ that, any colour),
-      then this candle with the trade closing past the first body's midpoint;
+      (body > `small_body_atr` ATR), a small one (body ≤ that, any colour)
+      sitting in the lower half of the first body, then this candle with the
+      trade, a real body too, closing past the first body's midpoint;
       or "pinbar" — a wick against the
       pullback at least `pin_wick_body` × the body and `pin_wick_range` of the
       range, closing in the third of the range toward the trade; else None;
@@ -186,8 +187,9 @@ def confirmation_candle(ltf_df: pd.DataFrame, direction: str, atr: float, ema_sl
                 break
     engulfing = engulfed_bars > 0
     small = params.small_body_atr * atr
-    star = bool(len(ltf_df) > 2 and body > 0 and o[-3] - c[-3] > small and abs(c[-2] - o[-2]) <= small
-                and c[-1] > (o[-3] + c[-3]) / 2)
+    mid = (o[-3] + c[-3]) / 2 if len(ltf_df) > 2 else np.inf
+    star = bool(len(ltf_df) > 2 and body > small and o[-3] - c[-3] > small and abs(c[-2] - o[-2]) <= small
+                and max(o[-2], c[-2]) <= mid and c[-1] > mid)
     rng = h[-1] - l[-1]
     wick = min(o[-1], c[-1]) - l[-1]
     pinbar = bool(rng > 0 and wick >= params.pin_wick_body * abs(body) and wick >= params.pin_wick_range * rng
