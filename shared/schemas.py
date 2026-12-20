@@ -85,7 +85,7 @@ class ReviewPayload(BaseModel):
     verdict: Literal["CONFIRM", "CAUTION", "REJECT", "FAILED"]
     analyst: dict | None = None
     critic: dict | None = None
-    # The 13 criteria after the Critic's changes (shared/review_rubric.py::merge)
+    # The 10 criteria after the Critic's changes (shared/review_rubric.py::merge)
     # and their sum (::verdict) — the verdict above was computed from them.
     criteria: dict | None = None
     score: dict | None = None

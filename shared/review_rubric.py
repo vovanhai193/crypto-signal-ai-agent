@@ -1,4 +1,4 @@
-"""The Trade Reviewer's scorecard: 13 criteria, each scored 0 / 1 / 2 by the
+"""The Trade Reviewer's scorecard: 10 criteria, each scored 0 / 1 / 2 by the
 reviewer passes (null = no data), summed and turned into the verdict by code
 so the same scores always give the same verdict.
 
@@ -15,16 +15,15 @@ import re
 CRITERIA: list[tuple[str, str, str, str]] = [
     ("entry_zone", "entry", "Vùng vào lệnh",
      "entry có nằm ở vùng cầu (LONG) / cung (SHORT) mạnh không: OB/breaker H1-H4 chưa bị chạm nhiều lần, mức "
-     "cũ đã phá nay test lại, pool vừa bị quét; có hợp lưu mức khung lớn không; lệnh hồi: nhịp hồi đã tới Fibo "
-     "0.382 của sóng đẩy chưa (chưa tới = 0, code chấm)"),
+     "cũ đã phá nay test lại, pool vừa bị quét; có hợp lưu mức khung lớn không; entry vào sâu trong vùng hay "
+     "đuổi xa khỏi vùng, giá live đã chạy xa entry chưa; lệnh hồi: nhịp hồi đã tới Fibo 0.382 của sóng đẩy "
+     "chưa (chưa tới = 0, code chấm)"),
     ("reaction", "entry", "Phản ứng",
-     "giá đã phản ứng đúng hướng tại vùng chưa: nến xác nhận H1/M15 (thân, râu, nuốt), volume nến phản ứng"),
-    ("entry_price", "entry", "Entry",
-     "entry đã tối ưu chưa: vào sâu trong vùng hay đuổi xa khỏi vùng; giá live đã chạy xa entry chưa"),
-    ("ltf_zone", "entry", "Vùng khung nhỏ",
-     "có hỗ trợ (LONG) / kháng cự (SHORT) M15 ngay giữa entry và SL đỡ giá không"),
+     "giá đã phản ứng đúng hướng tại vùng chưa: nến xác nhận H1/M15 (thân, râu, nuốt), volume nến phản ứng; "
+     "H1 và M15 đã quay theo hướng lệnh chưa (phá swing gần nhất)"),
     ("sl_structure", "stop", "SL",
-     "SL nằm sau cấu trúc (đáy/đỉnh swing, vùng) và đủ xa nhiễu (ATR H1/M15) chưa"),
+     "SL nằm sau cấu trúc (đáy/đỉnh swing, vùng) và đủ xa nhiễu (ATR H1/M15) chưa; có hỗ trợ (LONG) / kháng "
+     "cự (SHORT) M15 giữa entry và SL đỡ giá không"),
     ("sl_sweep", "stop", "Quét SL",
      "có thanh khoản (đỉnh/đáy bằng nhau, đỉnh/đáy ngày-tuần, vùng nhiều lần chạm) ngay sau SL dễ bị quét không; "
      "2 = không có, 0 = pool rõ ngay sau SL"),
@@ -32,10 +31,9 @@ CRITERIA: list[tuple[str, str, str, str]] = [
      "TP có hợp lý không: so với biên độ (ATR H4/D1), swing gần nhất, mục tiêu tự nhiên (pool, vùng) phía trước"),
     ("htf_trend", "trend", "Khung lớn",
      "D1 và H4 có ủng hộ hướng lệnh không (cấu trúc đỉnh/đáy, EMA)"),
-    ("ltf_trend", "trend", "Khung nhỏ",
-     "H1 và M15 đã quay theo hướng lệnh chưa (cấu trúc, phá swing gần nhất)"),
     ("momentum", "trend", "Momentum",
-     "sóng đẩy theo hướng lệnh mạnh hơn sóng điều chỉnh không (tốc độ, độ dài, volume), có phân kỳ RSI chống lệnh không"),
+     "sóng đẩy theo hướng lệnh mạnh hơn sóng điều chỉnh không (tốc độ, volume — độ sâu nhịp hồi đã chấm ở vùng "
+     "vào lệnh), sóng đẩy sau có yếu đi không, có phân kỳ RSI chống lệnh không"),
     ("volume_profile", "trend", "Volume profile",
      "entry ở nút volume dày (giá được chấp nhận, đỡ tốt) hay mỏng; đường tới TP qua vùng volume mỏng (dễ đi) hay dày"),
     ("btc_market", "market", "BTC & thị trường",
@@ -52,6 +50,15 @@ GROUPS: list[tuple[str, str]] = [
 KEYS = [k for k, *_ in CRITERIA]
 LABELS = {k: label for k, _, label, _ in CRITERIA}
 MAX_POINTS = 2
+
+
+def is_current(criteria) -> bool:
+    """True when a stored review was scored on exactly this set of criteria.
+    Older reviews (14 criteria, then 13 with entry_price / ltf_zone /
+    ltf_trend, until 2026-12-20) scored criteria that have since been merged, so
+    their scores do not mean the same thing and are left out of the
+    per-criterion stats."""
+    return isinstance(criteria, dict) and set(criteria) == set(KEYS)
 
 
 def clean_score(value) -> int | None:

@@ -3,7 +3,7 @@
 
 Pass 1, Analyst (`reviewer.analyst_model`), is blind: it gets the coin,
 direction, entry, stop and targets — not the method, reasons or confidence
-of the scanner — and scores the 13 criteria of shared/review_rubric.py
+of the scanner — and scores the 10 criteria of shared/review_rubric.py
 (0/1/2) from the facts in scripts/review_tools.py. Pass 2, Critic
 (`reviewer.critic_model`, another vendor), gets the scanner's reasons and the
 Analyst's scores, re-scores only what it can disprove with data, and writes the
@@ -262,7 +262,7 @@ def analyst_messages(trade: dict) -> tuple[str, str]:
     """Blind by construction: only the trade's numbers reach the Analyst."""
     system = _skill("trade-review-analyst")
     user = ("Một lệnh vừa được đề xuất. Bạn KHÔNG được biết ai đề xuất hay vì sao. Tự phân tích thị trường "
-            "bằng tool, chấm 13 tiêu chí rồi nộp bằng `submit_analysis`.\n\n" + _trade_text(trade))
+            "bằng tool, chấm 10 tiêu chí rồi nộp bằng `submit_analysis`.\n\n" + _trade_text(trade))
     return system, user
 
 

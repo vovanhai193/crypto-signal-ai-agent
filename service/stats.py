@@ -128,11 +128,12 @@ def review_criterion_stats(records: list) -> dict[str, dict[str, dict]]:
     """Per reviewer criterion (shared/review_rubric.py), the results of the
     reviewed signals that got each score: {criterion: {"2"|"1"|"0"|"none":
     total/wins/losses/win_rate/overall_avg_rr}}. Which criteria actually go
-    with winners — the data to keep or drop a criterion."""
-    from shared.review_rubric import KEYS
+    with winners — the data to keep or drop a criterion. Only reviews scored
+    on the current set of criteria count (review_rubric.is_current)."""
+    from shared.review_rubric import KEYS, is_current
 
     reviewed = [r for r in records if isinstance(getattr(r, "review", None), dict)
-                and isinstance(r.review.get("criteria"), dict)]
+                and is_current(r.review.get("criteria"))]
     out: dict[str, dict[str, dict]] = {}
     for key in KEYS:
         def score(r, key=key):

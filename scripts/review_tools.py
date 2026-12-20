@@ -75,7 +75,7 @@ _CRITERION = {"type": "object", "additionalProperties": False, "required": ["sco
 
 ANALYST_SUBMIT_SCHEMA = _fn(
     "submit_analysis",
-    "Nộp bảng chấm 13 tiêu chí của bạn (gọi đúng 1 lần, khi đã phân tích xong). Tiếng Việt dễ hiểu, có số.",
+    "Nộp bảng chấm 10 tiêu chí của bạn (gọi đúng 1 lần, khi đã phân tích xong). Tiếng Việt dễ hiểu, có số.",
     {
         "timeframes": {"type": "array", "minItems": 4, "maxItems": 4, "items": {
             "type": "object", "additionalProperties": False, "required": ["tf", "bias", "note"],

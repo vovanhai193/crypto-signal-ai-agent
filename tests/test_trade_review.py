@@ -13,9 +13,9 @@ from shared.config import load_config
 
 from shared.review_rubric import KEYS
 
-# 2 on every criterion except entry_price 1 and volume_profile without data.
+# 2 on every criterion except reaction 1 and volume_profile without data.
 SCORES = {k: {"score": 2, "note": f"n {k}"} for k in KEYS} | {
-    "entry_price": {"score": 1, "note": "giữa vùng"}, "volume_profile": {"score": -1, "note": ""}}
+    "reaction": {"score": 1, "note": "pinbar, volume thấp"}, "volume_profile": {"score": -1, "note": ""}}
 ANALYSIS = {
     "timeframes": [{"tf": t, "bias": "bullish", "note": "n"} for t in ("1d", "4h", "1h", "15m")],
     "trade_type": "pullback", "criteria": SCORES, "thesis_for": "f", "thesis_against": "a",
@@ -73,8 +73,8 @@ def test_two_passes_produce_a_review(cfg):
         _msg(calls=[_call("submit_review", CRITIQUE)]),
     ])
     out = TR.review_signal(SIGNAL, cfg, llm, exchange=None, out=lambda *_: None)
-    # 12 known: 10×2 + entry_price 1 + sl_sweep 0 (critic) = 21/24 = 87.5% -> CONFIRM, capped by sl_sweep = 0
-    assert out["score"] == {"points": 21, "max_points": 24, "pct": 87.5, "unknown": 1, "verdict": "CAUTION",
+    # 9 known: 7×2 + reaction 1 + sl_sweep 0 (critic) = 15/18 = 83.3% -> CONFIRM, capped by sl_sweep = 0
+    assert out["score"] == {"points": 15, "max_points": 18, "pct": 83.3, "unknown": 1, "verdict": "CAUTION",
                             "capped_by": ["sl_sweep"]}
     assert out["verdict"] == "CAUTION"
     assert out["criteria"]["sl_sweep"] == {"score": 0, "note": "đáy bằng nhau 97.9 ngay dưới SL", "by": "critic"}

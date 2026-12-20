@@ -87,11 +87,13 @@ chặt hay đang đúng. Mỗi (symbol, direction, method) chỉ có 1 shadow AC
 
 **Trade Reviewer** (`scripts/trade_review.py`, cron riêng `reviewer.cron` qua `deploy/run_review.sh`, khoá
 `.review.lock`, log `review.log`): review 2 lượt mỗi signal live đã nhận (mọi method), chưa có review, tạo trong
-`reviewer.max_age_minutes`. Bộ tiêu chí ở `shared/review_rubric.py`: **13 tiêu chí, 5 nhóm** (vùng vào lệnh: vùng,
-phản ứng, entry, vùng khung nhỏ · stop loss: SL, quét SL · take profit: TP · xu hướng & động lượng:
-khung lớn, khung nhỏ, momentum, volume profile · thị trường: BTC, phái sinh), mỗi cái 0/1/2 (`-1` khi nộp = thiếu
+`reviewer.max_age_minutes`. Bộ tiêu chí ở `shared/review_rubric.py`: **10 tiêu chí, 5 nhóm** (vùng vào lệnh: vùng
+(gồm cả vị trí entry trong vùng), phản ứng (gồm cả H1/M15 đã quay chưa) · stop loss: SL (gồm cả mức M15 giữa
+entry và SL), quét SL · take profit: TP · xu hướng & động lượng: khung lớn, momentum (không chấm độ sâu hồi —
+đã ở vùng), volume profile · thị trường: BTC, phái sinh; gộp từ 13 ngày 20/12/2026 — `GET /stats`
+`by_review_criterion` chỉ đếm review chấm theo bộ hiện tại, `rubric.is_current`), mỗi cái 0/1/2 (`-1` khi nộp = thiếu
 dữ liệu). Lượt 1 **Analyst** (`reviewer.analyst_model`, SKILL `trade-review-analyst`) **mù** (chỉ biết
-coin/hướng/entry/SL/TP), tự xác định kiểu lệnh (pullback/breakout/reversal từ `trade_type_facts`) rồi chấm đủ 13;
+coin/hướng/entry/SL/TP), tự xác định kiểu lệnh (pullback/breakout/reversal từ `trade_type_facts`) rồi chấm đủ 10;
 lượt 2 **Critic** (`reviewer.critic_model`, khác vendor, SKILL `trade-review-critic`) biết method + lý do scanner,
 chỉ chấm lại tiêu chí có bằng chứng (`adjustments`), viết `conclusion` + `wait_condition`. **Code ra kết luận**
 (`rubric.verdict`): % điểm ≥ `reviewer.confirm_pct` (75) CONFIRM, ≥ `caution_pct` (50) CAUTION, dưới là REJECT;
@@ -110,7 +112,7 @@ vùng OB/breaker quanh entry `entry_zones`, kiểu lệnh, phản ứng nến, m
 `scripts/review_tools.py` (chỉ đọc, cache 1 lần/review). Mỗi lượt nộp bằng tool `submit_analysis`/`submit_review`
 có schema (sai kiểu → trả lỗi cho model nộp lại). **Chỉ tư vấn**: `POST /signals/{id}/review` lưu
 `review` (gồm `criteria` + `score`)/`review_verdict` (1 lần, lần 2 → 409) và gửi tin trả lời vào tin tín hiệu gốc
-(kết luận + điểm, gợi ý theo kết luận, 13 dòng ✅/➖/❌/❔, kết luận Critic); không đổi signal, không chặn. Lỗi sau 1
+(kết luận + điểm, gợi ý theo kết luận, 10 dòng ✅/➖/❌/❔, kết luận Critic); không đổi signal, không chặn. Lỗi sau 1
 lần thử lại → `FAILED` (lưu, không Telegram). `GET /stats` có `by_review_verdict` và `by_review_criterion` (kết quả
 theo điểm của từng tiêu chí), Sheet có cột `review_verdict`, cột Summary `Review <verdict>`, tab `Review Criteria`.
 Signal đóng trước lượt review thì không được review. Thử: `uv run python -m scripts.trade_review --trade

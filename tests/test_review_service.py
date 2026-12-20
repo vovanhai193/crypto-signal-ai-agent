@@ -201,6 +201,32 @@ def test_stats_by_review_criterion_score():
     assert set(by["volume_profile"]) == {"none"} and by["volume_profile"]["none"]["total"] == 3  # unreviewed left out
 
 
+def test_stats_by_review_criterion_skips_reviews_on_an_older_rubric():
+    """A review scored before the 2026-12-20 merge (13 criteria, with entry_price /
+    ltf_zone / ltf_trend) scored `reaction` etc. with another meaning: left out."""
+    from types import SimpleNamespace
+
+    def rec(criteria):
+        return SimpleNamespace(status="CLOSED_WIN", outcome_rr=2.0, review={"criteria": criteria},
+                               review_verdict="CONFIRM", method="m", model=None, quality_tier=None, fib_zone=None,
+                               close_reason=None, symbol="X", closed_at=None)
+
+    old = dict(CRITERIA, entry_price={"score": 2, "note": "", "by": "analyst"},
+               ltf_zone={"score": 2, "note": "", "by": "analyst"}, ltf_trend={"score": 2, "note": "", "by": "analyst"})
+    by = compute_stats([rec(CRITERIA), rec(old)])["by_review_criterion"]
+    assert by["reaction"]["1"]["total"] == 1 and "entry_price" not in by
+    # the verdict stats still count every reviewed signal
+    assert compute_stats([rec(CRITERIA), rec(old)])["by_review_verdict"]["CONFIRM"]["total"] == 2
+
+
+def test_rubric_is_current():
+    from shared.review_rubric import is_current
+
+    assert is_current({k: {} for k in KEYS})
+    assert not is_current({k: {} for k in KEYS} | {"ltf_trend": {}})
+    assert not is_current({k: {} for k in KEYS[:-1]}) and not is_current(None)
+
+
 def test_sheet_has_a_review_criteria_tab():
     from service.sheets_sync import sync_to_sheet
     from tests.test_sheets_sync import _FakeClient, _FakeRecord, _FakeWorksheet

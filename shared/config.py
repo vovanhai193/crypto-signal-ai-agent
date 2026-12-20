@@ -490,7 +490,7 @@ class ReviewerConfig(BaseModel):
     # A push with the trade smaller than this (ATR) is noise when comparing
     # the last push with the previous one.
     momentum_min_wave_atr: float = Field(default=1.0, gt=0)
-    # Verdict from the 13 criteria (shared/review_rubric.py), in % of points:
+    # Verdict from the 10 criteria (shared/review_rubric.py), in % of points:
     # ≥ confirm_pct CONFIRM, ≥ caution_pct CAUTION, else REJECT. A 0 on a
     # cap_criteria criterion, or more than max_unknown criteria without data,
     # caps it at CAUTION.
