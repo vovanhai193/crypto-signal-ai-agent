@@ -15,6 +15,7 @@ whose last closed H1 bar is not such a breakout (the screener exception).
 from __future__ import annotations
 
 import json
+import logging
 import sys
 from dataclasses import dataclass
 from datetime import datetime
@@ -208,7 +209,8 @@ def build_snapshot(exchange, symbol: str, cfg: AppConfig, method: ResolvedMethod
         # here (breakout_facts / screen_symbol stay D1-free); missing D1 passes by design.
         try:
             d1 = fetch_ohlcv(exchange, symbol, "1d", cfg.d1_zones.bars, now=now)
-        except Exception:
+        except Exception as e:
+            logging.getLogger(__name__).warning("D1 fetch failed for %s: %s", symbol, e)
             d1 = None
         facts["d1_zone"] = d1_zone_facts(d1, facts["direction"], geometry["entry_reference"],
                                          cfg.d1_zones, cfg.risk.atr_period)

@@ -8,6 +8,7 @@ no trade decision is made here.
 from __future__ import annotations
 
 import json
+import logging
 import sys
 
 import pandas as pd
@@ -602,7 +603,8 @@ def build_snapshot(
     ltf_df = fetch_ohlcv(exchange, symbol, preset.ltf, preset.ltf_bars, now=now)
     try:
         d1_df = fetch_ohlcv(exchange, symbol, "1d", cfg.d1_zones.bars, now=now)
-    except Exception:  # missing D1 passes by design (no data, no block)
+    except Exception as e:  # missing D1 passes by design (no data, no block)
+        logging.getLogger(__name__).warning("D1 fetch failed for %s: %s", symbol, e)
         d1_df = None
 
     funding_rate = exchange.fetch_funding_rate(symbol)["fundingRate"]

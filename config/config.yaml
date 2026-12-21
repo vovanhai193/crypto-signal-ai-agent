@@ -149,7 +149,7 @@ breakout:                      # ===== fact của breakout-volume (toolkit/break
   tp_r: 2.0                    # 1 TP ở 2R, đóng hết
   confidence: 0.6              # replay không tìm được yếu tố xếp hạng trong luật này → 1 mức cố định
 
-d1_zones:                      # ===== D1 ngược hướng lệnh + entry ở vùng cản D1 → shadow d1_zone (toolkit/htf_zones.py) =====
+d1_zones:                      # ===== fact D1 cho cả hai method; `d1_zone_check` của từng method quyết định có chặn không (hiện tắt: chỉ fact + dòng ❗) (toolkit/htf_zones.py) =====
   bars: 150                    # số nến D1 lấy về (EMA50 + lookback)
   swing: 3                     # fractal mỗi bên
   lookback_days: 90            # tìm broken_support / lower_high trong bấy nhiêu ngày

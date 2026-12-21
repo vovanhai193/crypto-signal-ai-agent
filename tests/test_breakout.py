@@ -417,7 +417,7 @@ def test_scorecards_carry_the_d1_line_once():
         "checks": {"trend_strength": True, "clear_of_d1_zone": False},
     }
     out = scorecard.trend_pullback(review, {"direction": "LONG", "params": {}}).splitlines()
-    assert out[0].startswith("Setup 1/2")
+    assert out[0].startswith("Setup 1/1")
     assert out[2] == "✅ D1 đang hồi, cản D1 còn cách 2.0 ATR ngày"
     assert not any(l.startswith("⚠️ Thiếu: chưa tới vùng cản D1") for l in out)
     brk = scorecard.breakout_volume({"direction": "SHORT", "break_atr": 1.3, "rel_volume": 2.4,
@@ -444,7 +444,9 @@ def test_both_scorecards_show_the_red_warning_once():
         "checks": {"trend_strength": True, "clear_of_d1_zone": True},   # check off in config -> always true
     }
     out = scorecard.trend_pullback(review, {"direction": "LONG", "params": {}}).splitlines()
-    assert out[0].startswith("Setup 2/2")
+    assert out[0].startswith("Setup 1/1")
+    no_d1 = {**review, "checks": {"trend_strength": True}}
+    assert scorecard.trend_pullback(no_d1, {"direction": "LONG", "params": {}}).splitlines()[0] == out[0]
     assert out.count("\u2757 Giá đang ở vùng cản D1, D1 ngược chiều") == 1
     assert sum("D1" in l for l in out) == 1
     brk = scorecard.breakout_volume({"direction": "SHORT", "break_atr": 1.3, "rel_volume": 2.4,

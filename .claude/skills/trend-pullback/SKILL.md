@@ -96,7 +96,7 @@ và **`review`** — các dữ kiện của bản rà soát chiến lược (`do
 - `d1_zone` = `{counter_trend, counter_reasons, atr_d1, zones, nearest, at_zone, blocked}` — D1 đang đi
   ngược lệnh không (`counter_trend`), các vùng cản D1 phía trước entry (`zones`: đỉnh thấp hơn gần nhất,
   đáy cũ đã bị phá, EMA50 D1), vùng gần nhất (`nearest`, `distance_atr` theo ATR ngày) và entry đã chạm
-  vùng đó chưa (`blocked` = D1 ngược lệnh **và** entry ở vùng). Có thể nêu `nearest` trong `reasons`.
+  vùng đó chưa (`blocked` = D1 ngược lệnh **và** entry ở vùng).
   Thiếu dữ liệu D1 thì `counter_trend` là `null`, không chặn.
 - `high_q` = `{..., passed}` — nhãn **High-Q**: mọi `checks` đạt, `confluence` ≥ 2 (vd OB trùng EMA50,
   hoặc vùng nằm trong Fibo 0.5–0.618), RR1 ≥ 1.8, funding không cực đoan.
@@ -126,7 +126,6 @@ tra tương quan BTC) đều được nói rõ là **tùy chọn**.
 4. SL (theo đáy/đỉnh nhịp hồi) xa quá khoảng cho phép, hoặc `tp_plan` là `null` (xem "Đặt SL"/"Đặt TP").
 5. Thị trường không phù hợp: biến động ngoài khoảng, hoặc phe cùng hướng lệnh đã quá đông (xem
    "Điều kiện bắt buộc 3").
-   Nhịp hồi đã chạm vùng cản mạnh của D1 đi ngược lệnh (xem "Điều kiện bắt buộc 4").
 6. `confidence` tính ra dưới 0.5 (xem "Bắt buộc trong mỗi tín hiệu") — chờ setup khác thay
    vì gửi một tín hiệu yếu.
 

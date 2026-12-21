@@ -36,11 +36,11 @@ def _line(mark: str, text: str) -> str:
 def _conditions(review: dict) -> dict[str, bool]:
     """The ⭐ conditions, each counted once: a name in both `checks` and
     `high_q` (e.g. a mandatory floor and a stricter ⭐ bar) holds only when
-    both hold."""
+    both hold. `clear_of_d1_zone` is left out: it is a D1 gate shown by its own line."""
     out: dict[str, bool] = {}
     for group in (review.get("checks") or {}, review.get("high_q") or {}):
         for name, held in group.items():
-            if name != "passed":
+            if name not in ("passed", "clear_of_d1_zone"):   # D1 gate: own D1 line, not a ⭐ condition
                 out[name] = out.get(name, True) and bool(held)
     return out
 
