@@ -85,9 +85,14 @@ def d1_zone_facts(
         raw.append(("lower_high", float(high[sh[-1]])))
     for i in sl:
         level = float(low[i])
-        if low.iloc[i + 1 :].min() < level and alive(level, i):
+        # Reclaimed = a close back beyond it AFTER the break (earlier closes above it are
+        # normal: the level was support under price before it broke).
+        below = (low.iloc[i + 1 :] < level).to_numpy().nonzero()[0]
+        if len(below) and alive(level, i + 1 + int(below[0])):
             raw.append(("broken_support", level))
-    raw.append(("ema50", ema50))
+    # EMA50 is one-sided: a zone only while entry has not passed it.
+    if ema50 >= entry_s:
+        raw.append(("ema50", ema50))
 
     zones = [
         {"type": t, "level": round(lv * sign, 10), "distance_atr": round((lv - entry_s) / atr_val, 4)}

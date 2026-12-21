@@ -137,3 +137,33 @@ def test_short_history_never_blocks():
         f = facts(data, 105.0)
         assert f["counter_trend"] is None
         assert f["blocked"] is False
+
+
+def test_broken_support_survives_earlier_closes_above():
+    # Price closed well above the low (130) before breaking it, then came back: still a zone.
+    d1 = frame([200, 100, 130, 80, 90, 80, 99.8])
+    f = facts(d1, 99.5 - 0.2 * atr_of(d1))
+    assert any(z["type"] == "broken_support" and z["level"] == pytest.approx(99.5) for z in f["zones"])
+    assert f["blocked"] is True
+
+
+def test_broken_support_reclaimed_after_break_dropped():
+    d1 = frame([200, 100, 130, 80, 90, 80, 99.8])
+    a = atr_of(d1)
+    d1.loc[len(d1) - 1, "close"] = 99.5 + 0.6 * a
+    d1.loc[len(d1) - 1, "high"] = 99.5 + 0.6 * a + 0.5
+    assert all(z["level"] != pytest.approx(99.5) for z in facts(d1, 99.5)["zones"])
+
+
+def test_entry_above_ema50_not_blocked():
+    from toolkit.indicators import ema
+
+    d1 = frame(DOWN)
+    e = float(ema(d1["close"], 50).iloc[-1])
+    f = facts(d1, e + 0.15 * atr_of(d1), cfg=D1ZonesConfig(zone_types=["ema50"]))
+    assert f["counter_trend"] is True
+    assert f["zones"] == []
+    assert f["nearest"] is None
+    assert f["blocked"] is False
+    below = facts(d1, e - 0.15 * atr_of(d1), cfg=D1ZonesConfig(zone_types=["ema50"]))
+    assert below["blocked"] is True
