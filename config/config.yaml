@@ -33,6 +33,7 @@ method:                        # ===== phương pháp trade =====
       mode: live               # live | shadow — shadow: chỉ chấm điểm, không Telegram, không chiếm trần
       timeframes: swing
       cron: "2 * * * *"
+      d1_zone_check: false     # docs/research/d1-zone.md: replay 21/12 — luật làm mất R ở cả hai method; chỉ còn fact + dòng ❗ trên Telegram
       max_active: 10           # trần riêng: 10 + 5 (sweep) + 5 (breakout) = trần chung 20 — không method nào chiếm hết chỗ của method khác        # lượt agent: mỗi giờ phút :02 (sau khi nến 1h đóng) — provision.sh sinh dòng cron từ đây
       min_rr_tp2: 2.8          # TP2 = swing H4 cách entry ≥ 2.8R (docs/strategies-review.md); chỉ được chặt hơn risk.*
       management:              # quản lý lệnh (service/management.py) — lưu cùng mỗi lệnh lúc tạo, đổi ở đây không chấm lại lệnh cũ
@@ -61,6 +62,7 @@ method:                        # ===== phương pháp trade =====
       mode: live
       timeframes: swing        # H4 chỉ là fact (xu hướng); quyết định trên H1
       cron: "4 * * * *"        # mỗi giờ phút :04 — lệch phút với trend-pullback (:02) và sweep (:01) để không dồn request Binance
+      d1_zone_check: false     # docs/research/d1-zone.md: replay 21/12 — luật làm mất R ở cả hai method; chỉ còn fact + dòng ❗ trên Telegram
       max_candidates_per_run: 3
       expire_after_bars: 24    # 24 × 1h = 24h, như replay
       max_active: 5

@@ -180,6 +180,8 @@ def _spot_check(ev: pd.DataFrame, fx: dict, n: int = 40) -> None:
             continue
         coin, side, ts = ev.at[i, "sym"], ev.at[i, "side"], int(ev.at[i, "ts"])
         d1 = d1s.setdefault(coin, load_d1(coin))
+        if d1 is None:
+            continue
         k = int(np.searchsorted(d1.ts.to_numpy(np.int64) + DAY, ts, side="right"))
         cut = d1.iloc[max(0, k - (CFG.d1_zones.bars - 1)):k]
         for counter, tol, tname in product(COUNTERS, TOLS, TYPE_SETS):
@@ -214,8 +216,6 @@ def report() -> None:
             b = np.array([blocked(fx[i][1], counter, tol, TYPE_SETS[tname]) for i in ev.index])
             kept = dedupe(ev[~b], col, hours=CFG.signals.dedupe_hours)
             blk = dedupe(ev[b], col, hours=CFG.signals.dedupe_hours)
-
-
             with contextlib.redirect_stdout(io.StringIO()):
                 lk, lb = line("", kept, col), line("", blk, col)
             vname = f"{counter}/{tol}/{tname}"

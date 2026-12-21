@@ -73,9 +73,13 @@ def _session(session: dict) -> str:
 
 
 def _d1_line(d1: dict | None, direction: str | None) -> str:
-    """D1 context: with the trade, a pullback inside a D1 counter-move (how far
-    the D1 resistance/support is), or no data."""
+    """D1 context: a red warning at a strong D1 zone against the trade, else with
+    the trade, a pullback inside a D1 counter-move (how far the D1
+    resistance/support is), or no data."""
     ct = (d1 or {}).get("counter_trend")
+    if (d1 or {}).get("blocked"):
+        side = "vùng hỗ trợ D1" if direction == "SHORT" else "vùng cản D1"
+        return f"\u2757 Giá đang ở {side}, D1 ngược chiều"
     if ct is None:
         return _line(INFO, "Không đủ dữ liệu D1")
     if not ct:

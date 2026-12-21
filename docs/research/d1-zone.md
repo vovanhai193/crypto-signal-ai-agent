@@ -47,7 +47,9 @@ sâu. Trader: long ăn nhịp hồi của downtrend D1 thì được, lỗi là 
   × 36 biến thể mỗi method: 0 lệch.
 - **Nhóm giữ** = những lệnh method sẽ vào khi bật luật (dedupe riêng: lệnh bị chặn không chiếm chỗ); **nhóm
   chặn** = những lệnh shadow sẽ chấm (cũng dedupe riêng). 1 lệnh mở mỗi (coin, hướng), chặn lại 12h
-  (`signals.dedupe_hours`). Phí 0.1% notional. SE gom theo ngày.
+  (`signals.dedupe_hours`). Phí 0.1% notional. SE gom theo ngày. Replay breakout ở đây dedupe theo luật live 12h
+  (`signals.dedupe_hours`) còn `breakout_replay.report` dùng hours=0, nên lệch nhỏ (+0.103 so với +0.108,
+  58–64 so với 64–71 lệnh/tuần).
 - Chia dev 7/2024–6/2025, validation 7/2025–6/2026. Holdout `data/research/recent` đã dùng hết, không đọc.
 - **Tiêu chí** (spec, đặt trước khi chạy): nhóm chặn có expectancy thấp hơn rõ nhóm giữ (lý tưởng âm) ở cả
   dev **và** validation, và nhóm giữ không tệ hơn luật hiện tại.
@@ -202,6 +204,9 @@ cũng chặn 2 lệnh thắng PEPE #35/#37 (entry dưới đỉnh thấp hơn D1
 Fact `d1_zone` vẫn tính mỗi snapshot (snapshot + Telegram), nên tắt check không làm mất thông tin: trader thấy
 "D1 ngược + đang ở vùng cản" và tự quyết. Nếu bật như luật forward-test, nhóm shadow `d1_zone` trong
 `GET /stats?source=shadow` sẽ cho biết sau vài tuần lệnh bị chặn có thực sự thua không.
+
+**Quyết định của trader (21/12):** chọn phương án 1 — tắt check `d1_zone_check` cho cả hai method; giữ fact
+`d1_zone` và dòng D1 trên Telegram, thêm dòng cảnh báo đỏ ❗ khi giá đang ở vùng cản/hỗ trợ D1 mạnh mà D1 ngược chiều lệnh.
 
 ## Giới hạn
 

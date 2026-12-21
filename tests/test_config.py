@@ -231,7 +231,8 @@ def test_d1_zones_defaults():
     assert z.counter_trend == "any"
 
 
-def test_method_d1_zone_check_default_true():
+def test_method_d1_zone_check_is_off_in_real_config():
+    # docs/research/d1-zone.md: the replay removed R in both methods -> fact + Telegram warning only
     cfg = load_config()
-    assert cfg.resolve_method("breakout-volume").d1_zone_check is True
-    assert cfg.resolve_method("trend-pullback").d1_zone_check is True
+    assert cfg.resolve_method("breakout-volume").d1_zone_check is False
+    assert cfg.resolve_method("trend-pullback").d1_zone_check is False

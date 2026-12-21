@@ -316,7 +316,8 @@ def _d1_zone_for(entry_gap_atr, ref=106.0):
 
 
 def _snap(ex, now=None, method=None):
-    method = method or CFG.resolve_method("breakout-volume")
+    # the real config has the D1 check off; these tests exercise it switched on
+    method = method or dataclasses.replace(CFG.resolve_method("breakout-volume"), d1_zone_check=True)
     return get_strategy("breakout-volume").build_snapshot(ex, "X/USDT:USDT", CFG, method, now=now)
 
 
@@ -350,7 +351,7 @@ def test_breakout_d1_zone_uses_live_entry():
 def test_breakout_d1_zone_switch_off():
     df = _breakout_df()
     d1 = _d1_zone_for(0.1, ref=106.3)
-    method = CFG.resolve_method("breakout-volume")
+    method = dataclasses.replace(CFG.resolve_method("breakout-volume"), d1_zone_check=True)
     assert _snap(_D1Exchange(df, d1), method=method)["breakout"]["checks"]["clear_of_d1_zone"] is False
     off = dataclasses.replace(method, d1_zone_check=False)
     snap = _snap(_D1Exchange(df, d1), method=off)
@@ -422,3 +423,30 @@ def test_scorecards_carry_the_d1_line_once():
     brk = scorecard.breakout_volume({"direction": "SHORT", "break_atr": 1.3, "rel_volume": 2.4,
                                      "htf_trend": "with", "d1_zone": d1}).splitlines()
     assert brk[3] == "✅ D1 đang hồi, hỗ trợ D1 còn cách 2.0 ATR ngày"
+
+
+def test_d1_line_red_warning_when_blocked():
+    from toolkit import scorecard
+    d1 = {"counter_trend": True, "blocked": True, "nearest": {"type": "ema50", "level": 1.0, "distance_atr": 0.1}}
+    assert scorecard._d1_line(d1, "LONG") == "\u2757 Giá đang ở vùng cản D1, D1 ngược chiều"
+    assert scorecard._d1_line(d1, "SHORT") == "\u2757 Giá đang ở vùng hỗ trợ D1, D1 ngược chiều"
+    assert scorecard._d1_line({**d1, "blocked": False}, "LONG").startswith("✅ D1 đang hồi")
+
+
+def test_both_scorecards_show_the_red_warning_once():
+    from toolkit import scorecard
+    d1 = {"counter_trend": True, "blocked": True, "nearest": {"type": "ema50", "level": 1.0, "distance_atr": 0.1}}
+    review = {
+        "trend_strength": {"htf_ema_gap_atr": 0.9}, "d1_zone": d1,
+        "filters": {"volatility": {"atr_pct_h1": 1.0},
+                    "session": {"label": "prime", "prime_utc7": [14, 21], "thin_utc7": [0, 7]}},
+        "high_q": {"passed": False},
+        "checks": {"trend_strength": True, "clear_of_d1_zone": True},   # check off in config -> always true
+    }
+    out = scorecard.trend_pullback(review, {"direction": "LONG", "params": {}}).splitlines()
+    assert out[0].startswith("Setup 2/2")
+    assert out.count("\u2757 Giá đang ở vùng cản D1, D1 ngược chiều") == 1
+    assert sum("D1" in l for l in out) == 1
+    brk = scorecard.breakout_volume({"direction": "SHORT", "break_atr": 1.3, "rel_volume": 2.4,
+                                     "htf_trend": "with", "d1_zone": d1}).splitlines()
+    assert brk.count("\u2757 Giá đang ở vùng hỗ trợ D1, D1 ngược chiều") == 1

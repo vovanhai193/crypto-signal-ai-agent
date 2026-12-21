@@ -194,7 +194,9 @@ phải gọi `record_shadow_setup`** trước khi kết luận, `skip_reason` th
 **Điều kiện bắt buộc 4 — chưa tới vùng cản D1** (từ `review.checks.clear_of_d1_zone`): ta đánh daily, theo
 xu hướng H4, nên D1 đi ngược lệnh là bình thường — đó chỉ là nhịp hồi H4 trong một nhịp lớn hơn, vẫn ăn
 được khi giá còn cách cản D1. Chỉ bỏ khi nhịp hồi đã chạm cản mạnh của D1 (đỉnh thấp hơn gần nhất, đáy
-cũ đã bị phá, EMA50 D1) — lúc đó `clear_of_d1_zone` là `false` thì shadow `d1_zone`.
+cũ đã bị phá, EMA50 D1) — lúc đó `clear_of_d1_zone` là `false` thì shadow `d1_zone`. Hiện check này đang tắt
+trong config (luôn `true`): `d1_zone.blocked` = true chỉ là rủi ro mà tin Telegram đã hiện bằng dòng ❗ — đừng
+nhắc lại trong `reasons` kèm số, và đừng bỏ setup vì nó.
 
 *Đồng bộ giữa hai lần gọi*: nến cuối cùng trong kết quả `fetch_ohlcv` phải có `timestamp`
 khớp với `last_closed_ts` (LTF) của snapshot. Nếu lệch (một nến mới đã đóng giữa hai lần

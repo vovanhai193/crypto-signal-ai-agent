@@ -82,6 +82,9 @@ Từ `breakout.checks`, xét đúng thứ tự. Điều kiện đầu tiên khô
 | `volatility` | ATR H1 trong khoảng của screener (0.8–8% giá) | `volatility_out_of_band` |
 | `clear_of_d1_zone` | chưa tới vùng cản D1 (D1 ngược hướng + entry sát vùng mạnh) | `d1_zone` |
 
+Check `clear_of_d1_zone` hiện đang tắt trong config (luôn `true`): `d1_zone.blocked` = true chỉ là rủi ro mà tin
+Telegram đã hiện bằng dòng ❗ — đừng nhắc lại trong `reasons` kèm số, và đừng bỏ setup vì nó.
+
 Mọi `checks` đạt → **gửi**. Không thêm điều kiện của riêng bạn, không bỏ qua điều kiện nào.
 
 ## `confidence`
