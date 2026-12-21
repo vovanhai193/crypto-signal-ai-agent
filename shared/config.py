@@ -120,6 +120,8 @@ class MethodSettings(BaseModel):
     # tighten risk.min_rr / risk.min_rr_tp2 (load_config checks).
     min_rr: float | None = Field(default=None, gt=0)
     min_rr_tp2: float | None = Field(default=None, gt=0)
+    # D1 zone check (toolkit/htf_zones.py): off = facts still returned, check always true.
+    d1_zone_check: bool = True
 
     @field_validator("cron")
     @classmethod
@@ -156,6 +158,7 @@ class ResolvedMethod:
     management: ManagementConfig = field(default_factory=ManagementConfig)
     min_rr: float = 1.0
     min_rr_tp2: float = 2.0
+    d1_zone_check: bool = True
 
     @property
     def log_file(self) -> str:
@@ -430,6 +433,20 @@ class BreakoutConfig(BaseModel):
     confidence: float = Field(default=0.6, ge=0, le=1)
 
 
+class D1ZonesConfig(BaseModel):
+    """D1 zone facts (toolkit/htf_zones.py): counter-trend D1 + a strong D1 zone at entry."""
+
+    bars: int = Field(default=150, gt=0)  # D1 bars fetched (EMA50 + lookback)
+    swing: int = Field(default=3, gt=0)  # fractal bars each side
+    lookback_days: int = Field(default=90, gt=0)
+    below_tol_atr: float = Field(default=0.3, ge=0)  # entry short of the zone by at most this = touched
+    above_tol_atr: float = Field(default=0.3, ge=0)  # entry past the zone by at most this = still inside
+    zone_types: list[Literal["lower_high", "broken_support", "ema50"]] = Field(
+        default_factory=lambda: ["lower_high", "broken_support", "ema50"]
+    )
+    counter_trend: Literal["ema50", "structure", "any"] = "any"
+
+
 class MonitorConfig(BaseModel):
     """Thresholds for scripts/monitor.py (cron health report)."""
 
@@ -532,6 +549,7 @@ class AppConfig(BaseModel):
     liquidity: LiquidityConfig = Field(default_factory=LiquidityConfig)
     filters: FiltersConfig = Field(default_factory=FiltersConfig)
     breakout: BreakoutConfig = Field(default_factory=BreakoutConfig)
+    d1_zones: D1ZonesConfig = Field(default_factory=D1ZonesConfig)
     monitor: MonitorConfig = Field(default_factory=MonitorConfig)
     reviewer: ReviewerConfig = Field(default_factory=ReviewerConfig)
 
@@ -562,6 +580,7 @@ class AppConfig(BaseModel):
             management=o.management or ManagementConfig(),
             min_rr=o.min_rr if o.min_rr is not None else self.risk.min_rr,
             min_rr_tp2=o.min_rr_tp2 if o.min_rr_tp2 is not None else self.risk.min_rr_tp2,
+            d1_zone_check=o.d1_zone_check,
         )
 
     def resolved_methods(self) -> list[ResolvedMethod]:

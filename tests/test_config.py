@@ -220,3 +220,18 @@ def test_min_rr_tp2_must_sit_between_min_and_max_rr(tmp_path):
         bad.write_text(_BASE_YAML.replace("min_rr: 1.5", f"min_rr: 1.5\n  min_rr_tp2: {value}"))
         with pytest.raises(ConfigError, match="min_rr_tp2"):
             load_config(bad)
+
+
+def test_d1_zones_defaults():
+    cfg = load_config()
+    z = cfg.d1_zones
+    assert (z.bars, z.swing, z.lookback_days) == (150, 3, 90)
+    assert (z.below_tol_atr, z.above_tol_atr) == (0.3, 0.3)
+    assert z.zone_types == ["lower_high", "broken_support", "ema50"]
+    assert z.counter_trend == "any"
+
+
+def test_method_d1_zone_check_default_true():
+    cfg = load_config()
+    assert cfg.resolve_method("breakout-volume").d1_zone_check is True
+    assert cfg.resolve_method("trend-pullback").d1_zone_check is True

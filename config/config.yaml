@@ -147,6 +147,15 @@ breakout:                      # ===== fact của breakout-volume (toolkit/break
   tp_r: 2.0                    # 1 TP ở 2R, đóng hết
   confidence: 0.6              # replay không tìm được yếu tố xếp hạng trong luật này → 1 mức cố định
 
+d1_zones:                      # ===== D1 ngược hướng lệnh + entry ở vùng cản D1 → shadow d1_zone (toolkit/htf_zones.py) =====
+  bars: 150                    # số nến D1 lấy về (EMA50 + lookback)
+  swing: 3                     # fractal mỗi bên
+  lookback_days: 90            # tìm broken_support / lower_high trong bấy nhiêu ngày
+  below_tol_atr: 0.3           # entry dưới vùng không quá chừng này ATR D1 = đã chạm
+  above_tol_atr: 0.3           # entry đã qua vùng không quá chừng này = vẫn trong vùng
+  zone_types: [lower_high, broken_support, ema50]
+  counter_trend: any           # ema50 | structure | any: định nghĩa "D1 ngược hướng"
+
 screener:                      # bộ lọc thô — quyết định một run có tốn tiền hay không
   require_htf_trend: true
   min_atr_pct: 0.8             # loại coin chết
