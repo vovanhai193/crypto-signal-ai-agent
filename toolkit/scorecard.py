@@ -72,6 +72,21 @@ def _session(session: dict) -> str:
     return _line(INFO, "Giờ thường")
 
 
+def _d1_line(d1: dict | None, direction: str | None) -> str:
+    """D1 context: with the trade, a pullback inside a D1 counter-move (how far
+    the D1 resistance/support is), or no data."""
+    ct = (d1 or {}).get("counter_trend")
+    if ct is None:
+        return _line(INFO, "Không đủ dữ liệu D1")
+    if not ct:
+        return _line(OK, "D1 cùng chiều lệnh")
+    side = "hỗ trợ D1" if direction == "SHORT" else "cản D1"
+    nearest = d1.get("nearest")
+    if nearest and nearest.get("distance_atr", -1) >= 0:
+        return _line(OK, f"D1 đang hồi, {side} còn cách {nearest['distance_atr']:.1f} ATR ngày")
+    return _line(OK, f"D1 đang hồi, chưa có {side} phía trước")
+
+
 def _zone_names(zone: dict, direction: str | None) -> list[str]:
     """Reacted zones in words: "OB 1h", "breaker 4h", "đỉnh sóng trước", "EMA50"."""
     names = []
@@ -145,9 +160,10 @@ def trend_pullback(review: dict | None, geometry: dict | None = None) -> str | N
         _line(OK if conds.get("trend_strength", True) else WEAK,
               "Xu hướng H4 " + ("rõ" if conds.get("trend_strength", True) else "yếu")
               + f" (EMA20–EMA50 cách {review['trend_strength']['htf_ema_gap_atr']:.2f} ATR)"),
+        _d1_line(review.get("d1_zone"), direction),
         _zone_line(zone, direction, conds),
     ]
-    shown = {"trend_strength", "setup_zone", "near_zone"}
+    shown = {"trend_strength", "setup_zone", "near_zone", "clear_of_d1_zone"}
     depth = _depth_line((zone or {}).get("pullback_fib"), params.get("min_pullback_fib", 0.382),
                         conds.get("pullback_depth", True))
     if depth:
@@ -214,6 +230,7 @@ def breakout_volume(facts: dict | None) -> str | None:
     trend = _HTF_TREND.get(facts.get("htf_trend"))
     if trend:
         lines.append(_line(*trend))
+    lines.append(_d1_line(facts.get("d1_zone"), facts.get("direction")))
     lines.append(_line(OK, "Nến phá đầu tiên") if facts.get("first_close_beyond")
                  else _line(INFO, "Đã phá từ nến trước"))
     return "\n".join(lines)

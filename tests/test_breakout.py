@@ -235,6 +235,7 @@ def test_scorecards_are_plain_lines_per_method():
     assert trend.splitlines() == [
         "Setup 7/8 — chưa đạt ⭐ (thiếu: xu hướng H4 rõ)",
         "⚠️ Xu hướng H4 yếu (EMA20–EMA50 cách 0.91 ATR)",
+        "➖ Không đủ dữ liệu D1",
         "✅ Vùng vào: OB 1h + EMA50 + Fibo 50–61.8%",
         "✅ Hồi 55% sóng đẩy",
         "✅ Nến xác nhận: nến nhấn chìm, volume 1.8×, đóng trên EMA50",
@@ -260,7 +261,8 @@ def test_scorecards_are_plain_lines_per_method():
     brk = scorecard.breakout_volume({"direction": "LONG", "break_atr": 1.32, "rel_volume": 2.4,
                                      "ema_fast_distance_atr": 3.06, "htf_trend": "with", "first_close_beyond": True})
     assert brk.splitlines() == ["✅ Đóng vượt đỉnh 20 nến 1.3 ATR", "✅ Volume 2.4× trung bình",
-                                "➖ Cách EMA20 3.1 ATR", "✅ H4 cùng chiều", "✅ Nến phá đầu tiên"]
+                                "➖ Cách EMA20 3.1 ATR", "✅ H4 cùng chiều", "➖ Không đủ dữ liệu D1",
+                                "✅ Nến phá đầu tiên"]
 
 
 def test_high_q_count_takes_a_shared_name_once_and_needs_both_bars():
@@ -373,3 +375,50 @@ def test_breakout_missing_d1_passes():
     snap = _snap(_D1Exchange(_breakout_df(), boom=True))
     assert snap["breakout"]["checks"]["clear_of_d1_zone"] is True
     assert snap["breakout"]["d1_zone"]["counter_trend"] is None
+
+
+# --- D1 scorecard line --------------------------------------------------------
+
+def test_d1_line_with_trend():
+    from toolkit import scorecard
+    assert scorecard._d1_line({"counter_trend": False}, "LONG") == "✅ D1 cùng chiều lệnh"
+
+
+def test_d1_line_counter_with_distance():
+    from toolkit import scorecard
+    d1 = {"counter_trend": True, "nearest": {"type": "lower_high", "level": 1.0, "distance_atr": 1.42}}
+    assert scorecard._d1_line(d1, "LONG") == "✅ D1 đang hồi, cản D1 còn cách 1.4 ATR ngày"
+    assert scorecard._d1_line(d1, "SHORT") == "✅ D1 đang hồi, hỗ trợ D1 còn cách 1.4 ATR ngày"
+
+
+def test_d1_line_counter_no_zone():
+    from toolkit import scorecard
+    for nearest in (None, {"type": "ema50", "level": 1.0, "distance_atr": -0.2}):
+        d1 = {"counter_trend": True, "nearest": nearest}
+        assert scorecard._d1_line(d1, "LONG") == "✅ D1 đang hồi, chưa có cản D1 phía trước"
+        assert scorecard._d1_line(d1, "SHORT") == "✅ D1 đang hồi, chưa có hỗ trợ D1 phía trước"
+
+
+def test_d1_line_no_data():
+    from toolkit import scorecard
+    assert scorecard._d1_line(None, "LONG") == "➖ Không đủ dữ liệu D1"
+    assert scorecard._d1_line({"counter_trend": None}, "LONG") == "➖ Không đủ dữ liệu D1"
+
+
+def test_scorecards_carry_the_d1_line_once():
+    from toolkit import scorecard
+    d1 = {"counter_trend": True, "nearest": {"type": "ema50", "level": 1.0, "distance_atr": 2.0}}
+    review = {
+        "trend_strength": {"htf_ema_gap_atr": 0.9}, "d1_zone": d1,
+        "filters": {"volatility": {"atr_pct_h1": 1.0},
+                    "session": {"label": "prime", "prime_utc7": [14, 21], "thin_utc7": [0, 7]}},
+        "high_q": {"passed": False},
+        "checks": {"trend_strength": True, "clear_of_d1_zone": False},
+    }
+    out = scorecard.trend_pullback(review, {"direction": "LONG", "params": {}}).splitlines()
+    assert out[0].startswith("Setup 1/2")
+    assert out[2] == "✅ D1 đang hồi, cản D1 còn cách 2.0 ATR ngày"
+    assert not any(l.startswith("⚠️ Thiếu: chưa tới vùng cản D1") for l in out)
+    brk = scorecard.breakout_volume({"direction": "SHORT", "break_atr": 1.3, "rel_volume": 2.4,
+                                     "htf_trend": "with", "d1_zone": d1}).splitlines()
+    assert brk[3] == "✅ D1 đang hồi, hỗ trợ D1 còn cách 2.0 ATR ngày"
