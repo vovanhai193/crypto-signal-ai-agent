@@ -600,7 +600,10 @@ def build_snapshot(
     preset = resolved.preset
     htf_df = fetch_ohlcv(exchange, symbol, preset.htf, preset.htf_bars, now=now)
     ltf_df = fetch_ohlcv(exchange, symbol, preset.ltf, preset.ltf_bars, now=now)
-    d1_df = fetch_ohlcv(exchange, symbol, "1d", cfg.d1_zones.bars, now=now)
+    try:
+        d1_df = fetch_ohlcv(exchange, symbol, "1d", cfg.d1_zones.bars, now=now)
+    except Exception:  # missing D1 passes by design (no data, no block)
+        d1_df = None
 
     funding_rate = exchange.fetch_funding_rate(symbol)["fundingRate"]
     order_book = exchange.fetch_order_book(symbol, limit=5)

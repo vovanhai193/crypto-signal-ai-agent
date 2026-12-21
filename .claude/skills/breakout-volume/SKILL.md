@@ -53,7 +53,11 @@ Một lần gọi `snapshot <symbol>` trả về (giá thật, timestamp là ms 
   - `atr` (ATR H1), `atr_pct`, `ema_fast` và `ema_fast_distance_atr` (giá cách EMA20 H1, ATR).
   - `first_close_beyond`: nến trước còn đóng trong vùng (đây là nến phá đầu tiên).
   - `htf_trend`: EMA20/50 của nến H4 đã đóng so với hướng lệnh — `with` / `against` / `mixed`.
-  - `checks` — điều kiện **bắt buộc**: `range_break`, `volume`, `volatility`.
+  - `checks` — điều kiện **bắt buộc**: `range_break`, `volume`, `volatility`, `clear_of_d1_zone`.
+  - `d1_zone` = `{counter_trend, counter_reasons, atr_d1, zones, nearest, at_zone, blocked}` — D1 đang đi
+    ngược lệnh không, các vùng cản D1 phía trước entry (đỉnh thấp hơn gần nhất, đáy cũ đã bị phá, EMA50 D1),
+    vùng gần nhất (`distance_atr` theo ATR ngày) và entry (giá hiện tại) đã chạm vùng đó chưa (`blocked` =
+    D1 ngược lệnh **và** entry ở vùng). Thiếu dữ liệu D1 thì `counter_trend` là `null`, không chặn.
 - **`geometry`** (`null` khi `breakout` là `null`):
   - `entry_reference`: giá **hiện tại** (`entry_source = orderbook_mid`; khi không lấy được thì là giá
     đóng nến phá, `breakout_close`). Dùng giá hiện tại để tín hiệu không bị service từ chối vì giá đã
@@ -76,6 +80,7 @@ Từ `breakout.checks`, xét đúng thứ tự. Điều kiện đầu tiên khô
 | `range_break` | Giá đóng vượt đỉnh/đáy 55 nến, và vượt đỉnh/đáy 20 nến ≥ 1 ATR H1 | `small_breakout` |
 | `volume` | Volume nến phá ≥ 2× trung bình 50 nến | `weak_breakout_volume` |
 | `volatility` | ATR H1 trong khoảng của screener (0.8–8% giá) | `volatility_out_of_band` |
+| `clear_of_d1_zone` | chưa tới vùng cản D1 (D1 ngược hướng + entry sát vùng mạnh) | `d1_zone` |
 
 Mọi `checks` đạt → **gửi**. Không thêm điều kiện của riêng bạn, không bỏ qua điều kiện nào.
 

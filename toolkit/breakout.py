@@ -24,6 +24,7 @@ import pandas as pd
 
 from shared.config import AppConfig, ResolvedMethod, load_config
 from toolkit import scorecard
+from toolkit.htf_zones import d1_zone_facts
 from toolkit.indicators import atr, ema
 
 METHOD = "breakout-volume"
@@ -203,6 +204,15 @@ def build_snapshot(exchange, symbol: str, cfg: AppConfig, method: ResolvedMethod
             except Exception:
                 pass
         geometry = breakout_geometry(facts, entry, cfg, source)
+        # D1 zone (2026-12-21): the breakout runs into a strong D1 zone against it. Fetched only
+        # here (breakout_facts / screen_symbol stay D1-free); missing D1 passes by design.
+        try:
+            d1 = fetch_ohlcv(exchange, symbol, "1d", cfg.d1_zones.bars, now=now)
+        except Exception:
+            d1 = None
+        facts["d1_zone"] = d1_zone_facts(d1, facts["direction"], geometry["entry_reference"],
+                                         cfg.d1_zones, cfg.risk.atr_period)
+        facts["checks"]["clear_of_d1_zone"] = not (method.d1_zone_check and facts["d1_zone"]["blocked"])
     try:
         funding = exchange.fetch_funding_rate(symbol)["fundingRate"]
     except Exception:

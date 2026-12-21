@@ -345,3 +345,35 @@ def test_trend_no_d1_passes():
     review, _ = _ada_review(d1=None)
     assert review["checks"]["clear_of_d1_zone"] is True
     assert review["d1_zone"]["blocked"] is False
+
+
+def test_trend_snapshot_survives_a_failing_d1_fetch():
+    """A raising 1d fetch still gives a snapshot; no D1 data means the check passes."""
+    from datetime import datetime, timezone
+
+    from toolkit.market import build_snapshot
+
+    fx = Path(__file__).parent / "fixtures"
+    rows = {tf: pd.read_csv(fx / f"ada_{tf}_2026-12-19T16.csv")[["ts", "open", "high", "low", "close", "volume"]]
+            .values.tolist() for tf in ("1h", "4h")}
+
+    class Ex:
+        def fetch_ohlcv(self, symbol, timeframe, since=None, limit=None):
+            if timeframe == "1d":
+                raise RuntimeError("binance 1d down")
+            return rows[timeframe]
+
+        def fetch_funding_rate(self, symbol):
+            return {"fundingRate": 0.0001}
+
+        def fetch_order_book(self, symbol, limit=5):
+            return {"bids": [[0.5, 1.0]], "asks": [[0.51, 1.0]]}
+
+        def fetch_open_interest_hist(self, *a, **k):
+            return []
+
+    cfg = load_config("config/config.yaml")
+    now = datetime(2026, 12, 19, 17, tzinfo=timezone.utc)
+    snap = build_snapshot(Ex(), "ADA/USDT:USDT", cfg, now=now)
+    assert snap["review"]["checks"]["clear_of_d1_zone"] is True
+    assert snap["review"]["d1_zone"]["counter_trend"] is None

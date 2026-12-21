@@ -2,6 +2,7 @@
 contract, and the invariants that keep the three methods from blocking
 each other."""
 
+import dataclasses
 import json
 from datetime import datetime, timedelta, timezone
 
@@ -272,3 +273,103 @@ def test_high_q_count_takes_a_shared_name_once_and_needs_both_bars():
     star = {"checks": {"a": True}, "high_q": {"a": True, "b": True, "passed": True}}
     assert scorecard._header(star, {}) == "Setup 2/2 — đạt ⭐ High-Q"
     assert scorecard.trend_pullback(None) is None and scorecard.breakout_volume(None) is None
+
+
+# --- D1 zone (2026-12-21) ----------------------------------------------------
+
+class _D1Exchange(_Exchange):
+    """H1 bars for every timeframe except "1d", which serves `d1` (or raises)."""
+
+    def __init__(self, df, d1=None, boom=False):
+        super().__init__(df)
+        self.d1_rows = None if d1 is None else [
+            [int(t.timestamp() * 1000), o, h, lo, c, v] for t, o, h, lo, c, v in
+            d1[["timestamp", "open", "high", "low", "close", "volume"]].itertuples(index=False)]
+        self.boom = boom
+        self.timeframes = []
+
+    def fetch_ohlcv(self, symbol, timeframe, since=None, limit=None):
+        self.timeframes.append(timeframe)
+        if timeframe == "1d":
+            if self.boom:
+                raise RuntimeError("binance 1d down")
+            return self.d1_rows
+        return super().fetch_ohlcv(symbol, timeframe, since, limit)
+
+
+def _breakout_df():
+    return _frame(last=(100.5, 106.5, 100.0, 106.0), last_volume=3000.0)
+
+
+def _d1_zone_for(entry_gap_atr, ref=106.0):
+    """D1 downtrend with its last lower high `entry_gap_atr` D1-ATRs above `ref`."""
+    from tests.test_htf_zones import DOWN, LH, atr_of, frame
+
+    a_raw = atr_of(frame(DOWN))
+    k = ref / (LH - entry_gap_atr * a_raw)
+    d1 = frame(DOWN)
+    for col in ("open", "high", "low", "close"):
+        d1[col] = d1[col] * k
+    return d1
+
+
+def _snap(ex, now=None, method=None):
+    method = method or CFG.resolve_method("breakout-volume")
+    return get_strategy("breakout-volume").build_snapshot(ex, "X/USDT:USDT", CFG, method, now=now)
+
+
+def test_breakout_checks_end_with_d1_zone():
+    snap = _snap(_D1Exchange(_breakout_df(), _d1_zone_for(5.0)))
+    keys = list(snap["breakout"]["checks"])
+    assert keys[:3] == ["range_break", "volume", "volatility"]
+    assert keys[-1] == "clear_of_d1_zone"
+    assert snap["breakout"]["d1_zone"]["counter_trend"] is True
+    assert snap["breakout"]["checks"]["clear_of_d1_zone"] is True  # zone 5 ATR away
+
+
+def test_breakout_d1_zone_uses_live_entry():
+    """Live entry is the orderbook mid (106.3), not the breakout close (106.0)."""
+    df = _breakout_df()
+    after = df["timestamp"].iloc[-1].to_pydatetime() + timedelta(hours=1, minutes=4)
+    # zone 0.31 D1-ATR above the close: outside tol for the close, inside for the live mid
+    d1 = _d1_zone_for(0.31, ref=106.0)
+    live = _snap(_D1Exchange(df, d1))
+    assert live["geometry"]["entry_source"] == "orderbook_mid"
+    assert live["breakout"]["checks"]["clear_of_d1_zone"] is False
+    past = _snap(_D1Exchange(df, d1), now=after)
+    assert past["geometry"]["entry_source"] == "breakout_close"
+    assert past["breakout"]["checks"]["clear_of_d1_zone"] is True
+    # reverse: zone 0.31 ATR below the live mid -> outside for the mid, inside for the close
+    d1b = _d1_zone_for(-0.31, ref=106.3)
+    assert _snap(_D1Exchange(df, d1b))["breakout"]["checks"]["clear_of_d1_zone"] is True
+    assert _snap(_D1Exchange(df, d1b), now=after)["breakout"]["checks"]["clear_of_d1_zone"] is False
+
+
+def test_breakout_d1_zone_switch_off():
+    df = _breakout_df()
+    d1 = _d1_zone_for(0.1, ref=106.3)
+    method = CFG.resolve_method("breakout-volume")
+    assert _snap(_D1Exchange(df, d1), method=method)["breakout"]["checks"]["clear_of_d1_zone"] is False
+    off = dataclasses.replace(method, d1_zone_check=False)
+    snap = _snap(_D1Exchange(df, d1), method=off)
+    assert snap["breakout"]["checks"]["clear_of_d1_zone"] is True
+    assert snap["breakout"]["d1_zone"]["blocked"] is True  # facts still computed
+
+
+def test_screen_symbol_ignores_d1():
+    cand = B.screen_symbol("X/USDT:USDT", _breakout_df(), CFG)
+    assert cand is not None
+    assert "clear_of_d1_zone" not in json.dumps(cand.__dict__, default=str)
+
+
+def test_no_breakout_does_not_fetch_d1():
+    ex = _D1Exchange(_frame(), _d1_zone_for(0.1))
+    snap = _snap(ex)
+    assert snap["breakout"] is None
+    assert "1d" not in ex.timeframes
+
+
+def test_breakout_missing_d1_passes():
+    snap = _snap(_D1Exchange(_breakout_df(), boom=True))
+    assert snap["breakout"]["checks"]["clear_of_d1_zone"] is True
+    assert snap["breakout"]["d1_zone"]["counter_trend"] is None
