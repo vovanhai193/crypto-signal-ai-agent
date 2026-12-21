@@ -131,6 +131,9 @@ class SkipReason(str, Enum):
     SHALLOW_PULLBACK = "shallow_pullback"
     NO_CONFIRMATION = "no_confirmation"
     FAR_FROM_ZONE = "far_from_zone"
+    # 2026-12-21: the pullback ran into a strong D1 zone against the trade
+    # (review.checks.clear_of_d1_zone, toolkit/htf_zones.py).
+    D1_ZONE = "d1_zone"
     # docs/strategies-review.md (2026-12-19), trend-pullback: the review's
     # mandatory bars, read from the snapshot's `review.checks`.
     WEAK_TREND = "weak_trend"                    # EMA gap / stretch from the HTF EMA

@@ -92,7 +92,12 @@ và **`review`** — các dữ kiện của bản rà soát chiến lược (`do
     và OI tăng. `null` khi thiếu dữ liệu.
 - `checks` — từng điều kiện bắt buộc đã đạt chưa (`true`/`false`), đúng thứ tự xét:
   `trend_strength`, `pullback_age`, `setup_zone`, `pullback_depth`, `confirmation`, `near_zone`,
-  `volatility`, `not_crowded`.
+  `volatility`, `not_crowded`, `clear_of_d1_zone`.
+- `d1_zone` = `{counter_trend, counter_reasons, atr_d1, zones, nearest, at_zone, blocked}` — D1 đang đi
+  ngược lệnh không (`counter_trend`), các vùng cản D1 phía trước entry (`zones`: đỉnh thấp hơn gần nhất,
+  đáy cũ đã bị phá, EMA50 D1), vùng gần nhất (`nearest`, `distance_atr` theo ATR ngày) và entry đã chạm
+  vùng đó chưa (`blocked` = D1 ngược lệnh **và** entry ở vùng). Có thể nêu `nearest` trong `reasons`.
+  Thiếu dữ liệu D1 thì `counter_trend` là `null`, không chặn.
 - `high_q` = `{..., passed}` — nhãn **High-Q**: mọi `checks` đạt, `confluence` ≥ 2 (vd OB trùng EMA50,
   hoặc vùng nằm trong Fibo 0.5–0.618), RR1 ≥ 1.8, funding không cực đoan.
 
@@ -121,6 +126,7 @@ tra tương quan BTC) đều được nói rõ là **tùy chọn**.
 4. SL (theo đáy/đỉnh nhịp hồi) xa quá khoảng cho phép, hoặc `tp_plan` là `null` (xem "Đặt SL"/"Đặt TP").
 5. Thị trường không phù hợp: biến động ngoài khoảng, hoặc phe cùng hướng lệnh đã quá đông (xem
    "Điều kiện bắt buộc 3").
+   Nhịp hồi đã chạm vùng cản mạnh của D1 đi ngược lệnh (xem "Điều kiện bắt buộc 4").
 6. `confidence` tính ra dưới 0.5 (xem "Bắt buộc trong mỗi tín hiệu") — chờ setup khác thay
    vì gửi một tín hiệu yếu.
 
@@ -185,11 +191,16 @@ phải gọi `record_shadow_setup`** trước khi kết luận, `skip_reason` th
 - `not_crowded` là `true` — phe cùng hướng lệnh chưa quá đông (funding + OI). Không thì shadow
   `crowded_futures`.
 
+**Điều kiện bắt buộc 4 — chưa tới vùng cản D1** (từ `review.checks.clear_of_d1_zone`): ta đánh daily, theo
+xu hướng H4, nên D1 đi ngược lệnh là bình thường — đó chỉ là nhịp hồi H4 trong một nhịp lớn hơn, vẫn ăn
+được khi giá còn cách cản D1. Chỉ bỏ khi nhịp hồi đã chạm cản mạnh của D1 (đỉnh thấp hơn gần nhất, đáy
+cũ đã bị phá, EMA50 D1) — lúc đó `clear_of_d1_zone` là `false` thì shadow `d1_zone`.
+
 *Đồng bộ giữa hai lần gọi*: nến cuối cùng trong kết quả `fetch_ohlcv` phải có `timestamp`
 khớp với `last_closed_ts` (LTF) của snapshot. Nếu lệch (một nến mới đã đóng giữa hai lần
 gọi) — gọi lại `fetch_ohlcv` một lần nữa để lấy đúng nến xác nhận mới nhất, dùng kết quả đó.
 
-Đủ cả ba điều kiện trên (và xu hướng đủ mạnh ở phần HTF) mới được vào lệnh.
+Đủ cả bốn điều kiện trên (và xu hướng đủ mạnh ở phần HTF) mới được vào lệnh.
 
 **`entry` = `last_close` của chính nến LTF xác nhận này.** Đây là giá duy nhất được dùng
 làm `entry` trong tín hiệu — không phải một điểm nào khác trong vùng EMA. Lưu ý: hệ thống
@@ -376,6 +387,7 @@ thì lệnh đó thắng hay thua, để biết quy tắc vừa loại nó có �
 - `far_from_zone` — `review.checks.near_zone` là `false`.
 - `volatility_out_of_band` — `review.checks.volatility` là `false`.
 - `crowded_futures` — `review.checks.not_crowded` là `false`.
+- `d1_zone` — `review.checks.clear_of_d1_zone` là `false`.
 - `sl_out_of_range` — `sl_distance_atr` > 3.5.
 - `low_confidence` — mọi điều kiện đạt nhưng `confidence` < 0.5.
 - `other` — lý do khác, giải thích trong `reasons`.

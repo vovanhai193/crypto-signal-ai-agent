@@ -20,6 +20,7 @@ _TREND_NAMES = {
     "pullback_depth": "hồi đủ sâu", "confirmation": "nến xác nhận", "near_zone": "entry sát vùng",
     "volatility": "biến động vừa phải", "not_crowded": "không quá đông một phía",
     "confluence": "≥ 2 vùng trùng nhau", "rr1": "TP đầu đủ xa", "funding_not_extreme": "funding bình thường",
+    "clear_of_d1_zone": "chưa tới vùng cản D1",
 }
 _SWEEP_NAMES = {
     "no_close_back": "không đóng lại qua pool", "choch_bars": "CHoCH không quá vội",

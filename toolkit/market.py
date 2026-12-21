@@ -16,6 +16,7 @@ from datetime import datetime
 from shared.config import AppConfig, ResolvedMethod, load_config
 from toolkit import scorecard
 from toolkit.indicators import atr, ema, rsi, swing_highs, swing_lows
+from toolkit.htf_zones import d1_zone_facts
 from toolkit.filters import crowding, oi_change, session, volatility
 from toolkit.order_blocks import BlockRules, score_order_block, touched_order_block
 from toolkit.setup_zones import confirmation_candle, setup_zone_facts
@@ -497,7 +498,8 @@ def ob_fib(ltf_df, direction: str, leg: dict | None, block: dict | None, impulse
 
 
 def review_facts(htf: dict, ltf: dict, htf_df, ltf_df, geometry: dict | None, cfg: AppConfig, preset,
-                 funding_rate: float | None, oi: dict | None) -> dict | None:
+                 funding_rate: float | None, oi: dict | None,
+                 *, d1: pd.DataFrame | None = None, d1_zone_check: bool = True) -> dict | None:
     """docs/strategies-review.md facts for the trend-pullback snapshot: the
     order-block score, the reaction quality, the shared filters, the HTF
     trend strength, which of the review's mandatory conditions hold
@@ -557,6 +559,10 @@ def review_facts(htf: dict, ltf: dict, htf_df, ltf_df, geometry: dict | None, cf
         "volatility": out["filters"]["volatility"]["ok"],
         "not_crowded": crowded is not True,
     }
+    # D1 zone (2026-12-21): the trade is a pullback that runs into a strong D1
+    # zone against it. Facts always computed; the per-method switch only mutes the check.
+    out["d1_zone"] = d1_zone_facts(d1, direction, ltf_close, cfg.d1_zones, cfg.risk.atr_period)
+    out["checks"]["clear_of_d1_zone"] = not (d1_zone_check and out["d1_zone"]["blocked"])
     plan = geometry.get("tp_plan")
     rr1 = plan.get("rr1", plan["rr"]) if plan else None
     extreme_funding = funding_rate is not None and not f.funding_short_min <= funding_rate <= f.funding_long_max
@@ -590,9 +596,11 @@ def build_snapshot(
     the method's timeframes."""
     from toolkit.binance_client import fetch_ohlcv
 
-    preset = (method or cfg.resolve_method(METHOD)).preset
+    resolved = method or cfg.resolve_method(METHOD)
+    preset = resolved.preset
     htf_df = fetch_ohlcv(exchange, symbol, preset.htf, preset.htf_bars, now=now)
     ltf_df = fetch_ohlcv(exchange, symbol, preset.ltf, preset.ltf_bars, now=now)
+    d1_df = fetch_ohlcv(exchange, symbol, "1d", cfg.d1_zones.bars, now=now)
 
     funding_rate = exchange.fetch_funding_rate(symbol)["fundingRate"]
     order_book = exchange.fetch_order_book(symbol, limit=5)
@@ -603,7 +611,8 @@ def build_snapshot(
     )
     ltf = _summarize_timeframe(ltf_df, cfg)
     geometry = _snapshot_geometry(htf, ltf, htf_df, ltf_df, cfg, preset)
-    review = review_facts(htf, ltf, htf_df, ltf_df, geometry, cfg, preset, funding_rate, oi_change(exchange, symbol))
+    review = review_facts(htf, ltf, htf_df, ltf_df, geometry, cfg, preset, funding_rate, oi_change(exchange, symbol),
+                          d1=d1_df, d1_zone_check=resolved.d1_zone_check)
     return {
         "symbol": symbol,
         "timeframes": {"htf": htf, "ltf": ltf},

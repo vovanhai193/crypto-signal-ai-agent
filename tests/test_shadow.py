@@ -71,6 +71,15 @@ def test_close_shadow_updates_status(store):
 
 # --- POST /shadow-setups -----------------------------------------------------
 
+def test_post_shadow_accepts_d1_zone_and_stats_group_it(client, store):
+    response = client.post("/shadow-setups", json={**SHADOW, "skip_reason": "d1_zone"}, headers=AUTH)
+    assert response.status_code == 201
+    [shadow] = store.list_all_shadows()
+    store.close_shadow(shadow.id, "CLOSED_LOSS", -1.0, datetime(2026, 12, 15, tzinfo=timezone.utc))
+    stats = client.get("/stats", params={"source": "shadow"}, headers=AUTH).json()
+    assert stats["by_skip_reason"]["d1_zone"]["losses"] == 1
+
+
 def test_post_shadow_requires_auth(client):
     assert client.post("/shadow-setups", json=SHADOW).status_code == 401
 

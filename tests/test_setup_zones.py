@@ -285,3 +285,63 @@ def test_a_block_reacted_at_now_wins_over_one_touched_earlier_in_the_pullback():
     assert setup_zone_facts(df, "LONG", leg, early, ema, atr, P)["zone_type"] is None
     out = setup_zone_facts(df, "LONG", leg, early, ema, atr, P, reacted_block=recent)
     assert out["zone_type"] == "order_block"
+
+
+# --- D1 zone check (clear_of_d1_zone) ---------------------------------------------
+
+def _ada_review(d1=None, **kw):
+    from toolkit.market import _snapshot_geometry, _summarize_timeframe, review_facts
+
+    fx = Path(__file__).parent / "fixtures"
+    frames = {}
+    for tf in ("1h", "4h"):
+        df = pd.read_csv(fx / f"ada_{tf}_2026-12-19T16.csv")
+        df["timestamp"] = pd.to_datetime(df["ts"], unit="ms", utc=True)
+        frames[tf] = df
+    cfg = load_config("config/config.yaml")
+    preset = cfg.resolve_method("trend-pullback").preset
+    ltf = _summarize_timeframe(frames["1h"], cfg)
+    htf = _summarize_timeframe(frames["4h"], cfg, level_reference=ltf["last_close"],
+                               level_lookback=cfg.setup_geometry.htf_level_swing_lookback)
+    geo = _snapshot_geometry(htf, ltf, frames["4h"], frames["1h"], cfg, preset)
+    return review_facts(htf, ltf, frames["4h"], frames["1h"], geo, cfg, preset, 0.0001, None, d1=d1, **kw), ltf
+
+
+def _blocked_d1(entry):
+    """Downtrend D1 (lower highs) whose last lower high sits just above `entry`."""
+    from tests.test_htf_zones import DOWN, LH, frame
+
+    d1 = frame(DOWN)
+    k = entry / (LH - 0.1)
+    for col in ("open", "high", "low", "close"):
+        d1[col] = d1[col] * k
+    return d1
+
+
+def test_trend_checks_end_with_d1_zone():
+    review, _ = _ada_review()
+    keys = list(review["checks"])
+    assert keys[-1] == "clear_of_d1_zone"
+    assert keys[:-1] == ["trend_strength", "pullback_age", "setup_zone", "pullback_depth", "confirmation",
+                         "near_zone", "volatility", "not_crowded"]
+
+
+def test_trend_d1_zone_blocks():
+    _, ltf = _ada_review()
+    review, _ = _ada_review(d1=_blocked_d1(ltf["last_close"]))
+    assert review["d1_zone"]["blocked"] is True
+    assert review["checks"]["clear_of_d1_zone"] is False
+    assert review["high_q"]["passed"] is False
+
+
+def test_trend_d1_zone_switch_off():
+    _, ltf = _ada_review()
+    review, _ = _ada_review(d1=_blocked_d1(ltf["last_close"]), d1_zone_check=False)
+    assert review["checks"]["clear_of_d1_zone"] is True
+    assert review["d1_zone"]["blocked"] is True
+
+
+def test_trend_no_d1_passes():
+    review, _ = _ada_review(d1=None)
+    assert review["checks"]["clear_of_d1_zone"] is True
+    assert review["d1_zone"]["blocked"] is False
