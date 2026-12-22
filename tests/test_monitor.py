@@ -164,3 +164,18 @@ def test_agent_runs_summary_shows_shadow_mode_signals_only_when_present():
 
 def test_agent_log_check_is_named_per_method():
     assert evaluate_agent_log("", NOW, W, CFG, name="Agent cron (liquidity-sweep)").name == "Agent cron (liquidity-sweep)"
+
+
+def test_watch_log_tells_a_quiet_round_from_a_dead_cron():
+    from scripts.monitor import evaluate_watch_log
+
+    def run(minutes_ago, errors=0, failed=0):
+        stamp = (NOW - timedelta(minutes=minutes_ago)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        return f"{stamp} theo dõi: 32 coin, {errors} lỗi, 0 đạt: không có\n  đã gửi 0, tin lỗi {failed}\n"
+
+    assert evaluate_watch_log(run(120, failed=1) + run(30), NOW, CFG).level == "ok"  # nothing found is fine
+    assert evaluate_watch_log(run(120), NOW, CFG).level == "warn"
+    assert evaluate_watch_log(run(30, errors=2), NOW, CFG).level == "ok"
+    assert evaluate_watch_log(run(30, errors=20), NOW, CFG).level == "warn"
+    assert evaluate_watch_log(run(30, failed=1), NOW, CFG).level == "warn"
+    assert evaluate_watch_log("", NOW, CFG).level == "warn"

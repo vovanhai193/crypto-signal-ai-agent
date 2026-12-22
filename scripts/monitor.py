@@ -160,6 +160,29 @@ def evaluate_sheet_log(text: str, now: datetime, cfg) -> Check:
     return Check("Sheet cron", "warn" if age_min > cfg.sheet_stale_minutes else "ok", detail)
 
 
+_WATCH_RUN = re.compile(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)Z theo dõi: (\d+) coin, (\d+) lỗi, (\d+) đạt", re.M)
+_WATCH_SENT = re.compile(r"^  đã gửi (\d+), tin lỗi (\d+)", re.M)
+
+
+def evaluate_watch_log(text: str, now: datetime, cfg) -> Check:
+    """The trend-pullback watch notes (scripts/watch.py). Most rounds send nothing,
+    so a dead cron looks like a quiet market. Not signals: never a fail."""
+    runs = list(_WATCH_RUN.finditer(text))
+    if not runs:
+        return Check("Tin theo dõi", "warn", "watch.log chưa có lượt nào")
+    last = runs[-1]
+    age_min = int((now - datetime.fromisoformat(last[1]).replace(tzinfo=timezone.utc)).total_seconds() // 60)
+    coins, errors = int(last[2]), int(last[3])
+    detail = f"lượt cuối cách {age_min}', {coins} coin"
+    sent = _WATCH_SENT.search(text, last.end())
+    if errors:
+        detail += f", {errors} coin lỗi"
+    if sent and int(sent[2]):
+        detail += ", gửi Telegram lỗi"
+    bad = age_min > cfg.agent_stale_minutes or errors * 2 > coins or bool(sent and int(sent[2]))
+    return Check("Tin theo dõi", "warn" if bad else "ok", detail)
+
+
 def evaluate_agent_runs(runs: list[dict] | None, now: datetime, window: timedelta,
                         error: str | None = None) -> Check:
     if runs is None:
@@ -300,6 +323,8 @@ def gather(cfg, now: datetime) -> list[Check]:
     if cfg.sheets.enabled:
         sheet_log = _REPO_ROOT / "sheets_sync.log"
         checks.append(evaluate_sheet_log(_tail(sheet_log, 16_000), now, mcfg))
+    if cfg.trend_watch.enabled and cfg.trend_watch.cron:
+        checks.append(evaluate_watch_log(_tail(_REPO_ROOT / "watch.log", 16_000), now, mcfg))
     return checks
 
 
