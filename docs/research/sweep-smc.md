@@ -167,3 +167,10 @@ như luật live. R/lệnh sau phí (live −0.038 ± 0.024, pool giả −0.051
 | Mép gần | −0.041 ± 0.036 | −0.035 ± 0.021 |
 | Giữa | −0.055 ± 0.037 | −0.046 ± 0.021 |
 | Mép xa | −0.063 ± 0.034 | −0.061 ± 0.021 |
+
+## Quyết định tiếp (22/12/2026)
+
+- Pool H4 đối diện cách < 0.5R: −0.10 `confidence` + dòng ⚠️ trên Telegram, vẫn gửi (`liquidity.conf_room_*`).
+- Lưu loại pool vào `zone_type` của signal và shadow (`pool_day` / `pool_week` / `pool_swing`) để quyết định có giữ pool ngày
+  không bằng số live, xem `by_zone_type` ở `GET /stats` và tab Shadow Summary.
+- Giữ nguyên: pool H4/ngày/tuần, quét H1, CHoCH M15, vào ngay ở giá đóng nến. Không dùng FVG làm pool hay vùng chờ.

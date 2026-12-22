@@ -108,6 +108,9 @@ def test_confidence_adds_bonuses_and_breakout_penalties():
     assert breakout["parts"]["oi_building"] == -0.15 and breakout["parts"]["funding_with_breakout"] == -0.10
     assert breakout["parts"]["extreme_volume_oi_up"] == -0.05
     assert breakout["score"] == pytest.approx(0.5 + 0.10 + 0.10 + 0.08 - 0.30)
+    near = L.sweep_confidence("SHORT", 0.5, q, -1.0, 0.0001, REVIEW, f, room_r=0.49)
+    assert near["parts"]["near_obstacle"] == -0.10 and near["score"] == pytest.approx(full["score"] - 0.10)
+    assert L.sweep_confidence("SHORT", 0.5, q, -1.0, 0.0001, REVIEW, f, room_r=0.5) == full
     # LONG: the sweep broke down; crowded shorts = funding below the short cap
     assert "funding_with_breakout" in L.sweep_confidence("LONG", None, q, None, -0.0005, REVIEW, f)["parts"]
 
@@ -254,3 +257,19 @@ def test_pick_setup_ranks_by_checks_in_order_then_sl_range():
     assert pick(item("wide", 4, sl=4.9), item("good", 4)) == "good"
     assert pick(item("newest", 4), item("older", 4)) == "newest"
     assert pick(item("broken", 4, valid=False), item("weak", 0)) == "weak"
+
+
+@pytest.mark.parametrize("flip,word", [(False, "Hỗ trợ"), (True, "Kháng cự")])
+def test_a_near_opposite_pool_is_a_warning_not_a_gate(flip, word):
+    from toolkit.scorecard import liquidity_sweep
+    cfg = _review_cfg()
+    frames = [mirror(x) for x in chart()] if flip else chart()
+    [setup] = [s for s in S.latest_setups(*frames, cfg) if s["choch"] is not None]
+    geo = {**S.sweep_geometry(setup, *frames, cfg), "room_to_first_pool_r": 0.1, "sl_pct": 2.0}
+    facts = S.review_facts(setup, *frames, cfg, geo, {}, None, None)
+    assert facts["pool_kind"] == "swing" and "near_obstacle" in facts["confidence"]["parts"]
+    assert list(facts["checks"]) == ["no_close_back", "sweep_volume", "confidence", "weekday"]
+    card = liquidity_sweep(facts)
+    assert f"⚠️ {word} H4 rất gần, chỉ cách entry 0.2%" in card and "đủ khoảng trống" not in card.split("\n", 1)[1]
+    far = S.review_facts(setup, *frames, cfg, {**geo, "room_to_first_pool_r": 1.0}, {}, None, None)
+    assert "rất gần" not in liquidity_sweep(far)

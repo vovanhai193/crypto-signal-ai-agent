@@ -297,6 +297,7 @@ def test_analyze_symbol_stamps_the_snapshot_fib_label_on_emit_and_shadow():
     assert emitted[0]["fib_zone"] is True and shadows[0]["fib_zone"] is True
     # zone_type likewise: the snapshot's, not what the LLM wrote
     assert emitted[0]["zone_type"] == "order_block+ema50" and shadows[0]["zone_type"] == "order_block+ema50"
+    assert lr._zone_type({"review": {"pool_kind": "day"}}) == "pool_day"  # liquidity-sweep: the swept pool
     assert lr._zone_type({"setup_geometry": None}) is None and lr._zone_type({}) is None
     assert lr._zone_type({"setup_geometry": {"setup_zone": None}}) is None
     assert lr._fib_zone({"review": None}) is None and lr._fib_zone({}) is None

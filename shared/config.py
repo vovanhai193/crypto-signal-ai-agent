@@ -380,6 +380,8 @@ class LiquidityConfig(BaseModel):
     conf_base: float = 0.5
     conf_fvg_atr: float = 0.5            # the move into the CHoCH left a fair value gap >= N ATR M15
     conf_fvg_bonus: float = 0.10
+    conf_room_r: float = 0.5             # nearest opposite H4 pool closer than N R: obstacle, still sent
+    conf_room_penalty: float = 0.10
     conf_volume: float = 1.8
     conf_volume_bonus: float = 0.10
     conf_close_extreme: float = 0.25     # close in this share of the candle at the far end

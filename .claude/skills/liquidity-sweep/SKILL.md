@@ -109,10 +109,13 @@ Một lần gọi `snapshot <symbol>` trả về (giá thật, timestamp là ms 
     `oi_change_after_sweep_pct` (OI đổi bao nhiêu % trong `oi_after_bars` giờ sau cú quét).
   - `displacement_fvg` = `{low, high, size_atr}` hoặc `null`: khoảng trống giá (FVG) lớn nhất trong nhịp từ râu
     quét tới CHoCH. Chỉ nói nhịp đảo chiều mạnh hay yếu, **không phải chỗ đặt lệnh chờ**.
-  - `weekend`: nến quét thuộc thứ 7/CN (UTC).
+  - `weekend`: nến quét thuộc thứ 7/CN (UTC). `pool_kind`: loại pool bị quét (`swing` / `day` / `week`).
+  - `nearest_obstacle` = `{side, r, pct}`: pool H4 đối diện gần nhất (kháng cự với LONG, hỗ trợ với SHORT), cách
+    entry bao nhiêu R và % giá.
   - `confidence` = `{score, base, parts}` — điểm tin cậy: gốc 0.5; +0.10 FVG ≥ 0.5 ATR M15; +0.10 volume
     nến quét ≥ 1.8×; +0.08 nến quét đóng trong 25% cuối phía ngược râu; +0.10 OI giảm ≥ 0.8% sau cú
-    quét; −0.15 OI **tăng** ≥ 2% sau cú quét; −0.10 funding cực đoan cùng hướng cú phá; −0.05 volume
+    quét; −0.15 OI **tăng** ≥ 2% sau cú quét; −0.10 funding cực đoan cùng hướng cú phá; −0.10 `near_obstacle`: pool đối diện cách < 0.5R
+    (nhóm này kém hơn ~0.08R trong replay; vẫn gửi, tin đã có dòng ⚠️ riêng nên không lặp trong `reasons`); −0.05 volume
     cực lớn kèm OI tăng (dấu hiệu breakout thật).
   - `checks` — các điều kiện **bắt buộc**: `no_close_back`, `sweep_volume`, `confidence`, `weekday`.
   - `flags` — các tiêu chí khác của bản rà soát, **chỉ là dữ kiện** (không chặn setup): `pool_score`

@@ -370,12 +370,13 @@ def oi_change_pct(oi_ts: np.ndarray, oi: np.ndarray, start_ts: int, end_ts: int)
 
 
 def sweep_confidence(direction: str, fvg_atr: float | None, quality: dict, oi_after_pct: float | None,
-                     funding_rate: float | None, cfg, filters) -> dict:
+                     funding_rate: float | None, cfg, filters, room_r: float | None = None) -> dict:
     """The review's confidence (docs/strategies-review.md): conf_base, plus
     bonuses (a fair value gap in the move to the CHoCH, sweep volume, close at the far end, OI flushed after
     the sweep), minus penalties for signs of a real breakout (OI building after
     the sweep, funding extreme in the breakout's direction, extreme volume with
-    OI up). Clipped to 0..1. A number for the trader, not a decision.
+    OI up) and for an opposite pool closer than conf_room_r (`room_r`: R to it).
+    Clipped to 0..1. A number for the trader, not a decision.
     `cfg`: LiquidityConfig, `filters`: FiltersConfig."""
     parts: dict[str, float] = {}
     if fvg_atr is not None and fvg_atr >= cfg.conf_fvg_atr:
@@ -399,6 +400,8 @@ def sweep_confidence(direction: str, fvg_atr: float | None, quality: dict, oi_af
         parts["funding_with_breakout"] = -cfg.conf_funding_penalty
     if oi_up and vol is not None and vol >= cfg.conf_extreme_volume:
         parts["extreme_volume_oi_up"] = -cfg.conf_extreme_volume_penalty
+    if room_r is not None and room_r < cfg.conf_room_r:
+        parts["near_obstacle"] = -cfg.conf_room_penalty
     score = min(1.0, max(0.0, cfg.conf_base + sum(parts.values())))
     return {"score": round(score, 3), "base": cfg.conf_base, "parts": parts}
 

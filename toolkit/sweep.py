@@ -302,9 +302,10 @@ def review_facts(s: dict, h4, h1, m15, cfg: AppConfig, geometry: dict, taker: di
         closed_back = bool((window > sw.pool.level).any())
     fvg = L.leg_fvg(m15, sweep_ts, ch.m15, d) if ch is not None else None
     weekend = L.is_weekend(sweep_ts)
-    confidence = L.sweep_confidence(d, fvg["size_atr"] if fvg else None, quality, oi_after_pct, funding_rate, p, cfg.filters)
-    rr1 = geometry.get("rr1") or geometry.get("rr")
     room = geometry.get("room_to_first_pool_r")
+    confidence = L.sweep_confidence(d, fvg["size_atr"] if fvg else None, quality, oi_after_pct, funding_rate, p, cfg.filters,
+                                    room_r=room)
+    rr1 = geometry.get("rr1") or geometry.get("rr")
     # Mandatory: heavy sweep volume, the fail-hard rule, a confidence floor and
     # a weekday (last, so a `weekend` shadow failed nothing else). CHoCH timing
     # stopped being one on 2026-12-22: no effect over four periods once volume
@@ -338,6 +339,10 @@ def review_facts(s: dict, h4, h1, m15, cfg: AppConfig, geometry: dict, taker: di
         "choch_bars": ch.bars if ch else None,
         "displacement_fvg": fvg,
         "weekend": weekend,
+        "pool_kind": sw.pool.kind,  # swing | day | week — stamped as the record's zone_type (scripts/local_run.py)
+        "nearest_obstacle": None if room is None or not geometry.get("sl_pct") else {
+            "side": "resistance" if d == "LONG" else "support", "r": round(room, 3),
+            "pct": round(room * geometry["sl_pct"], 3)},
         "entry_to_pool_atr": None if entry_to_pool is None else round(entry_to_pool, 3),
         "closed_back_within_fail_bars": closed_back,
         "oi_change_after_sweep_pct": None if oi_after_pct is None else round(oi_after_pct, 3),

@@ -203,8 +203,12 @@ def _fib_zone(snapshot: dict) -> bool | None:
 
 
 def _zone_type(snapshot: dict) -> str | None:
-    """trend-pullback's setup_geometry.setup_zone.zone_type (e.g.
-    "order_block+ema50"); None for any other snapshot or no reacted zone."""
+    """Where the setup reacted: trend-pullback's setup_geometry.setup_zone.zone_type
+    (e.g. "order_block+ema50"), or liquidity-sweep's swept pool ("pool_day",
+    "pool_week", "pool_swing"); None for any other snapshot or no zone."""
+    review = snapshot.get("review")
+    if isinstance(review, dict) and review.get("pool_kind"):
+        return f"pool_{review['pool_kind']}"
     geometry = snapshot.get("setup_geometry")
     zone = geometry.get("setup_zone") if isinstance(geometry, dict) else None
     return zone.get("zone_type") if isinstance(zone, dict) else None
@@ -256,7 +260,7 @@ def _analyze_symbol(
     shadow_recorded = False
     last_scorecard = None  # the latest snapshot's score line, stamped on emit_signal
     last_fib_zone = None   # the latest snapshot's review.ob_fib.in_zone, stamped on emit/shadow
-    last_zone_type = None  # the latest snapshot's setup_geometry.setup_zone.zone_type, likewise
+    last_zone_type = None  # the latest snapshot's _zone_type, likewise
     answered_by = cfg.agent.model
     nudges = 0
 
