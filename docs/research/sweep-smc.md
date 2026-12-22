@@ -107,3 +107,11 @@ phần có thể cũng trượt volume.)
     uv run python -m scripts.research.sweep_smc pools
 
 `data/research/older/raw`: klines 15m theo tháng từ data.binance.vision, 2022-06 → 2024-06.
+
+## Quyết định (22/12/2026, trader chọn)
+
+- Bỏ luật CHoCH ≥ 5 nến khỏi điều kiện bắt buộc, High-Q và điểm tin cậy; số nến CHoCH chỉ còn là dữ kiện.
+- Cú quét thứ 7/CN (UTC) chỉ ghi shadow, mã `weekend`, xét **cuối cùng**: shadow `weekend` là setup đạt mọi luật khác, nên
+  so thẳng được với tín hiệu ngày thường. Công tắc `liquidity.weekdays_only`.
+- `confidence`: +0.10 khi FVG ≥ 0.5 ATR M15 (`toolkit/liquidity.py::leg_fvg`), thay cho +0.12 của CHoCH.
+- Các bảng "Đang chạy" ở trên là luật **trước** quyết định này.

@@ -396,6 +396,7 @@ def line(name: str, d: pd.DataFrame, col: str) -> dict:
 
 
 def report_sweep(ev: pd.DataFrame) -> list[dict]:
+    ev = ev.assign(c_choch_bars=ev.choch_bars >= 5)  # a live check until 2026-12-22
     ok = lambda *cs: np.logical_and.reduce([ev[c].fillna(False).astype(bool) for c in cs])
     sl_old = ev.old_sl_atr.between(0.5, 3.0).to_numpy()  # the SKILL's range before the review
     swing = (ev.pool == "swing").to_numpy() & sl_old

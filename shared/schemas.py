@@ -144,7 +144,8 @@ class SkipReason(str, Enum):
     CROWDED_FUTURES = "crowded_futures"          # funding + OI against the trade
     # liquidity-sweep.
     WEAK_SWEEP = "weak_sweep"                    # sweep bar volume below min_sweep_volume
-    CHOCH_TOO_FAST = "choch_too_fast"
+    WEEKEND = "weekend"                          # sweep bar on Saturday/Sunday UTC (liquidity.weekdays_only)
+    CHOCH_TOO_FAST = "choch_too_fast"            # retired 2026-12-22: CHoCH timing is a fact
     CLOSED_BACK_BEYOND_POOL = "closed_back_beyond_pool"
     # breakout-volume (toolkit/breakout.py `checks`).
     WEAK_BREAKOUT_CANDLE = "weak_breakout_candle"  # breakout-volume: body too small (ATR or share of the range)

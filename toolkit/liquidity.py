@@ -332,6 +332,31 @@ def sweep_quality(h1: pd.DataFrame, sw: Sweep, direction: str, taker_buy_ratio: 
     }
 
 
+def leg_fvg(m15: pd.DataFrame, sweep_ts: int, choch_bar: int, direction: str) -> dict | None:
+    """Widest fair value gap left by the move from the sweep's extreme to the
+    CHoCH bar (displacement): three candles whose first and third do not
+    overlap, the third at or before `choch_bar`. Real prices; size in M15 ATR.
+    `sweep_ts`: open of the sweep hour. A fact about the move's strength, NOT an
+    entry: waiting for price to return to it keeps the losers and misses the
+    winners (docs/research/sweep-smc.md)."""
+    _, h, l, c = oriented(m15, direction)
+    start = max(2, int(np.searchsorted(m15["ts"].to_numpy(np.int64), sweep_ts)))
+    if start > choch_bar:
+        return None
+    top = start + int(np.argmax(h[start:choch_bar + 1]))
+    gaps = [(l[i - 2] - h[i], h[i], l[i - 2]) for i in range(max(2, top + 1), choch_bar + 1) if l[i - 2] > h[i]]
+    if not gaps:
+        return None
+    size, a, b = max(gaps)
+    low, high = sorted((real_price(float(a), direction), real_price(float(b), direction)))
+    return {"low": low, "high": high, "size_atr": round(float(size / _atr(h, l, c)[choch_bar]), 3)}
+
+
+def is_weekend(ts: int) -> bool:
+    """Saturday or Sunday, UTC (`ts` in ms)."""
+    return (ts - _MONDAY) // DAY_MS % 7 >= 5
+
+
 def oi_change_pct(oi_ts: np.ndarray, oi: np.ndarray, start_ts: int, end_ts: int) -> float | None:
     """Open interest change, %, from the last value at or before `start_ts` to
     the last at or before `end_ts`. None without data on both ends."""
@@ -344,17 +369,17 @@ def oi_change_pct(oi_ts: np.ndarray, oi: np.ndarray, start_ts: int, end_ts: int)
     return float((oi[k] / oi[i] - 1) * 100)
 
 
-def sweep_confidence(direction: str, choch_bars: int | None, quality: dict, oi_after_pct: float | None,
+def sweep_confidence(direction: str, fvg_atr: float | None, quality: dict, oi_after_pct: float | None,
                      funding_rate: float | None, cfg, filters) -> dict:
     """The review's confidence (docs/strategies-review.md): conf_base, plus
-    bonuses (late CHoCH, sweep volume, close at the far end, OI flushed after
+    bonuses (a fair value gap in the move to the CHoCH, sweep volume, close at the far end, OI flushed after
     the sweep), minus penalties for signs of a real breakout (OI building after
     the sweep, funding extreme in the breakout's direction, extreme volume with
     OI up). Clipped to 0..1. A number for the trader, not a decision.
     `cfg`: LiquidityConfig, `filters`: FiltersConfig."""
     parts: dict[str, float] = {}
-    if choch_bars is not None and choch_bars >= cfg.min_choch_bars:
-        parts["choch_late"] = cfg.conf_choch_bonus
+    if fvg_atr is not None and fvg_atr >= cfg.conf_fvg_atr:
+        parts["displacement_fvg"] = cfg.conf_fvg_bonus
     vol = quality.get("rel_volume")
     if vol is not None and vol >= cfg.conf_volume:
         parts["sweep_volume"] = cfg.conf_volume_bonus

@@ -23,7 +23,7 @@ _TREND_NAMES = {
     "clear_of_d1_zone": "chưa tới vùng cản D1",
 }
 _SWEEP_NAMES = {
-    "no_close_back": "không đóng lại qua pool", "choch_bars": "CHoCH không quá vội",
+    "no_close_back": "không đóng lại qua pool", "weekday": "ngày trong tuần",
     "sweep_volume": "volume nến quét lớn", "confidence": "độ tin cậy đủ cao", "rr1": "TP đầu đủ xa",
     "wick": "râu quét đủ sâu", "room": "đủ khoảng trống tới pool kế",
 }
@@ -211,8 +211,11 @@ def liquidity_sweep(review: dict | None) -> str | None:
         lines.append(_line(OK if conds.get("sweep_volume", True) else WEAK, f"Volume nến quét {rv:.1f}× trung bình"))
         shown.add("sweep_volume")
     if bars is not None:
-        lines.append(_line(OK if conds.get("choch_bars", True) else WEAK, f"M15 đổi cấu trúc (CHoCH) sau {bars} nến"))
-        shown.add("choch_bars")
+        lines.append(_line(INFO, f"M15 đổi cấu trúc (CHoCH) sau {bars} nến"))
+    if "displacement_fvg" in review["confidence"]["parts"]:
+        lines.append(_line(OK, "Nhịp đảo chiều mạnh, để lại khoảng trống giá (FVG)"))
+    else:
+        lines.append(_line(INFO, "Nhịp đảo chiều chưa mạnh, không có FVG đáng kể"))
     if oi is not None:
         lines.append(_line(INFO, f"OI sau cú quét {oi:+.1f}%"))
     lines += _extra_misses(review, _SWEEP_NAMES, shown)

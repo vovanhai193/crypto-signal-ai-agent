@@ -284,7 +284,7 @@ def sweep_geometry(s: dict, h4, h1, m15, cfg: AppConfig, quality: dict | None = 
 def review_facts(s: dict, h4, h1, m15, cfg: AppConfig, geometry: dict, taker: dict[int, float],
                  oi_after_pct: float | None, funding_rate: float | None) -> dict:
     """docs/strategies-review.md facts for one setup: pool score, sweep
-    quality, CHoCH timing, distance entry → pool, the fail-hard rule (an M15
+    quality, CHoCH timing, the gap (FVG) left by the move to the CHoCH, weekend, distance entry → pool, the fail-hard rule (an M15
     close back beyond the pool within fail_close_back_bars after the CHoCH),
     the confidence score, the review's mandatory `checks` and the High-Q
     label. `invalidation_level` = the pool: an M15 close back beyond it early
@@ -301,18 +301,22 @@ def review_facts(s: dict, h4, h1, m15, cfg: AppConfig, geometry: dict, taker: di
     if ch is not None:
         window = mc[ch.m15 + 1:ch.m15 + 1 + p.fail_close_back_bars]
         closed_back = bool((window > sw.pool.level).any())
-    confidence = L.sweep_confidence(d, ch.bars if ch else None, quality, oi_after_pct, funding_rate, p, cfg.filters)
+    fvg = L.leg_fvg(m15, sweep_ts, ch.m15, d) if ch is not None else None
+    weekend = L.is_weekend(sweep_ts)
+    confidence = L.sweep_confidence(d, fvg["size_atr"] if fvg else None, quality, oi_after_pct, funding_rate, p, cfg.filters)
     rr1 = geometry.get("rr1") or geometry.get("rr")
     room = geometry.get("room_to_first_pool_r")
-    # Mandatory: the two bars the replay found useful (late CHoCH, heavy sweep
-    # volume), the fail-hard rule and a confidence floor. The rest of the
+    # Mandatory: heavy sweep volume, the fail-hard rule, a confidence floor and
+    # a weekday (last, so a `weekend` shadow failed nothing else). CHoCH timing
+    # stopped being one on 2026-12-22: no effect over four periods once volume
+    # is required (docs/research/sweep-smc.md). The rest of the
     # review's bars are facts (`flags`) feeding High-Q; pool score and entry
     # distance made results worse (docs/research/strategies-review-replay.md).
     checks = {
         "no_close_back": not closed_back,
-        "choch_bars": ch is not None and ch.bars >= p.min_choch_bars,
         "sweep_volume": quality["rel_volume"] is not None and quality["rel_volume"] >= p.min_sweep_volume,
         "confidence": confidence["score"] >= p.min_confidence,
+        "weekday": not (p.weekdays_only and weekend),
     }
     flags = {
         "pool_score": score["score"] >= p.min_pool_score,
@@ -322,7 +326,6 @@ def review_facts(s: dict, h4, h1, m15, cfg: AppConfig, geometry: dict, taker: di
     }
     hq = {
         "confidence": confidence["score"] >= p.high_q_confidence,
-        "choch_bars": ch is not None and ch.bars >= p.high_q_choch_bars,
         "sweep_volume": quality["rel_volume"] is not None and quality["rel_volume"] >= p.high_q_volume,
         "rr1": rr1 is not None and rr1 >= p.high_q_min_rr1,
         "wick": flags["wick"],
@@ -334,6 +337,8 @@ def review_facts(s: dict, h4, h1, m15, cfg: AppConfig, geometry: dict, taker: di
         "pool_score": {k: v for k, v in score.items() if k != "atr_h4"},
         "sweep_quality": quality,
         "choch_bars": ch.bars if ch else None,
+        "displacement_fvg": fvg,
+        "weekend": weekend,
         "entry_to_pool_atr": None if entry_to_pool is None else round(entry_to_pool, 3),
         "closed_back_within_fail_bars": closed_back,
         "oi_change_after_sweep_pct": None if oi_after_pct is None else round(oi_after_pct, 3),
@@ -392,14 +397,12 @@ def _depth(order_book: dict) -> dict:
 
 
 REPLAY_NOTE = (
-    "Replay 2024-07..2026-06, 62 coin (docs/research/liquidity-sweep.md): luật đảo chiều cơ học hơi lỗ "
-    "sau phí (-0.1..-0.2R/lệnh, winrate 33-37%). Thua chủ yếu vì 'sai từ đầu' (27-33% mọi lệnh: cú quét "
-    "thật ra là breakout, giá đi tiếp ~4-5 ATR qua SL); bị quét SL rồi mới chạy đúng chỉ 9-16%. CHoCH "
-    "trong <= 4 nến M15 sau giờ quét tệ hơn rõ (-0.27R so với -0.08R; holdout 7-12/2026 cùng chiều). "
-    "Nến M15 đóng lại vượt pool sau CHoCH = setup hỏng. Replay luật rà soát 19/12/2026 "
-    "(docs/research/strategies-review-replay.md): CHoCH >= 5 nến + volume quét >= 1.7x giúp rõ nhất "
-    "(~-0.07R); confidence >= 0.75 tốt nhất (~0R validation); đủ mọi điều kiện ~1 lệnh/tuần, không có "
-    "lợi thế ở validation."
+    "Replay 7/2022..12/2026 (docs/research/sweep-smc.md): luật đảo chiều cơ học quanh hoà vốn, hơi lỗ sau phí "
+    "(khoảng -0.04R/lệnh với luật đang chạy). Thua chủ yếu vì 'sai từ đầu' (27-33% mọi lệnh: cú quét thật ra là "
+    "breakout). Giúp nhẹ: volume quét >= 1.7x, FVG >= 0.5 ATR trong nhịp tới CHoCH. Cuối tuần (UTC) kém ngày thường "
+    "~0.1R. Tốc độ CHoCH, killzone, premium/discount, OB/FVG khung lớn không phân biệt được thắng/thua. Không khuyên "
+    "chờ giá hồi về FVG hay pool: lệnh khớp là lệnh xấu, lệnh lỡ mới là lệnh tốt. Nến M15 đóng lại vượt pool sau "
+    "CHoCH = setup hỏng."
 )
 
 

@@ -182,11 +182,14 @@ chất lượng cú quét, điểm tin cậy (`toolkit/liquidity.py::sweep_confi
 (`toolkit/filters.py`, config `filters`): ATR% H1, phiên (UTC+7), funding + OI. SKILL chép
 `quality_tier` ("high_q"/"standard"; Telegram ⭐, Sheet Summary có cột High-Q, `GET /stats` có
 `by_quality_tier`/`by_close_reason`) và (sweep) `invalidation_level` = pool. Setup thiếu điều kiện
-nào thì shadow với mã riêng (`weak_trend`, `shallow_pullback`, `no_confirmation`, `weak_sweep`, `choch_too_fast`...).
+nào thì shadow với mã riêng (`weak_trend`, `shallow_pullback`, `no_confirmation`, `weak_sweep`, `weekend`...).
 Sau replay, 3 luật làm tệ hơn **không còn bắt buộc**, chỉ là fact: điểm OB ≥ 3.5 (trend), điểm pool
 ≥ 2.5 và entry ≤ 1.8 ATR từ pool (sweep, cùng khoảng tới pool ≥ 1.4R và râu ≥ 0.35 ATR — nằm ở
-`review.flags`, dùng cho High-Q); sweep chỉ bắt buộc CHoCH ≥ 5 nến + volume nến quét ≥ 1.7× + không
-đóng lại vượt pool + `confidence` ≥ 0.40. Replay A/B: `scripts/research/review_replay.py`, kết quả ở
+`review.flags`, dùng cho High-Q); sweep chỉ bắt buộc volume nến quét ≥ 1.7× + không
+đóng lại vượt pool + `confidence` ≥ 0.40 + ngày trong tuần (`liquidity.weekdays_only`: cú quét thứ 7/CN UTC → shadow
+`weekend`, xét cuối cùng). CHoCH ≥ 5 nến bỏ ngày 22/12/2026, thay bằng điểm cộng FVG ≥ 0.5 ATR (`review.displacement_fvg`,
+`toolkit/liquidity.py::leg_fvg`, không phải chỗ đặt lệnh chờ); các yếu tố SMC/ICT khác đo rồi, không giúp:
+[`docs/research/sweep-smc.md`](./docs/research/sweep-smc.md). Replay A/B: `scripts/research/review_replay.py`, kết quả ở
 [`docs/research/strategies-review-replay.md`](./docs/research/strategies-review-replay.md).
 trend-pullback còn có `review.ob_fib` (`toolkit/market.py::ob_fib`, config `setup_geometry.fib_*`): vùng
 đã chạm ở Fibo nào của sóng đẩy 48 nến H1; `in_zone` = chồng lên 0.5–0.618. **Chỉ là fact + nhãn** (dòng

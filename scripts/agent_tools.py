@@ -19,6 +19,7 @@ _NOT_AGENT_SKIP_REASONS = {
     SkipReason.LOW_OB_SCORE, SkipReason.LOW_POOL_SCORE, SkipReason.ENTRY_FAR_FROM_POOL, SkipReason.NO_ROOM_TO_POOL,
     # trend-pullback entry rules replaced on 2026-12-20 (setup zones + confirmation candle).
     SkipReason.NO_ORDER_BLOCK_TOUCH, SkipReason.NO_LTF_REACTION, SkipReason.WEAK_REACTION,
+    SkipReason.CHOCH_TOO_FAST,  # liquidity-sweep, dropped on 2026-12-22 (docs/research/sweep-smc.md)
 }
 
 TOOL_SCHEMAS = [

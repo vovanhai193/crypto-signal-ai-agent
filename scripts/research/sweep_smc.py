@@ -203,6 +203,7 @@ def coin_events(item) -> list[dict]:
                 entry_o, stop_o = float(c[s - 1]), L.real_price(g["stop_loss"], side)
                 w4 = slice(max(0, k4 - 119), k4 + 1)
                 pos = lambda hh, ll: float((entry_o - ll.min()) / (hh.max() - ll.min()))  # noqa: E731
+                fvg = L.leg_fvg(m15.iloc[max(0, s - 300):s].reset_index(drop=True), int(ts1[j]), min(s, 300) - 1, side)
                 # leg: extreme bar (from the sweep hour on) .. CHoCH bar; gaps known at the CHoCH close
                 x0 = max(2, int(np.searchsorted(ts15, int(ts1[j]))))
                 top = x0 + int(np.argmax(h[x0:s]))
@@ -222,6 +223,7 @@ def coin_events(item) -> list[dict]:
                            hour=hour, dow=int((ts1[j] // R.DAY + 3) % 7),
                            body=float((o[s - 1] - c[s - 1]) / at), fvg=0.0 if gap is None else float((gap[1] - gap[0]) / at),
                            fresh_break=bool(c[s - 2] >= ch.level),  # the CHoCH bar itself broke the level
+                           live_fvg=0.0 if fvg is None else fvg["size_atr"], live_weekend=L.is_weekend(int(ts1[j])),
                            leg_atr=float((ch.extreme - ch.level) / q["atr_h1"]),
                            pos_h4=pos(H4h[k4 - 59:k4 + 1], H4l[k4 - 59:k4 + 1]) if k4 >= 60 else np.nan,
                            pos_d1=pos(Dh[kd - 20:kd], Dl[kd - 20:kd]) if kd >= 20 else np.nan,

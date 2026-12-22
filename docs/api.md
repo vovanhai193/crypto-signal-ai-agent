@@ -263,7 +263,8 @@ Body giống `SignalPayload` nhưng **không có `rr`** (service tự tính từ
 trend-pullback từ 20/12/2026: `no_setup_zone` | `shallow_pullback` | `no_confirmation` | `far_from_zone` |
 (`no_order_block_touch`, `no_ltf_reaction`, `weak_reaction`: luật cũ thay ngày 20/12, agent không còn gửi) |
 luật từ `docs/strategies-review.md` (19/12/2026): `weak_trend` |
-`volatility_out_of_band` | `crowded_futures` | `weak_sweep` | `choch_too_fast` | `closed_back_beyond_pool` |
+`volatility_out_of_band` | `crowded_futures` | `weak_sweep` | `closed_back_beyond_pool` | `weekend` |
+(`choch_too_fast`: luật đã bỏ 22/12/2026, agent không còn gửi) |
 `small_breakout` | `weak_breakout_volume` | `weak_breakout_candle` | `against_htf_trend` (breakout-volume) |
 (`low_ob_score`, `low_pool_score`, `entry_far_from_pool`, `no_room_to_pool`: luật đã bỏ sau replay 19/12, agent không còn gửi) |
 `rejected_by_service` | `method_shadow_mode` (hai mã cuối do service đặt) | `other`.

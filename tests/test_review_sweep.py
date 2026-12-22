@@ -100,16 +100,16 @@ def test_oi_change_after_needs_data_on_both_ends():
 def test_confidence_adds_bonuses_and_breakout_penalties():
     f = FiltersConfig()
     q = {"rel_volume": 2.0, "close_position": 0.1}
-    full = L.sweep_confidence("SHORT", 6, q, -1.0, 0.0001, REVIEW, f)
-    assert full["score"] == pytest.approx(0.5 + 0.12 + 0.10 + 0.08 + 0.10)
-    weak = L.sweep_confidence("SHORT", 3, {"rel_volume": 1.2, "close_position": 0.6}, None, None, REVIEW, f)
+    full = L.sweep_confidence("SHORT", 0.5, q, -1.0, 0.0001, REVIEW, f)
+    assert full["score"] == pytest.approx(0.5 + 0.10 + 0.10 + 0.08 + 0.10)
+    weak = L.sweep_confidence("SHORT", 0.49, {"rel_volume": 1.2, "close_position": 0.6}, None, None, REVIEW, f)
     assert weak["score"] == 0.5 and weak["parts"] == {}
-    breakout = L.sweep_confidence("SHORT", 6, {"rel_volume": 4.0, "close_position": 0.1}, 2.5, 0.0008, REVIEW, f)
+    breakout = L.sweep_confidence("SHORT", 0.8, {"rel_volume": 4.0, "close_position": 0.1}, 2.5, 0.0008, REVIEW, f)
     assert breakout["parts"]["oi_building"] == -0.15 and breakout["parts"]["funding_with_breakout"] == -0.10
     assert breakout["parts"]["extreme_volume_oi_up"] == -0.05
-    assert breakout["score"] == pytest.approx(0.5 + 0.12 + 0.10 + 0.08 - 0.30)
+    assert breakout["score"] == pytest.approx(0.5 + 0.10 + 0.10 + 0.08 - 0.30)
     # LONG: the sweep broke down; crowded shorts = funding below the short cap
-    assert "funding_with_breakout" in L.sweep_confidence("LONG", 6, q, None, -0.0005, REVIEW, f)["parts"]
+    assert "funding_with_breakout" in L.sweep_confidence("LONG", None, q, None, -0.0005, REVIEW, f)["parts"]
 
 
 # --- stop and targets -----------------------------------------------------------
@@ -147,11 +147,62 @@ def test_review_facts_for_the_test_chart(flip):
     facts = S.review_facts(setup, h4, h1, m15, cfg, geo, {}, None, None)
     assert facts["invalidation_level"] == (90.0 if flip else 110.0)
     assert facts["choch_bars"] == setup["choch"].bars and facts["closed_back_within_fail_bars"] is False
-    # mandatory since the replay: CHoCH timing, sweep volume, fail-hard, confidence floor
-    assert set(facts["checks"]) == {"no_close_back", "choch_bars", "sweep_volume", "confidence"}
+    # mandatory: fail-hard, sweep volume, confidence floor, weekday (last: a `weekend` shadow failed nothing else)
+    assert list(facts["checks"]) == ["no_close_back", "sweep_volume", "confidence", "weekday"]
     assert set(facts["flags"]) == {"pool_score", "wick", "entry_near_pool", "room"}
     assert facts["confidence"]["score"] >= 0.5 and facts["high_q"]["passed"] is False
     # the Telegram score line is built from these real facts
     from toolkit.scorecard import liquidity_sweep
     line = liquidity_sweep(facts)
     assert line.startswith("Setup ") and f"CHoCH) sau {setup['choch'].bars} nến" in line and "Pool thanh khoản" in line
+
+
+def test_a_fast_choch_blocks_nothing():
+    cfg = _review_cfg()
+    h4, h1, m15 = chart()
+    [setup] = [s for s in S.latest_setups(h4, h1, m15, cfg) if s["choch"] is not None]
+    assert setup["choch"].bars < 5
+    facts = S.review_facts(setup, h4, h1, m15, cfg, S.sweep_geometry(setup, h4, h1, m15, cfg), {}, None, None)
+    assert "choch_bars" not in facts["checks"] and "choch_bars" not in facts["high_q"]
+
+
+@pytest.mark.parametrize("days,weekend", [(4, False), (5, True), (6, True), (7, False)])
+def test_weekend_is_saturday_and_sunday_utc(days, weekend):
+    assert L.is_weekend(DAY0 + days * L.DAY_MS) is weekend
+    assert L.is_weekend(DAY0 + (days + 1) * L.DAY_MS - 1) is weekend
+
+
+@pytest.mark.parametrize("on,passed", [(True, False), (False, True)])
+def test_weekend_sweep_fails_the_weekday_check_unless_switched_off(on, passed):
+    cfg = _review_cfg()
+    cfg = cfg.model_copy(update={"liquidity": cfg.liquidity.model_copy(update={"weekdays_only": on})})
+    frames = chart()
+    [setup] = [s for s in S.latest_setups(*frames, cfg) if s["choch"] is not None]
+    sweep_ts = int(frames[1]["ts"].iloc[setup["sweep"].h1])
+    # move the whole chart by whole days until the sweep bar is on a Saturday
+    shift = next(k for k in range(7) if (sweep_ts + k * L.DAY_MS - DAY0) // L.DAY_MS % 7 == 5) * L.DAY_MS
+    h4, h1, m15 = (f.assign(ts=f["ts"] + shift) for f in frames)
+    [setup] = [s for s in S.latest_setups(h4, h1, m15, cfg) if s["choch"] is not None]
+    facts = S.review_facts(setup, h4, h1, m15, cfg, S.sweep_geometry(setup, h4, h1, m15, cfg), {}, None, None)
+    assert facts["weekend"] is True and facts["checks"]["weekday"] is passed
+    if on:
+        assert facts["high_q"]["passed"] is False
+
+
+@pytest.mark.parametrize("flip", [False, True])
+def test_leg_fvg_is_the_widest_gap_between_extreme_and_choch(flip):
+    # sweep hour = bars 4..7, extreme at bar 5; bars 5-7 leave 108-108.8, 6-8 leave 106-107, 8-10 leave 104.6-104.8
+    highs = [105, 106, 107, 108, 109, 110.3, 109, 108, 106.0, 105.5, 104.6, 103.0]
+    lows = [104, 105, 106, 107, 108, 108.8, 107.0, 105.9, 104.8, 104.5, 103.5, 102.0]
+    m15 = pd.DataFrame({"ts": DAY0 + L.M15_MS * np.arange(12), "open": highs, "high": highs, "low": lows,
+                        "close": lows, "volume": 1.0}).astype({"high": float, "low": float})
+    side = "SHORT"
+    if flip:
+        m15, side = mirror(m15), "LONG"
+    out = L.leg_fvg(m15, DAY0 + 4 * L.M15_MS, 10, side)
+    want = (93.0, 94.0) if flip else (106.0, 107.0)
+    assert (out["low"], out["high"]) == pytest.approx(want) and out["size_atr"] > 0
+    # gaps completed only after the CHoCH bar are not known yet
+    early = L.leg_fvg(m15, DAY0 + 4 * L.M15_MS, 7, side)
+    assert (early["low"], early["high"]) == pytest.approx((91.2, 92.0) if flip else (108.0, 108.8))
+    assert L.leg_fvg(m15, DAY0 + 4 * L.M15_MS, 6, side) is None

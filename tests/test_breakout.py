@@ -371,17 +371,18 @@ def test_scorecards_are_plain_lines_per_method():
         "➖ Điểm OB 3.8/5.5",
     ]
     sweep = scorecard.liquidity_sweep({
-        "confidence": {"score": 0.62}, "pool_score": {"score": 2.5},
+        "confidence": {"score": 0.62, "parts": {"displacement_fvg": 0.1}}, "pool_score": {"score": 2.5},
         "sweep_quality": {"rel_volume": 2.14, "wick_beyond_pool_atr": 0.41}, "choch_bars": 7,
         "oi_change_after_sweep_pct": -1.23, "high_q": {"wick": True, "rr1": False, "passed": False},
-        "checks": {"choch_bars": True},
+        "checks": {"weekday": True},
     })
     assert sweep.splitlines() == [
         "Setup 2/3 — chưa đạt ⭐ (thiếu: TP đầu đủ xa)",
         "➖ Pool thanh khoản 2.5/5 điểm",
         "✅ Râu quét qua pool 0.4 ATR",
         "✅ Volume nến quét 2.1× trung bình",
-        "✅ M15 đổi cấu trúc (CHoCH) sau 7 nến",
+        "➖ M15 đổi cấu trúc (CHoCH) sau 7 nến",
+        "✅ Nhịp đảo chiều mạnh, để lại khoảng trống giá (FVG)",
         "➖ OI sau cú quét -1.2%",
         "⚠️ Thiếu: TP đầu đủ xa",
     ]
@@ -407,7 +408,7 @@ def test_breakout_scorecard_shows_the_quality_facts():
 def test_high_q_count_takes_a_shared_name_once_and_needs_both_bars():
     from toolkit import scorecard
     # sweep: a mandatory confidence floor and a stricter ⭐ bar under one name
-    review = {"checks": {"confidence": True, "choch_bars": True},
+    review = {"checks": {"confidence": True, "weekday": True},
               "high_q": {"confidence": False, "wick": True, "passed": False}}
     assert scorecard._header(review, {"confidence": "độ tin cậy đủ cao"}) == \
         "Setup 2/3 — chưa đạt ⭐ (thiếu: độ tin cậy đủ cao)"

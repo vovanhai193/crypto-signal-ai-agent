@@ -126,7 +126,8 @@ liquidity:                     # ===== fact của liquidity-sweep (toolkit/liqui
   sl_min_atr: 0.45             # SL = cụm quét + max(0.45 ATR H1, 0.3 × râu nến quét); râu > 1.5 ATR thì +0.3 ATR
   tp1_r: 1.7                   # TP1 = 1.7R cố định; TP2 = pool H4 đối diện ≥ tp2_min_r
   tp2_min_r: 2.4
-  # Bắt buộc (review.checks): CHoCH ≥ 5 nến, volume nến quét ≥ 1.7×, không đóng lại vượt pool,
+  weekdays_only: true          # cú quét thứ 7/CN (UTC) chỉ ghi shadow `weekend` (docs/research/sweep-smc.md)
+  # Bắt buộc (review.checks): volume nến quét ≥ 1.7×, không đóng lại vượt pool, ngày trong tuần,
   # độ tin cậy ≥ min_confidence (0.40). Chỉ là fact (review.flags, High-Q): điểm pool ≥ 2.5, râu ≥ 0.35 ATR,
   # entry ≤ 1.8 ATR từ pool, khoảng tới pool ≥ 1.4R. Mặc định ở shared/config.py::LiquidityConfig;
   # vì sao: docs/research/strategies-review-replay.md.

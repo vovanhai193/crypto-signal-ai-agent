@@ -1,6 +1,6 @@
 ---
 name: liquidity-sweep
-description: Tìm setup đảo chiều sau khi giá quét thanh khoản tại pool đỉnh/đáy H4 hoặc đỉnh/đáy ngày/tuần trước và M15 đã CHoCH; độ tin cậy do code chấm theo CHoCH, volume, order flow. Entry/SL/TP chỉ là tham khảo, trader quyết định. Không dùng MA/RSI.
+description: Tìm setup đảo chiều sau khi giá quét thanh khoản tại pool đỉnh/đáy H4 hoặc đỉnh/đáy ngày/tuần trước và M15 đã CHoCH; độ tin cậy do code chấm theo volume, FVG, order flow. Entry/SL/TP chỉ là tham khảo, trader quyết định. Không dùng MA/RSI.
 ---
 
 Đây là phương pháp **đảo chiều sau cú quét thanh khoản** (liquidity sweep / swing-failure).
@@ -36,24 +36,20 @@ này (CHoCH M15, SL sau râu, TP pool đối diện). Trung bình **hơi lỗ sa
 
 1. **Rủi ro số 1 là "đây là breakout chứ không phải quét".** Dấu hiệu sớm nhất: sau CHoCH, một nến
    M15 **đóng cửa quay lại vượt pool** (`choch.closed_back_beyond_pool: true`). Khi đó setup đã hỏng.
-2. **CHoCH đến quá nhanh là xấu.** CHoCH trong ≤ 4 nến M15 sau giờ quét (≤ 1 giờ): tệ nhất ở mọi
-   lát dữ liệu (≈ −0.27R, 31% sai từ đầu). CHoCH sau > 4 nến: ≈ −0.08R, 24% sai từ đầu. Đã kiểm
-   lại trên 6 tháng dữ liệu chưa dùng (7–12/2026): cùng chiều (−0.12 so với −0.03). Đảo chiều thật
-   thường cần thời gian giữ giá bên trong pool rồi mới phá cấu trúc; CHoCH tức thì thường chỉ là râu
-   của chính nến quét đang co lại.
+2. **Cuối tuần xấu hơn rõ** (cú quét thứ 7/CN theo UTC): kém ngày thường khoảng 0.1R/lệnh, cùng chiều ở cả
+   4 giai đoạn 2022–2026 (`docs/research/sweep-smc.md`). Vì vậy cuối tuần chỉ ghi shadow. Tốc độ CHoCH thì
+   **không** phân biệt được thắng/thua khi volume quét đã đủ lớn: không trừ điểm vì CHoCH nhanh.
 3. **SL quá sát (< 1.25 ATR H1) tệ hơn** ở mọi lát dữ liệu: dễ bị quét lần hai.
 4. **TP1 gần (≤ 1.5R) chạm thường xuyên hơn** (winrate 37–49%); TP1 rất xa (> 4R) thì nhóm "sai từ
    đầu" chiếm tới 35–43%.
-5. **Vào lệnh chờ khi giá hồi về pool là tệ nhất** (winrate 8–11%): giá quay lại pool thường là
-   breakout đang tiếp diễn. Không khuyên trader chờ retest.
-6. Những thứ **không** phân biệt được thắng/thua: độ sâu râu, quét lần đầu hay lặp, đỉnh/đáy bằng
-   nhau, cấu trúc H4, OI giảm sau cú quét, taker bị hấp thụ.
-7. **Replay luật của bản rà soát** (`docs/research/strategies-review-replay.md`, 19/12/2026, có taker,
-   funding, OI lịch sử): CHoCH ≥ 5 nến **và** volume nến quét ≥ 1.7× là hai luật giúp rõ nhất (≈ −0.15R
-   → −0.07R/lệnh); `confidence` ≥ 0.75 là nhóm tốt nhất (validation ≈ 0R). Điểm pool cao và entry gần
-   pool **không** giúp. Áp đủ mọi điều kiện chỉ còn ~1 lệnh/tuần và **không** có lợi thế ở dữ liệu
-   validation. Phiên 14–21h UTC+7 là phiên tệ nhất. Không bộ luật nào dương sau phí trên cả hai giai
-   đoạn: `confidence` là để xếp hạng, không phải lời hứa thắng.
+5. **Vào lệnh chờ khi giá hồi về pool hoặc về FVG là tệ nhất**: lệnh khớp là lệnh xấu, còn lệnh tốt thường
+   chạy luôn, không quay lại. Không khuyên trader chờ retest.
+6. Những thứ **không** phân biệt được thắng/thua: độ sâu râu, quét lần đầu hay lặp, đỉnh/đáy bằng nhau,
+   tốc độ CHoCH, killzone London/New York, premium/discount, pool nằm trong OB/FVG khung lớn, BTC có quét
+   cùng hay không, OI giảm sau cú quét, taker bị hấp thụ. Đừng lấy chúng làm lý do cộng điểm.
+7. **Hai thứ giúp nhẹ**: volume nến quét ≥ 1.7× (bắt buộc) và FVG ≥ 0.5 ATR M15 trong nhịp từ râu quét tới
+   CHoCH (cộng điểm). Điểm pool cao và entry gần pool **không** giúp. Không bộ luật nào chắc chắn có lãi sau
+   phí: `confidence` là để xếp hạng, không phải lời hứa thắng.
 
 **Không dùng EMA, SMA hay RSI.** ATR chỉ là **đơn vị đo** (độ sâu râu, khoảng cách SL), không phải
 tín hiệu.
@@ -111,17 +107,19 @@ Một lần gọi `snapshot <symbol>` trả về (giá thật, timestamp là ms 
     `absorbed`: phe đuổi theo chiếm ≥ 55% volume mà nến vẫn đóng ở nửa ngược lại.
   - `choch_bars`, `entry_to_pool_atr`, `closed_back_within_fail_bars`,
     `oi_change_after_sweep_pct` (OI đổi bao nhiêu % trong `oi_after_bars` giờ sau cú quét).
-  - `confidence` = `{score, base, parts}` — điểm tin cậy: gốc 0.5; +0.12 CHoCH ≥ 5 nến; +0.10 volume
+  - `displacement_fvg` = `{low, high, size_atr}` hoặc `null`: khoảng trống giá (FVG) lớn nhất trong nhịp từ râu
+    quét tới CHoCH. Chỉ nói nhịp đảo chiều mạnh hay yếu, **không phải chỗ đặt lệnh chờ**.
+  - `weekend`: nến quét thuộc thứ 7/CN (UTC).
+  - `confidence` = `{score, base, parts}` — điểm tin cậy: gốc 0.5; +0.10 FVG ≥ 0.5 ATR M15; +0.10 volume
     nến quét ≥ 1.8×; +0.08 nến quét đóng trong 25% cuối phía ngược râu; +0.10 OI giảm ≥ 0.8% sau cú
     quét; −0.15 OI **tăng** ≥ 2% sau cú quét; −0.10 funding cực đoan cùng hướng cú phá; −0.05 volume
     cực lớn kèm OI tăng (dấu hiệu breakout thật).
-  - `checks` — các điều kiện **bắt buộc**: `no_close_back`, `choch_bars`, `sweep_volume`, `confidence`.
+  - `checks` — các điều kiện **bắt buộc**: `no_close_back`, `sweep_volume`, `confidence`, `weekday`.
   - `flags` — các tiêu chí khác của bản rà soát, **chỉ là dữ kiện** (không chặn setup): `pool_score`
     (điểm pool ≥ 2.5), `wick` (râu vượt pool ≥ 0.35 ATR H1), `entry_near_pool` (entry ≤ 1.8 ATR H1 từ
     pool), `room` (pool đối diện ≥ 1.4R). Replay 19/12/2026: điểm pool cao và entry gần pool còn làm kết
     quả **tệ hơn** (`docs/research/strategies-review-replay.md`) — không coi là điểm cộng.
-  - `high_q` = `{..., passed}` — nhãn **High-Q**: mọi `checks` đạt, `confidence` ≥ 0.75, CHoCH ≥ 6 nến,
-    volume ≥ 2×, RR1 ≥ 1.6, `flags.wick` và `flags.room` đạt.
+  - `high_q` = `{..., passed}` — nhãn **High-Q**: mọi `checks` đạt, `confidence` ≥ 0.75, volume ≥ 2×, RR1 ≥ 1.6, `flags.wick` và `flags.room` đạt.
   - `invalidation_level` (= mức pool) và `invalidation_bars`: mức để hệ thống thoát sớm.
   - `filters` = `{volatility, session, crowding}` — như trend-pullback; chỉ để ghi trong `reasons`.
 - **`replay_note`**: tóm tắt kết quả replay.
@@ -148,7 +146,7 @@ Kết luận `NO_SETUP`, không ghi shadow, khi:
 ## Đọc khung Context (H4)
 
 - Pool là nơi stop tụ lại. Độ "đậm" của pool (đỉnh/đáy bằng nhau, test nhiều lần, trùng đỉnh/đáy
-  ngày/tuần, POC) đã gom vào `review.pool_score` — điều kiện bắt buộc, không chấm lại bằng mắt.
+  ngày/tuần, POC) đã gom vào `review.pool_score` — chỉ là dữ kiện, không bắt buộc, không chấm lại bằng mắt.
 - `structure.bias` cũng chỉ là bối cảnh. Replay: `range` là nhóm tệ nhất, không phải tốt nhất.
 - Pool phía bị quét phải còn đúng phía giá hiện tại (LONG: pool `low` còn dưới giá M15 mới nhất).
 
@@ -182,12 +180,13 @@ Từ `review.checks`, xét đúng thứ tự dưới đây. Điều kiện đầ
 | `checks.*` | Nghĩa | `skip_reason` |
 |---|---|---|
 | `no_close_back` | Không nến M15 nào sau CHoCH đóng lại vượt pool (fail cứng) | `closed_back_beyond_pool` |
-| `choch_bars` | CHoCH sau ≥ 5 nến M15 kể từ hết giờ quét | `choch_too_fast` |
 | `sweep_volume` | Volume nến quét ≥ 1.7× trung vị 20 nến H1 trước | `weak_sweep` |
 | `confidence` | `review.confidence.score` ≥ 0.40 | `low_confidence` |
+| `weekday` | Nến quét không thuộc thứ 7/CN (UTC) | `weekend` |
 
-Đây là hai luật replay thấy giúp rõ nhất (CHoCH chậm, volume quét lớn), cộng fail cứng và sàn độ tin
-cậy. Mọi `checks` đạt → **gửi**, kèm `confidence` để trader lọc; `flags` không đạt thì nêu trong
+Volume quét lớn và tránh cuối tuần là hai luật replay thấy giúp, cộng fail cứng và sàn độ tin cậy. CHoCH nhanh
+hay chậm **không** phải lý do bỏ. Setup cuối tuần đạt mọi điều kiện khác vẫn **không gửi**: ghi shadow `weekend`.
+Mọi `checks` đạt → **gửi**, kèm `confidence` để trader lọc; `flags` không đạt thì nêu trong
 `reasons` như một rủi ro, không phải lý do bỏ. Không tự bỏ qua một điều kiện bắt buộc vì setup "trông
 đẹp", và không gửi setup thiếu điều kiện bắt buộc.
 
@@ -198,7 +197,7 @@ cậy. Mọi `checks` đạt → **gửi**, kèm `confidence` để trader lọc
 - −0.1 khi lịch sử gần đây của đúng coin + hướng này là chuỗi thua (mục "Đọc lại lịch sử").
 - −0.05 khi cú quét sau **mạnh hơn** cú trước trong cùng cụm (volume và phe đuổi đều tăng).
 
-Hạ xong mà < 0.40 → không gửi, shadow `low_confidence`. Từ 0.75 trở lên là nhóm tốt nhất trong replay.
+Hạ xong mà < 0.40 → không gửi, shadow `low_confidence`. Từ 0.75 trở lên là một phần của nhãn High-Q.
 
 `quality_tier` = `"high_q"` khi `review.high_q.passed` là `true` (và chưa phải hạ confidence),
 ngược lại `"standard"`.

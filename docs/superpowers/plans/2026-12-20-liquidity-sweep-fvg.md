@@ -1,6 +1,8 @@
 # Plan: vào lệnh liquidity-sweep bằng lệnh chờ ở FVG
 
-> Trạng thái (20/12/2026): **để làm sau**, chưa bắt đầu. Người dùng duyệt ý tưởng, gồm phương án F (chạm FVG rồi chờ 1 nến xác nhận).
+> Trạng thái (22/12/2026): **bỏ**. Đã đo: lệnh chờ ở FVG khớp lệnh xấu, lỡ lệnh tốt (`docs/research/sweep-smc.md`).
+>
+> Trạng thái cũ (20/12/2026): để làm sau, chưa bắt đầu. Người dùng duyệt ý tưởng, gồm phương án F (chạm FVG rồi chờ 1 nến xác nhận).
 
 **Ý tưởng:** sau cú quét và CHoCH M15, nhịp bật mạnh thường để lại FVG (khoảng trống 3 nến). Thay vì vào lệnh ở giá đóng nến CHoCH, đặt lệnh chờ ở FVG. SL giữ nguyên sau râu quét, nên SL ngắn hơn và RR cao hơn.
 

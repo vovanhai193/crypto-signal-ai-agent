@@ -365,19 +365,21 @@ class LiquidityConfig(BaseModel):
     # Sweep quality: aggressive buyers' share (SHORT; 1 − it for LONG) that a
     # rejected sweep candle "absorbed".
     taker_absorbed: float = 0.55
-    # The review's bars. Mandatory (`checks`): min_choch_bars, min_sweep_volume,
-    # fail_close_back_bars, min_confidence. The rest are facts (`flags`,
+    # The bars. Mandatory (`checks`): min_sweep_volume, fail_close_back_bars,
+    # min_confidence, weekdays_only. CHoCH timing is only a fact since
+    # 2026-12-22 (docs/research/sweep-smc.md). The rest are facts (`flags`,
     # High-Q): the 2026-12-19 replay found pool score / entry distance harmful.
     min_pool_score: float = 2.5
     min_wick_atr: float = 0.35           # wick beyond the pool, H1 ATR
     min_sweep_volume: float = 1.7        # sweep bar volume / median of the 20 H1 before
-    min_choch_bars: int = 5
+    weekdays_only: bool = True           # sweep bar on Saturday/Sunday (UTC) = shadow `weekend`, not sent
     max_entry_to_pool_atr: float = 1.8   # H1 ATR
     fail_close_back_bars: int = 4        # M15 closes back beyond the pool within N bars = invalid
     min_room_r: float = 1.4              # nearest opposite pool at least this far, R
     # Confidence score (sweep_confidence): base + bonuses - breakout penalties.
     conf_base: float = 0.5
-    conf_choch_bonus: float = 0.12       # CHoCH after >= min_choch_bars
+    conf_fvg_atr: float = 0.5            # the move into the CHoCH left a fair value gap >= N ATR M15
+    conf_fvg_bonus: float = 0.10
     conf_volume: float = 1.8
     conf_volume_bonus: float = 0.10
     conf_close_extreme: float = 0.25     # close in this share of the candle at the far end
@@ -391,7 +393,6 @@ class LiquidityConfig(BaseModel):
     min_confidence: float = 0.40  # send floor; was the review's 0.70 (see docs/research/strategies-review-replay.md)
     # High-Q label.
     high_q_confidence: float = 0.75
-    high_q_choch_bars: int = 6
     high_q_volume: float = 2.0
     high_q_min_rr1: float = 1.6
 
