@@ -33,3 +33,16 @@ Lệnh thêm vào khi bỏ volume (đóng trên EMA50): −0.083 ± 0.027, âm r
 đổi dấu giữa các giai đoạn. Đóng càng xa trên EMA50 (≥ 1 ATR) cũng không tốt hơn.
 
 Đây cũng là replay đầu tiên của luật vùng + nến xác nhận (20/12): quanh hoà vốn, như luật 19/12 (−0.041 / −0.011).
+
+## Tin "theo dõi" (`scripts/watch.py`)
+
+STRK 20h còn bị loại vì lý do khác: nến H4 đã đóng (0.04604) dưới EMA20 H4 (0.0482). Vì vậy tin theo dõi nới điều kiện H4: EMA20 qua
+EMA50 và giá còn đúng phía EMA50 H4. Mẫu nến tại vùng, dưới EMA50 H1, không cần volume; quy về 32 coin, chặn trùng 12h:
+
+| Phạm vi | Tin/ngày (hist / old / rec) | R nếu vào ngay (hist / old / rec) | Đóng qua EMA50 H1 trong 6 nến |
+|---|---|---|---|
+| H4 như luật, mọi vùng | 2.3 / 1.9 / 2.4 | −0.058 / −0.054 / +0.068 | 50–55% |
+| **Nới H4, chỉ OB H4 (đang dùng)** | 1.9 / 1.5 / 1.9 | −0.086 ± 0.044 / −0.075 ± 0.044 / +0.081 ± 0.099 | 30–34% |
+| Nới H4, mọi vùng | 4.6 / 3.6 / 4.9 | −0.074 / −0.044 / +0.076 | 35–39% |
+
+Tin để mở chart, không phải để vào lệnh.

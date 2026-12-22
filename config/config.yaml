@@ -234,6 +234,13 @@ monitor:                       # ===== scripts/monitor.py — cron 4h/lần (ph�
   key_limit_warn_pct: 80       # % hạn mức tháng của key OpenRouter đã dùng
   min_credit_usd: 2.0          # số dư credits OpenRouter thấp hơn → cảnh báo
 
+trend_watch:                   # ===== tin "theo dõi" của trend-pullback (scripts/watch.py): mẫu nến đảo chiều tại vùng nhưng giá chưa qua EMA50 H1 — KHÔNG phải tín hiệu =====
+  enabled: true                # false = cron vẫn chạy nhưng không quét, không gửi
+  cron: "6 * * * *"            # deploy/run_watch.sh — sinh bởi scripts/deploy_cron.py, chạy lại provision.sh khi đổi
+  zones: htf_order_block       # htf_order_block (~2 tin/ngày) | any: thêm OB H1, đỉnh/đáy sóng trước, EMA50 (~4–5 tin/ngày)
+  allow_htf_pullback: true     # H4 chỉ cần EMA20 qua EMA50 và giá còn đúng phía EMA50 H4; false = nến H4 phải đóng đúng phía EMA20
+  dedupe_hours: 12             # mỗi coin + hướng tối đa 1 tin trong N giờ
+
 reviewer:                      # ===== Trade Reviewer: review 2 lượt mỗi tín hiệu live đã nhận (scripts/trade_review.py) — chỉ tư vấn, không chặn =====
   enabled: true                # false = cron reviewer chạy nhưng không review gì
   analyst_model: deepseek/deepseek-v4.1-flash     # lượt 1 (mù: không thấy method/lý do của scanner) — $0.05 vào / $0.48 ra mỗi 1M token

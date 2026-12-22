@@ -17,3 +17,6 @@ data/
 .agent.lock
 .agent-*.lock
 .review.lock
+.watch.lock
+.watch_sent.json
+.watch_sent.tmp

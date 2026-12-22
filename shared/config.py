@@ -484,6 +484,25 @@ class MonitorConfig(BaseModel):
     min_credit_usd: float = 2.0
 
 
+class TrendWatchConfig(BaseModel):
+    """"Watch" notes for trend-pullback (scripts/watch.py, toolkit/watch.py): a
+    reversal pattern at a zone while price is still short of the LTF EMA50.
+    Not signals: no entry/SL/TP, no slot, no stats."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = False
+    cron: str | None = None
+    # htf_order_block: only at an HTF order/breaker block. any: also LTF blocks,
+    # prior swings and EMA50 (about twice the messages).
+    zones: Literal["htf_order_block", "any"] = "htf_order_block"
+    # True: HTF EMA20 beyond EMA50 and price beyond the HTF EMA50 is enough;
+    # False: the last HTF close must be beyond EMA20 too, as the entry rule.
+    allow_htf_pullback: bool = True
+    # One note per (symbol, direction) within this many hours.
+    dedupe_hours: float = Field(default=12, gt=0)
+
+
 class ReviewerConfig(BaseModel):
     """Trade Reviewer (scripts/trade_review.py): a two-pass reasoning review of
     each accepted live signal — a blind Analyst, then a Critic on another model
@@ -573,6 +592,7 @@ class AppConfig(BaseModel):
     d1_zones: D1ZonesConfig = Field(default_factory=D1ZonesConfig)
     monitor: MonitorConfig = Field(default_factory=MonitorConfig)
     reviewer: ReviewerConfig = Field(default_factory=ReviewerConfig)
+    trend_watch: TrendWatchConfig = Field(default_factory=TrendWatchConfig)
 
     def method_names(self) -> list[str]:
         return [self.method.active] + [m for m in self.method.methods if m != self.method.active]

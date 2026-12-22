@@ -7,7 +7,8 @@ deploy/provision.sh calls this, so adding a method needs no shell edit:
 
 One line per method with a `cron`: deploy/run_agent.sh --method <name>
 (its own lock), appending to the method's log (ResolvedMethod.log_file).
-Plus the Trade Reviewer (`reviewer.cron`): deploy/run_review.sh -> review.log.
+Plus the Trade Reviewer (`reviewer.cron`): deploy/run_review.sh -> review.log,
+and the trend-pullback watch notes (`trend_watch.cron`): deploy/run_watch.sh -> watch.log.
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ from shared.config import AppConfig, load_config
 
 
 REVIEW_LOG = "review.log"
+WATCH_LOG = "watch.log"
 
 
 def cron_lines(cfg: AppConfig, user: str, app_dir: str) -> list[str]:
@@ -30,6 +32,8 @@ def cron_lines(cfg: AppConfig, user: str, app_dir: str) -> list[str]:
     ]
     if cfg.reviewer.cron:
         lines.append(f"{cfg.reviewer.cron} {user} {app_dir}/deploy/run_review.sh >> {app_dir}/{REVIEW_LOG} 2>&1")
+    if cfg.trend_watch.cron:
+        lines.append(f"{cfg.trend_watch.cron} {user} {app_dir}/deploy/run_watch.sh >> {app_dir}/{WATCH_LOG} 2>&1")
     return lines
 
 
@@ -37,6 +41,8 @@ def log_files(cfg: AppConfig, app_dir: str) -> list[str]:
     logs = [f"{app_dir}/{m.log_file}" for m in cfg.resolved_methods() if m.cron]
     if cfg.reviewer.cron:
         logs.append(f"{app_dir}/{REVIEW_LOG}")
+    if cfg.trend_watch.cron:
+        logs.append(f"{app_dir}/{WATCH_LOG}")
     return logs
 
 

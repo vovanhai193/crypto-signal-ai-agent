@@ -13,15 +13,17 @@ def test_one_cron_line_per_method_with_its_own_log():
         ">> /app/agent_liquidity-sweep.log 2>&1",
         "4 * * * * ubuntu /app/deploy/run_agent.sh --method breakout-volume >> /app/agent_breakout-volume.log 2>&1",
         "*/5 * * * * ubuntu /app/deploy/run_review.sh >> /app/review.log 2>&1",
+        "6 * * * * ubuntu /app/deploy/run_watch.sh >> /app/watch.log 2>&1",
     ]
     assert log_files(cfg, "/app") == ["/app/agent_run.log", "/app/agent_liquidity-sweep.log",
-                                      "/app/agent_breakout-volume.log", "/app/review.log"]
+                                      "/app/agent_breakout-volume.log", "/app/review.log", "/app/watch.log"]
 
 
 def test_a_method_without_cron_gets_no_line():
     cfg = load_config("config/config.yaml").model_copy(deep=True)
     cfg.method.methods["liquidity-sweep"].cron = None
     cfg.reviewer.cron = None
+    cfg.trend_watch.cron = None
     names = [line.split("--method ")[1].split()[0] for line in cron_lines(cfg, "u", "/a")]
     assert names == ["trend-pullback", "breakout-volume"]
     assert log_files(cfg, "/a") == ["/a/agent_run.log", "/a/agent_breakout-volume.log"]

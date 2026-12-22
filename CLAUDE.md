@@ -199,6 +199,14 @@ trend-pullback còn có `review.ob_fib` (`toolkit/market.py::ob_fib`, config `se
 
 **Kiểm D1** (`toolkit/htf_zones.py::d1_zone_facts`, config `d1_zones`; 21/12/2026, từ 8 lệnh LONG thua ID 40–47 khi BTC D1 giảm sâu): fact "D1 ngược chiều lệnh" (đóng dưới EMA50 D1, hoặc LH+LL) + entry trong/gần vùng D1 mạnh (LH gần nhất, đáy cũ đã bị phá, EMA50 D1) = `blocked`. Cả trend-pullback (`review.d1_zone`) và breakout-volume (`breakout.d1_zone`, entry = giá live) mang fact này kèm `checks.clear_of_d1_zone` (check cuối; shadow `d1_zone`), nhưng công tắc `method.methods.<tên>.d1_zone_check` **TẮT** cho cả hai: replay 2 năm cho thấy chặn làm mất R (trend −159R → −197R, breakout +656R → +553R). Fact vẫn còn: scorecard Telegram có dòng D1 (`✅ D1 cùng chiều lệnh` / `✅ D1 đang hồi...` / `➖ Không đủ dữ liệu D1`) và `❗ Giá đang ở vùng cản D1, D1 ngược chiều` khi `blocked` — trader quyết định. Check không tính vào `Setup n/m` (có dòng D1 riêng). Nếu bật công tắc: build lại container service trước (SkipReason mới `d1_zone`, không thì `POST /shadow-setups` trả 422). Lỗi tải D1 → không có D1 → không bao giờ chặn. [`docs/research/d1-zone.md`](./docs/research/d1-zone.md).
 
+**Tin "theo dõi"** (`scripts/watch.py`, cron riêng `trend_watch.cron` qua `deploy/run_watch.sh`, khoá `.watch.lock`, log
+`watch.log`; 22/12/2026, từ STRK): mẫu nến đảo chiều H1 tại OB/breaker H4 khi giá **chưa** đóng qua EMA50 H1 — sớm hơn luật vào
+lệnh của trend-pullback. Chỉ code (`toolkit/watch.py::facts`), không LLM, **không phải tín hiệu**: không entry/SL/TP, không qua
+`POST /signals`, không chiếm trần, không vào DB/`GET /stats`, Reviewer không chấm. Nới một điều kiện so với luật: nến H4 được đóng
+dưới EMA20 H4 (`allow_htf_pullback`). Mỗi coin + hướng 1 tin / `dedupe_hours` (nhớ trong `.watch_sent.json`, chỉ ghi khi gửi được),
+nhiều coin gộp 1 tin. ~2 tin/ngày; vào lệnh ngay theo mọi tin này lỗ ~0.08R/lệnh khi replay
+([`docs/research/trend-ema50.md`](./docs/research/trend-ema50.md)). Thử: `uv run python -m scripts.watch --dry-run`.
+
 **Thêm một chiến lược**: (1) `.claude/skills/<tên>/SKILL.md`; (2) module toolkit có 2 hàm trên;
 (3) 1 dòng `Strategy(...)` trong `toolkit/strategies.py`; (4) `method.methods.<tên>` trong config
 (có `cron`); (5) trên VPS chạy lại `deploy/provision.sh` để sinh cron. Test
@@ -224,6 +232,7 @@ Deploy lên EC2 (service + agent loop chạy chung 1 máy, qua `localhost`): `de
 - Google Sheet `8,38 * * * *` — exec vào container chạy `python -m service.sheets_sync`, chỉ đọc DB; tracker và
   agent không ghi Sheet
 - reviewer `reviewer.cron` (`*/5`) — `deploy/run_review.sh`, khoá riêng, không chặn agent
+- tin theo dõi `trend_watch.cron` (`:06` mỗi giờ) — `deploy/run_watch.sh`, khoá riêng
 - monitor `40 */4 * * *` — `scripts/monitor.py` chạy trên host (không trong container): báo
   Telegram tình trạng service/container, ổ đĩa/RAM/CPU, độ mới + lỗi của các cron khác (đọc
   `agent_run.log`/`tracker.log`), số kết luận agent trong 4h (`GET /agent-runs`), hạn mức key +
@@ -313,6 +322,7 @@ và `scripts/local_run.py`.
 | Phương pháp trade | `method.methods.<tên>` (`mode`, `timeframes`, `cron`, `max_candidates_per_run`, `expire_after_bars`, `max_active`) + code ở `toolkit/strategies.py`; `method.active` = method chạy khi `local_run` không có `--method` |
 | Fact của liquidity-sweep | `liquidity` — swing pool, tuổi pool, độ sâu râu tối đa, cửa sổ CHoCH, buffer SL |
 | Quản lý lệnh / RR riêng của method | `method.methods.<tên>.management` (`partials_two_tp`, `partials_one_tp`, `one_tp_runner`, `lock_at_r`, `lock_stop_r`, `lock_only_before_first_target`, `trail`, `invalidation_bars`), `min_rr`/`min_rr_tp2` (chỉ được chặt hơn `risk.*`) |
+| Tin "theo dõi" của trend-pullback | `trend_watch` — `enabled`, `cron`, `zones` (`htf_order_block`/`any`), `allow_htf_pullback`, `dedupe_hours` |
 | Kiểm vùng D1 | `d1_zones` (`bars`, `swing`, `lookback_days`, `below_tol_atr`, `above_tol_atr`, `zone_types`, `counter_trend`); `method.methods.<tên>.d1_zone_check` (hiện `false` cả hai method: chỉ fact + dòng ❗ trên Telegram, không chặn) |
 | Lọc chung + ngưỡng của bản rà soát | `filters` (ATR% H1, phiên UTC+7, funding/OI); `setup_geometry` (`min_ob_score`, `min_reaction_count`, `sl_regime`, `tp1_r`, `tp2_min_r`, `one_tp_r`, `high_q_*`); `liquidity` (`period_pools`, `sl_min_atr`, `tp1_r`, `min_*`, `conf_*`, `high_q_*`); `screener.min_htf_ema_gap_atr`/`max_close_to_htf_ema_atr` |
 | Tỷ lệ RR và guardrail | `risk` — `min_rr` (TP1 hoặc TP duy nhất), `min_rr_tp2` (từ TP2), `max_rr`; toolkit chọn sẵn TP theo luật này (`setup_geometry.tp_plan`; đỉnh/đáy nơi nhịp hồi bắt đầu thành TP1 nếu ≥ `min_rr`, gần hơn TP1 cũ và còn TP2 phía sau), `validate.py` kiểm lại; `max_price_drift_atr` (ngưỡng lệch chính, theo ATR LTF do service tự tính), `max_price_drift_pct` (trần cứng %) |
@@ -364,7 +374,8 @@ private và không merge PR từ ngoài**.
 1. **Guardrail nằm ở `service/validate.py`, không nằm trong prompt.** Mọi ràng buộc kiểm chứng được
    (RR, phía của SL, độ lệch giá, dedupe, trần số lệnh) phải được enforce server-side. Prompt có thể
    bị hallucinate; `validate.py` thì không.
-2. **Telegram chỉ bắn sau khi validate pass.** Không có đường tắt nào từ agent thẳng tới Telegram.
+2. **Telegram chỉ bắn tín hiệu sau khi validate pass.** Không có đường tắt nào từ agent thẳng tới Telegram. (Tin "theo dõi" và monitor
+   do code tạo, không có text của agent, không có entry/SL/TP.)
 3. **`toolkit/` chỉ trả fact, không ra quyết định.** Nếu đang viết `if` để quyết định có vào lệnh
    hay không trong `toolkit/`, nghĩa là logic đó thuộc về `SKILL.md`. Ngoại lệ duy nhất là
    `screener.py` — bộ lọc thô để tiết kiệm tiền, và nó chỉ được loại bỏ, không được kết luận.
