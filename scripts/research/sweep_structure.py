@@ -31,6 +31,8 @@ VARIANTS = {
     "LIVE": {}, "placebo 1": {"pools": "placebo1"}, "placebo 2": {"pools": "placebo2"}, "placebo 3": {"pools": "placebo3"},
     "swing H4 ±3 only": {"pools": 3}, "swing H4 ±5 only": {"pools": 5}, "swing H4 ±10 only": {"pools": 10},
     "swing D1 ±2 only": {"pools": "d1"}, "day only": {"pools": "day"}, "week only": {"pools": "week"},
+    "FVG H4 near edge": {"pools": "fvg4_near"}, "FVG H4 middle": {"pools": "fvg4_mid"}, "FVG H4 far edge": {"pools": "fvg4_far"},
+    "FVG H1 near edge": {"pools": "fvg1_near"}, "FVG H1 middle": {"pools": "fvg1_mid"}, "FVG H1 far edge": {"pools": "fvg1_far"},
     "sweep candle M15": {"tf": L.M15_MS}, "sweep candle M30": {"tf": 2 * L.M15_MS}, "sweep candle H4": {"tf": L.H4_MS},
     "CHoCH swing ±4": {"fractal": 4}, "CHoCH swing ±8": {"fractal": 8}, "CHoCH swing ±4, 8h": {"fractal": 4, "window": 32},
 }
@@ -40,6 +42,8 @@ def make_pools(kind, d, side, rng):
     h4, h1 = d["h4"], d["h1"]
     if isinstance(kind, int):
         return L.find_pools(h4, side, swing=kind)
+    if isinstance(kind, str) and kind.startswith("fvg"):
+        return fvg_pools(h4 if kind[3] == "4" else h1, side, kind[5:], L.H4_MS if kind[3] == "4" else L.H1_MS)
     if kind == "d1":
         d1 = R._agg(d["m15"], R.DAY)
         # find_pools stamps confirmation as H4 bars: restate it for daily bars
@@ -57,6 +61,21 @@ def make_pools(kind, d, side, rng):
     for p in pools:
         k = max(0, L._h4_last_closed(ts4, p.confirmed_ts))
         out.append(replace(p, level=p.level + float(rng.choice([-1, 1]) * rng.uniform(0.5, 1.5) * a[k])))
+    return out
+
+
+def fvg_pools(f, side, edge, bar_ms, min_atr=0.3):
+    """Fair value gaps >= min_atr ATR of their timeframe as levels: price comes
+    back into the gap (SHORT space: a bearish gap above) and an H1 bar closes
+    back below the near edge / the middle / the far edge. Alive 10 days."""
+    _, h, l, c = L.oriented(f, side)
+    a, ts = L._atr(h, l, c), f.ts.to_numpy(np.int64)
+    out = []
+    for i in range(20, len(h)):
+        lo, hi = h[i], l[i - 2]
+        if hi - lo >= min_atr * a[i]:
+            level = {"near": lo, "mid": (lo + hi) / 2, "far": hi}[edge]
+            out.append(L.Pool(i, float(level), int(ts[i]), int(ts[i] + bar_ms), 0, "fvg", 60))
     return out
 
 

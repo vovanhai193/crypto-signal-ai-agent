@@ -156,3 +156,14 @@ Thăm dò: mọi giai đoạn đều đã xem trước. M5 chỉ có 7–12/2026
 SL sát (0.1 ATR H1 sau râu) hay một TP 3R không quản lý lệnh: kết luận không đổi (−0.05 đến −0.18 khi chờ hồi).
 Displacement giúp cả hai loại pool khoảng +0.04R, vẫn trong sai số; phần còn lại của chuỗi không tốt hơn luật live
 (−0.038 ± 0.024).
+
+## FVG làm pool (22/12/2026, thăm dò)
+
+`sweep_structure.py`, biến thể `FVG ...`: FVG ≥ 0.3 ATR khung của nó, sống 10 ngày; râu H1 đi vào mức, đóng lại ra ngoài, rồi
+như luật live. R/lệnh sau phí (live −0.038 ± 0.024, pool giả −0.051 đến −0.069):
+
+| Mức | FVG H4 | FVG H1 |
+|---|---|---|
+| Mép gần | −0.041 ± 0.036 | −0.035 ± 0.021 |
+| Giữa | −0.055 ± 0.037 | −0.046 ± 0.021 |
+| Mép xa | −0.063 ± 0.034 | −0.061 ± 0.021 |
