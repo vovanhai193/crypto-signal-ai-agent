@@ -57,3 +57,20 @@ Mốc sóng giảm 0.2451 bị phá bởi nến đóng lúc 16h VN (0.2484, volu
 18h (đóng 0.2658, vào 0.26315) và dính SL. Một ca không chứng minh gì; bảng trên mới là thước đo.
 
 Script: `scripts/research/breakout_structure.py`, dùng chung `toolkit.breakout.structure_break` với bản live.
+
+## Chờ giá về mốc vừa phá? (22/12/2026, thăm dò)
+
+`breakout_structure.py retest`. 4385 setup theo luật live, cùng giá SL; lệnh chờ 4 giờ, bỏ khi 2R của lệnh vào ngay chạm trước; không khớp
+= 0R. TP tính lại 2R theo entry mới (cột cuối: giữ nguyên giá TP). R mỗi setup, sau phí:
+
+| Mốc cách entry | Tỷ lệ setup | Khớp | Vào ngay | Chờ về mốc | Chênh | Chênh, giữ giá TP |
+|---|---|---|---|---|---|---|
+| < 0.5R | 26% | 60% | +0.005 | +0.013 | +0.008 ± 0.050 | +0.025 ± 0.046 |
+| 0.5–0.75R | 35% | 41% | +0.044 | +0.003 | −0.041 ± 0.064 | −0.000 ± 0.056 |
+| 0.75–1R | 21% | 24% | +0.218 | −0.034 | −0.252 ± 0.097 | −0.033 ± 0.162 |
+| ≥ 1R (mốc ở SL hoặc xa hơn) | 19% | – | +0.168 | không vào được | – | – |
+
+- Chờ hồi một đoạn cố định, 4 giờ, mọi setup: 0.25R −0.002 ± 0.032 (giữ giá TP +0.039 ± 0.028); 0.5R −0.062 ± 0.048
+  (+0.030 ± 0.040). Chờ 8 giờ không tốt hơn.
+- Chọn lọc ngược: vào ngay thì nhóm có về mốc trong 4 giờ −0.513, nhóm không về +0.416.
+- Kết luận: không thêm dòng gợi ý chờ hồi. Khác liquidity-sweep: mốc càng xa thì chờ càng thiệt.

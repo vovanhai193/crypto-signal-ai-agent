@@ -7,21 +7,75 @@ toolkit.breakout.structure_break, the function the live method runs.
 The holdout was spent on 2026-12-19 and is not read. Sideways and swing sizes
 were seen on both halves: read the tables as a description, not as proof.
 
-  uv run python -m scripts.research.breakout_structure
+  uv run python -m scripts.research.breakout_structure [retest]
 """
 
 from __future__ import annotations
 
+import sys
 from multiprocessing import Pool
 
 import numpy as np
 import pandas as pd
 
 from scripts.research.breakout_replay import CFG, EVENTS, H24, MGMT
-from scripts.research.review_replay import _coins, _m15_arrays, dedupe, line, load_coin, score
+from scripts.research.review_replay import SPLIT, _coins, _m15_arrays, dedupe, line, load_coin, score, se_by_day
 from toolkit import liquidity as L
 from toolkit.breakout import break_quality, strong_candle, structure_break
 from toolkit.indicators import atr, ema
+
+
+RETEST = "retest" in sys.argv  # spawn workers get the parent's argv
+WAITS = {"4h": 16, "8h": 32}
+
+
+def _retest(arr, s, sign, entry, risk, level, mgmt) -> dict:
+    """A limit order back at the broken level, or a fixed part of R below the
+    entry, same stop price; dropped when the market trade's 2R trades first.
+    `_r`: TP at 2R of the new entry; `_same`: TP left at the market plan's price.
+    The fill bar is scored whole (a stop in it is a loss)."""
+    side, stop, tp = "LONG" if sign > 0 else "SHORT", entry - sign * risk, entry + sign * CFG.breakout.tp_r * risk
+    out = {"back": sign * (entry - level) / risk}
+    for name, px in {"level": level, "q25": entry - sign * 0.25 * risk, "q50": entry - sign * 0.5 * risk}.items():
+        if not 0 < sign * (px - stop) < risk:
+            continue
+        for i in range(s, min(s + max(WAITS.values()), len(arr["h"]))):
+            near, far = (arr["l"][i], arr["h"][i]) if sign > 0 else (arr["h"][i], arr["l"][i])
+            if sign * (px - near) >= 0:
+                new = score(side, px, stop, [px + sign * CFG.breakout.tp_r * abs(px - stop)], mgmt, arr, i, H24)
+                same = score(side, px, stop, [tp], mgmt, arr, i, H24)
+                if new and same:
+                    out.update({f"{name}_{w}": x for w, x in {"r": new["r"], "gross": new["gross"], "same": same["r"], "wait": i - s}.items()})
+                break
+            if sign * (far - tp) >= 0:
+                break
+    return out
+
+
+def report_retest(ev: pd.DataFrame) -> None:
+    sc, p = CFG.screener, CFG.breakout
+    ev = ev[ev.atr_pct.between(sc.min_atr_pct, sc.max_atr_pct) & (ev.rv >= p.min_rel_volume) & (ev.brk >= p.min_break_atr)
+            & (ev.h4 == "with") & ev.strong]
+    d = dedupe(ev, "x").reset_index(drop=True)
+    cell = lambda x, t: f"{x.mean():+.3f}±{se_by_day(x, t):.3f}" if len(x) > 20 else "n/a"  # noqa: E731
+    parts = {"all": d.ts > 0, "dev": d.ts < SPLIT, "val": d.ts >= SPLIT}
+    print(f"n={len(d)} market {cell(d.x_r, d.ts)}; level back, R: " + str(d.back.quantile([.1, .25, .5, .75, .9]).round(2).to_dict()))
+    groups = [(k, m, "all") for k, m in parts.items()]
+    for lo, hi in ((0, .5), (.5, .75), (.75, 1), (1, 99)):
+        print(f"level {lo}-{hi}R back: share {d.back.between(lo, hi).mean():.0%} market " + " | ".join(
+            f"{k} {cell(d.x_r[m & d.back.between(lo, hi)], d.ts[m & d.back.between(lo, hi)])}" for k, m in parts.items()))
+        groups += [(f"{k}, level {lo}-{hi}R", m & d.back.between(lo, hi), "level") for k, m in parts.items() if hi <= 1]
+    for name in ("level", "q25", "q50"):
+        for wait, bars in WAITS.items():
+            for g, m, only in groups:
+                if only not in ("all", name):
+                    continue
+                x = d[m]
+                f = x[f"{name}_wait"] < bars
+                y, z = x[f"{name}_r"].where(f), x[f"{name}_same"].where(f)
+                print(f"{name:5s} {wait} {g:20s} n={len(x):4d} fill {f.mean():.0%} | per fill {cell(y[f], x.ts[f])} (same TP {cell(z[f], x.ts[f])})"
+                      f" | market: filled {cell(x.x_r[f], x.ts[f])}, missed {cell(x.x_r[~f], x.ts[~f])}"
+                      f" | per setup {y.fillna(0).mean():+.3f} vs {x.x_r.mean():+.3f}, Δ {cell(y.fillna(0) - x.x_r, x.ts)}, same TP Δ {cell(z.fillna(0) - x.x_r, x.ts)}")
 
 
 def coin_events(coin: str) -> pd.DataFrame:
@@ -61,7 +115,8 @@ def coin_events(coin: str) -> pd.DataFrame:
             rows.append(dict(sym=coin, side=brk["direction"], ts=end, kind=brk["level_type"], h4=h4, strong=strong_candle(q, p), **q, brk=brk["break_atr"],
                              rv=v[t] / vmean[t], atr_pct=a[t] / c[t] * 100,
                              brk55=bool(c[t] > hh[t] if sign > 0 else c[t] < ll[t]),
-                             **{f"x_{k}": res[k] for k in ("r", "gross", "out")}))
+                             **{f"x_{k}": res[k] for k in ("r", "gross", "out")},
+                             **(_retest(arr, s, sign, c[t], risk, brk["level"], mgmt) if RETEST else {})))
     return pd.DataFrame(rows)
 
 
@@ -97,4 +152,4 @@ def report(ev: pd.DataFrame) -> None:
 
 if __name__ == "__main__":
     with Pool(8) as procs:
-        report(pd.concat(procs.map(coin_events, _coins(), chunksize=1), ignore_index=True))
+        (report_retest if RETEST else report)(pd.concat(procs.map(coin_events, _coins(), chunksize=1), ignore_index=True))
