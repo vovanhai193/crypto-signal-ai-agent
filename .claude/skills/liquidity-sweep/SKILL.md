@@ -43,7 +43,8 @@ này (CHoCH M15, SL sau râu, TP pool đối diện). Trung bình **hơi lỗ sa
 4. **TP1 gần (≤ 1.5R) chạm thường xuyên hơn** (winrate 37–49%); TP1 rất xa (> 4R) thì nhóm "sai từ
    đầu" chiếm tới 35–43%.
 5. **Vào lệnh chờ khi giá hồi về pool hoặc về FVG là tệ nhất**: lệnh khớp là lệnh xấu, còn lệnh tốt thường
-   chạy luôn, không quay lại. Không khuyên trader chờ retest.
+   chạy luôn, không quay lại. Không khuyên trader chờ ở pool/FVG. Chờ ở **đỉnh/đáy M15 vừa bị phá** thì ngang
+   vào ngay; chỉ khi mức đó cách entry ≥ 0.2R mới có vẻ đáng chờ — code tự thêm dòng gợi ý (`review.retest`).
 6. Những thứ **không** phân biệt được thắng/thua: độ sâu râu, quét lần đầu hay lặp, đỉnh/đáy bằng nhau,
    tốc độ CHoCH, killzone London/New York, premium/discount, pool nằm trong OB/FVG khung lớn, BTC có quét
    cùng hay không, OI giảm sau cú quét, taker bị hấp thụ. Đừng lấy chúng làm lý do cộng điểm.
@@ -112,6 +113,8 @@ Một lần gọi `snapshot <symbol>` trả về (giá thật, timestamp là ms 
   - `weekend`: nến quét thuộc thứ 7/CN (UTC). `pool_kind`: loại pool bị quét (`swing` / `day` / `week`).
   - `nearest_obstacle` = `{side, r, pct}`: pool H4 đối diện gần nhất (kháng cự với LONG, hỗ trợ với SHORT), cách
     entry bao nhiêu R và % giá.
+  - `retest` = `{price, r, pct}` hoặc null: đỉnh/đáy M15 vừa bị phá khi nó cách entry ≥ 0.2R. Tin đã có dòng gợi ý
+    riêng: không lặp trong `reasons`, **không đổi `entry`** (vẫn là `entry_reference`).
   - `confidence` = `{score, base, parts}` — điểm tin cậy: gốc 0.5; +0.10 FVG ≥ 0.5 ATR M15; +0.10 volume
     nến quét ≥ 1.8×; +0.08 nến quét đóng trong 25% cuối phía ngược râu; +0.10 OI giảm ≥ 0.8% sau cú
     quét; −0.15 OI **tăng** ≥ 2% sau cú quét; −0.10 funding cực đoan cùng hướng cú phá; −0.10 `near_obstacle`: pool đối diện cách < 0.5R

@@ -190,3 +190,4 @@ hoặc M15 đóng vượt pool. Mức này cách giá đóng nến CHoCH trung v
 - Theo giai đoạn, chờ 4 giờ: dev +0.034, val −0.014, old +0.033, rec −0.043; chạm + đóng lại: +0.036, −0.013, +0.045, −0.012.
 - Mức cách ≥ 0.2R (640 setup, 13%): vào ngay −0.088, chờ 4 giờ −0.019 mỗi setup, chênh +0.069 ± 0.033; cách < 0.2R: +0.002 ± 0.007.
 - Vẫn có chọn lọc ngược với lệnh chờ 4 giờ: vào ngay thì nhóm có retest −0.112, nhóm không retest +0.423.
+- Quyết định: entry giữ nguyên; khi mức cách entry ≥ 0.2R (`liquidity.retest_hint_r`), tin Telegram có thêm dòng gợi ý chờ giá về đó.

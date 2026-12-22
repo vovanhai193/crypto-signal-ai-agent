@@ -382,6 +382,7 @@ class LiquidityConfig(BaseModel):
     conf_fvg_bonus: float = 0.10
     conf_room_r: float = 0.5             # nearest opposite H4 pool closer than N R: obstacle, still sent
     conf_room_penalty: float = 0.10
+    retest_hint_r: float = 0.2           # broken M15 swing at least N R behind the entry: hint line only
     conf_volume: float = 1.8
     conf_volume_bonus: float = 0.10
     conf_close_extreme: float = 0.25     # close in this share of the candle at the far end

@@ -273,3 +273,25 @@ def test_a_near_opposite_pool_is_a_warning_not_a_gate(flip, word):
     assert f"⚠️ {word} H4 rất gần, chỉ cách entry 0.2%" in card and "đủ khoảng trống" not in card.split("\n", 1)[1]
     far = S.review_facts(setup, *frames, cfg, {**geo, "room_to_first_pool_r": 1.0}, {}, None, None)
     assert "rất gần" not in liquidity_sweep(far)
+
+
+@pytest.mark.parametrize("flip", [False, True])
+def test_the_broken_swing_is_a_retest_hint_only_when_far_behind_the_entry(flip):
+    from toolkit.scorecard import liquidity_sweep
+    cfg = _review_cfg()
+    frames = [mirror(x) for x in chart()] if flip else chart()
+    [setup] = [s for s in S.latest_setups(*frames, cfg) if s["choch"] is not None]
+    geo, d = S.sweep_geometry(setup, *frames, cfg), setup["direction"]
+    level, sign = L.real_price(setup["choch"].level, d), 1 if d == "LONG" else -1
+
+    def facts(r):  # an entry whose stop is 10 away and the level r * 10 behind it
+        entry = level + sign * r * 10
+        return S.review_facts(setup, *frames, cfg, {**geo, "entry_reference": entry, "stop_loss": entry - sign * 10}, {}, None, None)
+
+    far = facts(0.3)
+    assert far["retest"]["price"] == level and far["retest"]["r"] == pytest.approx(0.3)
+    word = "thấp hơn" if d == "LONG" else "cao hơn"
+    assert f"➖ Nến phá cấu trúc chạy khá xa, có thể chờ giá về {level:.7g} ({word} entry " in liquidity_sweep(far)
+    assert far["checks"] == facts(0.1)["checks"] and far["high_q"] == facts(0.1)["high_q"]
+    for r in (0.1, -0.3, 1.2):  # near, already past it, beyond the stop
+        assert facts(r)["retest"] is None and "có thể chờ" not in liquidity_sweep(facts(r))

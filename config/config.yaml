@@ -129,6 +129,7 @@ liquidity:                     # ===== fact của liquidity-sweep (toolkit/liqui
   sl_range_atr: [0.5, 3.5]     # khoảng SL của SKILL (ATR H1) — ở đây chỉ dùng để chọn khi nhiều cú quét cùng CHoCH
   conf_room_r: 0.5             # pool H4 đối diện cách entry < N R: trừ conf_room_penalty điểm tin cậy + dòng ⚠️, vẫn gửi
   conf_room_penalty: 0.10
+  retest_hint_r: 0.2           # đỉnh/đáy M15 vừa phá cách entry ≥ N R: thêm dòng gợi ý chờ giá về mức đó; entry vẫn là giá đóng
   weekdays_only: true          # cú quét thứ 7/CN (UTC) chỉ ghi shadow `weekend` (docs/research/sweep-smc.md)
   # Bắt buộc (review.checks): volume nến quét ≥ 1.7×, không đóng lại vượt pool, ngày trong tuần,
   # độ tin cậy ≥ min_confidence (0.40). Chỉ là fact (review.flags, High-Q): điểm pool ≥ 2.5, râu ≥ 0.35 ATR,
