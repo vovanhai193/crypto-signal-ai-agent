@@ -1,0 +1,109 @@
+# liquidity-sweep: rà soát logic và đo các yếu tố SMC/ICT (22/12/2026)
+
+**Kết luận**
+1. Luật bắt buộc **CHoCH ≥ 5 nến không giúp gì** khi đã có luật volume. Bỏ nó: số setup gần gấp đôi, R/lệnh không đổi.
+2. **Cuối tuần** (thứ 7, CN theo UTC) là yếu tố xấu rõ nhất: kém ngày thường ~0.10R, cùng chiều ở cả 4 giai đoạn.
+3. Trong SMC/ICT chỉ **FVG ≥ 0.5 ATR** (displacement) giúp nhẹ. Killzone, premium/discount, H4/D1 FVG, H4 OB, SMT
+   với BTC: không phân biệt được thắng/thua. Mô hình ICT ghép đủ là **tệ nhất**.
+4. **Chờ giá hồi về FVG để vào là sai hướng**: lệnh khớp là lệnh xấu, lệnh bị lỡ mới là lệnh tốt.
+5. Không bộ luật nào có lãi chắc chắn sau phí. Đây vẫn là scanner, không phải lợi thế.
+
+## Cách đo
+
+`scripts/research/sweep_smc.py`: fact, SL/TP, quản lý lệnh từ chính code live; phí 0.1%, giữ 24h; ± = sai số chuẩn gom
+theo ngày. Không LLM, không funding/OI.
+
+| Giai đoạn | Thời gian | Đã dùng trước đó? |
+|---|---|---|
+| dev | 7/2024 – 6/2025 | có |
+| val | 7/2025 – 6/2026 | có |
+| **old** | 7/2022 – 5/2024, 44 coin, mới tải | **chưa** |
+| **rec** | 7 – 12/2026, 40 coin | chỉ cho câu hỏi tốc độ CHoCH |
+
+Cổng chốt trước: yếu tố so với nhóm còn lại phải cùng chiều ở dev và val, gộp |t| ≥ 2, và cùng chiều ở old. Đo ~35 yếu
+tố nên 1–2 cái qua cổng nhờ may là bình thường. Vì vậy ba yếu tố còn lại (cuối tuần, FVG ≥ 0.5, cấu trúc H4 ngược
+lệnh) được kiểm thêm 1 lần trên rec. Cấu trúc H4 **không** qua cổng (t = 1.7), chỉ giữ lại vì old cho kết quả tốt.
+Tách theo loại pool và theo thứ 7/CN là làm **sau** khi thấy kết quả.
+
+## Yếu tố: chênh lệch R/lệnh so với nhóm còn lại (mọi cú quét có CHoCH)
+
+| Yếu tố | dev | val | old | rec | gộp |
+|---|---|---|---|---|---|
+| Cuối tuần | −0.107 | −0.100 | −0.033 | −0.237 | **−0.096 ± 0.033** |
+| Volume nến quét ≥ 1.7× (đang bắt buộc) | +0.103 | −0.009 | +0.026 | +0.232 | +0.061 ± 0.025 |
+| Cấu trúc H4 ngược hướng lệnh | +0.093 | +0.076 | +0.087 | +0.027 | +0.077 ± 0.030 |
+| FVG ≥ 0.5 ATR M15 trong nhịp tới CHoCH | +0.124 | +0.031 | +0.031 | +0.121 | +0.059 ± 0.026 |
+| CHoCH ≥ 5, pool swing | +0.100 | +0.162 | −0.023 | +0.072 | +0.063 ± 0.032 |
+| CHoCH ≥ 5, pool swing, đã có volume | +0.040 | +0.071 | +0.021 | −0.202 | +0.015 ± 0.044 |
+| CHoCH ≥ 5, pool ngày/tuần | +0.006 | +0.001 | −0.064 | −0.010 | −0.025 ± 0.026 |
+
+Trong cổng live, cấu trúc H4 ngược hướng đảo dấu ở rec (−0.197 ± 0.138): chưa đủ chắc để thành luật.
+
+Vì sao luật CHoCH từng trông đúng: nghiên cứu 19/12 chỉ đo **pool swing**. Sau đó thêm pool ngày/tuần (khoảng 2/3 số
+setup), nơi tốc độ CHoCH không có ý nghĩa. SL cũ quá sát **không** phải nguyên nhân (đã kiểm: đổi SL hiệu ứng vẫn vậy).
+
+Không qua cổng:
+
+| Yếu tố SMC/ICT | dev | val | old |
+|---|---|---|---|
+| Killzone London 7–10h UTC | −0.088 | −0.068 | −0.013 |
+| Killzone New York 12–15h UTC | −0.057 | −0.014 | −0.027 |
+| Premium/discount D1 20 ngày | +0.023 | −0.010 | +0.009 |
+| Pool trong FVG H4 | −0.036 | +0.026 | +0.050 |
+| Pool trong FVG D1 | −0.054 | +0.020 | +0.004 |
+| Pool trong OB H4 | −0.036 | +0.008 | −0.082 |
+| SMT: BTC không quét cùng (BTC dùng ETH) | +0.075 | +0.034 | −0.040 |
+| Thuận cấu trúc D1 | −0.024 | +0.005 | +0.023 |
+| Pool đối diện chưa chạm ≥ 2R (draw on liquidity) | −0.088 | +0.081 | −0.006 |
+| Thân nến CHoCH ≥ 1 ATR | +0.056 | +0.064 | −0.009 |
+
+## Loại sự kiện mới (đã áp luật CHoCH ≥ 5 + volume)
+
+| | dev | val | old |
+|---|---|---|---|
+| Pool đỉnh/đáy phiên Á/Âu/Mỹ | −0.056 ± 0.044 | −0.030 ± 0.036 | −0.043 ± 0.030 |
+| Quét nhiều nến (H1 đóng vượt rồi đóng lại trong ≤ 3 nến) | −0.107 ± 0.070 | −0.041 ± 0.059 | −0.099 ± 0.068 |
+
+Pool phiên cho kết quả ngang pool hiện tại nhưng thêm ~30–40 setup/tuần: thừa so với nhu cầu.
+
+## Vào lệnh ở FVG (kế hoạch 20/12)
+
+R của **cùng cách vào ở giá thị trường**, tách theo việc giá có quay lại khớp FVG trong 8 nến M15 hay không:
+
+| Lệnh chờ | Tỷ lệ khớp | Nhóm khớp (dev / val / old) | Nhóm lỡ (dev / val / old) |
+|---|---|---|---|
+| Cạnh gần | 45–50% | −0.389 / −0.283 / −0.269 | **+0.091 / +0.209 / +0.103** |
+| Giữa FVG | 38–43% | −0.462 / −0.338 / −0.330 | **+0.078 / +0.191 / +0.100** |
+| Chạm rồi chờ nến xác nhận | 26–28% | −0.241 / −0.109 / −0.121 | −0.101 / −0.005 / −0.045 |
+
+R mỗi lệnh khớp khi vào ở FVG: −0.05 đến −0.21, trừ xác nhận ở val (0.00). "R/setup" trông tốt hơn vào thị trường chỉ
+vì giao dịch ít đi trên một nền đang âm. Chỉ thử thời hạn 8 nến và FVG lớn nhất, chưa chạy cả lưới của kế hoạch.
+
+## Bộ luật (R/lệnh sau phí; số lệnh/tuần của luật cơ học trên 40–62 coin)
+
+| Bộ luật | Lệnh/tuần | dev | val | old | rec | chung |
+|---|---|---|---|---|---|---|
+| **Đang chạy**: CHoCH ≥ 5 + volume | 13–22 | −0.114 | −0.044 | −0.062 | +0.006 | −0.062 ± 0.024 |
+| Chỉ volume | 24–41 | −0.120 | −0.050 | −0.050 | +0.028 | −0.060 ± 0.021 |
+| Đang chạy + bỏ cuối tuần | 9–17 | −0.026 | −0.019 | −0.051 | +0.052 | −0.026 ± 0.029 |
+| **Volume + bỏ cuối tuần** | 18–32 | −0.078 | −0.036 | −0.039 | +0.067 | −0.037 ± 0.024 |
+| ICT ghép đủ (PD array + premium + FVG + killzone) | 3–6 | −0.324 | −0.140 | −0.050 | – | – |
+
+## Live 19–22/12/2026
+
+0 tín hiệu, 55 kết luận `NO_SETUP`, 23 shadow; 16 shadow có lý do đầu tiên là `choch_too_fast`. (Lý do đầu tiên: một
+phần có thể cũng trượt volume.)
+
+## Lỗi trong SKILL
+
+- Mục "Đọc khung Context" ghi `pool_score` là **điều kiện bắt buộc**, trái với mục dữ liệu và code (chỉ là dữ kiện).
+- `replay_note` và mục thống kê vẫn dạy "CHoCH nhanh là xấu" cho mọi loại pool.
+
+## Chạy lại
+
+    uv run python -m scripts.research.sweep_smc events   # ~25 giây
+    uv run python -m scripts.research.sweep_smc report
+    uv run python -m scripts.research.sweep_smc recent
+    uv run python -m scripts.research.sweep_smc pools
+
+`data/research/older/raw`: klines 15m theo tháng từ data.binance.vision, 2022-06 → 2024-06.
