@@ -640,11 +640,11 @@ Volume <code>2250.45</code> WLD (~<code>$559</code>) · rủi ro $20
   <h2>Số liệu replay</h2>
   <p class="lead">Replay cơ học trên dữ liệu Binance, không có LLM, đã trừ phí 0.1%. R là lãi/lỗ trung bình mỗi lệnh, ± là sai số chuẩn. Các giai đoạn này đều đã được xem khi chọn luật, nên hãy đọc như mô tả, không phải bằng chứng có lãi.</p>
   <div class="figs">
-   <div class="fig"><div class="k">trend-pullback*</div><div class="v">−0.04 / −0.01R</div><div class="k">7/2024–6/2025 / 7/2025–6/2026</div></div>
+   <div class="fig"><div class="k">trend-pullback</div><div class="v">−0.01 ± 0.04R</div><div class="k">gộp 4 giai đoạn, 7/2022–12/2026</div></div>
    <div class="fig"><div class="k">liquidity-sweep</div><div class="v">−0.04 ± 0.02R</div><div class="k">gộp 4 giai đoạn, 7/2022–12/2026</div></div>
    <div class="fig tp"><div class="k">breakout-volume</div><div class="v">+0.04 / +0.14R</div><div class="k">7/2024–6/2025 / 7/2025–6/2026; sai số ±0.09</div></div>
   </div>
-  <p class="small">* Số của bộ luật 19/12. Luật hiện tại (ba loại vùng, nến xác nhận, từ 20/12) <b>chưa được replay riêng</b>.</p>
+  <p class="small">trend-pullback: bỏ điều kiện đóng qua EMA50 H1, hoặc cho phép mẫu nến, volume và EMA50 đến trong 3 nến, đều không tốt hơn. Bỏ điều kiện volume thì kém đi rõ.</p>
 
   <div class="grid2">
    <div>
@@ -692,7 +692,7 @@ Volume <code>2250.45</code> WLD (~<code>$559</code>) · rủi ro $20
  </div>
 </section>
 
-<footer>Theo code và config ngày 22/12/2026. Nguồn: <code>config/config.yaml</code>, <code>.claude/skills/*/SKILL.md</code>, <code>shared/review_rubric.py</code>, <code>docs/research/sweep-smc.md</code>, <code>docs/research/breakout-structure.md</code>, <code>docs/research/d1-zone.md</code>, <code>docs/research/strategies-review-replay.md</code>, <code>docs/research/trend-confirmation.md</code>. Nến LTC, BTC, WLD, UNI là dữ liệu thật của Binance USDT-M; giờ trên trang là giờ Việt Nam trừ khi ghi UTC.</footer>
+<footer>Theo code và config ngày 22/12/2026. Nguồn: <code>config/config.yaml</code>, <code>.claude/skills/*/SKILL.md</code>, <code>shared/review_rubric.py</code>, <code>docs/research/sweep-smc.md</code>, <code>docs/research/breakout-structure.md</code>, <code>docs/research/d1-zone.md</code>, <code>docs/research/strategies-review-replay.md</code>, <code>docs/research/trend-confirmation.md</code>, <code>docs/research/trend-ema50.md</code>. Nến LTC, BTC, WLD, UNI là dữ liệu thật của Binance USDT-M; giờ trên trang là giờ Việt Nam trừ khi ghi UTC.</footer>
 
 <script>
 {
