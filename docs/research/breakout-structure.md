@@ -9,7 +9,8 @@ số replay.
 - Sóng giảm: 2 đỉnh và 2 đáy swing H1 gần nhất (±5 nến) đều thấp dần → mốc = đỉnh gần nhất.
 - Không phải sóng giảm, và 24 nến H1 gần nhất cao ≤ 6 ATR → đi ngang, mốc = biên trên.
 - Còn lại: không có mốc, không có tín hiệu.
-- Nến H1 **đầu tiên** đóng vượt mốc ≥ 0.5 ATR, volume ≥ 2× trung bình 50 nến. SL 2 ATR, đóng hết ở 2R, giữ 24h.
+- Nến H1 **đầu tiên** đóng vượt mốc ≥ 0.5 ATR, volume ≥ 2× trung bình 50 nến, thuận xu hướng H4
+  (LONG: giá > EMA20 > EMA50 của nến H4 đã đóng). SL 2 ATR, đóng hết ở 2R, giữ 24h.
 
 ## Replay
 
@@ -18,15 +19,18 @@ số replay.
 | | Lệnh/tuần | Dev | Validation |
 |---|---|---|---|
 | Luật cũ (55 nến, ≥ 1 ATR) | 64–71 | +0.108 ± 0.083 | +0.111 ± 0.069 |
-| **Luật mới (live)** | 103–120 | +0.040 ± 0.063 | +0.048 ± 0.052 |
-| · phá sóng | 18–22 | −0.034 | +0.001 |
-| · phá vùng đi ngang | 86–98 | +0.053 | +0.059 |
-| · đồng thời là phá 55 nến | 80–89 | +0.090 | +0.071 |
-| · **không** phải phá 55 nến (tín hiệu sớm thêm được) | 26–34 | −0.119 ± 0.078 | −0.008 ± 0.070 |
-| Mốc mới nhưng vượt ≥ 1 ATR | 59–71 | +0.084 | +0.105 |
-| Mốc mới, không lọc volume / độ vượt | 301–333 | −0.001 | −0.017 |
+| Mốc cấu trúc, chưa lọc H4 | 103–120 | +0.040 ± 0.063 | +0.048 ± 0.052 |
+| **Mốc cấu trúc + thuận H4 (luật hiện tại)** | 60–65 | +0.039 ± 0.075 | +0.050 ± 0.071 |
+| · phá sóng | 6 | +0.089 | −0.147 |
+| · phá vùng đi ngang | 55–59 | +0.033 | +0.070 |
+| · **không** phải phá 55 nến (tín hiệu sớm) | 10 | −0.059 ± 0.119 | −0.207 ± 0.089 |
+| Bị lọc: H4 lẫn lộn (mixed) | 32–40 | +0.139 | +0.036 |
+| Bị lọc: H4 ngược | 13–17 | −0.163 | +0.112 |
+| Luật hiện tại nhưng vượt ≥ 1 ATR | 36–39 | +0.090 | +0.111 |
 
-- Luật mới gần hoà vốn. Phần tín hiệu sớm mà nó thêm vào là phần kém nhất.
+- Trader yêu cầu lệnh phải thuận khung lớn (22/12/2026). Lọc H4 không đổi R/lệnh nhưng bỏ ~45% số lệnh.
+- Bắt thuận D1 (EMA20/50 hoặc EMA50) kém hơn không lọc: +0.00…+0.03 / +0.02…+0.03. Không dùng.
+- Luật gần hoà vốn; tín hiệu sớm (chưa phá đỉnh 55 nến) là phần kém nhất.
 - `min_break_atr: 1.0` đưa kết quả về gần luật cũ, nhưng bỏ lỡ ca WLD 16h (vượt 0.74 ATR).
 - Không còn holdout sạch; swing 3/5 và ngưỡng đều đã xem trên cả hai phần.
 

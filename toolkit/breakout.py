@@ -6,7 +6,8 @@ lower lows) a LONG breaks the last lower high; in a sideways market (the last
 `sideway_bars` bars no taller than `sideway_max_atr` ATR) it breaks the range
 top. SHORT mirrored: the last higher low of a rising wave, the range bottom.
 The bar must be the first close beyond the level, by `min_break_atr` ATR, on
-`min_rel_volume` x the mean volume of the previous `volume_mean_bars` bars.
+`min_rel_volume` x the mean volume of the previous `volume_mean_bars` bars, and
+the trade must go with the H4 trend (`require_htf_trend`).
 Replay: scripts/research/breakout_structure.py, docs/research/breakout-structure.md.
 
 Facts only (CLAUDE.md rule 3): `breakout_facts` describes the last closed bar
@@ -19,6 +20,7 @@ from __future__ import annotations
 import json
 import logging
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -35,9 +37,8 @@ H1_MS = 3_600_000
 
 REPLAY_NOTE = (
     "Replay 2 năm, 62 coin, phí 0.1% (docs/research/breakout-structure.md): luật này (phá đỉnh/đáy gần nhất của "
-    "sóng ngược hoặc biên vùng đi ngang ≥ 0.5 ATR, volume ≥ 2×, SL 2 ATR, đóng hết ở 2R trong 24h) "
-    "+0.04R/lệnh ở dev, +0.05R ở validation, winrate 40–42%: trong sai số, gần hoà vốn. Phá sóng yếu hơn phá "
-    "vùng đi ngang."
+    "sóng ngược hoặc biên vùng đi ngang ≥ 0.5 ATR, volume ≥ 2×, thuận xu hướng H4, SL 2 ATR, đóng hết ở 2R trong 24h) "
+    "+0.04R/lệnh ở dev, +0.05R ở validation, winrate 39–42%: trong sai số, gần hoà vốn."
 )
 
 
@@ -129,6 +130,7 @@ def breakout_facts(h1: pd.DataFrame, cfg: AppConfig, h4: pd.DataFrame | None = N
     rel_volume = v[t] / vmean if vmean > 0 else 0.0
     atr_pct = a / c[t] * 100
     sc = cfg.screener
+    trend = _htf_trend(h4, direction, cfg)
     return {
         "direction": direction,
         "bar_ts": int(_ts_ms(h1)[t]),
@@ -142,11 +144,12 @@ def breakout_facts(h1: pd.DataFrame, cfg: AppConfig, h4: pd.DataFrame | None = N
         "atr_pct": float(atr_pct),
         "ema_fast": ema_fast,
         "ema_fast_distance_atr": sign * (c[t] - ema_fast) / a,
-        "htf_trend": _htf_trend(h4, direction, cfg),
+        "htf_trend": trend,
         "checks": {
             "range_break": bool(brk["break_atr"] >= p.min_break_atr),
             "volume": bool(rel_volume >= p.min_rel_volume),
             "volatility": bool(sc.min_atr_pct <= atr_pct <= sc.max_atr_pct),
+            "htf_trend": trend == "with" or not p.require_htf_trend,   # unknown trend fails
         },
     }
 
@@ -183,10 +186,15 @@ class BreakoutCandidate:
     break_atr: float
 
 
-def screen_symbol(symbol: str, h1: pd.DataFrame, cfg: AppConfig) -> BreakoutCandidate | None:
-    """Keep only a coin whose last closed H1 bar passes every breakout check."""
+def screen_symbol(symbol: str, h1: pd.DataFrame, cfg: AppConfig,
+                  fetch_h4: Callable[[], pd.DataFrame]) -> BreakoutCandidate | None:
+    """Keep only a coin whose last closed H1 bar passes every breakout check.
+    `fetch_h4` is called only when the H1 checks pass (one request saved per
+    coin that is not breaking out)."""
     f = breakout_facts(h1, cfg)
-    if f is None or not all(f["checks"].values()):
+    if f is None or not all(ok for name, ok in f["checks"].items() if name != "htf_trend"):
+        return None
+    if cfg.breakout.require_htf_trend and _htf_trend(fetch_h4(), f["direction"], cfg) != "with":
         return None
     return BreakoutCandidate(symbol, f["direction"], f["rel_volume"], f["break_atr"])
 
@@ -202,7 +210,9 @@ def run_screener(cfg: AppConfig, method: ResolvedMethod | None = None) -> list[B
     found = []
     for symbol in fetch_top_symbols(exchange, cfg.universe):
         h1 = fetch_ohlcv(exchange, symbol, method.preset.ltf, method.preset.ltf_bars)
-        candidate = screen_symbol(symbol, h1, cfg)
+        candidate = screen_symbol(
+            symbol, h1, cfg,
+            lambda s=symbol: fetch_ohlcv(exchange, s, method.preset.htf, method.preset.htf_bars))
         if candidate is not None:
             found.append(candidate)
     return sorted(found, key=lambda c: -c.rel_volume)

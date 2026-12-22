@@ -41,7 +41,7 @@ def test_long_breakout_facts():
     assert f["direction"] == "LONG" and f["level"] == pytest.approx(101.0)
     assert f["rel_volume"] == pytest.approx(3.0)
     assert f["break_atr"] == pytest.approx((106.0 - 101.0) / f["atr"])
-    assert f["checks"] == {"range_break": True, "volume": True, "volatility": True}
+    assert f["checks"] == {"range_break": True, "volume": True, "volatility": True, "htf_trend": False}
     assert f["level_type"] == "sideway"
     assert f["bar_ts"] == T0 + 120 * H1
 
@@ -50,7 +50,7 @@ def test_short_breakout_is_mirrored():
     f = B.breakout_facts(_frame(last=(99.5, 100.0, 93.5, 94.0), last_volume=2500.0), CFG)
     assert f["direction"] == "SHORT" and f["level"] == pytest.approx(99.0)
     assert f["break_atr"] == pytest.approx((99.0 - 94.0) / f["atr"])
-    assert all(f["checks"].values())
+    assert [k for k, ok in f["checks"].items() if not ok] == ["htf_trend"]   # no H4 given
 
 
 def test_close_inside_the_range_is_no_breakout():
@@ -61,7 +61,7 @@ def test_small_break_and_low_volume_fail_their_checks():
     small = B.breakout_facts(_frame(last=(100.5, 101.6, 100.0, 101.4), last_volume=3000.0), CFG)
     assert small["direction"] == "LONG" and small["checks"]["range_break"] is False
     quiet = B.breakout_facts(_frame(last=(100.5, 106.5, 100.0, 106.0), last_volume=1500.0), CFG)
-    assert quiet["checks"] == {"range_break": True, "volume": False, "volatility": True}
+    assert quiet["checks"] == {"range_break": True, "volume": False, "volatility": True, "htf_trend": False}
 
 
 def test_too_few_bars_gives_no_facts():
@@ -80,11 +80,39 @@ def test_geometry_is_two_atr_stop_and_one_target_at_two_r():
     assert back["back_inside_range"] is True
 
 
+def _trend(sign):
+    """80 H4 bars trending up (1), down (-1), or up with a last close under both EMAs (0)."""
+    c = 100.0 + (sign or 1) * np.arange(80) * 0.5
+    if sign == 0:
+        c[-1] = 100.0
+    return pd.DataFrame({"open": c, "high": c + 1, "low": c - 1, "close": c})
+
+
+def _no_h4():
+    raise AssertionError("H4 must not be fetched for a coin whose H1 bar already fails")
+
+
+@pytest.mark.parametrize("trend, passes", [(1, True), (0, False), (-1, False)])
+def test_a_breakout_must_go_with_the_h4_trend(trend, passes):
+    df = _frame(last=(100.5, 106.5, 100.0, 106.0), last_volume=3000.0)
+    assert B.breakout_facts(df, CFG, _trend(trend))["checks"]["htf_trend"] is passes
+    assert (B.screen_symbol("X/USDT:USDT", df, CFG, lambda: _trend(trend)) is not None) is passes
+    short = _frame(last=(99.5, 100.0, 93.5, 94.0), last_volume=2500.0)
+    assert B.breakout_facts(short, CFG, _trend(trend))["checks"]["htf_trend"] is (trend == -1)
+
+
+def test_h4_filter_can_be_switched_off():
+    off = CFG.model_copy(update={"breakout": CFG.breakout.model_copy(update={"require_htf_trend": False})})
+    df = _frame(last=(100.5, 106.5, 100.0, 106.0), last_volume=3000.0)
+    assert B.breakout_facts(df, off, _trend(-1))["checks"]["htf_trend"] is True
+    assert B.screen_symbol("X/USDT:USDT", df, off, _no_h4) is not None
+
+
 def test_screener_keeps_only_full_breakouts():
-    ok = B.screen_symbol("X/USDT:USDT", _frame(last=(100.5, 106.5, 100.0, 106.0), last_volume=3000.0), CFG)
+    ok = B.screen_symbol("X/USDT:USDT", _frame(last=(100.5, 106.5, 100.0, 106.0), last_volume=3000.0), CFG, lambda: _trend(1))
     assert ok is not None and ok.direction == "LONG"
-    assert B.screen_symbol("X/USDT:USDT", _frame(last=(100.5, 106.5, 100.0, 106.0), last_volume=1500.0), CFG) is None
-    assert B.screen_symbol("X/USDT:USDT", _frame(), CFG) is None
+    assert B.screen_symbol("X/USDT:USDT", _frame(last=(100.5, 106.5, 100.0, 106.0), last_volume=1500.0), CFG, _no_h4) is None
+    assert B.screen_symbol("X/USDT:USDT", _frame(), CFG, _no_h4) is None
 
 
 class _Exchange:
@@ -346,7 +374,7 @@ def _snap(ex, now=None, method=None):
 def test_breakout_checks_end_with_d1_zone():
     snap = _snap(_D1Exchange(_breakout_df(), _d1_zone_for(5.0)))
     keys = list(snap["breakout"]["checks"])
-    assert keys[:3] == ["range_break", "volume", "volatility"]
+    assert keys[:4] == ["range_break", "volume", "volatility", "htf_trend"]
     assert keys[-1] == "clear_of_d1_zone"
     assert snap["breakout"]["d1_zone"]["counter_trend"] is True
     assert snap["breakout"]["checks"]["clear_of_d1_zone"] is True  # zone 5 ATR away
@@ -382,7 +410,7 @@ def test_breakout_d1_zone_switch_off():
 
 
 def test_screen_symbol_ignores_d1():
-    cand = B.screen_symbol("X/USDT:USDT", _breakout_df(), CFG)
+    cand = B.screen_symbol("X/USDT:USDT", _breakout_df(), CFG, lambda: _trend(1))
     assert cand is not None
     assert "clear_of_d1_zone" not in json.dumps(cand.__dict__, default=str)
 

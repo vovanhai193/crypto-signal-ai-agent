@@ -427,6 +427,8 @@ class BreakoutConfig(BaseModel):
     min_rel_volume: float = Field(default=2.0, gt=0)
     volume_mean_bars: int = Field(default=50, gt=1)
     min_break_atr: float = Field(default=0.5, ge=0)
+    # The trade must go with the HTF (H4) trend: close > EMA fast > EMA slow for LONG.
+    require_htf_trend: bool = True
     sl_atr: float = Field(default=2.0, gt=0)
     tp_r: float = Field(default=2.0, gt=0)
     ema_period: int = Field(default=20, gt=1)   # distance to it is a fact only

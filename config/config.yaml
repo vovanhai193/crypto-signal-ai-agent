@@ -144,6 +144,7 @@ breakout:                      # ===== fact của breakout-volume (toolkit/break
   sideway_bars: 24             # sideway = N nến H1 gần nhất...
   sideway_max_atr: 6.0         # ...cao không quá N × ATR H1: LONG phá biên trên, SHORT phá biên dưới
   min_break_atr: 0.5           # đóng vượt mức đó ≥ N × ATR H1 (nến đầu tiên đóng vượt)
+  require_htf_trend: true      # lệnh phải thuận xu hướng H4 (LONG: giá > EMA20 > EMA50 của nến H4 đã đóng), cả khi phá sóng lẫn phá đi ngang
   min_rel_volume: 2.0          # volume ≥ 2× trung bình 50 nến trước
   volume_mean_bars: 50
   sl_atr: 2.0                  # SL = entry ∓ 2 ATR H1

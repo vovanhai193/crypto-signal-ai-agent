@@ -21,7 +21,7 @@ from scripts.research.breakout_replay import CFG, EVENTS, H24, MGMT
 from scripts.research.review_replay import _coins, _m15_arrays, dedupe, line, load_coin, score
 from toolkit import liquidity as L
 from toolkit.breakout import structure_break
-from toolkit.indicators import atr
+from toolkit.indicators import atr, ema
 
 
 def coin_events(coin: str) -> pd.DataFrame:
@@ -35,6 +35,8 @@ def coin_events(coin: str) -> pd.DataFrame:
     a = atr(h1, CFG.risk.atr_period).to_numpy()
     vmean = h1.volume.rolling(p.volume_mean_bars).mean().shift(1).to_numpy()
     hh, ll = h1.high.rolling(55).max().shift(1).to_numpy(), h1.low.rolling(55).min().shift(1).to_numpy()
+    ts4, c4 = d["h4"].ts.to_numpy(np.int64), d["h4"].close.to_numpy(float)
+    f4, s4 = ema(d["h4"].close, CFG.screener.ema_fast).to_numpy(), ema(d["h4"].close, CFG.screener.ema_slow).to_numpy()
     rows = []
     for t in range(300, len(h1) - 2):
         if not vmean[t] > 0:
@@ -47,10 +49,15 @@ def coin_events(coin: str) -> pd.DataFrame:
         if s >= len(arr["ts"]) or arr["ts"][s] != end:
             continue
         sign = 1 if brk["direction"] == "LONG" else -1
+        k = int(np.searchsorted(ts4, end - L.H4_MS, side="right")) - 1   # last closed H4 bar
+        if k < 50:
+            continue
+        h4 = ("with" if sign * c4[k] > sign * f4[k] > sign * s4[k]
+              else "against" if sign * c4[k] < sign * f4[k] < sign * s4[k] else "mixed")
         risk = p.sl_atr * a[t]
         res = score(brk["direction"], c[t], c[t] - sign * risk, [c[t] + sign * p.tp_r * risk], mgmt, arr, s, H24)
         if res:
-            rows.append(dict(sym=coin, side=brk["direction"], ts=end, kind=brk["level_type"], brk=brk["break_atr"],
+            rows.append(dict(sym=coin, side=brk["direction"], ts=end, kind=brk["level_type"], h4=h4, brk=brk["break_atr"],
                              rv=v[t] / vmean[t], atr_pct=a[t] / c[t] * 100,
                              brk55=bool(c[t] > hh[t] if sign > 0 else c[t] < ll[t]),
                              **{f"x_{k}": res[k] for k in ("r", "gross", "out")}))
@@ -63,13 +70,16 @@ def report(ev: pd.DataFrame) -> None:
     old = old[(old.rv >= 2) & old.brk55 & (old.break_atr >= 1) & old.atr_pct.between(sc.min_atr_pct, sc.max_atr_pct)]
     line("old rule (55-bar, >= 1 ATR past 20-bar)", dedupe(old, "atr_fixed24"), "atr_fixed24")
     ev = ev[ev.atr_pct.between(sc.min_atr_pct, sc.max_atr_pct)]
-    live = (ev.rv >= p.min_rel_volume) & (ev.brk >= p.min_break_atr)
+    broke = (ev.rv >= p.min_rel_volume) & (ev.brk >= p.min_break_atr)
+    live = broke & (ev.h4 == "with")
     for name, mask in [
-        ("LIVE structure rule", live),
+        ("LIVE: structure + H4 with", live),
+        ("  dropped: H4 mixed", broke & (ev.h4 == "mixed")), ("  dropped: H4 against", broke & (ev.h4 == "against")),
+        ("  without the H4 filter", broke),
         ("  wave", live & (ev.kind == "wave")), ("  sideway", live & (ev.kind == "sideway")),
         ("  LONG", live & (ev.side == "LONG")), ("  SHORT", live & (ev.side == "SHORT")),
         ("  also a 55-bar break", live & ev.brk55), ("  not a 55-bar break", live & ~ev.brk55),
-        ("volume >= 2x, break >= 1 ATR", (ev.rv >= 2) & (ev.brk >= 1)),
+        ("live, break >= 1 ATR", live & (ev.brk >= 1)),
         ("volume >= 1.5x, break >= 0.5 ATR", (ev.rv >= 1.5) & (ev.brk >= 0.5)),
         ("no volume / size filter", ev.rv > 0),
     ]:
