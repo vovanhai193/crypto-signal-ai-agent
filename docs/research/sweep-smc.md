@@ -135,3 +135,24 @@ phần có thể cũng trượt volume.)
 - Live hơn pool giả **+0.022 ± 0.021R**: vị trí pool gần như không thêm thông tin.
 - Không có bằng chứng: râu quá nông (< 0.05 ATR: +0.086 ± 0.053), pool bị quét lại lần ≥ 2 (−0.009 ± 0.035), SL > 2.5 ATR.
 - Pool đối diện cách < 0.5R (30% số lệnh): kém phần còn lại −0.077 ± 0.034, cùng chiều ở 3/4 giai đoạn.
+
+## Chuỗi ICT đầy đủ: pool H1/H4 → quét M15 → CHoCH + displacement → chờ hồi về FVG/OB (22/12/2026)
+
+`scripts/research/sweep_ict.py`. Vùng vào = FVG hoặc OB gần giá nhất nằm sau mức cấu trúc vừa phá; lệnh chờ 4 giờ, bỏ khi
+giá đi 1.7R mà chưa khớp. Displacement = thân nến CHoCH ≥ 1 ATR và FVG ≥ 0.5 ATR. R/lệnh sau phí, quản lý lệnh như live.
+Thăm dò: mọi giai đoạn đều đã xem trước. M5 chỉ có 7–12/2026.
+
+| Bộ luật | Vào ngay ở giá đóng nến CHoCH | Chờ hồi, mỗi lệnh khớp | Vào ngay: nhóm có hồi / nhóm không hồi |
+|---|---|---|---|
+| Pool H1, mọi CHoCH | −0.088 ± 0.013 | −0.111 ± 0.015 | −0.299 / +0.422 |
+| Pool H1 + displacement | −0.050 ± 0.035 | −0.133 ± 0.045 | −0.360 / +0.356 |
+| Pool H4, mọi CHoCH | −0.106 ± 0.024 | −0.134 ± 0.029 | −0.302 / +0.330 |
+| Pool H4 + displacement | −0.058 ± 0.056 | −0.093 ± 0.083 | −0.318 / +0.284 |
+| Pool H1 + displacement + volume + ngày thường | −0.072 ± 0.044 | −0.170 ± 0.061 | −0.392 / +0.326 |
+| Pool H4 + displacement + volume + ngày thường | −0.086 ± 0.070 | −0.076 ± 0.102 | −0.299 / +0.206 |
+| 7–12/2026, CHoCH M15 + displacement | −0.026 ± 0.109 | −0.201 ± 0.124 | −0.357 / +0.379 |
+| 7–12/2026, CHoCH M5 + displacement | −0.049 ± 0.056 | −0.104 ± 0.067 | −0.287 / +0.684 |
+
+SL sát (0.1 ATR H1 sau râu) hay một TP 3R không quản lý lệnh: kết luận không đổi (−0.05 đến −0.18 khi chờ hồi).
+Displacement giúp cả hai loại pool khoảng +0.04R, vẫn trong sai số; phần còn lại của chuỗi không tốt hơn luật live
+(−0.038 ± 0.024).
