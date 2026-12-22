@@ -6,10 +6,11 @@ số replay.
 
 ## Định nghĩa (LONG; SHORT ngược lại)
 
-- Sóng giảm: 2 đỉnh và 2 đáy swing H1 gần nhất (±5 nến) đều thấp dần → mốc = đỉnh gần nhất.
+- Sóng giảm: 2 đỉnh và 2 đáy swing H1 gần nhất (±5 nến) đều thấp dần, và chưa nến nào đóng vượt đỉnh gần nhất → mốc = đỉnh
+  đó. Mốc sóng đã bị phá thì không báo lại, và nến nối tiếp cú phá đó cũng không tính là phá đi ngang.
 - Không phải sóng giảm, và 24 nến H1 gần nhất cao ≤ 6 ATR → đi ngang, mốc = biên trên.
 - Còn lại: không có mốc, không có tín hiệu.
-- Nến H1 **đầu tiên** đóng vượt mốc ≥ 0.5 ATR, volume ≥ 2× trung bình 50 nến, thuận xu hướng H4
+- Nến H1 đóng vượt mốc ≥ 0.5 ATR, volume ≥ 2× trung bình 50 nến, thuận xu hướng H4
   (LONG: giá > EMA20 > EMA50 của nến H4 đã đóng), thân nến ≥ 1.5 ATR và ≥ 50% chiều dài nến. SL 2 ATR, đóng hết ở 2R, giữ 24h.
 
 ## Replay
@@ -19,24 +20,30 @@ số replay.
 | | Lệnh/tuần | Dev | Validation |
 |---|---|---|---|
 | Luật cũ (55 nến, ≥ 1 ATR) | 64–71 | +0.108 ± 0.083 | +0.111 ± 0.069 |
-| Mốc cấu trúc, chưa lọc H4 | 103–120 | +0.040 ± 0.063 | +0.048 ± 0.052 |
-| Mốc cấu trúc + thuận H4 | 60–65 | +0.039 ± 0.075 | +0.050 ± 0.071 |
-| **+ thân nến mạnh (luật hiện tại)** | 40–43 | +0.049 ± 0.093 | +0.150 ± 0.090 |
-| · phá sóng | 4 | +0.117 | −0.041 |
-| · phá vùng đi ngang | 36–38 | +0.039 | +0.169 |
-| · **không** phải phá 55 nến (tín hiệu sớm) | 5–6 | −0.075 ± 0.143 | −0.184 ± 0.116 |
-| Bị loại: thân nến yếu | 26–29 | +0.013 | −0.083 |
-| Bị loại: H4 lẫn lộn (chưa xét thân) | 32–40 | +0.139 | +0.036 |
-| Bị loại: H4 ngược (chưa xét thân) | 13–17 | −0.163 | +0.112 |
+| Mốc cấu trúc, chưa lọc H4 | 108–126 | +0.036 ± 0.063 | +0.044 ± 0.052 |
+| Mốc cấu trúc + thuận H4 | 62–68 | +0.033 ± 0.075 | +0.045 ± 0.071 |
+| **+ thân nến mạnh (luật hiện tại)** | 41–45 | +0.044 ± 0.092 | +0.138 ± 0.089 |
+| · phá sóng | 4 | +0.157 | −0.068 |
+| · phá vùng đi ngang | 38–41 | +0.031 | +0.153 |
+| · **không** phải phá 55 nến (tín hiệu sớm) | 5–6 | −0.066 ± 0.150 | −0.209 ± 0.110 |
+| Bị loại: thân nến yếu | 27–30 | +0.012 | −0.077 |
+| Bị loại: H4 lẫn lộn (chưa xét thân) | 34–43 | +0.134 | +0.031 |
+| Bị loại: H4 ngược (chưa xét thân) | 14–17 | −0.172 | +0.117 |
 
 Fact chỉ hiện trên Telegram, trên luật hiện tại:
 
 | | Dev có / không | Validation có / không |
 |---|---|---|
-| Nén biên độ (nến 12h trước ngắn hơn ≥ 15% so với 60 nến trước đó) | +0.162 / +0.027 | −0.060 / +0.214 |
-| Mốc chạm ≥ 2 lần | +0.083 / +0.036 | +0.129 / +0.136 |
-| Đóng ở 30% cuối nến | +0.058 / −0.028 | +0.106 / +0.335 |
+| Nén biên độ (nến 12h trước ngắn hơn ≥ 15% so với 60 nến trước đó) | +0.157 / +0.024 | −0.065 / +0.199 |
+| Mốc chạm ≥ 2 lần | +0.075 / +0.032 | +0.124 / +0.122 |
+| Đóng ở 30% cuối nến | +0.054 / −0.040 | +0.094 / +0.325 |
 
+- Review 22/12: nến mạnh thứ hai ra khỏi vùng đi ngang (nối tiếp cú phá) **vẫn tính**. Bỏ chúng thì luật còn
+  −0.017 / +0.129; service tự chặn nếu nến đầu đã được gửi (lệnh còn mở, trong 12h).
+- Live (500 nến H1, 400 nến H4) và replay (toàn bộ lịch sử) chọn đúng cùng nến: 144/144 trên 8 coin, 3000 nến cuối.
+- SL đáy nến − 0.5 ATR, SL dưới vùng tích lũy, time stop, 50% ở 2R + trailing 72h: đã đo (22/12, trước bản sửa
+  review), trader quyết định tạm giữ SL 2 ATR + 2R. Đáng thử lại trước tiên: từ giờ thứ 4, nến H1 đóng lại trong mốc
+  thì cắt (+0.018 ± 0.011 / +0.014 ± 0.008 trên cùng lệnh).
 - Trader yêu cầu lệnh phải thuận khung lớn (22/12/2026). Lọc H4 không đổi R/lệnh nhưng bỏ ~45% số lệnh.
 - Bắt thuận D1 (EMA20/50 hoặc EMA50) không giúp: +0.00…+0.03 / +0.02…+0.03. Không dùng.
 - Thân nến ≥ 1.5 ATR (ATR nến trước) và ≥ 50% chiều dài nến: chọn từ hơn 20 ngưỡng, xem cả hai phần dữ liệu.

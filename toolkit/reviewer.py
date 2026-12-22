@@ -21,7 +21,7 @@ import numpy as np
 import pandas as pd
 
 from shared.config import BreakoutConfig
-from toolkit.breakout import structure_break
+from toolkit.breakout import break_quality, strong_candle, structure_break
 from toolkit.indicators import atr as atr_series
 from toolkit.indicators import ema, rsi, swing_highs, swing_lows
 
@@ -352,17 +352,18 @@ def entry_zones(frames: dict[str, pd.DataFrame], trade: dict, break_bars: int, m
 
 def _recent_structure_break(h1: pd.DataFrame, direction: str, p: BreakoutConfig) -> dict | None:
     """The latest of the last 3 closes that broke the H1 structure level the way
-    breakout-volume requires (size and volume included: a plain bounce past the
-    last swing is not a breakout entry)."""
-    hi, lo, c, v = (h1[k].to_numpy(float) for k in ("high", "low", "close", "volume"))
+    breakout-volume requires (size, volume and candle body: a plain bounce past
+    the last swing is not a breakout entry; the H4 trend is not checked)."""
+    o, hi, lo, c, v = (h1[k].to_numpy(float) for k in ("open", "high", "low", "close", "volume"))
     a = atr_series(h1, ATR_PERIOD).to_numpy()
     for k in range(1, 4):
         i = len(h1) - k
-        if i < max(p.sideway_bars, p.volume_mean_bars):
+        if i < max(p.sideway_bars + 1, p.volume_mean_bars, p.squeeze_bars + p.squeeze_ref_bars):
             break
         found = structure_break(hi, lo, c, i, a[i], p)
         if (found and found["direction"] == direction and found["break_atr"] >= p.min_break_atr
-                and v[i] >= p.min_rel_volume * v[i - p.volume_mean_bars:i].mean()):
+                and v[i] >= p.min_rel_volume * v[i - p.volume_mean_bars:i].mean()
+                and strong_candle(break_quality(o, hi, lo, c, i, a[i - 1], direction, found["level"], p), p)):
             return {"bars_ago": k - 1, "level": _price(found["level"]),
                     "close_beyond_atr": _r(found["break_atr"], 2), "level_type": found["level_type"]}
     return None

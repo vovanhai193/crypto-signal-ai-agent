@@ -165,11 +165,11 @@ trader** (gửi setup kèm độ tin cậy và rủi ro chính, trader quyết �
 breakout-volume: preset `swing` (H4 lọc xu hướng, H1 quyết định); fact ở `toolkit/breakout.py`
 (config `breakout`). Mốc phải phá là **mốc cấu trúc** (22/12/2026, trader yêu cầu, thay đỉnh/đáy 55 nến): sóng
 giảm H1 (đỉnh + đáy thấp dần, swing ±5) → LONG phá đỉnh gần nhất; đi ngang (24 nến ≤ 6 ATR) → phá biên; SHORT
-ngược lại. Nến H1 **đầu tiên** đóng vượt mốc ≥ 0.5 ATR, volume ≥ 2× trung bình 50 nến, thân nến ≥ 1.5 ATR
+ngược lại. Nến H1 đóng vượt mốc ≥ 0.5 ATR (mốc sóng chỉ báo một lần), volume ≥ 2× trung bình 50 nến, thân nến ≥ 1.5 ATR
 và ≥ 50% chiều dài nến (`min_body_*`), **thuận xu hướng H4** (`breakout.require_htf_trend`: giá > EMA20 > EMA50, kiểm cả ở screener); SL 2 ATR, 1 TP 2R, đóng
 hết, giữ 24h; `confidence` cố định 0.6. Nén biên độ, số lần chạm mốc, đóng sát đỉnh/đáy chỉ là fact + dòng ✅/➖
 (`break_quality`), không chặn. Entry = giá live (orderbook) lúc snapshot, không phải giá đóng nến, để
-không bị `price_drift_exceeded`. Replay +0.05 / +0.15R (dev / validation, trong sai số; luật 55 nến cũ
+không bị `price_drift_exceeded`. Replay +0.04 / +0.14R (dev / validation, trong sai số; luật 55 nến cũ
 +0.11 / +0.11R nhưng báo muộn hơn). Live và replay `scripts/research/breakout_structure.py` dùng chung
 `structure_break`: [`docs/research/breakout-structure.md`](./docs/research/breakout-structure.md); luật cũ:
 [`docs/research/breakout-volume.md`](./docs/research/breakout-volume.md).

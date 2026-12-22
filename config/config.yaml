@@ -58,9 +58,9 @@ method:                        # ===== phương pháp trade =====
         lock_stop_r: 0.15
         lock_only_before_first_target: false
         invalidation_bars: 4                        # 4 nến M15 đầu: 1 nến đóng lại vượt pool → thoát ngay (fail cứng)
-    breakout-volume:           # docs/research/breakout-volume.md — nến H1 phá đỉnh sóng giảm / biên sideway (docs/research/breakout-structure.md)
+    breakout-volume:           # docs/research/breakout-structure.md — nến H1 mạnh phá đỉnh sóng giảm / biên sideway, thuận H4
       mode: live
-      timeframes: swing        # H4 chỉ là fact (xu hướng); quyết định trên H1
+      timeframes: swing        # H4 lọc xu hướng (breakout.require_htf_trend); quyết định trên H1
       cron: "4 * * * *"        # mỗi giờ phút :04 — lệch phút với trend-pullback (:02) và sweep (:01) để không dồn request Binance
       d1_zone_check: false     # docs/research/d1-zone.md: replay 21/12 — luật làm mất R ở cả hai method; chỉ còn fact + dòng ❗ trên Telegram
       max_candidates_per_run: 3
@@ -143,14 +143,14 @@ breakout:                      # ===== fact của breakout-volume (toolkit/break
   swing: 5                     # đỉnh/đáy sóng H1: ±N nến. Sóng giảm (đỉnh + đáy thấp dần): LONG phải phá đỉnh thấp nhất (gần nhất)
   sideway_bars: 24             # sideway = N nến H1 gần nhất...
   sideway_max_atr: 6.0         # ...cao không quá N × ATR H1: LONG phá biên trên, SHORT phá biên dưới
-  min_break_atr: 0.5           # đóng vượt mức đó ≥ N × ATR H1 (nến đầu tiên đóng vượt)
+  min_break_atr: 0.5           # đóng vượt mức đó ≥ N × ATR H1
   min_body_atr: 1.5            # động lượng: thân nến phá ≥ N × ATR H1 (ATR của nến trước đó)...
   min_body_ratio: 0.5          # ...và chiếm ≥ 50% chiều dài nến
   # Chỉ là fact + dòng ✅/➖ trên Telegram, KHÔNG chặn (replay 22/12: không cải thiện ổn định):
   squeeze_bars: 12             # nén biên độ: nến 12 giờ trước cú phá...
   squeeze_ref_bars: 60         # ...so với 60 nến trước đó...
   squeeze_max_ratio: 0.85      # ...ngắn hơn ≥ 15%
-  touch_tol_atr: 0.3           # râu cách mốc ≤ 0.3 ATR = chạm mốc (đếm số lần trong sideway_bars nến)
+  touch_tol_atr: 0.3           # đỉnh nến cách mốc ≤ 0.3 ATR (trên hoặc dưới) = chạm mốc (đếm số lần trong sideway_bars nến)
   clear_touches: 2             # mốc rõ = chạm ≥ 2 lần
   decisive_close: 0.7          # đóng dứt khoát = đóng ở 30% cuối nến theo hướng phá
   require_htf_trend: true      # lệnh phải thuận xu hướng H4 (LONG: giá > EMA20 > EMA50 của nến H4 đã đóng), cả khi phá sóng lẫn phá đi ngang

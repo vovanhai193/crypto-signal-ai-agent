@@ -124,6 +124,14 @@ def test_break_quality_counts_visits_and_contraction():
     assert mirror == pytest.approx(q)
 
 
+def test_highs_far_above_the_level_are_not_touches():
+    n = 100
+    high, low, c = np.full(n, 97.0), np.full(n, 95.0), np.full(n, 96.0)
+    high[-20], high[-10] = 106.0, 100.0              # the earlier, higher high and the level itself
+    q = B.break_quality(c, high, low, c, n - 1, 1.0, "LONG", 100.0, CFG.breakout)
+    assert q["level_touches"] == 1
+
+
 def test_quality_facts_never_block():
     f = B.breakout_facts(_frame(last=(100.5, 106.5, 100.0, 106.0), last_volume=3000.0), CFG, _trend(1))
     assert f["squeezed"] is False and all(f["checks"].values())
@@ -279,13 +287,53 @@ def test_only_the_first_close_beyond_the_level_counts():
 def test_a_swing_counts_only_once_its_right_side_closed():
     x = np.array([1, 2, 3, 4, 5, 9, 5, 4, 3, 2, 1, 1], float)
     assert B._last_two_pivots(x, 10, 5) == []     # bar 10 itself is the 5th on the right: not closed before it
-    assert B._last_two_pivots(x, 11, 5) == [9.0]
+    assert B._last_two_pivots(x, 11, 5) == [5]
+
+
+def _after_wave(closes):
+    """A falling wave (last lower high 96.2), then H1 bars at `closes`."""
+    c = np.r_[_wave(FALLING)["close"].to_numpy(), closes]
+    o = np.r_[c[0], c[:-1]]
+    return np.maximum(o, c) + 0.2, np.minimum(o, c) - 0.2, c
+
+
+def test_a_wave_level_that_already_broke_does_not_fire_again():
+    h, l, c = _after_wave([98.0, 95.0, 98.5])      # broke 96.2, fell back, closes beyond it again
+    p, t = CFG.breakout, len(c) - 1
+    assert B.structure_break(h, l, c, t - 2, 2.0, p)["level_type"] == "wave"
+    assert B.structure_break(h, l, c, t, 2.0, p) is None
+
+
+def test_a_broken_wave_gives_way_to_the_sideways_range():
+    drift = [90.0, 94.0, 96.5] + [98.0, 97.0] * 13   # drifts through 96.2, then goes flat for a day
+    h, l, c = _after_wave(drift + [101.0])
+    p = CFG.breakout.model_copy(update={"swing": 5})
+    found = B.structure_break(h, l, c, len(c) - 1, 1.0, p)
+    assert found["direction"] == "LONG" and found["level_type"] == "sideway"
+    assert found["level"] == pytest.approx(98.2)
+
+
+def test_a_second_strong_bar_out_of_a_plain_range_counts():
+    df = _frame(last=(100.5, 103.2, 100.0, 103.0), last_volume=3000.0)
+    h, l, c = (np.r_[df[k].to_numpy(), v] for k, v in (("high", 105.5), ("low", 102.8), ("close", 105.0)))
+    p, t = CFG.breakout, len(c) - 1
+    assert B.structure_break(h, l, c, t - 1, 2.0, p)["level_type"] == "sideway"
+    again = B.structure_break(h, l, c, t, 2.0, p)
+    assert again["level_type"] == "sideway" and again["level"] == pytest.approx(103.2)
+
+
+def test_the_bar_after_a_wave_break_does_not_fire_as_a_range_break():
+    h, l, c = _after_wave([98.0, 101.0])
+    p, t = CFG.breakout.model_copy(update={"sideway_max_atr": 50.0}), len(c) - 1   # "flat" whatever the height
+    assert B.structure_break(h, l, c, t - 1, 2.0, p)["level_type"] == "wave"
+    assert c[t] > h[t - 24:t].max()                    # it does close beyond the last 24 bars
+    assert B.structure_break(h, l, c, t, 2.0, p) is None
 
 
 def test_tall_market_without_a_falling_wave_has_no_level():
     p = CFG.breakout
     up = np.linspace(100, 160, 80)
-    assert B.structure_level(up + 0.2, up - 0.2, 79, 1.0, p) is None
+    assert B.structure_level(up + 0.2, up - 0.2, up, 79, 1.0, p) is None
 
 
 def test_old_range_settings_are_rejected():

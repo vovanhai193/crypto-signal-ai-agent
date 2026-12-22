@@ -5,7 +5,8 @@ The level that has to break comes from the H1 structure (the user's rule,
 lower lows) a LONG breaks the last lower high; in a sideways market (the last
 `sideway_bars` bars no taller than `sideway_max_atr` ATR) it breaks the range
 top. SHORT mirrored: the last higher low of a rising wave, the range bottom.
-The bar must be the first close beyond the level, by `min_break_atr` ATR, on
+The bar must close beyond the level by `min_break_atr` ATR (a wave level fires
+once), on
 `min_rel_volume` x the mean volume of the previous `volume_mean_bars` bars, and
 its body must be big (`min_body_atr`, `min_body_ratio`), and the trade must go
 with the H4 trend (`require_htf_trend`). Compression, touches of the level and
@@ -40,7 +41,7 @@ H1_MS = 3_600_000
 REPLAY_NOTE = (
     "Replay 2 năm, 62 coin, phí 0.1% (docs/research/breakout-structure.md): luật này (phá đỉnh/đáy gần nhất của "
     "sóng ngược hoặc biên vùng đi ngang ≥ 0.5 ATR, volume ≥ 2×, thân nến ≥ 1.5 ATR, thuận xu hướng H4, SL 2 ATR, đóng hết ở 2R trong 24h) "
-    "+0.05R/lệnh ở dev, +0.15R ở validation, winrate 39–44%: dương nhưng còn trong sai số."
+    "+0.04R/lệnh ở dev, +0.14R ở validation, winrate 39–44%: dương nhưng còn trong sai số."
 )
 
 
@@ -67,46 +68,60 @@ def _htf_trend(h4: pd.DataFrame | None, direction: str, cfg: AppConfig) -> str |
     return "mixed"
 
 
-def _last_two_pivots(x: np.ndarray, t: int, swing: int) -> list[float]:
-    """The last two swing highs of `x` known before bar `t` closes (all
+def _last_two_pivots(x: np.ndarray, t: int, swing: int) -> list[int]:
+    """Bars of the last two swing highs of `x` known before bar `t` closes (all
     `swing` bars on their right closed by t-1), newest first. Of equal highs
     the first one counts. Fewer than two found: a shorter list."""
-    out: list[float] = []
+    out: list[int] = []
     for i in range(t - 1 - swing, swing - 1, -1):
         if x[i] >= x[i + 1:i + swing + 1].max() and x[i] > x[i - swing:i].max():
-            out.append(float(x[i]))
+            out.append(i)
             if len(out) == 2:
                 break
     return out
 
 
-def structure_level(high: np.ndarray, low: np.ndarray, t: int, atr_t: float, p: BreakoutConfig) -> tuple[str, float] | None:
+def structure_level(high: np.ndarray, low: np.ndarray, close: np.ndarray, t: int, atr_t: float,
+                    p: BreakoutConfig) -> tuple[str, float] | None:
     """What a LONG close at bar `t` has to break, from the bars before it:
-    ("wave", last lower high) while the wave falls, else ("sideway", range
-    top) while the market is flat, else None. For SHORT pass (-low, -high)
-    and negate the level."""
+    ("wave", last lower high) while the wave falls and no close since that high
+    went beyond it, else ("sideway", range top) while the market is flat, else
+    None. For SHORT pass (-low, -high, -close) and negate the level.
+
+    A close beyond the wave level ended that wave: the level never fires
+    again, and the bars that carry the same move on are not a range break
+    either (the previous bar must be back inside the range before it). Without
+    such a wave a second strong bar out of a range does count: in the replay
+    those did as well as the first ones, and the service drops it when the
+    first was already sent."""
+    n = p.sideway_bars
     highs, lows = _last_two_pivots(high, t, p.swing), _last_two_pivots(-low, t, p.swing)
-    if len(highs) == 2 and len(lows) == 2 and highs[0] < highs[1] and -lows[0] < -lows[1]:
-        return "wave", highs[0]
-    top, bottom = float(high[t - p.sideway_bars:t].max()), float(low[t - p.sideway_bars:t].min())
-    if top - bottom <= p.sideway_max_atr * atr_t:
-        return "sideway", top
-    return None
+    broken_wave = False
+    if len(highs) == 2 and len(lows) == 2 and high[highs[0]] < high[highs[1]] and low[lows[0]] < low[lows[1]]:
+        level = float(high[highs[0]])
+        if close[highs[0]:t].max() <= level:
+            return "wave", level
+        broken_wave = True
+    top, bottom = float(high[t - n:t].max()), float(low[t - n:t].min())
+    if top - bottom > p.sideway_max_atr * atr_t:
+        return None
+    if broken_wave and close[t - 1] > high[t - 1 - n:t - 1].max():
+        return None
+    return "sideway", top
 
 
 def structure_break(high: np.ndarray, low: np.ndarray, close: np.ndarray, t: int, atr_t: float,
                     p: BreakoutConfig) -> dict | None:
-    """Bar `t` as the first close beyond the structure level, either side."""
-    if not atr_t > 0:
+    """Bar `t` closing beyond the structure level, either side."""
+    if not atr_t > 0 or t <= p.sideway_bars:
         return None
     for direction, sign, h, l in (("LONG", 1, high, low), ("SHORT", -1, -low, -high)):
-        found = structure_level(h, l, t, atr_t, p)
-        if found is None:
-            continue
-        kind, level = found
-        if sign * close[t] > level and sign * close[t - 1] <= level:
+        c = sign * close
+        found = structure_level(h, l, c, t, atr_t, p)
+        if found is not None and c[t] > found[1]:
+            kind, level = found
             return {"direction": direction, "level_type": kind, "level": sign * level,
-                    "break_atr": float((sign * close[t] - level) / atr_t)}
+                    "break_atr": float((c[t] - level) / atr_t)}
     return None
 
 
@@ -118,15 +133,16 @@ def break_quality(open_: np.ndarray, high: np.ndarray, low: np.ndarray, close: n
     - `close_position`: 1 = closed at the far end toward the trade;
     - `squeeze_ratio`: mean range of the `squeeze_bars` bars before `t` over
       that of the `squeeze_ref_bars` before them (< 1 = contracting);
-    - `level_touches`: separate visits to within `touch_tol_atr` ATR of the
-      level over the last `sideway_bars` bars."""
+    - `level_touches`: separate visits of a bar's extreme to within
+      `touch_tol_atr` ATR of the level (either side) over the last
+      `sideway_bars` bars."""
     sign = 1 if direction == "LONG" else -1
     rng = float(high[t] - low[t])
     body = float(sign * (close[t] - open_[t]))
     ranges = high[:t] - low[:t]
     ref = float(ranges[t - p.squeeze_bars - p.squeeze_ref_bars:t - p.squeeze_bars].mean())
     toward = (high if sign > 0 else -low)[t - p.sideway_bars:t]
-    near = toward >= sign * level - p.touch_tol_atr * atr_prev
+    near = np.abs(toward - sign * level) <= p.touch_tol_atr * atr_prev
     return {
         "body_atr": body / atr_prev if atr_prev > 0 else 0.0,
         "body_ratio": body / rng if rng > 0 else 0.0,
@@ -143,7 +159,7 @@ def strong_candle(q: dict, p: BreakoutConfig) -> bool:
 
 def breakout_facts(h1: pd.DataFrame, cfg: AppConfig, h4: pd.DataFrame | None = None) -> dict | None:
     """The last closed H1 bar as a breakout candidate, or None when it is not
-    the first close beyond a structure level. `h1`: closed bars only, oldest
+    a close beyond a structure level. `h1`: closed bars only, oldest
     first. The replay (scripts/research/breakout_structure.py) uses the same
     `structure_break`."""
     p = cfg.breakout

@@ -222,6 +222,8 @@ def test_trade_type_sees_a_structure_breakout_below_the_55_bar_high():
     assert R.trade_type_facts(df, "LONG")["recent_range_break"] is None
     brk = R.trade_type_facts(df, "LONG", breakout=p)["recent_range_break"]
     assert brk["level_type"] == "wave" and brk["level"] == 96.2 and brk["bars_ago"] == 0
+    thin = _wave(FALLING, last=(97.8, 98.4, 85.8, 98.2))   # volume and size, but no body
+    assert R.trade_type_facts(thin, "LONG", breakout=p)["recent_range_break"] is None
     quiet = _wave(FALLING, last=(86.0, 98.4, 85.8, 98.2), last_volume=1000.0)   # a plain bounce is no breakout
     assert R.trade_type_facts(quiet, "LONG", breakout=p)["recent_range_break"] is None
 

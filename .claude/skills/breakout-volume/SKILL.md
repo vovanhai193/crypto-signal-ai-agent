@@ -28,7 +28,7 @@ Việc của bạn là **trình bày một setup** cho trader xem xét. Trader q
 
 Replay cơ học 2 năm, 62 coin, phí 0.1% (`docs/research/breakout-structure.md`), đúng luật dưới đây:
 
-- **+0.05R/lệnh** (7/2024–6/2025) và **+0.15R/lệnh** (7/2025–6/2026) sau phí, winrate 39–44%. Dương ở cả
+- **+0.04R/lệnh** (7/2024–6/2025) và **+0.14R/lệnh** (7/2025–6/2026) sau phí, winrate 39–44%. Dương ở cả
   hai giai đoạn nhưng còn trong sai số, không phải lời hứa thắng.
 - Hơn nửa số lệnh thua: kiểu này thắng nhờ lệnh thắng 2R bù cho lệnh thua 1R.
 - Cú phá yếu (không đủ volume, vượt ít) thì lỗ: **cú phá phải mạnh**.
@@ -37,7 +37,7 @@ Replay cơ học 2 năm, 62 coin, phí 0.1% (`docs/research/breakout-structure.m
 
 ## Khi nào phương pháp này KHÔNG dùng được
 
-1. Nến H1 đã đóng gần nhất **không** phải nến đầu tiên đóng vượt mốc cấu trúc (`breakout` là `null`) —
+1. Nến H1 đã đóng gần nhất **không** đóng vượt mốc cấu trúc (`breakout` là `null`) —
    không có gì để làm. Không tự tìm cú phá ở nến cũ hơn.
 2. Thiếu một điều kiện ở bảng "Điều kiện bắt buộc".
 3. `geometry` là `null`.
@@ -46,7 +46,7 @@ Replay cơ học 2 năm, 62 coin, phí 0.1% (`docs/research/breakout-structure.m
 
 Một lần gọi `snapshot <symbol>` trả về (giá thật, timestamp là ms giờ mở nến, trừ `candle_ts`):
 
-- **`breakout`** — nến H1 đã đóng gần nhất (`null` nếu nó không phải nến đầu tiên đóng vượt mốc):
+- **`breakout`** — nến H1 đã đóng gần nhất (`null` nếu nó không đóng vượt mốc, hoặc mốc sóng đó đã bị phá từ trước):
   - `direction` (`LONG` = phá lên, `SHORT` = phá xuống), `bar_ts`, `close`.
   - `level_type`: `wave` = đỉnh gần nhất của sóng giảm (SHORT: đáy gần nhất của sóng tăng); `sideway` =
     biên vùng đi ngang 24 nến H1.
