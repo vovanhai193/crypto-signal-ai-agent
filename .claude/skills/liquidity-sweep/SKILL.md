@@ -161,6 +161,9 @@ Crypto hay quét một vùng 2–3 lần. Đọc **cả cụm** (các cú có c�
   hơn**, và `taker_buy_ratio` **cao hơn** (bán chủ động yếu đi). Nêu trong `reasons`.
 - **Cú sau mạnh hơn cú trước** (volume và bán chủ động đều tăng): phe kia đang thắng — hạ
   `confidence` (mục "`confidence`").
+- Nhiều cú quét cùng được CHoCH xác nhận thì `sweep_geometry` và `review` là của cú **đạt nhiều điều kiện bắt
+  buộc nhất** (bằng nhau thì cú mới nhất), không nhất thiết là cú đầu danh sách `sweeps`. Dùng đúng cú code đã
+  chọn; volume và điểm trong `reasons` lấy từ `review`, không lấy từ cú khác.
 - SL luôn theo `cluster_extreme`, tức râu sâu nhất cả cụm. Code đã làm sẵn.
 
 ## Xác nhận (M15) và entry

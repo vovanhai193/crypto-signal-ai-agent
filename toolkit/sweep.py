@@ -66,6 +66,8 @@ def all_pools(h4, h1, direction: str, cfg: AppConfig) -> list[L.Pool]:
 def latest_setups(h4, h1, m15, cfg: AppConfig) -> list[dict]:
     """Recent sweeps (both directions, newest first) with their CHoCH if any.
     A sweep counts while its CHoCH window is still open or its CHoCH happened.
+    Repeated sweeps of one pool are separate items, as in the replay: an
+    earlier, heavier one may qualify where the last does not.
     Each item: direction, sweep (toolkit.liquidity.Sweep), choch (Choch|None)."""
     p = cfg.liquidity
     h4, h1, m15 = _with_ts(h4), _with_ts(h1), _with_ts(m15)
@@ -76,15 +78,12 @@ def latest_setups(h4, h1, m15, cfg: AppConfig) -> list[dict]:
     for direction in ("LONG", "SHORT"):
         pools = all_pools(h4, h1, direction, cfg)
         sweeps = L.find_sweeps(h1, pools, direction, max_age_h4=p.pool_max_age_htf)
-        seen_pools: set[tuple[str, int]] = set()
         for sw in reversed(sweeps):
             end_ts = int(ts1[sw.h1] + L.H1_MS)
             if end_ts < horizon:
                 break
-            key = (sw.pool.kind, sw.pool.bar)
-            if key in seen_pools or sw.depth_atr > p.max_depth_atr:
+            if sw.depth_atr > p.max_depth_atr:
                 continue
-            seen_pools.add(key)
             choch = L.find_choch(m15, end_ts, sw.pool.level, sw.extreme, direction,
                                  fractal=p.choch_fractal, window=p.choch_window_bars)
             out.append({"direction": direction, "sweep": sw, "choch": choch, "sweep_end_ts": end_ts, "pools": pools})
@@ -351,16 +350,32 @@ def review_facts(s: dict, h4, h1, m15, cfg: AppConfig, geometry: dict, taker: di
     }
 
 
-def _oi_after_sweep(exchange, symbol: str, s: dict, now_ts: int, hours: int) -> float | None:
-    """OI change from the close of the sweep hour to `hours` later (or now)."""
+def pick_setup(evaluated: list[tuple[dict, dict, dict]], cfg: AppConfig) -> tuple[dict, dict, dict]:
+    """The setup a snapshot describes when several sweeps of one coin confirmed
+    together: (setup, geometry, review) items, newest first. The one that gets
+    furthest through the mandatory `checks` (in their order), then the SL
+    range; the newest among equals. Until 2026-12-22 it was always the newest,
+    which hid a qualifying sweep behind a weaker one (TAO, 2026-12-21)."""
+    lo, hi = cfg.liquidity.sl_range_atr
+
+    def passed(item) -> int:
+        _, geometry, review = item
+        if not geometry["valid_geometry"]:
+            return -1
+        sl = geometry["sl_distance_atr"]
+        results = [*review["checks"].values(), sl is not None and lo <= sl <= hi]
+        return next((i for i, ok in enumerate(results) if not ok), len(results))
+
+    return max(evaluated, key=passed)
+
+
+def _oi_5m(exchange, symbol: str) -> tuple[np.ndarray, np.ndarray] | None:
     try:
         rows = exchange.fetch_open_interest_history(symbol, "5m", limit=500)
-        ts = np.array([int(r["timestamp"]) for r in rows], np.int64)
-        oi = np.array([float(r["openInterestAmount"]) for r in rows])
+        return (np.array([int(r["timestamp"]) for r in rows], np.int64),
+                np.array([float(r["openInterestAmount"]) for r in rows]))
     except Exception:
         return None
-    start = s["sweep_end_ts"]
-    return L.oi_change_pct(ts, oi, start, min(start + hours * L.H1_MS, now_ts))
 
 
 def _taker_ratios(exchange, symbol: str, timeframe: str, limit: int) -> dict[int, float]:
@@ -422,13 +437,30 @@ def build_snapshot(exchange, symbol: str, cfg: AppConfig, method: ResolvedMethod
     h1_bars = {b["ts"]: b for b in h1_all}
     setups = latest_setups(h4, h1, m15, cfg)
     ts15 = m15["ts"].to_numpy(np.int64)
-    # Same choice as screen_symbol: a CHoCH on the last FRESH_CHOCH_BARS bars
-    # first, so the snapshot describes the setup the screener picked.
+    # Setups the screener would keep (a CHoCH on the last FRESH_CHOCH_BARS bars),
+    # else the newest with a CHoCH, else the newest sweep.
     fresh_from = len(m15) - FRESH_CHOCH_BARS
-    best = next(
-        (s for s in setups if s["choch"] is not None and s["choch"].m15 >= fresh_from),
-        next((s for s in setups if s["choch"] is not None), setups[0] if setups else None),
-    )
+    pool = [s for s in setups if s["choch"] is not None and s["choch"].m15 >= fresh_from] \
+        or [s for s in setups if s["choch"] is not None][:1] or setups[:1]
+    try:
+        funding = exchange.fetch_funding_rate(symbol)["fundingRate"]
+    except Exception:
+        funding = None
+    taker_h1 = {b["ts"]: b["taker_buy_ratio"] for b in h1_all if b["taker_buy_ratio"] is not None}
+    now_ts = int(m15["ts"].iloc[-1]) + L.M15_MS
+    best = geometry = review = None
+    if pool:
+        oi_5m = _oi_5m(exchange, symbol)
+        evaluated = []
+        for s in pool:
+            quality = L.sweep_quality(h1, s["sweep"], s["direction"], taker_h1.get(int(h1["ts"].iloc[s["sweep"].h1])),
+                                      cfg.liquidity)
+            geo = sweep_geometry(s, h4, h1, m15, cfg, quality)
+            start = s["sweep_end_ts"]
+            oi_after = None if oi_5m is None else L.oi_change_pct(
+                *oi_5m, start, min(start + cfg.liquidity.oi_after_bars * L.H1_MS, now_ts))
+            evaluated.append((s, geo, review_facts(s, h4, h1, m15, cfg, geo, taker_h1, oi_after, funding)))
+        best, geometry, review = pick_setup(evaluated, cfg)
     choch = None
     if best is not None:
         ch = best["choch"]
@@ -441,22 +473,10 @@ def build_snapshot(exchange, symbol: str, cfg: AppConfig, method: ResolvedMethod
             "closed_back_beyond_pool": closed_back_beyond_pool(m15, best),
         }
     try:
-        funding = exchange.fetch_funding_rate(symbol)["fundingRate"]
-    except Exception:
-        funding = None
-    try:
         depth = _depth(exchange.fetch_order_book(symbol, limit=500))
     except Exception:
         depth = None
-    taker_h1 = {b["ts"]: b["taker_buy_ratio"] for b in h1_all if b["taker_buy_ratio"] is not None}
-    geometry = review = None
     if best is not None:
-        quality = L.sweep_quality(h1, best["sweep"], best["direction"], taker_h1.get(int(h1["ts"].iloc[best["sweep"].h1])),
-                                  cfg.liquidity)
-        geometry = sweep_geometry(best, h4, h1, m15, cfg, quality)
-        now_ts = int(m15["ts"].iloc[-1]) + L.M15_MS
-        oi_after = _oi_after_sweep(exchange, symbol, best, now_ts, cfg.liquidity.oi_after_bars)
-        review = review_facts(best, h4, h1, m15, cfg, geometry, taker_h1, oi_after, funding)
         oi = _oi_change(exchange, symbol)
         review["filters"] = {
             "volatility": volatility(_atr_last(h1), float(h1["close"].iloc[-1]), cfg.filters.atr_pct_h1),

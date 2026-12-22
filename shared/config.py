@@ -390,6 +390,9 @@ class LiquidityConfig(BaseModel):
     conf_funding_penalty: float = 0.10   # funding extreme in the breakout's direction
     conf_extreme_volume: float = 3.5     # this volume AND OI up: one more penalty
     conf_extreme_volume_penalty: float = 0.05
+    # SKILL's SL distance range, H1 ATR: only used to choose between sweeps that
+    # confirmed together (toolkit/sweep.py::pick_setup).
+    sl_range_atr: tuple[float, float] = (0.5, 3.5)
     min_confidence: float = 0.40  # send floor; was the review's 0.70 (see docs/research/strategies-review-replay.md)
     # High-Q label.
     high_q_confidence: float = 0.75

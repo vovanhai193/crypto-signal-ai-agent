@@ -206,3 +206,51 @@ def test_leg_fvg_is_the_widest_gap_between_extreme_and_choch(flip):
     early = L.leg_fvg(m15, DAY0 + 4 * L.M15_MS, 7, side)
     assert (early["low"], early["high"]) == pytest.approx((91.2, 92.0) if flip else (108.0, 108.8))
     assert L.leg_fvg(m15, DAY0 + 4 * L.M15_MS, 6, side) is None
+
+
+# --- several sweeps confirmed together (TAO, 2026-12-21) -------------------------
+
+def _double_sweep(first_vol, second_vol):
+    """Pool 110 swept in hour 18 and again in hour 19; one CHoCH in hour 20."""
+    h4, h1, m15 = chart()
+    h1.loc[19, ["high", "close", "low"]] = [110.2, 107.0, 106.0]
+    h1.loc[18, "volume"], h1.loc[19, "volume"] = (h1["volume"].iloc[0] * v for v in (first_vol, second_vol))
+    m15 = m15.iloc[:8]
+    rows = [(110.2, 108.5, 109), (109, 108, 108.5), (108.5, 107, 107.5), (108, 106.5, 107),
+            (107.5, 105.5, 106), (106.5, 105, 105.5), (106, 103.5, 104)]
+    t = int(m15["ts"].iloc[-1]) + L.M15_MS
+    more = pd.DataFrame([{"ts": t + i * L.M15_MS, "open": c, "high": h, "low": lo, "close": c, "volume": 1.0}
+                         for i, (h, lo, c) in enumerate(rows)])
+    return h4, h1, pd.concat([m15, more], ignore_index=True)
+
+
+class _SweepExchange:
+    """Only what build_snapshot needs; everything optional is unavailable."""
+
+
+@pytest.mark.parametrize("first,second,want", [(3.0, 1.0, 3.0), (1.0, 3.0, 3.0), (3.0, 2.5, 2.5), (1.0, 0.8, 0.8)])
+@pytest.mark.parametrize("flip", [False, True])
+def test_snapshot_describes_the_sweep_that_qualifies_then_the_newest(monkeypatch, first, second, want, flip):
+    frames = dict(zip(("4h", "1h", "15m"), _double_sweep(first, second)))
+    if flip:
+        frames = {k: mirror(v) for k, v in frames.items()}
+    monkeypatch.setattr("toolkit.binance_client.fetch_ohlcv", lambda ex, sym, tf, n, now=None: frames[tf])
+    snap = S.build_snapshot(_SweepExchange(), "X/USDT:USDT", _review_cfg())
+    assert len(snap["setup_1h"]["sweeps"]) == 2
+    assert snap["trigger_15m"]["choch"]["confirmed"] is True
+    assert snap["review"]["sweep_quality"]["rel_volume"] == pytest.approx(want, rel=0.01)
+    assert snap["review"]["checks"]["sweep_volume"] is (want >= 1.7)
+
+
+def test_pick_setup_ranks_by_checks_in_order_then_sl_range():
+    cfg = _review_cfg()
+
+    def item(name, n_ok, sl=2.0, valid=True):
+        keys = ["no_close_back", "sweep_volume", "confidence", "weekday"]
+        return name, {"valid_geometry": valid, "sl_distance_atr": sl}, {"checks": {k: i < n_ok for i, k in enumerate(keys)}}
+
+    pick = lambda *items: S.pick_setup(list(items), cfg)[0]  # noqa: E731
+    assert pick(item("weak", 1), item("weekend", 3)) == "weekend"
+    assert pick(item("wide", 4, sl=4.9), item("good", 4)) == "good"
+    assert pick(item("newest", 4), item("older", 4)) == "newest"
+    assert pick(item("broken", 4, valid=False), item("weak", 0)) == "weak"

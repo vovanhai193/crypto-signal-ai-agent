@@ -188,7 +188,7 @@ Sau replay, 3 luật làm tệ hơn **không còn bắt buộc**, chỉ là fact
 `review.flags`, dùng cho High-Q); sweep chỉ bắt buộc volume nến quét ≥ 1.7× + không
 đóng lại vượt pool + `confidence` ≥ 0.40 + ngày trong tuần (`liquidity.weekdays_only`: cú quét thứ 7/CN UTC → shadow
 `weekend`, xét cuối cùng). CHoCH ≥ 5 nến bỏ ngày 22/12/2026, thay bằng điểm cộng FVG ≥ 0.5 ATR (`review.displacement_fvg`,
-`toolkit/liquidity.py::leg_fvg`, không phải chỗ đặt lệnh chờ); các yếu tố SMC/ICT khác đo rồi, không giúp:
+`toolkit/liquidity.py::leg_fvg`, không phải chỗ đặt lệnh chờ). Nhiều cú quét cùng CHoCH: `toolkit/sweep.py::pick_setup` lấy cú qua được nhiều `checks` nhất; các yếu tố SMC/ICT khác đo rồi, không giúp:
 [`docs/research/sweep-smc.md`](./docs/research/sweep-smc.md). Replay A/B: `scripts/research/review_replay.py`, kết quả ở
 [`docs/research/strategies-review-replay.md`](./docs/research/strategies-review-replay.md).
 trend-pullback còn có `review.ob_fib` (`toolkit/market.py::ob_fib`, config `setup_geometry.fib_*`): vùng
