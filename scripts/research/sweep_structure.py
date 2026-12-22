@@ -80,7 +80,7 @@ def fvg_pools(f, side, edge, bar_ms, min_atr=0.3):
 
 
 def one(item):
-    era, coin = item
+    era, coin, *only = item
     d = X.load(era, coin)
     if d is None:
         return []
@@ -96,6 +96,8 @@ def one(item):
         _, H, Lo, C = L.oriented(h4, side)
         a4 = L._atr(H, Lo, C)
         for name, change in VARIANTS.items():
+            if only and name not in only:
+                continue
             v = {**BASE, **change}
             f, tf = frames[v["tf"]], v["tf"]
             fo, fh, _, fc = L.oriented(f, side)
@@ -131,7 +133,43 @@ def one(item):
                                  kind=sw.pool.kind, number=sw.number, depth=float(depth), age=sw.pool_age_h4,
                                  choch_leg=float((ch.extreme - ch.level) / a1[k1]), sl=float((stop - entry) / a1[k1]),
                                  room=t["room_r"], **{f"mkt_{k}": x for k, x in res.items()}))
+                if only:
+                    rows[-1].update(_retest(side, h, l, c, arr, s, entry, stop, ch.level, sw.pool.level, lv,
+                                            t["take_profits"][0]))
     return rows
+
+
+def _retest(side, h, l, c, arr, s, entry, stop, level, pool, lv, tp1) -> dict:
+    """Entry back at the M15 swing the CHoCH just broke, same stop, targets
+    recomputed. Dropped when the market plan's TP1 trades first, or a bar closes
+    beyond the pool. lim8 / lim16: limit order waiting 2h / 4h. conf: touch, then
+    a later-or-same M15 bar closing back past the level, entered at its close.
+    The fill bar is scored whole (a stop in it is a loss)."""
+    p = lambda x: L.real_price(x, side)  # noqa: E731
+    out = {"gap_r": float((level - entry) / (stop - entry))}
+
+    def take(name, px, at):
+        t = L.review_targets(px, stop, lv, LQ, CFG.risk.min_rr, CFG.risk.max_rr)
+        res = R.score(side, p(px), p(stop), [p(x) for x in t["take_profits"]], METHOD.management, arr, at,
+                      METHOD.expire_after_bars, p(pool)) if px < stop else None
+        if res:
+            out.update({f"{name}_{k}": x for k, x in res.items()})
+
+    touched = None
+    for i in range(s, min(s + 16, len(h) - 1)):
+        if touched is None and l[i] <= tp1 and h[i] < level:
+            break
+        if touched is None and h[i] >= level:
+            touched = i
+            take("lim16", max(level, entry), i)
+            if i < s + 8:
+                take("lim8", max(level, entry), i)
+        if c[i] > pool:
+            break
+        if touched is not None and c[i] < level:
+            take("conf", float(c[i]), i + 1)
+            break
+    return out
 
 
 def _agg30(m):
@@ -183,5 +221,24 @@ def report() -> None:
         print(f"{name:30s} share {m.mean():4.0%} " + " | ".join(f"{p} Δ{x:+.3f}" for p, _, x, _ in r) + f" | all Δ{mean:+.3f}±{se:.3f}")
 
 
+def retest() -> None:
+    recent = [k.split("/")[0] for k in pd.read_pickle(X.RECENT)]
+    items = [("hist", c) for c in R._coins()] + [("old", f.stem) for f in sorted(X.OLD_RAW.glob("*.pkl"))] + [("recent", c) for c in recent]
+    with Procs() as procs:
+        ev = pd.DataFrame([x for r in procs.imap_unordered(one, [(*i, "LIVE") for i in items]) for x in r])
+    d = pd.concat([R.dedupe(x, "mkt", per_pool=True) for _, x in ev.groupby("era")]).reset_index(drop=True)
+    cell = lambda x, t: f"{x.mean():+.3f}±{R.se_by_day(x, t):.3f}"  # noqa: E731
+    print(f"n={len(d)}; market {cell(d.mkt_r, d.ts)}; level is {d.gap_r.median():.2f}R back (median)")
+    groups = [("all", d), *X.periods(d), ("rec", d[d.era == "recent"]), ("level >= 0.2R back", d[d.gap_r >= 0.2]),
+              ("level < 0.2R back", d[d.gap_r < 0.2])]
+    for name in ("lim8", "lim16", "conf"):
+        for g, x in groups:
+            f = x[f"{name}_r"].notna()
+            y, t = x[f"{name}_r"], x.ts
+            print(f"{name:5s} {g:18s} n={len(x):4d} fill {f.mean():.0%} | per fill {cell(y[f], t[f])} gross {x[f'{name}_gross'][f].mean():+.3f}"
+                  f" win {(x[f'{name}_gross'][f] > 0).mean():.0%} | market: same filled {cell(x.mkt_r[f], t[f])}, missed {cell(x.mkt_r[~f], t[~f])}"
+                  f" | per setup {y.fillna(0).mean():+.3f} vs market {x.mkt_r.mean():+.3f} (Δ {cell(y.fillna(0) - x.mkt_r, t)})")
+
+
 if __name__ == "__main__":
-    {"run": run, "report": report}[sys.argv[1]]()
+    {"run": run, "report": report, "retest": retest}[sys.argv[1]]()

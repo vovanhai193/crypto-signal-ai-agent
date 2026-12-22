@@ -174,3 +174,19 @@ như luật live. R/lệnh sau phí (live −0.038 ± 0.024, pool giả −0.051
 - Lưu loại pool vào `zone_type` của signal và shadow (`pool_day` / `pool_week` / `pool_swing`) để quyết định có giữ pool ngày
   không bằng số live, xem `by_zone_type` ở `GET /stats` và tab Shadow Summary.
 - Giữ nguyên: pool H4/ngày/tuần, quét H1, CHoCH M15, vào ngay ở giá đóng nến. Không dùng FVG làm pool hay vùng chờ.
+
+## Vào ở đỉnh/đáy M15 vừa bị phá (retest mức CHoCH, 22/12/2026)
+
+`sweep_structure.py retest`. Đúng bộ setup live (5057), cùng SL, TP tính lại theo entry mới; bỏ khi TP1 của lệnh vào ngay chạm trước
+hoặc M15 đóng vượt pool. Mức này cách giá đóng nến CHoCH trung vị chỉ 0.07R. Thăm dò, mọi giai đoạn đã xem trước. R sau phí:
+
+| Cách vào | Khớp | Mỗi lệnh khớp | Mỗi setup (không khớp = 0R) | So với vào ngay, mỗi setup |
+|---|---|---|---|---|
+| Vào ngay (live) | 100% | −0.038 ± 0.024 | −0.038 | |
+| Lệnh chờ 2 giờ | 81% | −0.045 ± 0.026 | −0.036 | +0.001 ± 0.009 |
+| Lệnh chờ 4 giờ | 86% | −0.031 ± 0.026 | −0.027 | +0.011 ± 0.008 |
+| Chạm rồi M15 đóng lại đúng phía (≤ 4 giờ) | 72% | −0.026 ± 0.027 | −0.019 | +0.019 ± 0.011 |
+
+- Theo giai đoạn, chờ 4 giờ: dev +0.034, val −0.014, old +0.033, rec −0.043; chạm + đóng lại: +0.036, −0.013, +0.045, −0.012.
+- Mức cách ≥ 0.2R (640 setup, 13%): vào ngay −0.088, chờ 4 giờ −0.019 mỗi setup, chênh +0.069 ± 0.033; cách < 0.2R: +0.002 ± 0.007.
+- Vẫn có chọn lọc ngược với lệnh chờ 4 giờ: vào ngay thì nhóm có retest −0.112, nhóm không retest +0.423.
