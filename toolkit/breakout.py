@@ -1,11 +1,13 @@
 """Facts for the `breakout-volume` method (.claude/skills/breakout-volume/SKILL.md).
 
-An H1 bar that closes beyond the high (LONG) / low (SHORT) of the previous
-`breakout.range_bars` bars, and at least `min_break_atr` ATR beyond the
-previous `break_ref_bars` bars' high/low (as the replay measured it), on at least
+The level that has to break comes from the H1 structure (the user's rule,
+2026-12-22, replacing the 55-bar high/low): in a falling wave (lower highs and
+lower lows) a LONG breaks the last lower high; in a sideways market (the last
+`sideway_bars` bars no taller than `sideway_max_atr` ATR) it breaks the range
+top. SHORT mirrored: the last higher low of a rising wave, the range bottom.
+The bar must be the first close beyond the level, by `min_break_atr` ATR, on
 `min_rel_volume` x the mean volume of the previous `volume_mean_bars` bars.
-The rule, stop and target come from the H1 replay of 2026-12-19
-(docs/research/breakout-volume.md, scripts/research/breakout_replay.py).
+Replay: scripts/research/breakout_structure.py, docs/research/breakout-structure.md.
 
 Facts only (CLAUDE.md rule 3): `breakout_facts` describes the last closed bar
 and reports `checks`; the SKILL decides. `run_screener` only excludes coins
@@ -23,7 +25,7 @@ from datetime import datetime
 import numpy as np
 import pandas as pd
 
-from shared.config import AppConfig, ResolvedMethod, load_config
+from shared.config import AppConfig, BreakoutConfig, ResolvedMethod, load_config
 from toolkit import scorecard
 from toolkit.htf_zones import d1_zone_facts
 from toolkit.indicators import atr, ema
@@ -32,11 +34,10 @@ METHOD = "breakout-volume"
 H1_MS = 3_600_000
 
 REPLAY_NOTE = (
-    "Replay 2 năm, 62 coin, phí 0.1% (docs/research/breakout-volume.md): luật này (phá đỉnh/đáy 55 nến "
-    "≥ 1 ATR, volume ≥ 2×, SL 2 ATR, đóng hết ở 2R trong 24h) +0.11R/lệnh ở cả dev lẫn validation, winrate "
-    "42–44%, dương ở 7/9 quý, LONG và SHORT như nhau. Chưa có ý nghĩa thống kê chắc chắn (≈ 1.6 sai số). "
-    "Không yếu tố nào (volume lớn hơn, xu hướng H4, khoảng cách EMA, nến phá đầu tiên) xếp hạng ổn định "
-    "bên trong luật."
+    "Replay 2 năm, 62 coin, phí 0.1% (docs/research/breakout-structure.md): luật này (phá đỉnh/đáy gần nhất của "
+    "sóng ngược hoặc biên vùng đi ngang ≥ 0.5 ATR, volume ≥ 2×, SL 2 ATR, đóng hết ở 2R trong 24h) "
+    "+0.04R/lệnh ở dev, +0.05R ở validation, winrate 40–42%: trong sai số, gần hoà vốn. Phá sóng yếu hơn phá "
+    "vùng đi ngang."
 )
 
 
@@ -63,55 +64,87 @@ def _htf_trend(h4: pd.DataFrame | None, direction: str, cfg: AppConfig) -> str |
     return "mixed"
 
 
+def _last_two_pivots(x: np.ndarray, t: int, swing: int) -> list[float]:
+    """The last two swing highs of `x` known before bar `t` closes (all
+    `swing` bars on their right closed by t-1), newest first. Of equal highs
+    the first one counts. Fewer than two found: a shorter list."""
+    out: list[float] = []
+    for i in range(t - 1 - swing, swing - 1, -1):
+        if x[i] >= x[i + 1:i + swing + 1].max() and x[i] > x[i - swing:i].max():
+            out.append(float(x[i]))
+            if len(out) == 2:
+                break
+    return out
+
+
+def structure_level(high: np.ndarray, low: np.ndarray, t: int, atr_t: float, p: BreakoutConfig) -> tuple[str, float] | None:
+    """What a LONG close at bar `t` has to break, from the bars before it:
+    ("wave", last lower high) while the wave falls, else ("sideway", range
+    top) while the market is flat, else None. For SHORT pass (-low, -high)
+    and negate the level."""
+    highs, lows = _last_two_pivots(high, t, p.swing), _last_two_pivots(-low, t, p.swing)
+    if len(highs) == 2 and len(lows) == 2 and highs[0] < highs[1] and -lows[0] < -lows[1]:
+        return "wave", highs[0]
+    top, bottom = float(high[t - p.sideway_bars:t].max()), float(low[t - p.sideway_bars:t].min())
+    if top - bottom <= p.sideway_max_atr * atr_t:
+        return "sideway", top
+    return None
+
+
+def structure_break(high: np.ndarray, low: np.ndarray, close: np.ndarray, t: int, atr_t: float,
+                    p: BreakoutConfig) -> dict | None:
+    """Bar `t` as the first close beyond the structure level, either side."""
+    if not atr_t > 0:
+        return None
+    for direction, sign, h, l in (("LONG", 1, high, low), ("SHORT", -1, -low, -high)):
+        found = structure_level(h, l, t, atr_t, p)
+        if found is None:
+            continue
+        kind, level = found
+        if sign * close[t] > level and sign * close[t - 1] <= level:
+            return {"direction": direction, "level_type": kind, "level": sign * level,
+                    "break_atr": float((sign * close[t] - level) / atr_t)}
+    return None
+
+
 def breakout_facts(h1: pd.DataFrame, cfg: AppConfig, h4: pd.DataFrame | None = None) -> dict | None:
-    """The last closed H1 bar as a breakout candidate, or None when it closed
-    inside the previous range on both sides. `h1`: closed bars only, oldest
-    first. Same arithmetic as scripts/research/breakout_replay.py."""
+    """The last closed H1 bar as a breakout candidate, or None when it is not
+    the first close beyond a structure level. `h1`: closed bars only, oldest
+    first. The replay (scripts/research/breakout_structure.py) uses the same
+    `structure_break`."""
     p = cfg.breakout
-    need = max(p.range_bars, p.volume_mean_bars) + cfg.risk.atr_period + 1
+    need = max(p.sideway_bars, p.volume_mean_bars) + cfg.risk.atr_period + 1
     if len(h1) < need:
         return None
     hi, lo, c, v = (h1[k].to_numpy(float) for k in ("high", "low", "close", "volume"))
     t = len(h1) - 1
-    range_high = float(hi[t - p.range_bars:t].max())
-    range_low = float(lo[t - p.range_bars:t].min())
-    if c[t] > range_high:
-        direction, level = "LONG", range_high
-    elif c[t] < range_low:
-        direction, level = "SHORT", range_low
-    else:
-        return None
     a = float(atr(h1, cfg.risk.atr_period).iloc[-1])
+    brk = structure_break(hi, lo, c, t, a, p)
+    if brk is None:
+        return None
+    direction, sign = brk["direction"], 1 if brk["direction"] == "LONG" else -1
     vmean = float(v[t - p.volume_mean_bars:t].mean())
-    sign = 1 if direction == "LONG" else -1
     rng = hi[t] - lo[t]
     ema_fast = float(ema(h1["close"], p.ema_period).iloc[-1])
-    ref = float(hi[t - p.break_ref_bars:t].max()) if direction == "LONG" else float(lo[t - p.break_ref_bars:t].min())
-    break_atr = sign * (c[t] - ref) / a if a > 0 else 0.0
     rel_volume = v[t] / vmean if vmean > 0 else 0.0
     atr_pct = a / c[t] * 100
-    prev_inside = (c[t - 1] <= float(hi[t - 1 - p.range_bars:t - 1].max())) if direction == "LONG" \
-        else (c[t - 1] >= float(lo[t - 1 - p.range_bars:t - 1].min()))
     sc = cfg.screener
     return {
         "direction": direction,
         "bar_ts": int(_ts_ms(h1)[t]),
         "close": float(c[t]),
-        "range_bars": p.range_bars,
-        "range_level": level,
-        "beyond_range_atr": float(sign * (c[t] - level) / a) if a > 0 else 0.0,
-        "break_ref_level": ref,
-        "break_atr": float(break_atr),
+        "level_type": brk["level_type"],
+        "level": float(brk["level"]),
+        "break_atr": brk["break_atr"],
         "rel_volume": float(rel_volume),
         "close_position": float((c[t] - lo[t]) / rng if sign > 0 else (hi[t] - c[t]) / rng) if rng > 0 else None,
         "atr": a,
         "atr_pct": float(atr_pct),
         "ema_fast": ema_fast,
-        "ema_fast_distance_atr": sign * (c[t] - ema_fast) / a if a > 0 else None,
-        "first_close_beyond": bool(prev_inside),
+        "ema_fast_distance_atr": sign * (c[t] - ema_fast) / a,
         "htf_trend": _htf_trend(h4, direction, cfg),
         "checks": {
-            "range_break": bool(break_atr >= p.min_break_atr),
+            "range_break": bool(brk["break_atr"] >= p.min_break_atr),
             "volume": bool(rel_volume >= p.min_rel_volume),
             "volatility": bool(sc.min_atr_pct <= atr_pct <= sc.max_atr_pct),
         },
@@ -131,7 +164,7 @@ def breakout_geometry(facts: dict, entry: float, cfg: AppConfig, entry_source: s
         "entry_reference": entry,
         "entry_source": entry_source,
         "move_since_close_atr": sign * (entry - facts["close"]) / a if a > 0 else None,
-        "back_inside_range": bool(entry <= facts["range_level"] if sign > 0 else entry >= facts["range_level"]),
+        "back_inside_range": bool(entry <= facts["level"] if sign > 0 else entry >= facts["level"]),
         "stop_loss": stop,
         "sl_distance_atr": p.sl_atr,
         "take_profits": [tp],

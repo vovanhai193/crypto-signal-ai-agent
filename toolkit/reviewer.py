@@ -20,6 +20,8 @@ from datetime import timedelta
 import numpy as np
 import pandas as pd
 
+from shared.config import BreakoutConfig
+from toolkit.breakout import structure_break
 from toolkit.indicators import atr as atr_series
 from toolkit.indicators import ema, rsi, swing_highs, swing_lows
 
@@ -348,11 +350,31 @@ def entry_zones(frames: dict[str, pd.DataFrame], trade: dict, break_bars: int, m
     return out[:count]
 
 
+def _recent_structure_break(h1: pd.DataFrame, direction: str, p: BreakoutConfig) -> dict | None:
+    """The latest of the last 3 closes that broke the H1 structure level the way
+    breakout-volume requires (size and volume included: a plain bounce past the
+    last swing is not a breakout entry)."""
+    hi, lo, c, v = (h1[k].to_numpy(float) for k in ("high", "low", "close", "volume"))
+    a = atr_series(h1, ATR_PERIOD).to_numpy()
+    for k in range(1, 4):
+        i = len(h1) - k
+        if i < max(p.sideway_bars, p.volume_mean_bars):
+            break
+        found = structure_break(hi, lo, c, i, a[i], p)
+        if (found and found["direction"] == direction and found["break_atr"] >= p.min_break_atr
+                and v[i] >= p.min_rel_volume * v[i - p.volume_mean_bars:i].mean()):
+            return {"bars_ago": k - 1, "level": _price(found["level"]),
+                    "close_beyond_atr": _r(found["break_atr"], 2), "level_type": found["level_type"]}
+    return None
+
+
 def trade_type_facts(h1: pd.DataFrame, direction: str, range_bars: int = 55, sweep_bars: int = 48,
-                     recent: int = 12) -> dict:
+                     recent: int = 12, breakout: BreakoutConfig | None = None) -> dict:
     """What kind of entry this is, from the 1h chart in the trade's direction:
     - `recent_range_break`: one of the last 3 closes went beyond the extreme of
-      the `range_bars` bars before it (a breakout entry);
+      the `range_bars` bars before it, or (given `breakout`) was a structure
+      break the breakout-volume rule accepts: `level_type` "range" | "wave" |
+      "sideway" (a breakout entry);
     - `recent_sweep`: within the last `recent` bars a wick went beyond the
       opposite extreme of the `sweep_bars` before it and the bar closed back
       inside (a liquidity sweep, reversal entry);
@@ -369,8 +391,11 @@ def trade_type_facts(h1: pd.DataFrame, direction: str, range_bars: int = 55, swe
             break
         level = h[i - range_bars:i].max()
         if c[i] > level:
-            brk = {"bars_ago": k - 1, "level": _price(level * sign), "close_beyond_atr": _r((c[i] - level) / a, 2)}
+            brk = {"bars_ago": k - 1, "level": _price(level * sign), "close_beyond_atr": _r((c[i] - level) / a, 2),
+                   "level_type": "range"}
             break
+    if brk is None and breakout is not None:
+        brk = _recent_structure_break(h1, direction, breakout)
     sweep = None
     for k in range(1, recent + 1):
         i = n - k

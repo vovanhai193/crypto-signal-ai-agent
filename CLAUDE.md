@@ -163,11 +163,13 @@ trader** (gửi setup kèm độ tin cậy và rủi ro chính, trader quyết �
 [`docs/research/liquidity-sweep.md`](./docs/research/liquidity-sweep.md).
 
 breakout-volume: preset `swing` (H4 chỉ là fact, H1 quyết định); fact ở `toolkit/breakout.py`
-(config `breakout`). Nến H1 đóng vượt đỉnh/đáy 55 nến, vượt đỉnh/đáy 20 nến ≥ 1 ATR, volume ≥ 2×
-trung bình 50 nến; SL 2 ATR, 1 TP 2R, đóng hết, giữ 24h; `confidence` cố định 0.6. Entry = giá live
-(orderbook) lúc snapshot, không phải giá đóng nến, để không bị `price_drift_exceeded`. Luật cơ học duy
-nhất dương sau phí ở cả dev lẫn validation (+0.11R/lệnh, chưa chắc về thống kê); `breakout_facts`
-khớp đúng từng nến với replay `scripts/research/breakout_replay.py`:
+(config `breakout`). Mốc phải phá là **mốc cấu trúc** (22/12/2026, trader yêu cầu, thay đỉnh/đáy 55 nến): sóng
+giảm H1 (đỉnh + đáy thấp dần, swing ±5) → LONG phá đỉnh gần nhất; đi ngang (24 nến ≤ 6 ATR) → phá biên; SHORT
+ngược lại. Nến H1 **đầu tiên** đóng vượt mốc ≥ 0.5 ATR, volume ≥ 2× trung bình 50 nến; SL 2 ATR, 1 TP 2R, đóng
+hết, giữ 24h; `confidence` cố định 0.6. Entry = giá live (orderbook) lúc snapshot, không phải giá đóng nến, để
+không bị `price_drift_exceeded`. Replay +0.04 / +0.05R (dev / validation, trong sai số; luật 55 nến cũ
++0.11 / +0.11R nhưng báo muộn hơn). Live và replay `scripts/research/breakout_structure.py` dùng chung
+`structure_break`: [`docs/research/breakout-structure.md`](./docs/research/breakout-structure.md); luật cũ:
 [`docs/research/breakout-volume.md`](./docs/research/breakout-volume.md).
 
 **Bản rà soát chiến lược** ([`docs/strategies-review.md`](./docs/strategies-review.md), áp 19/12/2026):

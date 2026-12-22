@@ -22,7 +22,8 @@ trung thực và có số.
 ## Quy trình
 
 1. `get_entry_setup()` — **kiểu lệnh** và điểm vào:
-   - `trade_type.recent_range_break` có → **breakout** (entry ngay sau cú phá đỉnh/đáy range).
+   - `trade_type.recent_range_break` có → **breakout** (entry ngay sau cú phá; `level_type`: `range` = đỉnh/đáy 55 nến, `sideway` =
+     biên vùng đi ngang, `wave` = đỉnh/đáy gần nhất của sóng ngược).
    - `trade_type.recent_sweep` có → **reversal** (đảo chiều sau khi quét thanh khoản ngược hướng lệnh).
    - không có hai cái trên, `from_extreme_atr` > 0 → **pullback** (hồi về vùng trong xu hướng).
    - còn lại → `other`.

@@ -1,5 +1,7 @@
 # Replay: volume breakout trên H1 (19/12/2026)
 
+> Mốc 55 nến đã bị thay bằng mốc cấu trúc ngày 22/12/2026: [`breakout-structure.md`](./breakout-structure.md).
+
 Luật `breakout-volume` của trading-skills chuyển sang crypto futures H1, chạy cơ học (không LLM):
 nến H1 đóng vượt đỉnh N nến trước (SHORT: thủng đáy) với volume ≥ V × trung bình 50 nến. Vào lệnh ở
 giá đóng. Script: `scripts/research/breakout_replay.py` (`events`, `report`). Cùng dữ liệu, cách chia

@@ -38,17 +38,17 @@ def _frame(n=120, base=100.0, last=None, last_volume=1000.0):
 def test_long_breakout_facts():
     # range high 101, ATR ~2.x; close 106 = well beyond, volume 3x
     f = B.breakout_facts(_frame(last=(100.5, 106.5, 100.0, 106.0), last_volume=3000.0), CFG)
-    assert f["direction"] == "LONG" and f["range_level"] == pytest.approx(101.0)
+    assert f["direction"] == "LONG" and f["level"] == pytest.approx(101.0)
     assert f["rel_volume"] == pytest.approx(3.0)
     assert f["break_atr"] == pytest.approx((106.0 - 101.0) / f["atr"])
     assert f["checks"] == {"range_break": True, "volume": True, "volatility": True}
-    assert f["first_close_beyond"] is True
+    assert f["level_type"] == "sideway"
     assert f["bar_ts"] == T0 + 120 * H1
 
 
 def test_short_breakout_is_mirrored():
     f = B.breakout_facts(_frame(last=(99.5, 100.0, 93.5, 94.0), last_volume=2500.0), CFG)
-    assert f["direction"] == "SHORT" and f["range_level"] == pytest.approx(99.0)
+    assert f["direction"] == "SHORT" and f["level"] == pytest.approx(99.0)
     assert f["break_atr"] == pytest.approx((99.0 - 94.0) / f["atr"])
     assert all(f["checks"].values())
 
@@ -112,7 +112,7 @@ def test_snapshot_contract_is_plain_json():
     # live (now=None): bars after "now" are dropped by real wall time, so all count as closed
     assert snap["breakout"]["direction"] == "LONG"
     assert snap["geometry"]["entry_source"] == "orderbook_mid"
-    assert snap["scorecard"].startswith("✅ Đóng vượt ") and "Volume " in snap["scorecard"]
+    assert snap["scorecard"].startswith("✅ Phá biên trên vùng đi ngang, vượt ") and "Volume " in snap["scorecard"]
     assert snap["geometry"]["entry_reference"] == pytest.approx(106.3)
     assert snap["confidence"]["score"] == CFG.breakout.confidence
     text = json.dumps(snap)  # no numpy / datetime left
@@ -183,36 +183,59 @@ def test_other_methods_at_their_caps_do_not_block_a_breakout():
     assert r.accepted, r.errors
 
 
-def test_facts_match_the_replay_rule():
-    """toolkit.breakout and scripts/research/breakout_replay.py must agree on
-    the same bars: range, break size and relative volume."""
-    rng = np.random.default_rng(7)
-    close = 100 + np.cumsum(rng.normal(0, 1, 400))
-    high, low = close + rng.uniform(0.2, 1.5, 400), close - rng.uniform(0.2, 1.5, 400)
-    vol = rng.uniform(500, 1500, 400)
-    df = pd.DataFrame({"ts": T0 + np.arange(400) * H1, "open": close, "high": high, "low": low, "close": close,
-                       "volume": vol})
-    from toolkit.indicators import atr
-    a = atr(df, CFG.risk.atr_period).to_numpy()
-    hh = df.high.rolling(55).max().shift(1).to_numpy()
-    ll = df.low.rolling(55).min().shift(1).to_numpy()
-    hh20 = df.high.rolling(20).max().shift(1).to_numpy()
-    ll20 = df.low.rolling(20).min().shift(1).to_numpy()
-    vm = df.volume.rolling(50).mean().shift(1).to_numpy()
-    seen = set()
-    for t in range(120, 400):
-        f = B.breakout_facts(df.iloc[:t + 1], CFG)
-        if f is None:
-            assert ll[t] <= close[t] <= hh[t]
-            continue
-        seen.add(f["direction"])
-        level = hh[t] if f["direction"] == "LONG" else ll[t]
-        sign = 1 if f["direction"] == "LONG" else -1
-        assert f["range_level"] == pytest.approx(level)
-        ref = hh20[t] if f["direction"] == "LONG" else ll20[t]
-        assert f["break_atr"] == pytest.approx(sign * (close[t] - ref) / a[t])
-        assert f["rel_volume"] == pytest.approx(vol[t] / vm[t])
-    assert seen == {"LONG", "SHORT"}
+def _wave(swings, step=8, last=None, last_volume=3000.0):
+    """H1 bars walking in straight lines through `swings`, then `last` = (open, high, low, close)."""
+    closes = [100.0] * 60
+    for a, b in zip([100.0] + swings, swings):
+        closes += list(np.linspace(a, b, step + 1)[1:])
+    rows = [(T0 + i * H1, c, c + 0.2, c - 0.2, c, 1000.0) for i, c in enumerate(closes)]
+    if last is not None:
+        rows.append((T0 + len(rows) * H1, *last, last_volume))
+    df = pd.DataFrame(rows, columns=["ts", "open", "high", "low", "close", "volume"])
+    return df.assign(timestamp=pd.to_datetime(df.ts, unit="ms", utc=True)).drop(columns="ts")
+
+
+FALLING = [110.0, 98.0, 104.0, 90.0, 96.0, 84.0, 86.0]   # highs 110 > 104 > 96, lows 98 > 90 > 84
+
+
+def test_falling_wave_breaks_its_last_lower_high_not_the_55_bar_high():
+    df = _wave(FALLING, last=(86.0, 98.4, 85.8, 98.2))
+    f = B.breakout_facts(df, CFG)
+    assert (f["direction"], f["level_type"]) == ("LONG", "wave")
+    assert f["level"] == pytest.approx(96.2)
+    assert f["break_atr"] == pytest.approx((98.2 - 96.2) / f["atr"])
+    assert df["high"].iloc[-56:-1].max() > 98.2      # the old rule would have stayed silent
+
+
+def test_rising_wave_short_is_mirrored():
+    df = _wave([200.0 - x for x in FALLING], last=(114.0, 114.2, 101.6, 101.8))
+    f = B.breakout_facts(df, CFG)
+    assert (f["direction"], f["level_type"]) == ("SHORT", "wave") and f["level"] == pytest.approx(103.8)
+
+
+def test_only_the_first_close_beyond_the_level_counts():
+    df = _wave(FALLING, last=(86.0, 98.4, 85.8, 98.2))
+    nxt = df.iloc[[-1]].assign(open=98.2, high=101.0, low=98.0, close=100.8,
+                               timestamp=df["timestamp"].iloc[-1] + pd.Timedelta(hours=1))
+    assert B.breakout_facts(pd.concat([df, nxt], ignore_index=True), CFG) is None
+
+
+def test_a_swing_counts_only_once_its_right_side_closed():
+    x = np.array([1, 2, 3, 4, 5, 9, 5, 4, 3, 2, 1, 1], float)
+    assert B._last_two_pivots(x, 10, 5) == []     # bar 10 itself is the 5th on the right: not closed before it
+    assert B._last_two_pivots(x, 11, 5) == [9.0]
+
+
+def test_tall_market_without_a_falling_wave_has_no_level():
+    p = CFG.breakout
+    up = np.linspace(100, 160, 80)
+    assert B.structure_level(up + 0.2, up - 0.2, 79, 1.0, p) is None
+
+
+def test_old_range_settings_are_rejected():
+    from shared.config import BreakoutConfig
+    with pytest.raises(ValueError):
+        BreakoutConfig(range_bars=55)
 
 
 def test_scorecards_are_plain_lines_per_method():
@@ -258,11 +281,10 @@ def test_scorecards_are_plain_lines_per_method():
         "➖ OI sau cú quét -1.2%",
         "⚠️ Thiếu: TP đầu đủ xa",
     ]
-    brk = scorecard.breakout_volume({"direction": "LONG", "break_atr": 1.32, "rel_volume": 2.4,
-                                     "ema_fast_distance_atr": 3.06, "htf_trend": "with", "first_close_beyond": True})
-    assert brk.splitlines() == ["✅ Đóng vượt đỉnh 20 nến 1.3 ATR", "✅ Volume 2.4× trung bình",
-                                "➖ Cách EMA20 3.1 ATR", "✅ H4 cùng chiều", "➖ Không đủ dữ liệu D1",
-                                "✅ Nến phá đầu tiên"]
+    brk = scorecard.breakout_volume({"direction": "LONG", "level_type": "wave", "break_atr": 1.32, "rel_volume": 2.4,
+                                     "ema_fast_distance_atr": 3.06, "htf_trend": "with"})
+    assert brk.splitlines() == ["✅ Phá đỉnh gần nhất của sóng giảm, vượt 1.3 ATR", "✅ Volume 2.4× trung bình",
+                                "➖ Cách EMA20 3.1 ATR", "✅ H4 cùng chiều", "➖ Không đủ dữ liệu D1"]
 
 
 def test_high_q_count_takes_a_shared_name_once_and_needs_both_bars():
@@ -420,7 +442,7 @@ def test_scorecards_carry_the_d1_line_once():
     assert out[0].startswith("Setup 1/1")
     assert out[2] == "✅ D1 đang hồi, cản D1 còn cách 2.0 ATR ngày"
     assert not any(l.startswith("⚠️ Thiếu: chưa tới vùng cản D1") for l in out)
-    brk = scorecard.breakout_volume({"direction": "SHORT", "break_atr": 1.3, "rel_volume": 2.4,
+    brk = scorecard.breakout_volume({"direction": "SHORT", "level_type": "sideway", "break_atr": 1.3, "rel_volume": 2.4,
                                      "htf_trend": "with", "d1_zone": d1}).splitlines()
     assert brk[3] == "✅ D1 đang hồi, hỗ trợ D1 còn cách 2.0 ATR ngày"
 
@@ -449,6 +471,6 @@ def test_both_scorecards_show_the_red_warning_once():
     assert scorecard.trend_pullback(no_d1, {"direction": "LONG", "params": {}}).splitlines()[0] == out[0]
     assert out.count("\u2757 Giá đang ở vùng cản D1, D1 ngược chiều") == 1
     assert sum("D1" in l for l in out) == 1
-    brk = scorecard.breakout_volume({"direction": "SHORT", "break_atr": 1.3, "rel_volume": 2.4,
+    brk = scorecard.breakout_volume({"direction": "SHORT", "level_type": "sideway", "break_atr": 1.3, "rel_volume": 2.4,
                                      "htf_trend": "with", "d1_zone": d1}).splitlines()
     assert brk.count("\u2757 Giá đang ở vùng hỗ trợ D1, D1 ngược chiều") == 1

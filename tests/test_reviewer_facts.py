@@ -213,6 +213,19 @@ def test_trade_type_facts_tell_breakout_sweep_and_pullback_apart():
     assert R.trade_type_facts(_demand_chart(), "LONG")["from_extreme_atr"] > 0
 
 
+def test_trade_type_sees_a_structure_breakout_below_the_55_bar_high():
+    from shared.config import BreakoutConfig
+    from tests.test_breakout import FALLING, _wave
+
+    p = BreakoutConfig()
+    df = _wave(FALLING, last=(86.0, 98.4, 85.8, 98.2))
+    assert R.trade_type_facts(df, "LONG")["recent_range_break"] is None
+    brk = R.trade_type_facts(df, "LONG", breakout=p)["recent_range_break"]
+    assert brk["level_type"] == "wave" and brk["level"] == 96.2 and brk["bars_ago"] == 0
+    quiet = _wave(FALLING, last=(86.0, 98.4, 85.8, 98.2), last_volume=1000.0)   # a plain bounce is no breakout
+    assert R.trade_type_facts(quiet, "LONG", breakout=p)["recent_range_break"] is None
+
+
 def test_reaction_facts_read_the_last_candles_in_trade_direction():
     rows = [(100, 100.5, 99.5, 100, 100)] * 25 + [(100, 100.1, 99.0, 99.2, 100), (99.1, 100.6, 98.5, 100.5, 300)]
     long = R.reaction_facts(_bars(rows), "LONG")

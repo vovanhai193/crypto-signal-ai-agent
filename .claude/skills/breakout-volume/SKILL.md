@@ -1,11 +1,16 @@
 ---
 name: breakout-volume
-description: Theo đà khi một nến H1 đóng cửa phá đỉnh/đáy của 55 nến trước (vượt đỉnh/đáy 20 nến ≥ 1 ATR) với volume ≥ 2× trung bình; SL 2 ATR, 1 TP ở 2R. Bắt được nhịp đầu của xu hướng mới mà trend-pullback và liquidity-sweep bỏ lỡ. Entry/SL/TP chỉ là tham khảo, trader quyết định.
+description: Theo đà khi một nến H1 đóng cửa phá mốc cấu trúc (đỉnh gần nhất của sóng giảm, hoặc biên vùng đi ngang; SHORT ngược lại) ≥ 0.5 ATR với volume ≥ 2× trung bình; SL 2 ATR, 1 TP ở 2R. Bắt được nhịp đầu của xu hướng mới mà trend-pullback và liquidity-sweep bỏ lỡ. Entry/SL/TP chỉ là tham khảo, trader quyết định.
 ---
 
-Đây là phương pháp **đánh theo đà** (momentum breakout). Một nến H1 đóng cửa vượt hẳn ra khỏi vùng
-giá của hơn hai ngày qua, kèm volume lớn bất thường, cho thấy dòng tiền mới vừa vào. Giá thường đi
-tiếp theo hướng phá thêm một đoạn trước khi nghỉ.
+Đây là phương pháp **đánh theo đà** (momentum breakout). Mốc phải phá lấy từ **cấu trúc giá H1**, không
+phải từ số nến cố định:
+
+- **Sóng giảm** (đỉnh sau thấp hơn đỉnh trước, đáy sau thấp hơn đáy trước): LONG khi giá đóng vượt **đỉnh
+  gần nhất, cũng là đỉnh thấp nhất** của sóng. Sóng tăng thì ngược lại: SHORT khi thủng đáy gần nhất.
+- **Đi ngang**: LONG khi đóng vượt **biên trên**, SHORT khi thủng **biên dưới**.
+
+Nến phá kèm volume lớn bất thường cho thấy dòng tiền mới vừa vào.
 
 Khác hai phương pháp còn lại: **không** chờ giá hồi (trend-pullback) và **không** cược cú phá là giả
 (liquidity-sweep). Vì vậy nó bắt được nhịp đầu của xu hướng mới, kể cả khi EMA H4 còn đang ngược
@@ -19,21 +24,19 @@ Việc của bạn là **trình bày một setup** cho trader xem xét. Trader q
 
 ## Thống kê replay
 
-Replay cơ học 2 năm, 62 coin, phí 0.1% (`docs/research/breakout-volume.md`), đúng luật dưới đây:
+Replay cơ học 2 năm, 62 coin, phí 0.1% (`docs/research/breakout-structure.md`), đúng luật dưới đây:
 
-- **+0.11R/lệnh** sau phí ở cả giai đoạn dev (7/2024–6/2025) lẫn validation (7/2025–6/2026), winrate
-  42–44%. Dương ở 7/9 quý; LONG và SHORT như nhau; khoảng 2/3 số coin có lãi.
-- Chưa chắc chắn về thống kê (≈ 1.6 lần sai số), và được chọn từ nhiều biến thể. Đây là luật cơ
-  học **khá nhất** của hệ thống, không phải lời hứa thắng.
+- **+0.04R/lệnh** (7/2024–6/2025) và **+0.05R/lệnh** (7/2025–6/2026) sau phí, winrate 40–42%. Nằm trong sai
+  số: coi như **gần hoà vốn**, không phải lời hứa thắng.
 - Hơn nửa số lệnh thua: kiểu này thắng nhờ lệnh thắng 2R bù cho lệnh thua 1R.
-- **Không yếu tố nào xếp hạng được** setup bên trong luật: volume 3× hay 2×, xu hướng H4 cùng hay
-  ngược hướng, giá cách EMA20 xa hay gần, nến phá đầu tiên hay nến phá tiếp theo — đều nằm trong
-  sai số. Đừng tự cộng/trừ `confidence` theo các yếu tố này.
-- Luật gốc lỏng hơn (đỉnh 20 nến, volume 1.5×) chỉ hoà vốn: **cú phá phải mạnh**.
+- Phá vùng đi ngang (+0.05 / +0.06R) khá hơn phá sóng (−0.03 / 0.00R).
+- Cú phá yếu (không đủ volume, vượt ít) thì lỗ: **cú phá phải mạnh**.
+
+Đừng tự cộng/trừ `confidence` theo các con số này.
 
 ## Khi nào phương pháp này KHÔNG dùng được
 
-1. Nến H1 đã đóng gần nhất **không** đóng ra ngoài đỉnh/đáy 55 nến trước (`breakout` là `null`) —
+1. Nến H1 đã đóng gần nhất **không** phải nến đầu tiên đóng vượt mốc cấu trúc (`breakout` là `null`) —
    không có gì để làm. Không tự tìm cú phá ở nến cũ hơn.
 2. Thiếu một điều kiện ở bảng "Điều kiện bắt buộc".
 3. `geometry` là `null`.
@@ -42,16 +45,14 @@ Replay cơ học 2 năm, 62 coin, phí 0.1% (`docs/research/breakout-volume.md`)
 
 Một lần gọi `snapshot <symbol>` trả về (giá thật, timestamp là ms giờ mở nến, trừ `candle_ts`):
 
-- **`breakout`** — nến H1 đã đóng gần nhất (`null` nếu nó đóng trong vùng giá cũ ở cả hai phía):
+- **`breakout`** — nến H1 đã đóng gần nhất (`null` nếu nó không phải nến đầu tiên đóng vượt mốc):
   - `direction` (`LONG` = phá lên, `SHORT` = phá xuống), `bar_ts`, `close`.
-  - `range_level`: đỉnh (LONG) / đáy (SHORT) của `range_bars` (55) nến trước; `beyond_range_atr`: giá
-    đóng vượt mức đó bao nhiêu ATR H1.
-  - `break_ref_level`: đỉnh/đáy của 20 nến trước; `break_atr`: giá đóng vượt **mức này** bao nhiêu ATR H1
-    (đúng cách replay đo độ mạnh cú phá).
+  - `level_type`: `wave` = đỉnh gần nhất của sóng giảm (SHORT: đáy gần nhất của sóng tăng); `sideway` =
+    biên vùng đi ngang 24 nến H1.
+  - `level`: giá của mốc đó; `break_atr`: giá đóng vượt mốc bao nhiêu ATR H1.
   - `rel_volume`: volume nến phá ÷ trung bình 50 nến trước.
   - `close_position`: vị trí giá đóng trong nến (1 = đóng sát đầu theo hướng phá).
   - `atr` (ATR H1), `atr_pct`, `ema_fast` và `ema_fast_distance_atr` (giá cách EMA20 H1, ATR).
-  - `first_close_beyond`: nến trước còn đóng trong vùng (đây là nến phá đầu tiên).
   - `htf_trend`: EMA20/50 của nến H4 đã đóng so với hướng lệnh — `with` / `against` / `mixed`.
   - `checks` — điều kiện **bắt buộc**: `range_break`, `volume`, `volatility`, `clear_of_d1_zone`.
   - `d1_zone` = `{counter_trend, counter_reasons, atr_d1, zones, nearest, at_zone, blocked}` — D1 đang đi
@@ -64,7 +65,7 @@ Một lần gọi `snapshot <symbol>` trả về (giá thật, timestamp là ms 
     chạy trong lúc phân tích.
   - `move_since_close_atr`: giá đã đi thêm bao nhiêu ATR theo hướng phá kể từ lúc nến đóng (âm =
     đang lùi lại).
-  - `back_inside_range`: giá hiện tại đã quay về bên trong `range_level` chưa.
+  - `back_inside_range`: giá hiện tại đã quay về bên trong `level` chưa.
   - `stop_loss`, `sl_distance_atr` (= 2), `take_profits` (1 mức), `rr` (= 2), `candle_ts`.
 - **`confidence`** = `{score, note}` — điểm cố định (0.6), xem mục "`confidence`".
 - **`recent_bars`**: 12 nến H1 gần nhất (OHLCV).
@@ -77,7 +78,7 @@ Từ `breakout.checks`, xét đúng thứ tự. Điều kiện đầu tiên khô
 
 | `checks.*` | Nghĩa | `skip_reason` |
 |---|---|---|
-| `range_break` | Giá đóng vượt đỉnh/đáy 55 nến, và vượt đỉnh/đáy 20 nến ≥ 1 ATR H1 | `small_breakout` |
+| `range_break` | Giá đóng vượt mốc cấu trúc (`level`) ≥ 0.5 ATR H1 | `small_breakout` |
 | `volume` | Volume nến phá ≥ 2× trung bình 50 nến | `weak_breakout_volume` |
 | `volatility` | ATR H1 trong khoảng của screener (0.8–8% giá) | `volatility_out_of_band` |
 | `clear_of_d1_zone` | chưa tới vùng cản D1 (D1 ngược hướng + entry sát vùng mạnh) | `d1_zone` |
@@ -150,8 +151,9 @@ Cách viết, áp cho mọi ý:
 - Không viết tắt, không tên field kỹ thuật (`swallow50`, `ema_gap_atr`...).
 
 `reasons`: **2–3 ý**, mỗi ý một câu ngắn (dưới ~90 ký tự), tiếng Việt dễ hiểu:
-1. **Cú phá** — phá đỉnh/đáy 55 nến ở mức nào (`range_level`) và đó là nhịp đầu của xu hướng mới hay
-   tiếp diễn (`htf_trend`). Vd "Phá đỉnh 55 giờ 197.5, nhịp đầu sau 2 ngày đi ngang".
+1. **Cú phá** — phá mốc nào (`level_type`, `level`), và đó là nhịp đầu của xu hướng mới hay tiếp diễn
+   (`htf_trend`). Vd "Phá đỉnh gần nhất của sóng giảm 0.2451, H4 vẫn tăng" hoặc "Phá biên trên 197.5 sau
+   một ngày đi ngang".
 2. **Rủi ro chính**: cú phá thất bại, giá quay lại vùng cũ. `back_inside_range` là `true` thì ghi
    "⚠️ Giá đã quay về dưới/trên mức phá 197.5"; funding cực đoan cùng chiều phá thì nêu.
 3. Chỉ khi `move_since_close_atr` ≥ 0.5: "Giá đã chạy thêm X ATR từ lúc nến đóng".

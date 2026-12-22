@@ -14,7 +14,7 @@ from typing import Literal
 
 from dataclasses import dataclass, field
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class ConfigError(Exception):
@@ -412,19 +412,21 @@ class FiltersConfig(BaseModel):
 
 
 class BreakoutConfig(BaseModel):
-    """Facts of the breakout-volume method (toolkit/breakout.py), from the H1
-    replay of 2026-12-19 (docs/research/breakout-volume.md): an H1 close beyond
-    the previous `range_bars` bars' high/low, by >= min_break_atr ATR, on >=
+    """Facts of the breakout-volume method (toolkit/breakout.py): an H1 close
+    beyond the structure level (last lower high of a falling wave / top of a
+    sideways range, SHORT mirrored) by >= min_break_atr ATR, on >=
     min_rel_volume x the mean volume of the previous volume_mean_bars bars.
-    Stop sl_atr ATR H1 from entry, one target at tp_r R."""
+    Stop sl_atr ATR H1 from entry, one target at tp_r R.
+    docs/research/breakout-structure.md."""
 
-    range_bars: int = Field(default=55, gt=1)
-    # The break size is measured from this shorter range's high/low (the
-    # replay's definition: close beyond the 55-bar high, >= 1 ATR beyond the 20-bar one).
-    break_ref_bars: int = Field(default=20, gt=1)
+    model_config = ConfigDict(extra="forbid")  # a leftover range_bars must not be ignored silently
+
+    swing: int = Field(default=5, gt=0)             # H1 swing high/low: ± N bars
+    sideway_bars: int = Field(default=24, gt=1)     # sideways = the last N bars...
+    sideway_max_atr: float = Field(default=6.0, gt=0)  # ...no taller than this many ATR
     min_rel_volume: float = Field(default=2.0, gt=0)
     volume_mean_bars: int = Field(default=50, gt=1)
-    min_break_atr: float = Field(default=1.0, ge=0)
+    min_break_atr: float = Field(default=0.5, ge=0)
     sl_atr: float = Field(default=2.0, gt=0)
     tp_r: float = Field(default=2.0, gt=0)
     ema_period: int = Field(default=20, gt=1)   # distance to it is a fact only

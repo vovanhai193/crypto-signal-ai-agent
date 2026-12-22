@@ -58,7 +58,7 @@ method:                        # ===== phương pháp trade =====
         lock_stop_r: 0.15
         lock_only_before_first_target: false
         invalidation_bars: 4                        # 4 nến M15 đầu: 1 nến đóng lại vượt pool → thoát ngay (fail cứng)
-    breakout-volume:           # docs/research/breakout-volume.md — nến H1 phá đỉnh/đáy 55 nến ≥ 1 ATR, volume ≥ 2×
+    breakout-volume:           # docs/research/breakout-volume.md — nến H1 phá đỉnh sóng giảm / biên sideway (docs/research/breakout-structure.md)
       mode: live
       timeframes: swing        # H4 chỉ là fact (xu hướng); quyết định trên H1
       cron: "4 * * * *"        # mỗi giờ phút :04 — lệch phút với trend-pullback (:02) và sweep (:01) để không dồn request Binance
@@ -139,10 +139,11 @@ filters:                       # ===== lọc chung cả 2 method (fact trong sna
   funding_short_min: -0.0004   # không SHORT khi funding < −0.04% và OI 4h tăng ≥ oi_up_pct
   oi_up_pct: 2.0
 
-breakout:                      # ===== fact của breakout-volume (toolkit/breakout.py) — replay 19/12/2026 =====
-  range_bars: 55               # phá đỉnh/đáy của 55 nến H1 trước
-  break_ref_bars: 20           # ...và đóng vượt đỉnh/đáy 20 nến trước...
-  min_break_atr: 1.0           # ...≥ 1 ATR H1 (đúng cách replay đo)
+breakout:                      # ===== fact của breakout-volume (toolkit/breakout.py) — mốc cấu trúc thay 55 nến từ 22/12/2026 =====
+  swing: 5                     # đỉnh/đáy sóng H1: ±N nến. Sóng giảm (đỉnh + đáy thấp dần): LONG phải phá đỉnh thấp nhất (gần nhất)
+  sideway_bars: 24             # sideway = N nến H1 gần nhất...
+  sideway_max_atr: 6.0         # ...cao không quá N × ATR H1: LONG phá biên trên, SHORT phá biên dưới
+  min_break_atr: 0.5           # đóng vượt mức đó ≥ N × ATR H1 (nến đầu tiên đóng vượt)
   min_rel_volume: 2.0          # volume ≥ 2× trung bình 50 nến trước
   volume_mean_bars: 50
   sl_atr: 2.0                  # SL = entry ∓ 2 ATR H1

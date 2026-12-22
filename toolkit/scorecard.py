@@ -219,14 +219,21 @@ def liquidity_sweep(review: dict | None) -> str | None:
     return "\n".join(lines)
 
 
+_BREAK_LEVEL = {
+    ("wave", "LONG"): "Phá đỉnh gần nhất của sóng giảm",
+    ("wave", "SHORT"): "Phá đáy gần nhất của sóng tăng",
+    ("sideway", "LONG"): "Phá biên trên vùng đi ngang",
+    ("sideway", "SHORT"): "Phá biên dưới vùng đi ngang",
+}
+
+
 def breakout_volume(facts: dict | None) -> str | None:
     """`facts`: toolkit.breakout.breakout_facts. No ⭐ for this method."""
     if not facts:
         return None
     dist = facts.get("ema_fast_distance_atr")
     lines = [
-        _line(OK, f"Đóng vượt {'đỉnh' if facts.get('direction') == 'LONG' else 'đáy'} 20 nến "
-                  f"{facts['break_atr']:.1f} ATR"),
+        _line(OK, f"{_BREAK_LEVEL[facts['level_type'], facts['direction']]}, vượt {facts['break_atr']:.1f} ATR"),
         _line(OK, f"Volume {facts['rel_volume']:.1f}× trung bình"),
     ]
     if dist is not None:
@@ -235,6 +242,4 @@ def breakout_volume(facts: dict | None) -> str | None:
     if trend:
         lines.append(_line(*trend))
     lines.append(_d1_line(facts.get("d1_zone"), facts.get("direction")))
-    lines.append(_line(OK, "Nến phá đầu tiên") if facts.get("first_close_beyond")
-                 else _line(INFO, "Đã phá từ nến trước"))
     return "\n".join(lines)

@@ -210,7 +210,7 @@ def make_review_tool_fns(ctx: ReviewContext) -> dict:
             out = {"zones": R.entry_zones(zone_frames, ctx.trade, rc.zone_break_bars, rc.zone_max_dist_atr,
                                           ctx.levels(), rules=rules)}
             if "1h" in fr:
-                out["trade_type"] = R.trade_type_facts(fr["1h"], ctx.trade["direction"])
+                out["trade_type"] = R.trade_type_facts(fr["1h"], ctx.trade["direction"], breakout=cfg.breakout)
                 out["pullback_fib"] = ctx.pullback_fib()
             out["reaction"] = {tf: R.reaction_facts(fr[tf], ctx.trade["direction"]) for tf in ("1h", "15m") if tf in fr}
             return out
