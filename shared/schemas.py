@@ -147,6 +147,7 @@ class SkipReason(str, Enum):
     CHOCH_TOO_FAST = "choch_too_fast"
     CLOSED_BACK_BEYOND_POOL = "closed_back_beyond_pool"
     # breakout-volume (toolkit/breakout.py `checks`).
+    WEAK_BREAKOUT_CANDLE = "weak_breakout_candle"  # breakout-volume: body too small (ATR or share of the range)
     AGAINST_HTF_TREND = "against_htf_trend"      # breakout-volume: H4 trend is not with the trade
     SMALL_BREAKOUT = "small_breakout"            # closed < min_break_atr beyond the structure level
     WEAK_BREAKOUT_VOLUME = "weak_breakout_volume"

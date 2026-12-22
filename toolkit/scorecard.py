@@ -236,6 +236,15 @@ def breakout_volume(facts: dict | None) -> str | None:
         _line(OK, f"{_BREAK_LEVEL[facts['level_type'], facts['direction']]}, vượt {facts['break_atr']:.1f} ATR"),
         _line(OK, f"Volume {facts['rel_volume']:.1f}× trung bình"),
     ]
+    if facts.get("body_atr") is not None:
+        lines.append(_line(OK, f"Nến phá mạnh, thân {facts['body_atr']:.1f} ATR"))
+        lines.append(_line(OK, "Đóng dứt khoát, gần đỉnh nến" if facts["direction"] == "LONG" else "Đóng dứt khoát, gần đáy nến")
+                     if facts["decisive_close"] else _line(INFO, "Nến phá có râu ngược đáng kể"))
+        n = facts["level_touches"]
+        lines.append(_line(OK if facts["clear_level"] else INFO,
+                           f"Mốc đã được chạm {n} lần" if n else "Mốc chưa được chạm lại trong 24 giờ"))
+        lines.append(_line(OK, "Giá đã nén trước cú phá") if facts["squeezed"]
+                     else _line(INFO, "Chưa có nén giá trước cú phá"))
     if dist is not None:
         lines.append(_line(INFO, f"Cách EMA20 {dist:.1f} ATR"))
     trend = _HTF_TREND.get(facts.get("htf_trend"))

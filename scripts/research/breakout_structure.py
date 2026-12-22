@@ -20,7 +20,7 @@ import pandas as pd
 from scripts.research.breakout_replay import CFG, EVENTS, H24, MGMT
 from scripts.research.review_replay import _coins, _m15_arrays, dedupe, line, load_coin, score
 from toolkit import liquidity as L
-from toolkit.breakout import structure_break
+from toolkit.breakout import break_quality, strong_candle, structure_break
 from toolkit.indicators import atr, ema
 
 
@@ -30,7 +30,7 @@ def coin_events(coin: str) -> pd.DataFrame:
         return pd.DataFrame()
     h1, arr = d["h1"], _m15_arrays(d["m15"])
     p, mgmt = CFG.breakout, MGMT["fixed"][1]
-    hi, lo, c, v = (h1[k].to_numpy(float) for k in ("high", "low", "close", "volume"))
+    o, hi, lo, c, v = (h1[k].to_numpy(float) for k in ("open", "high", "low", "close", "volume"))
     ts = h1.ts.to_numpy(np.int64)
     a = atr(h1, CFG.risk.atr_period).to_numpy()
     vmean = h1.volume.rolling(p.volume_mean_bars).mean().shift(1).to_numpy()
@@ -54,10 +54,11 @@ def coin_events(coin: str) -> pd.DataFrame:
             continue
         h4 = ("with" if sign * c4[k] > sign * f4[k] > sign * s4[k]
               else "against" if sign * c4[k] < sign * f4[k] < sign * s4[k] else "mixed")
+        q = break_quality(o, hi, lo, c, t, a[t - 1], brk["direction"], brk["level"], p)
         risk = p.sl_atr * a[t]
         res = score(brk["direction"], c[t], c[t] - sign * risk, [c[t] + sign * p.tp_r * risk], mgmt, arr, s, H24)
         if res:
-            rows.append(dict(sym=coin, side=brk["direction"], ts=end, kind=brk["level_type"], h4=h4, brk=brk["break_atr"],
+            rows.append(dict(sym=coin, side=brk["direction"], ts=end, kind=brk["level_type"], h4=h4, strong=strong_candle(q, p), **q, brk=brk["break_atr"],
                              rv=v[t] / vmean[t], atr_pct=a[t] / c[t] * 100,
                              brk55=bool(c[t] > hh[t] if sign > 0 else c[t] < ll[t]),
                              **{f"x_{k}": res[k] for k in ("r", "gross", "out")}))
@@ -71,14 +72,22 @@ def report(ev: pd.DataFrame) -> None:
     line("old rule (55-bar, >= 1 ATR past 20-bar)", dedupe(old, "atr_fixed24"), "atr_fixed24")
     ev = ev[ev.atr_pct.between(sc.min_atr_pct, sc.max_atr_pct)]
     broke = (ev.rv >= p.min_rel_volume) & (ev.brk >= p.min_break_atr)
-    live = broke & (ev.h4 == "with")
+    with_h4 = broke & (ev.h4 == "with")
+    live = with_h4 & ev.strong
     for name, mask in [
-        ("LIVE: structure + H4 with", live),
+        ("LIVE: structure + H4 with + strong candle", live),
+        ("  dropped: weak candle", with_h4 & ~ev.strong), ("  without the candle rule", with_h4),
         ("  dropped: H4 mixed", broke & (ev.h4 == "mixed")), ("  dropped: H4 against", broke & (ev.h4 == "against")),
         ("  without the H4 filter", broke),
         ("  wave", live & (ev.kind == "wave")), ("  sideway", live & (ev.kind == "sideway")),
         ("  LONG", live & (ev.side == "LONG")), ("  SHORT", live & (ev.side == "SHORT")),
         ("  also a 55-bar break", live & ev.brk55), ("  not a 55-bar break", live & ~ev.brk55),
+        ("  squeezed", live & (ev.squeeze_ratio <= p.squeeze_max_ratio)),
+        ("  not squeezed", live & ~(ev.squeeze_ratio <= p.squeeze_max_ratio)),
+        ("  level touched >= 2x", live & (ev.level_touches >= p.clear_touches)),
+        ("  level touched < 2x", live & (ev.level_touches < p.clear_touches)),
+        ("  decisive close", live & (ev.close_position >= p.decisive_close)),
+        ("  no decisive close", live & (ev.close_position < p.decisive_close)),
         ("live, break >= 1 ATR", live & (ev.brk >= 1)),
         ("volume >= 1.5x, break >= 0.5 ATR", (ev.rv >= 1.5) & (ev.brk >= 0.5)),
         ("no volume / size filter", ev.rv > 0),

@@ -427,6 +427,16 @@ class BreakoutConfig(BaseModel):
     min_rel_volume: float = Field(default=2.0, gt=0)
     volume_mean_bars: int = Field(default=50, gt=1)
     min_break_atr: float = Field(default=0.5, ge=0)
+    # Candle momentum: body in ATR (of the bar before) and as a share of the bar's range.
+    min_body_atr: float = Field(default=1.5, ge=0)
+    min_body_ratio: float = Field(default=0.5, ge=0, le=1)
+    # Facts shown on Telegram, never a bar (toolkit/breakout.py::break_quality).
+    squeeze_bars: int = Field(default=12, gt=0)      # mean bar range of the last N bars...
+    squeeze_ref_bars: int = Field(default=60, gt=0)  # ...against the N bars before them
+    squeeze_max_ratio: float = Field(default=0.85, gt=0)
+    touch_tol_atr: float = Field(default=0.3, ge=0)  # a high this close to the level touched it
+    clear_touches: int = Field(default=2, gt=0)
+    decisive_close: float = Field(default=0.7, ge=0, le=1)
     # The trade must go with the HTF (H4) trend: close > EMA fast > EMA slow for LONG.
     require_htf_trend: bool = True
     sl_atr: float = Field(default=2.0, gt=0)

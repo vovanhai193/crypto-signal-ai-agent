@@ -7,7 +7,9 @@ lower lows) a LONG breaks the last lower high; in a sideways market (the last
 top. SHORT mirrored: the last higher low of a rising wave, the range bottom.
 The bar must be the first close beyond the level, by `min_break_atr` ATR, on
 `min_rel_volume` x the mean volume of the previous `volume_mean_bars` bars, and
-the trade must go with the H4 trend (`require_htf_trend`).
+its body must be big (`min_body_atr`, `min_body_ratio`), and the trade must go
+with the H4 trend (`require_htf_trend`). Compression, touches of the level and
+the close position are facts only.
 Replay: scripts/research/breakout_structure.py, docs/research/breakout-structure.md.
 
 Facts only (CLAUDE.md rule 3): `breakout_facts` describes the last closed bar
@@ -37,8 +39,8 @@ H1_MS = 3_600_000
 
 REPLAY_NOTE = (
     "Replay 2 năm, 62 coin, phí 0.1% (docs/research/breakout-structure.md): luật này (phá đỉnh/đáy gần nhất của "
-    "sóng ngược hoặc biên vùng đi ngang ≥ 0.5 ATR, volume ≥ 2×, thuận xu hướng H4, SL 2 ATR, đóng hết ở 2R trong 24h) "
-    "+0.04R/lệnh ở dev, +0.05R ở validation, winrate 39–42%: trong sai số, gần hoà vốn."
+    "sóng ngược hoặc biên vùng đi ngang ≥ 0.5 ATR, volume ≥ 2×, thân nến ≥ 1.5 ATR, thuận xu hướng H4, SL 2 ATR, đóng hết ở 2R trong 24h) "
+    "+0.05R/lệnh ở dev, +0.15R ở validation, winrate 39–44%: dương nhưng còn trong sai số."
 )
 
 
@@ -108,24 +110,56 @@ def structure_break(high: np.ndarray, low: np.ndarray, close: np.ndarray, t: int
     return None
 
 
+def break_quality(open_: np.ndarray, high: np.ndarray, low: np.ndarray, close: np.ndarray, t: int, atr_prev: float,
+                  direction: str, level: float, p: BreakoutConfig) -> dict:
+    """How the breakout at bar `t` looks, in the trade's direction. `atr_prev`:
+    ATR of the bar before, so the breakout bar does not inflate its own unit.
+    - `body_atr`, `body_ratio`: signed body in ATR / as a share of the range;
+    - `close_position`: 1 = closed at the far end toward the trade;
+    - `squeeze_ratio`: mean range of the `squeeze_bars` bars before `t` over
+      that of the `squeeze_ref_bars` before them (< 1 = contracting);
+    - `level_touches`: separate visits to within `touch_tol_atr` ATR of the
+      level over the last `sideway_bars` bars."""
+    sign = 1 if direction == "LONG" else -1
+    rng = float(high[t] - low[t])
+    body = float(sign * (close[t] - open_[t]))
+    ranges = high[:t] - low[:t]
+    ref = float(ranges[t - p.squeeze_bars - p.squeeze_ref_bars:t - p.squeeze_bars].mean())
+    toward = (high if sign > 0 else -low)[t - p.sideway_bars:t]
+    near = toward >= sign * level - p.touch_tol_atr * atr_prev
+    return {
+        "body_atr": body / atr_prev if atr_prev > 0 else 0.0,
+        "body_ratio": body / rng if rng > 0 else 0.0,
+        "close_position": float((close[t] - low[t]) / rng if sign > 0 else (high[t] - close[t]) / rng) if rng > 0 else None,
+        "squeeze_ratio": float(ranges[t - p.squeeze_bars:].mean()) / ref if ref > 0 else None,
+        "level_touches": int((near & ~np.r_[False, near[:-1]]).sum()),
+    }
+
+
+def strong_candle(q: dict, p: BreakoutConfig) -> bool:
+    """`q`: break_quality."""
+    return q["body_atr"] >= p.min_body_atr and q["body_ratio"] >= p.min_body_ratio
+
+
 def breakout_facts(h1: pd.DataFrame, cfg: AppConfig, h4: pd.DataFrame | None = None) -> dict | None:
     """The last closed H1 bar as a breakout candidate, or None when it is not
     the first close beyond a structure level. `h1`: closed bars only, oldest
     first. The replay (scripts/research/breakout_structure.py) uses the same
     `structure_break`."""
     p = cfg.breakout
-    need = max(p.sideway_bars, p.volume_mean_bars) + cfg.risk.atr_period + 1
+    need = max(p.sideway_bars, p.volume_mean_bars, p.squeeze_bars + p.squeeze_ref_bars) + cfg.risk.atr_period + 1
     if len(h1) < need:
         return None
     hi, lo, c, v = (h1[k].to_numpy(float) for k in ("high", "low", "close", "volume"))
     t = len(h1) - 1
-    a = float(atr(h1, cfg.risk.atr_period).iloc[-1])
+    atrs = atr(h1, cfg.risk.atr_period)
+    a = float(atrs.iloc[-1])
     brk = structure_break(hi, lo, c, t, a, p)
     if brk is None:
         return None
     direction, sign = brk["direction"], 1 if brk["direction"] == "LONG" else -1
     vmean = float(v[t - p.volume_mean_bars:t].mean())
-    rng = hi[t] - lo[t]
+    quality = break_quality(h1["open"].to_numpy(float), hi, lo, c, t, float(atrs.iloc[-2]), direction, brk["level"], p)
     ema_fast = float(ema(h1["close"], p.ema_period).iloc[-1])
     rel_volume = v[t] / vmean if vmean > 0 else 0.0
     atr_pct = a / c[t] * 100
@@ -139,7 +173,10 @@ def breakout_facts(h1: pd.DataFrame, cfg: AppConfig, h4: pd.DataFrame | None = N
         "level": float(brk["level"]),
         "break_atr": brk["break_atr"],
         "rel_volume": float(rel_volume),
-        "close_position": float((c[t] - lo[t]) / rng if sign > 0 else (hi[t] - c[t]) / rng) if rng > 0 else None,
+        **quality,
+        "squeezed": quality["squeeze_ratio"] is not None and quality["squeeze_ratio"] <= p.squeeze_max_ratio,
+        "clear_level": quality["level_touches"] >= p.clear_touches,
+        "decisive_close": quality["close_position"] is not None and quality["close_position"] >= p.decisive_close,
         "atr": a,
         "atr_pct": float(atr_pct),
         "ema_fast": ema_fast,
@@ -148,6 +185,7 @@ def breakout_facts(h1: pd.DataFrame, cfg: AppConfig, h4: pd.DataFrame | None = N
         "checks": {
             "range_break": bool(brk["break_atr"] >= p.min_break_atr),
             "volume": bool(rel_volume >= p.min_rel_volume),
+            "candle": bool(strong_candle(quality, p)),
             "volatility": bool(sc.min_atr_pct <= atr_pct <= sc.max_atr_pct),
             "htf_trend": trend == "with" or not p.require_htf_trend,   # unknown trend fails
         },

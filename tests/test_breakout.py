@@ -41,7 +41,7 @@ def test_long_breakout_facts():
     assert f["direction"] == "LONG" and f["level"] == pytest.approx(101.0)
     assert f["rel_volume"] == pytest.approx(3.0)
     assert f["break_atr"] == pytest.approx((106.0 - 101.0) / f["atr"])
-    assert f["checks"] == {"range_break": True, "volume": True, "volatility": True, "htf_trend": False}
+    assert f["checks"] == {"range_break": True, "volume": True, "candle": True, "volatility": True, "htf_trend": False}
     assert f["level_type"] == "sideway"
     assert f["bar_ts"] == T0 + 120 * H1
 
@@ -61,7 +61,7 @@ def test_small_break_and_low_volume_fail_their_checks():
     small = B.breakout_facts(_frame(last=(100.5, 101.6, 100.0, 101.4), last_volume=3000.0), CFG)
     assert small["direction"] == "LONG" and small["checks"]["range_break"] is False
     quiet = B.breakout_facts(_frame(last=(100.5, 106.5, 100.0, 106.0), last_volume=1500.0), CFG)
-    assert quiet["checks"] == {"range_break": True, "volume": False, "volatility": True, "htf_trend": False}
+    assert quiet["checks"] == {"range_break": True, "volume": False, "candle": True, "volatility": True, "htf_trend": False}
 
 
 def test_too_few_bars_gives_no_facts():
@@ -99,6 +99,34 @@ def test_a_breakout_must_go_with_the_h4_trend(trend, passes):
     assert (B.screen_symbol("X/USDT:USDT", df, CFG, lambda: _trend(trend)) is not None) is passes
     short = _frame(last=(99.5, 100.0, 93.5, 94.0), last_volume=2500.0)
     assert B.breakout_facts(short, CFG, _trend(trend))["checks"]["htf_trend"] is (trend == -1)
+
+
+def test_the_breakout_candle_needs_a_big_body():
+    ok = B.breakout_facts(_frame(last=(100.5, 106.5, 100.0, 106.0), last_volume=3000.0), CFG)
+    assert ok["body_ratio"] == pytest.approx(5.5 / 6.5) and ok["body_atr"] == pytest.approx(5.5 / 2.0, rel=0.02)
+    small = B.breakout_facts(_frame(last=(103.5, 106.5, 100.0, 106.0), last_volume=3000.0), CFG)   # body 2.5 = 1.25 ATR
+    wicky = B.breakout_facts(_frame(last=(100.5, 114.0, 100.0, 106.0), last_volume=3000.0), CFG)   # body 39% of the bar
+    assert small["checks"]["candle"] is False and wicky["checks"]["candle"] is False
+    short = B.breakout_facts(_frame(last=(99.5, 100.0, 93.5, 94.0), last_volume=2500.0), CFG)
+    assert short["checks"]["candle"] is True and short["close_position"] == pytest.approx(6.0 / 6.5)
+
+
+def test_break_quality_counts_visits_and_contraction():
+    n = 100
+    high, low = np.full(n, 102.0), np.full(n, 98.0)
+    high[-13:-1], low[-13:-1] = 100.5, 99.5              # the 12 bars before: range 1 instead of 4
+    high[[-20, -19, -16]] = 103.0                         # two visits: bars 20+19 together, then 16
+    o, c = np.full(n, 100.0), np.full(n, 100.0)
+    high[-1], low[-1], c[-1] = 104.0, 100.0, 104.0
+    q = B.break_quality(o, high, low, c, n - 1, 1.0, "LONG", 103.0, CFG.breakout)
+    assert q["level_touches"] == 2 and q["squeeze_ratio"] == pytest.approx(0.25, rel=0.02)
+    mirror = B.break_quality(200 - o, 200 - low, 200 - high, 200 - c, n - 1, 1.0, "SHORT", 97.0, CFG.breakout)
+    assert mirror == pytest.approx(q)
+
+
+def test_quality_facts_never_block():
+    f = B.breakout_facts(_frame(last=(100.5, 106.5, 100.0, 106.0), last_volume=3000.0), CFG, _trend(1))
+    assert f["squeezed"] is False and all(f["checks"].values())
 
 
 def test_h4_filter_can_be_switched_off():
@@ -315,6 +343,19 @@ def test_scorecards_are_plain_lines_per_method():
                                 "➖ Cách EMA20 3.1 ATR", "✅ H4 cùng chiều", "➖ Không đủ dữ liệu D1"]
 
 
+def test_breakout_scorecard_shows_the_quality_facts():
+    from toolkit import scorecard
+    facts = {"direction": "LONG", "level_type": "sideway", "break_atr": 0.8, "rel_volume": 2.4, "body_atr": 1.87,
+             "decisive_close": True, "level_touches": 3, "clear_level": True, "squeezed": True}
+    assert scorecard.breakout_volume(facts).splitlines()[2:6] == [
+        "✅ Nến phá mạnh, thân 1.9 ATR", "✅ Đóng dứt khoát, gần đỉnh nến", "✅ Mốc đã được chạm 3 lần",
+        "✅ Giá đã nén trước cú phá"]
+    weak = {**facts, "direction": "SHORT", "decisive_close": False, "level_touches": 0, "clear_level": False,
+            "squeezed": False}
+    assert scorecard.breakout_volume(weak).splitlines()[3:6] == [
+        "➖ Nến phá có râu ngược đáng kể", "➖ Mốc chưa được chạm lại trong 24 giờ", "➖ Chưa có nén giá trước cú phá"]
+
+
 def test_high_q_count_takes_a_shared_name_once_and_needs_both_bars():
     from toolkit import scorecard
     # sweep: a mandatory confidence floor and a stricter ⭐ bar under one name
@@ -374,7 +415,7 @@ def _snap(ex, now=None, method=None):
 def test_breakout_checks_end_with_d1_zone():
     snap = _snap(_D1Exchange(_breakout_df(), _d1_zone_for(5.0)))
     keys = list(snap["breakout"]["checks"])
-    assert keys[:4] == ["range_break", "volume", "volatility", "htf_trend"]
+    assert keys[:5] == ["range_break", "volume", "candle", "volatility", "htf_trend"]
     assert keys[-1] == "clear_of_d1_zone"
     assert snap["breakout"]["d1_zone"]["counter_trend"] is True
     assert snap["breakout"]["checks"]["clear_of_d1_zone"] is True  # zone 5 ATR away
