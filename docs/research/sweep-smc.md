@@ -115,3 +115,23 @@ phần có thể cũng trượt volume.)
   so thẳng được với tín hiệu ngày thường. Công tắc `liquidity.weekdays_only`.
 - `confidence`: +0.10 khi FVG ≥ 0.5 ATR M15 (`toolkit/liquidity.py::leg_fvg`), thay cho +0.12 của CHoCH.
 - Các bảng "Đang chạy" ở trên là luật **trước** quyết định này.
+
+## Pool, cú quét và khung thời gian có đúng không? (22/12/2026)
+
+`scripts/research/sweep_structure.py`: luật live (volume, ngày thường, SL/TP, quản lý lệnh), mỗi lần đổi một phần. Bốn giai
+đoạn đều đã xem trước đó nên đây là **thăm dò**, không đủ để chọn luật. R/lệnh sau phí, gộp 4 giai đoạn.
+
+| Biến thể | R/lệnh | Sai ngay từ đầu |
+|---|---|---|
+| **Live** (swing H4 ±5 + ngày + tuần, quét H1) | −0.038 ± 0.024 | 29% |
+| Pool giả (dời mức 0.5–1.5 ATR H4 ngẫu nhiên), 3 lần | −0.069 / −0.058 / −0.051 (± 0.021) | 27–28% |
+| Chỉ pool ngày (~3/4 số setup) | −0.043 ± 0.026 | 29% |
+| Chỉ swing H4 ±3 / ±5 / ±10 | −0.033 / −0.014 / −0.000 (± 0.025–0.043) | 28–29% |
+| Chỉ pool tuần | +0.034 ± 0.052 | 26% |
+| Chỉ swing D1 ±2 | −0.086 ± 0.046 | 31% |
+| Nến quét M15 / M30 / H4 | −0.072 / −0.058 / −0.022 (± 0.024–0.027) | 31 / 30 / 25% |
+| CHoCH phá swing M15 ±4 / ±8 (live ±2) | −0.039 / −0.027 (± 0.029–0.035) | 27 / 26% |
+
+- Live hơn pool giả **+0.022 ± 0.021R**: vị trí pool gần như không thêm thông tin.
+- Không có bằng chứng: râu quá nông (< 0.05 ATR: +0.086 ± 0.053), pool bị quét lại lần ≥ 2 (−0.009 ± 0.035), SL > 2.5 ATR.
+- Pool đối diện cách < 0.5R (30% số lệnh): kém phần còn lại −0.077 ± 0.034, cùng chiều ở 3/4 giai đoạn.
