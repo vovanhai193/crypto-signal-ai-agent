@@ -458,7 +458,7 @@ field lạ → `422`.
 | Route | Body | Kết quả |
 |---|---|---|
 | `POST /signals/{id}/real` | `{"action": "enter" \| "skip", ...Edit}` | `201` lệnh mới, `200` đã có (kèm số thì sửa lệnh đang có). Khớp ngay nếu giá đã bằng/tốt hơn entry |
-| `PATCH /real-trades/{id}` | `Edit` | Đang chờ: sửa được tất cả. Đang mở: chỉ SL, TP, `fill_price` |
+| `PATCH /real-trades/{id}` | `Edit` | Đang chờ: sửa được tất cả. Đang mở: SL, TP (TP đã chốt được giữ nguyên), `risk_usd`, `fill_price` |
 | `POST /real-trades/{id}/fill` | `{"price"?}` | Đã khớp (mặc định ở `entry`); trên lệnh đang mở là sửa giá khớp; dùng được cho lệnh đã huỷ |
 | `POST /real-trades/{id}/unfill` | | Về lại chờ khớp, kể cả khi lệnh đã được ghi là đóng |
 | `POST /real-trades/{id}/cancel` | | Thôi theo dõi lệnh đang chờ |

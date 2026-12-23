@@ -63,6 +63,7 @@ def check_pending(trade, m1: "pd.DataFrame", now: datetime) -> PendingEvent | No
     first, last = _ceil(trade.fill_scan_from, _MINUTE), _ceil(trade.expires_at, _MINUTE) - _MINUTE
     long = trade.direction == "LONG"
     target = min(trade.take_profits) if long else max(trade.take_profits)
+    new_target = trade.target_scan_from or trade.fill_scan_from
     seen = None
     for ts, high, low in zip(m1["timestamp"], m1["high"], m1["low"]):
         at = ts.to_pydatetime()
@@ -73,7 +74,7 @@ def check_pending(trade, m1: "pd.DataFrame", now: datetime) -> PendingEvent | No
         # filled, and the trader can say it did not.
         if (low <= trade.entry) if long else (high >= trade.entry):
             return PendingEvent("FILL", at)
-        if (high >= target) if long else (low <= target):
+        if at >= new_target and ((high >= target) if long else (low <= target)):
             return PendingEvent("TP_BEFORE_FILL", at)
     # Only once every candle up to the deadline has been looked at.
     if now >= trade.expires_at and (first > last or seen == last):

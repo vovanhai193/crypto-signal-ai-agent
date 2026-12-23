@@ -45,11 +45,12 @@ def _button(data: str, message_id: int | None, api: ServiceApi, tg: Telegram) ->
         return
     kind, target, action = match.groups()
     if kind == "s" and action in ("enter", "skip"):
-        _request(api, tg, message_id, "POST", f"/signals/{target}/real", {"action": action})
+        _request(api, tg, message_id, "POST", f"/signals/{target}/real", {"action": action},
+                 {"signal_id": int(target)})
     elif kind == "s" and action == "edit":
         _request(api, tg, message_id, "GET", f"/signals/{target}/edit-prompt", link={"signal_id": int(target)})
     elif kind == "r" and action in ("fill", "unfill", "cancel", "close"):
-        _request(api, tg, message_id, "POST", f"/real-trades/{target}/{action}")
+        _request(api, tg, message_id, "POST", f"/real-trades/{target}/{action}", link={"real_trade_id": int(target)})
     elif kind == "r" and action in ("edit", "fix"):
         _request(api, tg, message_id, "GET", f"/real-trades/{target}/edit-prompt", link={"real_trade_id": int(target)})
     elif kind == "r" and action == "keep":
@@ -68,43 +69,52 @@ def _reply(text: str, message_id: int, replied_to: int, api: ServiceApi, tg: Tel
     if status != 200:
         tg.send({"text": _DOWN}, message_id)
         return
+    link = {key: value for key, value in about.items() if value is not None}
     try:
         numbers = parse_edit(text)
     except ParseError as exc:
-        tg.send({"text": html.escape(exc.message)}, message_id)
+        _say(api, tg, {"text": html.escape(exc.message)}, message_id, link)
         return
     trade = about["real_trade_id"]
     if trade is None:
         if "exit_price" in numbers:
-            tg.send({"text": "Muốn đóng lệnh thì trả lời vào tin của lệnh, không phải tin tín hiệu."}, message_id)
+            _say(api, tg, {"text": "Muốn đóng lệnh thì trả lời vào tin của lệnh, không phải tin tín hiệu."},
+                 message_id, link)
             return
-        _request(api, tg, message_id, "POST", f"/signals/{about['signal_id']}/real", {"action": "enter", **numbers})
+        method, path, body = "POST", f"/signals/{about['signal_id']}/real", {"action": "enter", **numbers}
     elif "exit_price" in numbers:
-        _request(api, tg, message_id, "POST", f"/real-trades/{trade}/close", {"price": numbers["exit_price"]})
+        method, path, body = "POST", f"/real-trades/{trade}/close", {"price": numbers["exit_price"]}
     elif list(numbers) == ["fill_price"]:
-        _request(api, tg, message_id, "POST", f"/real-trades/{trade}/fill", {"price": numbers["fill_price"]})
+        method, path, body = "POST", f"/real-trades/{trade}/fill", {"price": numbers["fill_price"]}
     else:
-        _request(api, tg, message_id, "PATCH", f"/real-trades/{trade}", numbers)
+        method, path, body = "PATCH", f"/real-trades/{trade}", numbers
+    _request(api, tg, message_id, method, path, body, link)
 
 
 def _request(api: ServiceApi, tg: Telegram, reply_to: int | None, method: str, path: str, body: dict | None = None,
              link: dict | None = None) -> None:
-    """Send the service's message (or why it refused) and remember which
-    trade or signal that message is about."""
+    """Send the service's message, or why it refused. `link`: what the request
+    was about; the trade in the answer when there is one."""
     try:
         status, answer = api.call(method, path, body)
     except httpx.HTTPError as exc:
         logger.warning("service unreachable: {}", type(exc).__name__)
         status, answer = 0, {}
-    if status not in (200, 201):
-        words = answer.get("message") or (HELP if status == 422 else _DOWN)
-        tg.send({"text": html.escape(words)}, reply_to)
-        return
-    message_id = tg.send(answer["message"], reply_to)
-    if not message_id:
+    if status in (200, 201):
+        message = answer["message"]
+        link = {"real_trade_id": answer["trade"]["id"]} if "trade" in answer else link
+    else:
+        message = {"text": html.escape(answer.get("message") or (HELP if status == 422 else _DOWN))}
+    _say(api, tg, message, reply_to, link)
+
+
+def _say(api: ServiceApi, tg: Telegram, message: dict, reply_to: int | None, link: dict | None) -> None:
+    """Send, and remember what the message is about, refusals too: a trader
+    corrects a typo by replying to the message that pointed it out."""
+    message_id = tg.send(message, reply_to)
+    if not message_id or not link:
         return
     try:
-        api.call("POST", "/telegram-messages",
-                 {"message_id": message_id, **(link or {"real_trade_id": answer["trade"]["id"]})})
+        api.call("POST", "/telegram-messages", {"message_id": message_id, **link})
     except httpx.HTTPError as exc:
         logger.warning("message {} not linked: {}", message_id, type(exc).__name__)

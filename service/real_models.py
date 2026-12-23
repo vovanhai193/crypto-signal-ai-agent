@@ -41,6 +41,8 @@ class RealTradeRecord(Base):
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
     # Only candles opening from here on can fill the order.
     fill_scan_from: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
+    # As above for "TP1 came first": moves when the nearest TP is edited.
+    target_scan_from: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
     filled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
     fill_price: Mapped[float | None] = mapped_column(Float, nullable=True, default=None)
     fill_source: Mapped[str | None] = mapped_column(String, nullable=True, default=None)  # candle | user | market

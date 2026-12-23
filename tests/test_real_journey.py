@@ -78,8 +78,9 @@ def test_from_the_signal_to_a_corrected_result(tmp_path, monkeypatch):
             assert "entry 100.5 sl 98.5 tp 104.5,108.5 risk 20" in text()
             say("vào giúp mình")
             assert "Mình chưa hiểu" in text() and real.list() == []
-            chat.pop()  # reply to the prompt again
-            say("entry 100 sl 98")
+            say("entry 100 sl 101")  # answers the bot's "I did not understand"
+            assert "SL phải thấp hơn" in text() and real.list() == []
+            say("entry 100 sl 98")  # and answers the refusal
             assert "⏳ SOL LONG · chờ khớp\nEntry 100 · SL 98" in text()
 
             exchange = Exchange({5: (101, 100, 101), 9: (105, 101, 104), 20: (101, 99.9, 100)})

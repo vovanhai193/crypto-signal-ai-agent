@@ -145,3 +145,19 @@ def test_progress_says_what_was_taken_and_where_the_stop_goes():
 def test_reminders_offer_to_close_or_keep(kind):
     m = reminder_message(trade(**OPEN), kind)
     assert buttons(m) == [("Đóng lệnh", "r:3:close"), ("Giữ tiếp", "r:3:keep")]
+
+
+def test_what_is_read_back_after_an_immediate_fill_includes_the_size():
+    t = trade(**dict(OPEN, fill_source="market", risk_usd=400.0, qty=133.333))
+    assert "Volume 133 SOL · rủi ro $400" in text(trade_message(t))
+
+
+def test_targets_already_taken_are_not_offered_again():
+    taken = [dict(price=188.0, fraction=0.4, label="TP1", at="x")]
+    t = trade(**dict(OPEN, stop_loss=181.5, exits=taken, edits=[{"at": "x", "stop_loss": 181.5}]))
+    assert "sl 181.5 tp 194" in text(edit_prompt(t, 20)) and "188" not in text(edit_prompt(t, 20))
+    assert "TP 194 (+6.9%)" in text(trade_message(t)) and "188" not in text(trade_message(t))
+    runner = trade(**dict(OPEN, take_profits=[188.0], exits=taken))
+    assert "sl 178.5" in text(edit_prompt(runner, 20)) and "tp" not in text(edit_prompt(runner, 20))
+    runner.edits = [{"at": "x", "stop_loss": 180.0}]
+    assert "TP" not in text(trade_message(runner))

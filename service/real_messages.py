@@ -10,6 +10,7 @@ from datetime import timedelta, timezone
 from typing import Literal
 
 from service.management import Plan
+from service.real_trades import open_targets
 from service.sizing import plain_number, r_multiple
 from service.telegram import _code, _pct, _signed_r
 
@@ -38,7 +39,13 @@ def _head(icon: str, trade) -> str:
 
 
 def _tps(trade, base: float) -> str:
-    return ", ".join(f"{_num(tp)} ({_pct(base, tp)})" for tp in trade.take_profits)
+    """The targets still ahead, as " · TP ..."; empty for a runner without one."""
+    tps = ", ".join(f"{_num(tp)} ({_pct(base, tp)})" for tp in open_targets(trade))
+    return f" · TP {tps}" if tps else ""
+
+
+def _size(trade) -> str:
+    return f"Volume {_code(_qty(trade.qty))} {_coin(trade)} · rủi ro ${trade.risk_usd:g}"
 
 
 def _qty(value: float) -> str:
@@ -51,9 +58,8 @@ def _usd(trade, r: float) -> float:
 
 def _waiting(trade) -> str:
     text = (_head("⏳", trade) + "chờ khớp\n"
-            f"Entry {_num(trade.entry)} · SL {_num(trade.stop_loss)} ({_pct(trade.entry, trade.stop_loss)}) · "
-            f"TP {_tps(trade, trade.entry)}\n"
-            f"Volume {_code(_qty(trade.qty))} {_coin(trade)} · rủi ro ${trade.risk_usd:g}")
+            f"Entry {_num(trade.entry)} · SL {_num(trade.stop_loss)} ({_pct(trade.entry, trade.stop_loss)})"
+            f"{_tps(trade, trade.entry)}\n{_size(trade)}")
     if trade.expires_at is not None:
         text += f"\nTự huỷ lúc {trade.expires_at.astimezone(_VIETNAM):%H:%M} nếu chưa khớp"
     return text
@@ -64,8 +70,8 @@ def _filled(trade) -> str:
     if trade.fill_source == "candle" and not trade.edits:
         return text + '\nTính theo giá chạm. Nếu lệnh trên sàn chưa khớp, bấm "Chưa khớp".'
     # Typed by the trader, or filled at a price they have not seen: read it all back.
-    text += (f"\nSL {_num(trade.stop_loss)} ({_pct(trade.fill_price, trade.stop_loss)}) · "
-             f"TP {_tps(trade, trade.fill_price)}")
+    text += (f"\nSL {_num(trade.stop_loss)} ({_pct(trade.fill_price, trade.stop_loss)})"
+             f"{_tps(trade, trade.fill_price)}\n{_size(trade)}")
     if trade.fill_source == "market" and not trade.edits:
         text += "\nGiá đang bằng hoặc tốt hơn entry nên tính là khớp ngay."
     return text
@@ -120,7 +126,8 @@ def edit_prompt(target, risk_usd: float) -> dict:
     a real trade, or a signal not entered yet (`risk_usd` is for that one)."""
     is_trade = hasattr(target, "signal_id")
     status = target.status if is_trade else None
-    levels = f"sl {plain_number(target.stop_loss)} tp {','.join(plain_number(tp) for tp in target.take_profits)}"
+    tps = open_targets(target) if is_trade else target.take_profits
+    levels = f"sl {plain_number(target.stop_loss)}" + (f" tp {','.join(map(plain_number, tps))}" if tps else "")
     note = "Chỉ cần ghi số muốn đổi. Số thập phân dùng dấu chấm."
     if status == "OPEN":
         sample = levels

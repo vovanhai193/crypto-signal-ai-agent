@@ -221,8 +221,10 @@ def test_new_targets_leave_what_was_taken_alone(store, real):
                                                         m(12)))
     run(store, real, ex, m(40))
     t = real.get(t.id)
-    # One target now: 70% of what was left at TP, the rest runs on.
-    assert [(e["price"], round(e["fraction"], 4)) for e in t.exits] == [(104, 0.4), (106, 0.42)] and t.status == "OPEN"
+    # The plan goes on with 106 as its last target: 40% at 2.5R, the rest there.
+    assert [(e["price"], round(e["fraction"], 4)) for e in t.exits] == [(104, 0.4), (105, 0.4)]
+    assert (t.status, t.close_reason, t.exit_price) == ("CLOSED", "TP", 106)
+    assert t.gross_r == pytest.approx(0.4 * 2 + 0.4 * 2.5 + 0.2 * 3)
 
 
 def test_check_open_measures_in_the_fill_price_and_first_stop(store, real):
@@ -407,3 +409,30 @@ def test_the_command_does_nothing_quickly_without_trades(tmp_path):
                          env={**os.environ, "DATABASE_URL": f"sqlite:///{tmp_path}/t.db"}).stdout.splitlines()
     assert re.fullmatch(r"\d{4}-\d\d-\d\dT[\d:]{8}Z real tracker: pending=0 open=0 closed=0 errors=0", out[0])
     assert out[1] == "False"
+
+
+def test_a_nearer_target_is_not_judged_by_prices_from_before_the_edit(store, real):
+    t = add(store, real)
+    ex = Exchange({5: (103.5, 101, 101), 20: (101, 100, 101)})
+    t = real.update(t.id, t.version, **rules.edit_trade(t, Edit(take_profits=[103, 108]), 101, CFG,
+                                                        store.get(t.signal_id), m(10.5)))
+    run(store, real, ex, m(12))
+    assert real.get(t.id).status == "PENDING"
+    run(store, real, ex, m(25))
+    assert real.get(t.id).status == "OPEN"
+
+
+def test_an_entry_touched_just_before_a_target_edit_still_fills(store, real):
+    t = add(store, real)
+    real.update(t.id, t.version, **rules.edit_trade(t, Edit(take_profits=[103, 108]), 101, CFG,
+                                                    store.get(t.signal_id), m(10.5)))
+    run(store, real, Exchange({9: (101, 100, 101)}), m(12))
+    assert real.get(t.id).status == "OPEN" and real.get(t.id).filled_at == m(9)
+
+
+def test_a_new_target_is_still_watched_after_the_edit(store, real):
+    t = add(store, real)
+    real.update(t.id, t.version, **rules.edit_trade(t, Edit(take_profits=[103, 108]), 101, CFG,
+                                                    store.get(t.signal_id), m(10.5)))
+    run(store, real, Exchange({15: (103.2, 101, 101)}), m(20))
+    assert real.get(t.id).cancel_reason == "TP_BEFORE_FILL"

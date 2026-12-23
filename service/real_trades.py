@@ -206,6 +206,43 @@ def unfill(trade, now: datetime) -> dict:
 
 # ----------------------------------------------------------------- editing
 
+def _is_one_of(price: float, levels) -> bool:
+    return any(abs(price - level) <= 1e-7 * level for level in levels)
+
+
+def open_targets(trade) -> list[float]:
+    """The TPs not taken yet."""
+    taken = [e["price"] for e in trade.exits]
+    return [tp for tp in trade.take_profits if not _is_one_of(tp, taken)]
+
+
+def _retargeted(trade, typed: list[float], price: float) -> list[float] | None:
+    """The full TP list after an edit: the ones already taken, then the new
+    ones. None when nothing new was typed: the numbers offered for copying come
+    back with an edit of the SL, and must not schedule a taken TP again."""
+    taken = [e["price"] for e in trade.exits]
+    new = _nearest_first(trade.direction, [tp for tp in typed if not _is_one_of(tp, taken)])
+    if not new or new == _nearest_first(trade.direction, open_targets(trade)):
+        return None
+    _check_sides(trade.direction, price, None, new, "giá hiện tại")
+    done = [tp for tp in trade.take_profits if _is_one_of(tp, taken)]
+    tps = [*done, *new]
+    # A target nearer than one already taken starts a plan of its own.
+    return tps if tps == _nearest_first(trade.direction, tps) else new
+
+
+def _exits_from_now(trade, tps: list[float], price: float, cfg) -> dict:
+    """The method's plan for these targets, less what was already taken, in
+    fractions of what is still open. An exit the price has passed leaves its
+    part to run on to the next one."""
+    plan = resolve(trade.direction, trade.fill_price, trade.initial_stop, tps, _rules(cfg, trade.method))
+    taken = [e["price"] for e in trade.exits]
+    left = [e for e in plan.exits if not _is_one_of(e.price, taken)]
+    still_open = 1.0 - sum(e.fraction for e in plan.exits if e not in left)
+    return {"exits": [[e.price, e.fraction / still_open, e.label] for e in left
+                      if not _marketable(trade.direction, price, e.price)], "final": plan.final}
+
+
 def edit_trade(trade, edit: Edit, price: float, cfg, signal, now: datetime) -> dict:
     if edit.is_empty():
         raise RealTradeError("nothing_to_change", "Chưa thấy số nào để sửa.")
@@ -215,31 +252,33 @@ def edit_trade(trade, edit: Edit, price: float, cfg, signal, now: datetime) -> d
                      risk_usd=trade.risk_usd, direction=trade.direction, method=trade.method, status="PENDING")
         moved = edit.entry is not None and edit.entry != trade.entry
         values = _set_order(order, edit, price, cfg, signal, now, entry_changed=moved)
-        if moved and values["status"] == "PENDING":
-            values["fill_scan_from"] = now
+        if values["status"] == "PENDING":
+            if moved:
+                values["fill_scan_from"] = now
+            # A new TP1 is not reached by prices from before it was set.
+            nearest = _nearest_first(trade.direction, list(trade.take_profits))[0]
+            if _nearest_first(trade.direction, values["take_profits"])[0] != nearest:
+                values["target_scan_from"] = now
         return {k: v for k, v in values.items() if k not in ("direction", "method")}
     if trade.status != "OPEN":
         raise _wrong_state("Lệnh này đã kết thúc, không sửa được nữa.")
-    if edit.entry is not None or edit.risk_usd is not None:
-        raise _wrong_state("Lệnh đã khớp nên chỉ sửa được SL và TP. Sửa giá khớp thì gõ: khớp 181.6")
+    if edit.entry is not None:
+        raise _wrong_state("Lệnh đã khớp nên không sửa được entry. Sửa giá khớp thì gõ: khớp 181.6")
     values: dict = {}
     if edit.fill_price is not None:
         values = confirm_fill(trade, edit.fill_price, now, "user", cfg, signal)
         trade = with_values(trade, values)
+    if edit.risk_usd is not None:  # the size only: R does not depend on it
+        values.update(risk_usd=edit.risk_usd, qty=suggested_volume(trade.entry, trade.initial_stop, edit.risk_usd))
     change: dict = {}
     if edit.stop_loss is not None:
         _check_sides(trade.direction, price, edit.stop_loss, [], "giá hiện tại")
         values["stop_loss"] = change["stop_loss"] = edit.stop_loss
     if edit.take_profits is not None:
-        tps = _nearest_first(trade.direction, edit.take_profits)
-        _check_sides(trade.direction, price, None, tps, "giá hiện tại")
-        values["take_profits"] = tps
-        plan = resolve(trade.direction, trade.fill_price, trade.initial_stop, tps, _rules(cfg, trade.method))
-        # Fractions of what is still open; an exit the price already passed
-        # leaves its part to run on to the next one.
-        change["exits"] = [[e.price, e.fraction, e.label] for e in plan.exits
-                           if not _marketable(trade.direction, price, e.price)]
-        change["final"] = plan.final
+        tps = _retargeted(trade, edit.take_profits, price)
+        if tps is not None:
+            values["take_profits"] = tps
+            change.update(_exits_from_now(trade, tps, price, cfg))
     if change:
         values["edits"] = [*trade.edits, {"at": now.isoformat(), **change}]
     return values

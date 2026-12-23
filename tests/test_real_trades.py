@@ -204,9 +204,15 @@ def test_new_targets_split_what_is_still_open_by_the_methods_rules():
     assert edit["exits"] == [[106.0, 0.4, "TP1"]] and edit["final"] == 112.0
 
 
-def test_entry_and_risk_are_fixed_once_filled():
-    for e in (Edit(entry=99.0), Edit(risk_usd=40)):
-        assert code(edit_trade, opened(), e, 101, CFG, signal(), NOW) == "wrong_state"
+def test_the_entry_is_fixed_once_filled():
+    assert code(edit_trade, opened(), Edit(entry=99.0), 101, CFG, signal(), NOW) == "wrong_state"
+
+
+def test_a_mistyped_risk_can_be_corrected_after_the_fill():
+    """Orders often fill at once; it changes the size, never the R."""
+    t = trade(new_trade(signal(), Edit(risk_usd=400), 100, CFG, NOW))
+    v = edit_trade(t, Edit(risk_usd=40), 100.5, CFG, signal(), NOW)
+    assert v == {"risk_usd": 40, "qty": 20}
 
 
 def test_nothing_or_finished_trades_cannot_be_edited():
@@ -310,3 +316,31 @@ def test_correcting_a_market_fill_keeps_it_a_market_fill():
     """Its fee is the taker one, whatever the exact price was."""
     t = trade(new_trade(signal(), Edit(), 99.5, CFG, NOW))
     assert confirm_fill(t, 99.6, NOW, "user", CFG, signal())["fill_source"] == "market"
+
+
+TP1_TAKEN = [{"price": 104.0, "fraction": 0.4, "at": NOW.isoformat(), "label": "TP1"}]
+
+
+@pytest.mark.parametrize("tps", [[104.0, 108.0], [108.0], [104.0]])
+@pytest.mark.parametrize("price", [103, 105])
+def test_targets_sent_back_unchanged_change_nothing(tps, price):
+    t = after(opened(), dict(exits=TP1_TAKEN, partials_hit=1, stop_loss=100.0))
+    v = edit_trade(t, Edit(stop_loss=101.0, take_profits=tps), price, CFG, signal(), NOW)
+    assert v["edits"] == [{"at": NOW.isoformat(), "stop_loss": 101.0}] and "take_profits" not in v
+    assert edit_trade(t, Edit(take_profits=tps), price, CFG, signal(), NOW) == {}
+
+
+@pytest.mark.parametrize("tps", [[104.0, 112.0], [112.0]])
+def test_a_new_last_target_keeps_the_rest_of_the_plan(tps):
+    t = after(opened(), dict(exits=TP1_TAKEN, partials_hit=1))
+    v = edit_trade(t, Edit(take_profits=tps), 103, CFG, signal(), NOW)
+    [edit] = v["edits"]
+    # 40% of the whole at 2.5R as planned = two thirds of the 60% still open.
+    assert [(p, pytest.approx(f), label) for p, f, label in edit["exits"]] == [(105.0, 0.4 / 0.6, "2.5R")]
+    assert edit["final"] == 112.0 and v["take_profits"] == [104.0, 112.0]
+
+
+def test_a_target_nearer_than_the_one_taken():
+    t = after(opened(), dict(exits=TP1_TAKEN, partials_hit=1))
+    [edit] = edit_trade(t, Edit(take_profits=[102.0]), 101, CFG, signal(), NOW)["edits"]
+    assert edit["exits"] == [[102.0, 0.7, "TP"]] and edit["final"] is None

@@ -273,3 +273,16 @@ def test_no_owner_no_bot(monkeypatch, capsys, owner):
     if owner is not None:
         monkeypatch.setenv("TELEGRAM_OWNER_ID", owner)
     assert bot_main.main() == 1 and "TELEGRAM_OWNER_ID" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("start, answers, about", [
+    (reply("ok vào đi"), ON_TRADE, {"real_trade_id": 3}),
+    (reply("ok vào đi"), ON_SIGNAL, {"signal_id": 57}),
+    (reply("đóng 190"), ON_SIGNAL, {"signal_id": 57}),
+    (reply("sl 200"), {**ON_TRADE, ("PATCH", "/real-trades/3"): (422, {"message": "SL sai"})}, {"real_trade_id": 3}),
+    (tap("s:57:enter"), {("POST", "/signals/57/real"): (503, {"message": "x"})}, {"signal_id": 57}),
+])
+def test_every_answer_can_itself_be_answered(start, answers, about):
+    """The trader corrects a typo by replying to the message that refused it."""
+    api, tg = go(start, answers)
+    assert len(tg.sent) == 1 and api.calls[-1] == ("POST", "/telegram-messages", {"message_id": 900, **about})
