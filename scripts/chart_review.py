@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from shared import review as rules
+from shared.numbers import plain_number
 from shared.submission import validate_submission
 from toolkit.candle_table import closed_candles, table
 from toolkit.strategies import STRATEGIES
@@ -28,12 +29,12 @@ class ReviewFailed(Exception):
 
 
 class StopRun(Exception):
-    """OpenRouter refused for the whole account (429 rate/daily limit, 402 out
-    of credit): every further call fails too. Nothing is stored, so the next
-    run reviews these signals once it works again."""
+    """OpenRouter refused every model (429 rate/daily limit, 402 out of
+    credit): further signals fail too. Nothing is stored, so the next run
+    reviews these signals once it works again."""
 
 
-def _account_blocked(exc: Exception) -> bool:
+def _refused(exc: Exception) -> bool:
     from openai import APIStatusError, RateLimitError
 
     return isinstance(exc, RateLimitError) or (isinstance(exc, APIStatusError) and exc.status_code == 402)
@@ -55,15 +56,11 @@ def load_frames(exchange, symbol: str, cfg, at: datetime) -> dict:
     return frames
 
 
-def _price_now(frames: dict) -> float:
-    return float(frames["15m" if "15m" in frames else next(iter(frames))]["close"].iloc[-1])
-
-
 def chart_text(frames: dict) -> str:
-    parts = [f"Giá hiện tại: {_price_now(frames):g}"]
+    parts = [f"Giá hiện tại: {plain_number(rules.price_now(frames))}"]
     for key, df in frames.items():
         btc, _, tf = key.rpartition("_")
-        parts.append(f"### {'BTC ' if btc else ''}{_NAMES.get(tf, tf)} (timeframe `{key}`) · ATR {df['atr'].iloc[-1]:.4g}\n"
+        parts.append(f"### {'BTC ' if btc else ''}{_NAMES.get(tf, tf)} (timeframe `{key}`) · ATR {plain_number(float(f"{df['atr'].iloc[-1]:.3g}"))}\n"
                      f"{table(df)}")
     return "\n\n".join(parts)
 
@@ -71,9 +68,9 @@ def chart_text(frames: dict) -> str:
 def trade_text(signal: dict, read: dict, price: float) -> str:
     strategy = STRATEGIES.get(signal.get("method"))
     style = f"- Kiểu lệnh: {strategy.style}\n" if strategy else ""
-    tps = ", ".join(f"{tp:g}" for tp in signal["take_profits"])
+    tps = ", ".join(plain_number(tp) for tp in signal["take_profits"])
     return (f"### Lệnh được đề xuất\n- Coin: {signal['symbol'].split('/')[0]}\n- Hướng: {signal['direction']}\n{style}"
-            f"- Entry {signal['entry']:g} · SL {signal['stop_loss']:g} · TP {tps}\n\n"
+            f"- Entry {plain_number(signal['entry'])} · SL {plain_number(signal['stop_loss'])} · TP {tps}\n\n"
             f"### So với bạn\n{rules.compare(signal, read, price)}")
 
 
@@ -143,7 +140,7 @@ def _review_with(client, model: str, effort: str | None, signal: dict, frames: d
     chat = _Chat(client, kwargs, first, out)
     read, _ = chat.ask(chart_text(frames), rules.READ_SCHEMA, lambda a: rules.check_read(a, frames))
     read = rules.repair_read(read, frames)
-    review, _ = chat.ask(f"{second}\n\n{trade_text(signal, read, _price_now(frames))}", rules.REVIEW_SCHEMA,
+    review, _ = chat.ask(f"{second}\n\n{trade_text(signal, read, rules.price_now(frames))}", rules.REVIEW_SCHEMA,
                          lambda a: rules.check_review(a, read, direction, frames))
     review = rules.repair_review(review, read, direction, frames)
     return {"version": 2, "verdict": review["verdict"], "relation": rules.relation(direction, read),
@@ -161,13 +158,13 @@ def review_signal(signal: dict, cfg, client, exchange, out=print, model: str | N
     at = at if at.tzinfo else at.replace(tzinfo=timezone.utc)
     frames = load_frames(exchange, signal["symbol"], cfg, at)
     models = [model or rc.model, *([] if model else rc.fallback_models[:1])]
-    failures = []
+    failures, blocked = [], 0
     for name in models:
         try:
             return _review_with(client, name, effort or rc.reasoning_effort, signal, frames, cfg, out)
         except Exception as exc:  # noqa: BLE001 — whatever went wrong, the fallback may still manage
-            if _account_blocked(exc):
-                raise StopRun(f"{type(exc).__name__}: {exc}") from exc
+            blocked += _refused(exc)
             failures.append(f"{type(exc).__name__}: {exc}")
             out(f"LỖI với {name}: {failures[-1]}")
-    raise ReviewFailed(" | ".join(failures))
+    # Every model refused before answering anything: the account, not the signal.
+    raise (StopRun if blocked == len(models) else ReviewFailed)(" | ".join(failures))

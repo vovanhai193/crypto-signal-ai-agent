@@ -114,4 +114,30 @@ def test_a_model_that_cannot_submit_is_replaced_once(fetched):
 def test_an_exhausted_account_stops_the_run(fetched):
     response = httpx.Response(402, request=httpx.Request("POST", "http://x"))
     with pytest.raises(C.StopRun):
-        go(LLM(openai.APIStatusError("no credit", response=response, body=None)))
+        go(LLM(*[openai.APIStatusError("no credit", response=response, body=None)] * 2))
+
+
+def rate_limited():
+    response = httpx.Response(429, request=httpx.Request("POST", "http://x"))
+    return openai.RateLimitError("busy", response=response, body=None)
+
+
+def test_a_rate_limit_on_one_model_is_answered_by_the_other(fetched):
+    out = go(LLM(rate_limited(), reply("submit_read", READ), reply("submit_review", REVIEW)))
+    assert out["verdict"] == "CONFIRM"
+    with pytest.raises(C.StopRun):
+        go(LLM(rate_limited(), rate_limited()))
+
+
+def test_an_answer_already_paid_for_is_not_asked_for_again_every_run(fetched):
+    """One model answered badly, the other was refused: FAILED, not a stop."""
+    with pytest.raises(C.ReviewFailed):
+        go(LLM(reply(content="..."), reply(content="..."), rate_limited()))
+
+
+def test_tiny_prices_reach_the_model_written_out(fetched):
+    tiny = {**SIGNAL, "entry": 0.00001234, "stop_loss": 0.0000119, "take_profits": [0.0000132]}
+    text = C.trade_text(tiny, READ | {"decision": "NONE"}, 0.0000123)
+    assert "Entry 0.00001234 · SL 0.0000119 · TP 0.0000132" in text and "e-" not in text
+    frames = {"15m": frame(atr=0.00000012).assign(open=0.00001, high=0.0000101, low=0.0000099, close=0.00001, volume=1.0)}
+    assert "e-" not in C.chart_text(frames)

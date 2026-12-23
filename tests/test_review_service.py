@@ -174,6 +174,11 @@ def test_long_text_is_trimmed_and_escaped():
     assert "<b>xxx" not in text and "&lt;b&gt;" in text and "…" in text and len(text) < 900
 
 
+def test_only_the_two_most_important_points_of_each_side_are_sent():
+    text = message(review=dict(OPINION, strengths=[ev(f"s{i}") for i in range(6)], risks=[ev(f"r{i}") for i in range(6)]))
+    assert [l for l in text.splitlines() if l[:1] in "✅⚠" and l] == ["✅ s0", "✅ s1", "⚠️ r0", "⚠️ r1"]
+
+
 def _record(status="CLOSED_WIN", rr=2.0, review=REVIEW, verdict="CAUTION"):
     from types import SimpleNamespace
 

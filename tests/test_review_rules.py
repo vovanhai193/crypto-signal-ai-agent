@@ -106,3 +106,16 @@ def test_the_comparison_is_computed_not_left_to_the_model():
     assert "nằm trong vùng vào của bạn" in inside
     assert "ngược hướng" in R.compare(TRADE, read(decision="SHORT", lean="SHORT", stop_loss=102.0, take_profits=[95.0]), 100)
     assert "chưa vào lệnh" in R.compare(TRADE, NONE, 100)
+
+
+def test_a_coin_that_ran_since_the_daily_close_is_not_a_misread():
+    ran = {"1d": frame().assign(close=60.0), "4h": frame(), "1h": frame(), "15m": frame(), "btc_1h": frame().assign(close=9.0)}
+    assert not R.check_read(READ, ran)
+
+
+def test_tiny_prices_are_written_out():
+    trade = {"direction": "LONG", "entry": 0.00001234, "stop_loss": 0.0000119, "take_profits": [0.0000132]}
+    text = R.compare(trade, NONE, 0.0000123)
+    assert "0.0000132 = " in text and "0.0000123," in text and "e-" not in text
+    problems = R.check_read(read(observations=[*READ["observations"], obs(price=0.0000123)]), FRAMES)
+    assert "0.0000123" in problems.soft[0]

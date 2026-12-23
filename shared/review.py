@@ -11,6 +11,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from shared.numbers import plain_number
+
 VERDICTS = ["CONFIRM", "CAUTION", "REJECT"]
 # What could sink the trade, as a closed set so results can be grouped.
 RISKS = ["against_htf", "chasing", "weak_reaction", "weak_volume", "stop_in_noise", "stop_sweepable",
@@ -76,6 +78,12 @@ class Problems:
         return bool(self.hard or self.soft)
 
 
+def price_now(frames: dict) -> float:
+    """The coin's latest close: from the finest timeframe there is."""
+    finest = [f for f in ("15m", "1h", "4h", "1d") if f in frames][0]
+    return float(frames[finest]["close"].iloc[-1])
+
+
 def points_at_candle(item: dict, frames: dict) -> bool:
     df = frames.get(item["timeframe"])
     bars = item["bars"]
@@ -88,7 +96,7 @@ def points_at_candle(item: dict, frames: dict) -> bool:
 
 
 def _misplaced(items: list[dict], frames: dict) -> list[str]:
-    return [f"giá {i['price']:g} không nằm trong nến {i['bars']} của bảng {i['timeframe']}"
+    return [f"giá {plain_number(i['price'])} không nằm trong nến {i['bars']} của bảng {i['timeframe']}"
             for i in items if not points_at_candle(i, frames)]
 
 
@@ -106,7 +114,7 @@ def check_read(read: dict, frames: dict) -> Problems:
     if low is None or high is None or stop is None or not tps:
         problems.hard.append("chọn LONG/SHORT thì phải có entry_low, entry_high, stop_loss, take_profits")
         return problems
-    price = float(next(iter(frames.values()))["close"].iloc[-1])
+    price = price_now(frames)
     if low > high:
         problems.hard.append("entry_low phải ≤ entry_high")
     elif read["decision"] == "LONG" and not (stop < low and min(tps) > high):
@@ -114,7 +122,7 @@ def check_read(read: dict, frames: dict) -> Problems:
     elif read["decision"] == "SHORT" and not (stop > high and max(tps) < low):
         problems.hard.append("SHORT: stop_loss phải trên vùng vào, take_profits phải dưới vùng vào")
     if not price * (1 - _MAX_DISTANCE) <= low <= high <= price * (1 + _MAX_DISTANCE):
-        problems.hard.append(f"vùng vào quá xa giá hiện tại {price:g}")
+        problems.hard.append(f"vùng vào quá xa giá hiện tại {plain_number(price)}")
     return problems
 
 
@@ -160,9 +168,9 @@ def compare(trade: dict, read: dict, price: float) -> str:
     """The arithmetic between the two trades, so the model does not do it."""
     entry, stop = trade["entry"], trade["stop_loss"]
     risk = abs(entry - stop)
-    targets = ", ".join(f"{tp:g} = {abs(tp - entry) / risk:.2f}R" for tp in trade["take_profits"])
+    targets = ", ".join(f"{plain_number(tp)} = {abs(tp - entry) / risk:.2f}R" for tp in trade["take_profits"])
     lines = [f"- SL cách entry {risk / entry:.2%} (1R); TP: {targets}",
-             f"- Giá lúc này {price:g}, cách entry {abs(price - entry) / risk:.2f}R"]
+             f"- Giá lúc này {plain_number(price)}, cách entry {abs(price - entry) / risk:.2f}R"]
     kind = relation(trade["direction"], read)
     if kind == "none":
         return "\n".join([*lines, "- Bạn đã chọn chưa vào lệnh"])

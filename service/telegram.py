@@ -407,7 +407,7 @@ def format_review_message(record, payload) -> str:
         [f"🧐 <b>Review #{record.id}</b> · {html.escape(record.symbol.split('/')[0])} {direction}",
          f"<b>{head}</b>: {action}"],
         _own_read(payload.read, record.entry) + ([f"So với lệnh: {comparison}"] if comparison else []),
-        [f"✅ {_said(i['text'])}" for i in review["strengths"]] + [f"⚠️ {_said(i['text'])}" for i in review["risks"]],
+        [f"✅ {_said(i['text'])}" for i in review["strengths"][:2]] + [f"⚠️ {_said(i['text'])}" for i in review["risks"][:2]],
         ([f"Chờ: {wait}"] if wait and payload.verdict == "CAUTION" else []) + ([f"Sẽ sai nếu: {wrong}"] if wrong else []),
         ["<i>Ý kiến tham khảo của AI, bạn quyết định.</i>"],
     ]
