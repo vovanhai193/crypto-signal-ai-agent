@@ -70,6 +70,8 @@ Reviewer không được biết tên coin, không biết có tín hiệu nào, v
 `submit_read`:
 - `timeframes`: mỗi khung một câu.
 - `decision`: `LONG` | `SHORT` | `NONE`.
+- `lean` (LONG/SHORT, luôn phải chọn) và `conviction` 1–5. *Thêm sau lần thử đầu:* cả ba lần chạy đều chọn `NONE` cho 16–18/19 lệnh và
+  `CAUTION` cho 18–19/19, nên phần đọc mù không nói lên điều gì.
 - `entry_low`, `entry_high`, `stop_loss`, `take_profits` (1–2 mức); `NONE` thì để trống và ghi `would_act_if` (điều gì xảy ra thì
   mới vào).
 - `observations`: 2–5 mục, mỗi mục gồm `timeframe`, `bars` (số thứ tự nến), `price`, `side` (`for_long` | `for_short`), `text`.
@@ -90,7 +92,7 @@ bao nhiêu, mỗi TP bằng mấy R.
 - `main_risk`: một nhãn để thống kê: `against_htf`, `chasing`, `weak_reaction`, `weak_volume`, `stop_in_noise`, `stop_sweepable`,
   `target_blocked`, `btc`, `none`.
 - `wrong_if`: điều gì xảy ra thì lệnh hết lý do.
-- `wait_for`: chỉ khi `CAUTION` và nên chờ thêm; không thì để trống.
+- `wait_for`: bắt buộc khi `CAUTION` (sửa sau lần thử đầu: `CAUTION` chỉ dành cho lúc hai bên ngang nhau và có một điều cụ thể để chờ).
 
 ### Tiêu chí = câu hỏi để suy nghĩ
 

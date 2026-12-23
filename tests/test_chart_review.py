@@ -92,14 +92,14 @@ def test_a_wrong_candle_is_sent_back_once_then_dropped(fetched):
 
 
 def test_a_contradiction_that_stays_becomes_caution(fetched):
-    short = {**READ, "decision": "SHORT", "stop_loss": 102.0, "take_profits": [95.0]}
+    short = {**READ, "decision": "SHORT", "lean": "SHORT", "stop_loss": 102.0, "take_profits": [95.0]}
     out = go(LLM(reply("submit_read", short), reply("submit_review", REVIEW), reply("submit_review", REVIEW)))
     assert out["verdict"] == "CAUTION" and out["relation"] == "opposite"
 
 
 def test_no_trade_is_a_normal_answer(fetched):
     out = go(LLM(reply("submit_read", NONE), reply("submit_review", {**REVIEW, "wait_for": None})))
-    assert out["relation"] == "none" and out["verdict"] == "CONFIRM" and out["review"]["wait_for"] == ""
+    assert out["relation"] == "none" and out["lean_relation"] == "opposite" and out["verdict"] == "CONFIRM" and out["review"]["wait_for"] == ""
 
 
 def test_a_model_that_cannot_submit_is_replaced_once(fetched):

@@ -105,6 +105,8 @@ def report_one(label: str) -> list[dict]:
     print(f"  chi phí ${sum(r['cost_usd'] for r in done) / len(done):.4f}/review; {st.median(r['seconds'] for r in done):.0f}s; "
           f"trả lại {sum(r['resubmits'] for r in done)} lần ({misplaced} vì nêu sai nến)")
     for title, key in (("kết luận", lambda r: r["verdict"]), ("tự đọc", lambda r: r["relation"]),
+                       ("nghiêng về", lambda r: r["lean_relation"]),
+                       ("độ chắc", lambda r: f"{r['lean_relation']} {r['read']['conviction']}"),
                        ("rủi ro", lambda r: r["review"]["main_risk"])):
         groups = defaultdict(list)
         for r in done:
@@ -120,7 +122,7 @@ def report(args) -> None:
     if len(runs) == 2:
         a, b = ({r["signal"]["id"]: r for r in rows if r["verdict"] != "FAILED"} for rows in runs)
         both = a.keys() & b.keys()
-        for key in ("verdict", "relation"):
+        for key in ("verdict", "lean_relation"):
             same = sum(a[i][key] == b[i][key] for i in both)
             print(f"\ngiống nhau về {key}: {same}/{len(both)}", dict(Counter((a[i][key], b[i][key]) for i in both)))
 

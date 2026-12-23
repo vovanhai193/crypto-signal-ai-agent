@@ -146,7 +146,8 @@ def _review_with(client, model: str, effort: str | None, signal: dict, frames: d
     review, _ = chat.ask(f"{second}\n\n{trade_text(signal, read, _price_now(frames))}", rules.REVIEW_SCHEMA,
                          lambda a: rules.check_review(a, read, direction, frames))
     review = rules.repair_review(review, read, direction, frames)
-    return {"version": 2, "verdict": review["verdict"], "relation": rules.relation(direction, read), "read": read,
+    return {"version": 2, "verdict": review["verdict"], "relation": rules.relation(direction, read),
+            "lean_relation": rules.lean_relation(direction, read), "read": read,
             "review": review, "model": chat.model, "cost_usd": round(chat.cost, 6), "resubmits": chat.resubmits}
 
 

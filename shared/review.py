@@ -46,6 +46,8 @@ READ_SCHEMA = _tool("submit_read", "Nộp cách đọc chart của bạn. Nộp 
         "type": "object", "required": ["timeframe", "note"],
         "properties": {"timeframe": {"type": "string", "enum": FRAMES}, "note": _TEXT}}},
     "observations": {"type": "array", "minItems": 2, "items": _evidence(with_side=True)},
+    "lean": {"type": "string", "enum": ["LONG", "SHORT"], "description": "phía dễ thắng hơn, kể cả khi đứng ngoài"},
+    "conviction": {"type": "integer", "enum": [1, 2, 3, 4, 5], "description": "1 = gần như 50/50, 5 = rất rõ"},
     "decision": {"type": "string", "enum": ["LONG", "SHORT", "NONE"]},
     "entry_low": _PRICE, "entry_high": _PRICE, "stop_loss": _PRICE,
     "take_profits": {"type": "array", "items": _PRICE, "description": "1-2 mức, gần trước"},
@@ -58,7 +60,7 @@ REVIEW_SCHEMA = _tool("submit_review", "Nộp nhận xét về lệnh được �
     "risks": {"type": "array", "items": _evidence(with_side=False)},
     "main_risk": {"type": "string", "enum": RISKS},
     "wrong_if": {**_TEXT, "description": "điều gì xảy ra thì lệnh hết lý do"},
-    "wait_for": {**_TEXT, "description": "chỉ khi CAUTION và nên chờ thêm: chờ điều gì"},
+    "wait_for": {**_TEXT, "description": "bắt buộc khi CAUTION: đúng một điều cần chờ"},
     "verdict": {"type": "string", "enum": VERDICTS},
 }, optional=("wait_for",))
 
@@ -98,6 +100,8 @@ def check_read(read: dict, frames: dict) -> Problems:
         if not str(read.get("would_act_if") or "").strip():
             problems.hard.append("chọn NONE thì phải ghi would_act_if")
         return problems
+    if read["lean"] != read["decision"]:
+        problems.hard.append("lean phải trùng với decision khi chọn LONG/SHORT")
     low, high, stop, tps = (read.get(k) for k in ("entry_low", "entry_high", "stop_loss", "take_profits"))
     if low is None or high is None or stop is None or not tps:
         problems.hard.append("chọn LONG/SHORT thì phải có entry_low, entry_high, stop_loss, take_profits")
@@ -125,6 +129,11 @@ def relation(direction: str, read: dict) -> str:
     return "same" if read["decision"] == direction else "opposite"
 
 
+def lean_relation(direction: str, read: dict) -> str:
+    """As above for the side it leaned to, which it always has to name."""
+    return "same" if read["lean"] == direction else "opposite"
+
+
 def _contradicts(review: dict, read: dict, direction: str) -> bool:
     return review["verdict"] == "CONFIRM" and relation(direction, read) == "opposite"
 
@@ -133,6 +142,8 @@ def check_review(review: dict, read: dict, direction: str, frames: dict) -> Prob
     problems = Problems(soft=_misplaced([*review["strengths"], *review["risks"]], frames))
     if _contradicts(review, read, direction):
         problems.soft.append(f"bạn vừa tự chọn {read['decision']} mà lại CONFIRM một lệnh {direction}")
+    if review["verdict"] == "CAUTION" and not (review.get("wait_for") or "").strip():
+        problems.hard.append("CAUTION thì phải ghi wait_for; không có gì cụ thể để chờ thì chọn CONFIRM hoặc REJECT")
     return problems
 
 

@@ -19,10 +19,10 @@ def obs(side="for_long", price=100.5, bars=(-1,), timeframe="1h"):
     return {"timeframe": timeframe, "bars": list(bars), "price": price, "side": side, "text": "t"}
 
 
-READ = {"timeframes": [{"timeframe": t, "note": "n"} for t in ("1d", "4h", "1h", "15m")], "decision": "LONG",
+READ = {"timeframes": [{"timeframe": t, "note": "n"} for t in ("1d", "4h", "1h", "15m")], "decision": "LONG", "lean": "LONG", "conviction": 3,
         "entry_low": 99.5, "entry_high": 100.0, "stop_loss": 98.0, "take_profits": [104.0],
         "observations": [obs(), obs("for_short")]}
-NONE = {"timeframes": READ["timeframes"], "decision": "NONE", "would_act_if": "H1 đóng trên 101",
+NONE = {"timeframes": READ["timeframes"], "decision": "NONE", "lean": "SHORT", "conviction": 2, "would_act_if": "H1 đóng trên 101",
         "entry_low": None, "entry_high": None, "stop_loss": None, "take_profits": None, "observations": READ["observations"]}
 REVIEW = {"verdict": "CONFIRM", "comparison": "c", "strengths": [obs()], "risks": [obs()], "main_risk": "none",
           "wrong_if": "w", "wait_for": ""}
@@ -35,7 +35,7 @@ def read(**change):
 
 def test_a_sound_read_has_no_problems():
     assert not R.check_read(READ, FRAMES) and not R.check_read(NONE, FRAMES)
-    short = read(decision="SHORT", stop_loss=102.0, take_profits=[95.0])
+    short = read(decision="SHORT", lean="SHORT", stop_loss=102.0, take_profits=[95.0])
     assert not R.check_read(short, FRAMES)
 
 
@@ -71,7 +71,7 @@ def test_two_bars_mean_the_stretch_between_them():
 
 
 def test_confirming_the_opposite_of_ones_own_read_is_a_contradiction():
-    short = read(decision="SHORT")
+    short = read(decision="SHORT", lean="SHORT")
     assert R.check_review(REVIEW, short, "LONG", FRAMES).soft
     assert R.repair_review(REVIEW, short, "LONG", FRAMES)["verdict"] == "CAUTION"
     for own in (READ, NONE):
@@ -79,8 +79,22 @@ def test_confirming_the_opposite_of_ones_own_read_is_a_contradiction():
     assert R.repair_review({**REVIEW, "verdict": "REJECT"}, short, "LONG", FRAMES)["verdict"] == "REJECT"
 
 
+def test_the_lean_is_compared_even_when_standing_aside():
+    assert R.lean_relation("LONG", NONE) == "opposite" and R.lean_relation("SHORT", NONE) == "same"
+
+
+def test_a_decision_and_a_lean_must_agree():
+    assert R.check_read(read(lean="SHORT"), FRAMES).hard
+
+
+def test_caution_must_say_what_to_wait_for():
+    caution = {**REVIEW, "verdict": "CAUTION"}
+    assert R.check_review(caution, READ, "LONG", FRAMES).hard
+    assert not R.check_review({**caution, "wait_for": "H1 đóng trên 101"}, READ, "LONG", FRAMES)
+
+
 def test_relation():
-    assert [R.relation("LONG", r) for r in (READ, read(decision="SHORT"), NONE)] == ["same", "opposite", "none"]
+    assert [R.relation("LONG", r) for r in (READ, read(decision="SHORT", lean="SHORT"), NONE)] == ["same", "opposite", "none"]
 
 
 def test_the_comparison_is_computed_not_left_to_the_model():
@@ -90,5 +104,5 @@ def test_the_comparison_is_computed_not_left_to_the_model():
     assert "2.00R" in text and "3.00R" in text and "SL" in text
     inside = R.compare({**TRADE, "entry": 99.8, "stop_loss": 98.0}, READ, 99.8)
     assert "nằm trong vùng vào của bạn" in inside
-    assert "ngược hướng" in R.compare(TRADE, read(decision="SHORT", stop_loss=102.0, take_profits=[95.0]), 100)
+    assert "ngược hướng" in R.compare(TRADE, read(decision="SHORT", lean="SHORT", stop_loss=102.0, take_profits=[95.0]), 100)
     assert "chưa vào lệnh" in R.compare(TRADE, NONE, 100)
