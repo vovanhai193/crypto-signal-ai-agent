@@ -33,7 +33,11 @@ Mỗi lượt chạy (`run()` trong `scripts/local_run.py`):
 1. Kiểm tra quota OpenRouter (`scripts/openrouter_usage.py`) — hết hẳn thì alert Telegram và bỏ lượt.
 2. `toolkit.screener` → candidates, cắt còn `method.max_candidates_per_run`. Rỗng → kết thúc
    (lượt rẻ nhất). Truyền `<symbol>` trên CLI thì bỏ qua screener.
-3. Mỗi candidate (`_analyze_symbol`): system prompt = `SKILL.md` của `method.active` + bảng map tên
+   **Bộ lọc** (`scripts/prefilter.py`, `agent.prefilter`, 24/12/2026): lấy snapshot trước; thiếu một điều kiện trong `checks` thì code tự ghi
+   `NO_SETUP` + shadow (đúng `skip_reason` của SKILL, bảng `Strategy.skip_reasons`), **không gọi model**. Có ở trend-pullback và liquidity-sweep
+   (breakout-volume: screener đã lọc). Thiếu fact / điều kiện lạ → vẫn gọi model. Coin qua lọc: log một dòng `SO SÁNH {json}` đặt quyết định
+   của riêng code (`code_decision`) cạnh quyết định của model — xem sau ~20 dòng để biết model còn thêm được gì không.
+3. Mỗi candidate còn lại (`_analyze_symbol`): system prompt = `SKILL.md` của `method.active` + bảng map tên
    tool. Agent gọi tool:
    - `get_market_snapshot` — fact JSON (nến, chỉ báo, S/R, funding, orderbook) cho HTF/LTF, kèm
      `setup_geometry`: nhịp hồi, SL, RR tới từng mức S/R HTF — **code tính, agent dùng thẳng**
@@ -153,6 +157,12 @@ Luật giữa các method (`service/validate.py`):
   có `max_active` và tổng ≤ `max_active_total` (10 + 5 + 5 = 20); `max_active_per_symbol` ≥ số method
   live (3: mỗi method 1 lệnh/coin); mỗi method một phút cron, một khoá, một log riêng.
 
+**Desk** (`service/desk.py`, config `desk`, 24/12/2026; [thiết kế](./docs/superpowers/specs/2026-12-24-prefilter-desk-design.md)): sau
+`validate.py`, trong cùng khoá ghi, giữ lại tín hiệu hợp lệ khi đã có 2 lệnh **cùng hướng** gửi trong 45 phút (`desk_same_time`) hoặc đủ 40
+tín hiệu trong tuần tính từ thứ Hai 0h giờ VN (`desk_week_full`). Bị giữ = shadow, không Telegram, `agent_runs` ghi `SHADOW`; cùng coin + hướng +
+method không được gửi lại ở lượt sau trong `dedupe_hours`. Đếm gộp mọi method: **ngoại lệ có chủ đích** của luật "không method nào chặn method
+khác". Mục đích là giảm thua dồn, chưa chứng minh tăng lãi: so ở `Shadow Summary`.
+
 Tin Telegram (`service/telegram.py::format_signal_message`), các khối cách nhau 1 dòng trống: (1) 🟢/🔴 coin +
 hướng + chiến lược + ⭐ High-Q + `confidence` (%); (2) Entry, SL, TP (mỗi mức kèm % giá và R), Volume; (3) khối
 điểm (field `scorecard` của snapshot cuối, do `toolkit/scorecard.py` tạo, `local_run` tự gắn vào `emit_signal` —
@@ -214,7 +224,7 @@ dưới EMA20 H4 (`allow_htf_pullback`). Mỗi coin + hướng 1 tin / `dedupe_h
 nhiều coin gộp 1 tin. ~2 tin/ngày; vào lệnh ngay theo mọi tin này lỗ ~0.08R/lệnh khi replay
 ([`docs/research/trend-ema50.md`](./docs/research/trend-ema50.md)). Thử: `uv run python -m scripts.watch --dry-run`.
 
-**Thêm một chiến lược**: (1) `.claude/skills/<tên>/SKILL.md`; (2) module toolkit có 2 hàm trên;
+**Thêm một chiến lược**: (1) `.claude/skills/<tên>/SKILL.md`; (2) module toolkit có 2 hàm trên và `computed_setup`;
 (3) 1 dòng `Strategy(...)` trong `toolkit/strategies.py`; (4) `method.methods.<tên>` trong config
 (có `cron`); (5) trên VPS chạy lại `deploy/provision.sh` để sinh cron. Test
 `tests/test_strategies.py` bắt method có config mà thiếu code.
@@ -340,6 +350,8 @@ và `scripts/local_run.py`.
 | Lọc chung + ngưỡng của bản rà soát | `filters` (ATR% H1, phiên UTC+7, funding/OI); `setup_geometry` (`min_ob_score`, `min_reaction_count`, `sl_regime`, `tp1_r`, `tp2_min_r`, `one_tp_r`, `high_q_*`); `liquidity` (`period_pools`, `sl_min_atr`, `tp1_r`, `min_*`, `conf_*`, `high_q_*`); `screener.min_htf_ema_gap_atr`/`max_close_to_htf_ema_atr` |
 | Tỷ lệ RR và guardrail | `risk` — `min_rr` (TP1 hoặc TP duy nhất), `min_rr_tp2` (từ TP2), `max_rr`; toolkit chọn sẵn TP theo luật này (`setup_geometry.tp_plan`; đỉnh/đáy nơi nhịp hồi bắt đầu thành TP1 nếu ≥ `min_rr`, gần hơn TP1 cũ và còn TP2 phía sau), `validate.py` kiểm lại; `max_price_drift_atr` (ngưỡng lệch chính, theo ATR LTF do service tự tính), `max_price_drift_pct` (trần cứng %) |
 | Độ chặt của bộ lọc / chi phí | `screener`, `method.max_candidates_per_run` |
+| Lọc trước khi gọi model | `agent.prefilter` |
+| Desk: chặn lệnh ra dồn, trần tuần | `desk` (`enabled`, `max_same_direction`, `window_minutes`, `max_per_week`) |
 | Song song / timeout của agent | `agent.max_parallel`, `agent.request_timeout_seconds`, `agent.max_retries` |
 | Model/provider của agent | `agent.model` — chuỗi OpenRouter tự do (`vendor/model[:free]`, xem openrouter.ai/models); đổi provider (kể cả sang/từ Claude) chỉ cần đổi dòng này, không đổi code. `agent.fallback_models`: OpenRouter tự chuyển sang khi model chính lỗi/429/timeout. Model **thực sự trả lời** (lấy từ response, không phải do LLM khai) được lưu ở cột `model` của `signals`/`shadow_signals`/`agent_runs`; `GET /stats` có `by_model` |
 | Độ mịn khi tracker xét chạm SL/TP | `signals.tracker_timeframe` (mặc định `15m`) — nến càng to càng dễ gặp 1 nến chạm cả SL lẫn TP (tính là thua) |

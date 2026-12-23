@@ -31,6 +31,7 @@ from scripts.agent_tools import (
     record_shadow_setup_tool,
 )
 from scripts.openrouter_usage import check_openrouter_usage
+from scripts.prefilter import MARKER, code_decision, comparison, first_failure, shadow_payload
 from service.telegram import send_error_alert
 from shared.config import load_config
 
@@ -444,8 +445,17 @@ def run(symbol: str | None, dry_run: bool, method_name: str | None = None) -> No
             # requests, bộ đếm rate-limit) không được thiết kế để dùng chung
             # giữa các thread.
             tool_fns = _make_tool_fns(cfg, make_exchange(), base_url, token, dry_run, method)
-            _analyze_symbol(sym, dry_run, cfg, client, tool_fns, base_url, token,
+            code = None
+            if cfg.agent.prefilter:
+                snapshot = _call_tool("get_market_snapshot", json.dumps({"symbol": sym}), tool_fns)
+                if _dropped_by_code(sym, snapshot, strategy, cfg, method, tool_fns, base_url, token, dry_run, lines.append):
+                    return
+                code = None if "error" in snapshot else code_decision(snapshot, strategy, cfg)
+            calls: list[tuple[str, dict]] = []
+            _analyze_symbol(sym, dry_run, cfg, client, _recording(tool_fns, calls), base_url, token,
                             out=lines.append, stop=stop, method=method)
+            if code is not None and not stop.is_set():
+                lines.append(MARKER + json.dumps(comparison(sym, method.name, code, calls), ensure_ascii=False))
         except RateLimitError as exc:
             if not _is_daily_rate_limit(exc, api_key=os.environ["OPENROUTER_API_KEY"]):
                 # 429 theo phút / của provider upstream (model trả phí): SDK
@@ -499,6 +509,36 @@ def _is_daily_rate_limit(exc: Exception, api_key: str | None = None) -> bool:
     usage = check_openrouter_usage(api_key)
     remaining = (usage.get("free_model_daily_requests") or {}).get("remaining")
     return remaining is not None and remaining <= 0
+
+
+def _recording(tool_fns: dict, calls: list) -> dict:
+    """The same tools, each call noted in `calls` as (name, arguments)."""
+    def wrap(name, fn):
+        def call(**kwargs):
+            result = fn(**kwargs)
+            calls.append((name, kwargs))
+            return result
+        return call
+    return {name: wrap(name, fn) for name, fn in tool_fns.items()}
+
+
+def _dropped_by_code(symbol: str, snapshot: dict, strategy, cfg, method, tool_fns: dict, base_url: str, token: str,
+                     dry_run: bool, out) -> bool:
+    """scripts/prefilter.py: True when the coin fails a mandatory condition;
+    it is then journaled as NO_SETUP (and its setup scored as a shadow), no
+    model asked."""
+    failure = first_failure(snapshot, strategy)
+    if failure is None:
+        return False
+    check, reason = failure
+    summary = f"Bộ lọc: `{check}` không đạt ({reason.value}), không gọi model."
+    out(summary)
+    payload = shadow_payload(snapshot, strategy, cfg, method, check, reason)
+    if payload is not None:
+        result = tool_fns["record_shadow_setup"](**payload, fib_zone=_fib_zone(snapshot), zone_type=_zone_type(snapshot))
+        out(f"shadow: {json.dumps(result, ensure_ascii=False, default=str)[:300]}")
+    _log_no_setup(symbol, cfg, summary, base_url, token, dry_run, out=out, method=method.name)
+    return True
 
 
 def _make_tool_fns(cfg, exchange, base_url: str, token: str, dry_run: bool, method=None) -> dict:

@@ -1,6 +1,6 @@
 # Lọc trước khi gọi model + Desk
 
-Trạng thái: chờ duyệt. Ngày 24/12/2026.
+Trạng thái: đã duyệt và code ngày 24/12/2026.
 
 ## Vì sao
 - **Tiền:** 21–23/12, trend-pullback phân tích 257 lượt coin, 3 ra tín hiệu, 253 "không có setup". Nhiều lượt bị loại vì điều kiện code đã tính sẵn.
@@ -22,6 +22,10 @@ Trần theo ngày, trần số lệnh cùng hướng đang mở, dừng khi thua
 - **Đánh đổi:** không còn bài phân tích bằng lời cho các coin bị loại.
 - **Kiểm trước khi bật:** dựng lại snapshot tại lúc phát của các tín hiệu trend-pullback và liquidity-sweep từ 20/12. Tín hiệu nào bị bộ lọc
   chặn thì phải giải thích được trước khi deploy.
+  **Kết quả:** 7/7 tín hiệu qua lọc, entry và SL code tính trùng với tín hiệu đã gửi. Trong 48 lượt `NO_SETUP` ngẫu nhiên từ 22/12 17h UTC (tổng
+  129), 46 bị lọc; 2 lượt còn lại code cũng tự loại được vì SL quá xa.
+- **So sánh code với model:** coin qua lọc có một dòng `SO SÁNH` trong log của agent. Sau ~20 dòng, nếu model không khác code thì bàn việc
+  bỏ model khỏi bước quét.
 
 ## Phần 2: Desk
 Chạy trong service, sau khi tín hiệu đã qua `validate.py`, trong cùng khoá ghi. Code thuần, không gọi model.

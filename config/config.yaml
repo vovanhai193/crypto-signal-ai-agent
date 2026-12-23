@@ -204,6 +204,12 @@ signals:
   expire_after_bars: 24        # entry chưa khớp sau N nến → EXPIRED (24 bars × ltf 1h = 24h, khớp nhịp swing)
   tracker_timeframe: 15m       # nến dùng để xét chạm SL/TP, KỂ CẢ nến đang chạy (5m | 15m | 1h...) — EXPIRED vẫn đếm theo ltf
 
+desk:                          # ===== giữ lại tín hiệu hợp lệ khi ra dồn (service/desk.py) — lưu shadow để chấm, không Telegram =====
+  enabled: true
+  max_same_direction: 2        # tối đa N lệnh cùng hướng...
+  window_minutes: 45           # ...trong N phút, gộp mọi coin và mọi chiến lược (LONG, SHORT đếm riêng)
+  max_per_week: 40             # tín hiệu mỗi tuần, từ thứ Hai 0h giờ VN
+
 real:                          # ===== lệnh trader thật sự vào, theo dõi qua Telegram (service/real_trades.py) — chỉ ghi nhận, KHÔNG đặt lệnh =====
   enabled: true                # false = tin tín hiệu không có nút, tracker lệnh real không chạy
   pending_hours: 4             # chờ khớp tối đa; method ghi đè bằng real_pending_hours
@@ -223,6 +229,7 @@ agent:
   max_parallel: 5              # số candidate phân tích cùng lúc (thread) — 1 = tuần tự
   request_timeout_seconds: 300 # timeout mỗi request OpenRouter (model suy luận dài có thể mất vài phút)
   fallback_models: [anthropic/claude-haiku-5.5]   # OpenRouter tự chuyển khi model chính lỗi/429 — $0.10 / $0.50
+  prefilter: true              # thiếu điều kiện bắt buộc thì code tự bỏ + ghi shadow, không gọi model (scripts/prefilter.py)
   max_retries: 2               # số lần retry mỗi request (SDK tự backoff cho timeout/5xx/429) — flock chặn lượt chồng nếu lâu
 
 service:

@@ -432,6 +432,27 @@ def _depth(order_book: dict) -> dict:
     return out
 
 
+def computed_setup(snapshot: dict, cfg: AppConfig) -> dict | None:
+    """toolkit/strategies.py `setup`. None: no valid geometry, no CHoCH on the
+    last FRESH_CHOCH_BARS bars, or no target."""
+    g, trigger = snapshot.get("sweep_geometry"), snapshot["trigger_15m"]
+    choch, review = trigger.get("choch"), snapshot.get("review")
+    if not g or not review or not g["valid_geometry"] or not choch or not choch["confirmed"]:
+        return None
+    if choch["confirm_bar_ts"] <= trigger["last_closed_ts"] - FRESH_CHOCH_BARS * L.M15_MS:
+        return None
+    entry = g["entry_reference"]
+    nearest = sorted((t["level"] for t in g["targets"]), key=lambda x: abs(x - entry))[:1]
+    if not (g["take_profits"] or nearest):
+        return None
+    lo, hi = cfg.liquidity.sl_range_atr
+    sl = g["sl_distance_atr"]
+    return {"direction": g["direction"], "entry": entry, "stop_loss": g["stop_loss"],
+            "take_profits": g["take_profits"] or nearest, "candle_ts": g["candle_ts"],
+            "sl_in_range": sl is not None and lo <= sl <= hi, "confidence": review["confidence"]["score"],
+            "invalidation_level": review["invalidation_level"]}
+
+
 REPLAY_NOTE = (
     "Replay 7/2022..12/2026 (docs/research/sweep-smc.md): luật đảo chiều cơ học quanh hoà vốn, hơi lỗ sau phí "
     "(khoảng -0.04R/lệnh với luật đang chạy). Thua chủ yếu vì 'sai từ đầu' (27-33% mọi lệnh: cú quét thật ra là "

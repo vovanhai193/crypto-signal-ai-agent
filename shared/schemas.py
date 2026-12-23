@@ -170,6 +170,9 @@ class SkipReason(str, Enum):
     # The method runs in `mode: shadow` (config method.methods): the service
     # stores its valid signals here instead of sending them.
     METHOD_SHADOW_MODE = "method_shadow_mode"
+    # The Desk (service/desk.py): a valid signal held back.
+    DESK_SAME_TIME = "desk_same_time"            # too many of its direction at the same moment
+    DESK_WEEK_FULL = "desk_week_full"
     OTHER = "other"
 
 

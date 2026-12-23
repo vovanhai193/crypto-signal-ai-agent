@@ -12,12 +12,11 @@ import pandas as pd
 
 from shared.config import AppConfig, TimeframePreset
 from toolkit.indicators import atr, ema
-from toolkit.market import pullback_leg, setup_geometry, stop_buffer
+from toolkit.market import MAX_SL_ATR, pullback_leg, setup_geometry, stop_buffer
 from toolkit.order_blocks import BlockRules, touched_order_block
 from toolkit.setup_zones import confirmation_candle, setup_zone_facts
 
 MIN_HTF_BARS = 200
-MAX_SL_ATR = 3.5  # the entry rule's stop range (SKILL.md): a pullback this wide is no setup later either
 
 
 def facts(symbol: str, htf_df: pd.DataFrame, ltf_df: pd.DataFrame, cfg: AppConfig, preset: TimeframePreset) -> dict | None:

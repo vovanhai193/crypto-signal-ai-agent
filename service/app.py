@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import os
 import threading
+from datetime import datetime, timedelta, timezone
 from typing import Callable, Literal
 
 import httpx
@@ -20,6 +21,7 @@ from fastapi.responses import JSONResponse
 from loguru import logger
 
 from service.deps import cfg, get_price_fetcher, get_store, require_api_token
+from service.desk import blocked_by, week_start
 from service.management import Plan, open_r, resolve
 from service.real_api import router as real_router
 from service.real_messages import signal_keyboard
@@ -114,13 +116,13 @@ def _plan_json(payload) -> dict:
 
 
 def _record_shadow(
-    store: SignalStore, payload: ShadowSetupPayload, errors: list | None = None
+    store: SignalStore, payload: ShadowSetupPayload, errors: list | None = None, again: bool = False,
 ) -> tuple[int, dict]:
     """Shared by POST /shadow-setups and the REJECTED branch of POST /signals.
     Never notifies anyone. One ACTIVE shadow per (symbol, direction, method),
     and none while a live signal of that method on it is ACTIVE — a setup
     re-found hour after hour is one trade, not many, and counting each would
-    inflate the sample."""
+    inflate the sample. `again`: store it next to an ACTIVE shadow."""
     geometry = geometry_errors(payload.direction, payload.entry, payload.stop_loss, payload.take_profits)
     if geometry:
         return 422, {"recorded": False, "errors": geometry}
@@ -128,7 +130,7 @@ def _record_shadow(
         r.symbol == payload.symbol and r.direction == payload.direction.value and r.method == payload.method
         for r in store.list_open()
     )
-    if live_active or store.has_active_shadow(payload.symbol, payload.direction, payload.method):
+    if not again and (live_active or store.has_active_shadow(payload.symbol, payload.direction, payload.method)):
         return 200, {"duplicate": True}
     rr = geometry_rr(payload.entry, payload.stop_loss, payload.take_profits)
     record = store.save_shadow(payload, rr=rr, errors=errors, management=_plan_json(payload))
@@ -219,6 +221,10 @@ def create_signal(
                 status_code=422, content={"accepted": False, "errors": result.errors}
             )
 
+        held_back = _desk(store, payload)
+        if held_back is not None:
+            return held_back
+
         try:
             record = store.save(payload, management=_plan_json(payload))
         except Exception:
@@ -297,6 +303,27 @@ def _shadow_mode_signal(store: SignalStore, payload: SignalPayload, live_price: 
         return JSONResponse(status_code=422, content={"accepted": False, "errors": result.errors, "shadow": body})
     return JSONResponse(status_code=201 if status == 201 else 200,
                         content={"accepted": True, "mode": "shadow", "shadow": body, "notified": False})
+
+
+def _desk(store: SignalStore, payload: SignalPayload):
+    """None, or the answer for a valid signal the Desk (service/desk.py) holds
+    back: scored as a shadow, nobody is told. Inside _SIGNAL_WRITE_LOCK, so
+    signals arriving together are counted one after the other."""
+    now = datetime.now(timezone.utc)
+    since = min(week_start(now), now - timedelta(minutes=cfg.desk.window_minutes))
+    open_shadows = store.list_open_shadows()
+    reason = blocked_by(payload.symbol, payload.direction.value, payload.method, store.list_created_since(since),
+                        open_shadows, cfg.desk, cfg.signals.dedupe_hours, now)
+    if reason is None:
+        return None
+    # A shadow an earlier candle left on this coin (`no_confirmation`...) is
+    # another setup; only one the Desk already holds is this one again.
+    known = any((s.symbol, s.direction, s.method, s.skip_reason)
+                == (payload.symbol, payload.direction.value, payload.method, reason.value) for s in open_shadows)
+    _, body = _record_shadow(store, ShadowSetupPayload.from_signal(payload, reason), again=not known)
+    _journal(store, payload, "SHADOW", summary=f"{reason.value}, shadow={body}")
+    return JSONResponse(status_code=201, content={"accepted": True, "mode": "shadow", "held_back": reason.value,
+                                                  "shadow": body, "notified": False})
 
 
 @app.post("/signals/{signal_id}/review", dependencies=[Depends(require_api_token)])

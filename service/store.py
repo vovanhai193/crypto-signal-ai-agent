@@ -204,6 +204,9 @@ class SignalStore:
             session.expunge_all()
         return [self._normalize_datetimes(record) for record in records]
 
+    def list_created_since(self, since: datetime) -> list[SignalRecord]:
+        return [r for r in self.list_all() if r.created_at >= since]
+
     def list_open_info(self) -> list[OpenSignalInfo]:
         return [
             OpenSignalInfo(

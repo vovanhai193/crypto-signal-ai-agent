@@ -58,6 +58,9 @@ Telegram, không chiếm chỗ. Response `201` (`200` nếu đã có shadow ACTI
 `{"accepted": true, "mode": "shadow", "shadow": {...}, "notified": false}`. `agent_runs.outcome =
 "SHADOW"`. Không hợp lệ thì `422` như thường, kèm `"shadow"`.
 
+Tín hiệu hợp lệ nhưng bị **Desk** giữ lại (`service/desk.py`): `201 {"accepted": true, "mode": "shadow", "held_back": "desk_same_time" |
+"desk_week_full", "shadow": {...}, "notified": false}` — lưu shadow với đúng `skip_reason` đó, không Telegram, không chiếm trần.
+
 Server tự ghi 1 dòng vào bảng `agent_runs` (`outcome = "ACCEPTED"`, `"SHADOW"` hoặc `"REJECTED"`) mỗi lần gọi
 endpoint này — trừ trường hợp trùng (`200 duplicate`). Agent không cần biết hay làm gì thêm cho
 việc này; xem mục `POST /agent-runs` bên dưới để biết nhánh kết luận còn lại (`NO_SETUP`).

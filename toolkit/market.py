@@ -586,6 +586,24 @@ def _bar_ms(df) -> int:
 METHOD = "trend-pullback"
 
 
+MAX_SL_ATR = 3.5  # SKILL.md: a wider stop is no setup
+
+
+def computed_setup(snapshot: dict, cfg: AppConfig) -> dict | None:
+    """toolkit/strategies.py `setup`. None: no trend, price on the wrong side
+    of the LTF EMA50, or no stop or target."""
+    g, ltf = snapshot.get("setup_geometry"), snapshot["timeframes"]["ltf"]
+    if not g or g["stop_loss"] is None or not g.get("tp_plan"):
+        return None
+    entry = ltf["last_close"]
+    if (entry - ltf["ema_slow"]) * (1 if g["direction"] == "LONG" else -1) <= 0:
+        return None
+    sl = g["sl_distance_atr"]
+    return {"direction": g["direction"], "entry": entry, "stop_loss": g["stop_loss"],
+            "take_profits": g["tp_plan"]["take_profits"], "candle_ts": ltf["last_closed_ts"],
+            "sl_in_range": sl is not None and sl <= MAX_SL_ATR, "confidence": None, "invalidation_level": None}
+
+
 def build_snapshot(
     exchange,
     symbol: str,

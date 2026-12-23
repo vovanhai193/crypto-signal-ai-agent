@@ -230,6 +230,16 @@ def breakout_geometry(facts: dict, entry: float, cfg: AppConfig, entry_source: s
     }
 
 
+def computed_setup(snapshot: dict, cfg: AppConfig) -> dict | None:
+    """toolkit/strategies.py `setup`."""
+    g = snapshot.get("geometry")
+    if not g:
+        return None
+    return {"direction": g["direction"], "entry": g["entry_reference"], "stop_loss": g["stop_loss"],
+            "take_profits": g["take_profits"], "candle_ts": g["candle_ts"], "sl_in_range": True,
+            "confidence": cfg.breakout.confidence, "invalidation_level": None}
+
+
 # ---------------------------------------------------------------- screener
 
 @dataclass(frozen=True)

@@ -158,7 +158,9 @@ def test_both_strategies_live_on_the_same_candle(client, store):
 
 
 @respx.mock
-def test_a_methods_own_cap(client, store):
+def test_a_methods_own_cap(client, store, monkeypatch):
+    import service.app as service_app
+    monkeypatch.setattr(service_app.cfg.desk, "enabled", False)  # it would hold these back first
     respx.post(url__regex=r"https://api\.telegram\.org/.*").respond(200, json={"ok": True, "result": {"message_id": 1}})
     cap = load_config().resolve_method("liquidity-sweep").max_active
     for i in range(cap):

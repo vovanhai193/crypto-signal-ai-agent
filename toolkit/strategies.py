@@ -13,7 +13,7 @@ Nothing outside this module branches on a method's name.
 
 Adding a method:
   1. `.claude/skills/<name>/SKILL.md`
-  2. a toolkit module with the two functions above
+  2. a toolkit module with the two functions above and `computed_setup`
   3. one `Strategy(...)` line in STRATEGIES below
   4. `method.methods.<name>` in config/config.yaml, then re-run
      deploy/provision.sh (the cron line comes from its `cron`)
@@ -44,6 +44,11 @@ class Strategy:
     screener: str  # "module:function"
     snapshot: str  # "module:function"
     style: str     # what kind of trade it makes, in a few words for the Trade Reviewer
+    setup: str     # "module:function": the trade code computed in a snapshot, or None (computed_setup)
+    facts: str = "review"  # the snapshot block that holds `checks`, the mandatory conditions
+    # (check, skip_reason) in the SKILL's order: scripts/prefilter.py drops a coin
+    # failing one without asking the model. Empty = the model is always asked.
+    skip_reasons: tuple[tuple[str, str], ...] = ()
 
     def screen(self, cfg: AppConfig, method: ResolvedMethod) -> list:
         return _load(self.screener)(cfg, method)
@@ -52,16 +57,30 @@ class Strategy:
                        now: datetime | None = None) -> dict:
         return _load(self.snapshot)(exchange, symbol, cfg, method, now=now)
 
+    def computed_setup(self, snapshot: dict, cfg: AppConfig) -> dict | None:
+        """{direction, entry, stop_loss, take_profits, candle_ts, sl_in_range,
+        confidence, invalidation_level}, or None without a concrete setup."""
+        return _load(self.setup)(snapshot, cfg)
+
 
 STRATEGIES: dict[str, Strategy] = {
     s.name: s
     for s in (
         Strategy("trend-pullback", "toolkit.screener:run_screener", "toolkit.market:build_snapshot",
-                 "hồi về một vùng giá trong xu hướng rồi đi tiếp"),
+                 "hồi về một vùng giá trong xu hướng rồi đi tiếp", "toolkit.market:computed_setup",
+                 skip_reasons=(("trend_strength", "weak_trend"), ("pullback_age", "pullback_too_young"),
+                               ("setup_zone", "no_setup_zone"), ("pullback_depth", "shallow_pullback"),
+                               ("confirmation", "no_confirmation"), ("near_zone", "far_from_zone"),
+                               ("volatility", "volatility_out_of_band"), ("not_crowded", "crowded_futures"),
+                               ("clear_of_d1_zone", "d1_zone"))),
         Strategy("liquidity-sweep", "toolkit.sweep:run_screener", "toolkit.sweep:build_snapshot",
-                 "đảo chiều sau khi giá quét qua một đỉnh/đáy cũ (vốn hay đi ngược khung lớn)"),
+                 "đảo chiều sau khi giá quét qua một đỉnh/đáy cũ (vốn hay đi ngược khung lớn)",
+                 "toolkit.sweep:computed_setup",
+                 skip_reasons=(("no_close_back", "closed_back_beyond_pool"), ("sweep_volume", "weak_sweep"),
+                               ("confidence", "low_confidence"), ("weekday", "weekend"))),
         Strategy("breakout-volume", "toolkit.breakout:run_screener", "toolkit.breakout:build_snapshot",
-                 "theo đà ngay sau khi phá một đỉnh/đáy (vốn vào sau một nến mạnh)"),
+                 "theo đà ngay sau khi phá một đỉnh/đáy (vốn vào sau một nến mạnh)",
+                 "toolkit.breakout:computed_setup", facts="breakout"),  # its screener already applies the checks
     )
 }
 

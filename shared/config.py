@@ -230,6 +230,15 @@ class SignalsConfig(BaseModel):
     tracker_timeframe: str = "15m"
 
 
+class DeskConfig(BaseModel):
+    """service/desk.py: which valid signals are held back (stored as shadows)."""
+
+    enabled: bool = False
+    max_same_direction: int = Field(default=2, ge=1)   # LONGs (or SHORTs) sent within window_minutes, all methods
+    window_minutes: float = Field(default=45, gt=0)
+    max_per_week: int = Field(default=40, ge=1)        # from Monday 0:00 in Vietnam
+
+
 class AgentConfig(BaseModel):
     model: str
     per_session_budget_usd: float
@@ -245,6 +254,9 @@ class AgentConfig(BaseModel):
     # `models` request param). The model that actually answered is what gets
     # stored on each signal/shadow/agent_run.
     fallback_models: list[str] = Field(default_factory=list)
+    # Drop a coin that fails a mandatory condition without asking the model
+    # (scripts/prefilter.py).
+    prefilter: bool = True
 
 
 class ServiceConfig(BaseModel):
@@ -564,6 +576,7 @@ class AppConfig(BaseModel):
     screener: ScreenerConfig
     risk: RiskConfig
     signals: SignalsConfig
+    desk: DeskConfig = Field(default_factory=DeskConfig)
     costs: CostsConfig = Field(default_factory=CostsConfig)
     real: RealConfig = Field(default_factory=RealConfig)
     agent: AgentConfig
