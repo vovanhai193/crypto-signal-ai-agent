@@ -113,7 +113,7 @@ def _copy_of(signal, now: datetime) -> dict:
                 take_profits=list(signal.take_profits), created_at=now)
 
 
-def _with(trade, values: dict) -> SimpleNamespace:
+def with_values(trade, values: dict) -> SimpleNamespace:
     """`trade` as it will be once `values` are written."""
     now = trade if isinstance(trade, dict) else {k: v for k, v in vars(trade).items() if not k.startswith("_")}
     return SimpleNamespace(**{**now, **values})
@@ -150,7 +150,7 @@ def _set_order(order: dict, edit: Edit, price: float, cfg, signal, now: datetime
         fill = (price, "market")
     else:
         return v
-    return {**v, **confirm_fill(_with(v, {}), fill[0], now, fill[1], cfg, signal)}
+    return {**v, **confirm_fill(with_values(v, {}), fill[0], now, fill[1], cfg, signal)}
 
 
 def skipped(signal, now: datetime) -> dict:
@@ -181,6 +181,8 @@ def confirm_fill(trade, price: float, at: datetime, source: str, cfg, signal) ->
     plan = resolve(trade.direction, price, stop, list(trade.take_profits), _rules(cfg, trade.method), level)
     values = dict(fill_price=price, fill_source=source, management=plan.to_json())
     if correcting:
+        if trade.fill_source == "market":
+            values["fill_source"] = "market"  # still what it was, and paid for
         if any("exits" in e for e in trade.edits):
             # take_profits are the edited ones by now; the plan must keep the
             # ones in force at the fill, or exits already taken would move.
@@ -223,7 +225,7 @@ def edit_trade(trade, edit: Edit, price: float, cfg, signal, now: datetime) -> d
     values: dict = {}
     if edit.fill_price is not None:
         values = confirm_fill(trade, edit.fill_price, now, "user", cfg, signal)
-        trade = _with(trade, values)
+        trade = with_values(trade, values)
     change: dict = {}
     if edit.stop_loss is not None:
         _check_sides(trade.direction, price, edit.stop_loss, [], "giá hiện tại")

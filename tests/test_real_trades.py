@@ -304,3 +304,9 @@ def test_tiny_prices_are_written_out_in_errors():
     with pytest.raises(RealTradeError) as e:
         new_trade(pepe, Edit(stop_loss=0.0000125), 0.0000124, CFG, NOW)
     assert "0.00001234" in e.value.message
+
+
+def test_correcting_a_market_fill_keeps_it_a_market_fill():
+    """Its fee is the taker one, whatever the exact price was."""
+    t = trade(new_trade(signal(), Edit(), 99.5, CFG, NOW))
+    assert confirm_fill(t, 99.6, NOW, "user", CFG, signal())["fill_source"] == "market"

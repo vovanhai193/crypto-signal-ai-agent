@@ -134,6 +134,8 @@ docker compose -f "$APP_DIR/service/docker-compose.yml" up -d --build
 #      container (khoá gắn với đúng tiến trình tracker): lượt trước chưa xong
 #      thì lượt này bỏ qua, không ghi log (-E 0, im lặng) — để monitor vẫn
 #      thấy tracker.log cũ dần và báo nếu một lượt bị treo.
+#    - real_tracker mỗi phút: lệnh trader thật sự vào (khớp/huỷ/đóng), cùng kiểu
+#      khoá; không có lệnh nào thì thoát ngay.
 #    - Google Sheet mỗi 30' (:08, :38 — sau lượt agent :02): chỉ đọc DB.
 #    - agent: 1 dòng mỗi method có `cron` trong config (method.methods.<tên>),
 #      sinh bởi scripts/deploy_cron.py — thêm/đổi method chỉ cần sửa config
@@ -148,6 +150,7 @@ AGENT_LOGS="$(sudo -u "$DEPLOY_USER" "$UV_BIN" run python -m scripts.deploy_cron
 cat > /etc/cron.d/crypto-futures-signal <<EOF
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$DEPLOY_HOME/.local/bin
 */5 * * * * $DEPLOY_USER cd $APP_DIR && docker compose -f $APP_DIR/service/docker-compose.yml exec -T app flock -n -E 0 /tmp/tracker.lock uv run python -m service.tracker >> $APP_DIR/tracker.log 2>&1
+* * * * * $DEPLOY_USER cd $APP_DIR && docker compose -f $APP_DIR/service/docker-compose.yml exec -T app flock -n -E 0 /tmp/real_tracker.lock uv run python -m service.real_tracker >> $APP_DIR/real_tracker.log 2>&1
 8,38 * * * * $DEPLOY_USER cd $APP_DIR && docker compose -f $APP_DIR/service/docker-compose.yml exec -T app uv run python -m service.sheets_sync >> $APP_DIR/sheets_sync.log 2>&1
 $AGENT_CRON
 40 */4 * * * $DEPLOY_USER cd $APP_DIR && uv run python -m scripts.monitor >> $APP_DIR/monitor.log 2>&1
@@ -158,7 +161,7 @@ chmod 644 /etc/cron.d/crypto-futures-signal
 # 9. Logrotate — các file log cron ghi append mãi mãi, không tự dọn.
 # ---------------------------------------------------------------------------
 cat > /etc/logrotate.d/crypto-futures-signal <<EOF
-$APP_DIR/tracker.log $AGENT_LOGS $APP_DIR/monitor.log $APP_DIR/sheets_sync.log {
+$APP_DIR/tracker.log $APP_DIR/real_tracker.log $AGENT_LOGS $APP_DIR/monitor.log $APP_DIR/sheets_sync.log {
   weekly
   rotate 8
   compress

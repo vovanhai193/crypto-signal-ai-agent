@@ -220,3 +220,25 @@ def test_override_fractions_are_of_what_is_still_open():
     res = walk_r(plan, [1.0, 1.5, 2.0], [-0.5, 0.5, 0.5], [0.9, 1.4, 1.9],
                  overrides={1: Override(exits=((1.5, 0.5),), final=2.0)})
     assert res.r == pytest.approx(0.4 * 1.0 + 0.3 * 1.5 + 0.3 * 2.0)
+
+
+# --- trailing for a trader who moves the stop by hand ---------------------------
+
+RUNNER = PlanR(exits=((1.0, 0.5),), final=None, stop_to_entry=True, lock=None, trail=True, invalidation=None)
+
+
+def test_trail_step_ignores_small_moves():
+    fav, adv, cl, trail = [1.0, 2, 2, 2], [0.5] * 4, [1.0, 2, 2, 2], [0.1, 0.2, 0.3, 0.45]
+    assert walk_r(RUNNER, fav, adv, cl, trail=trail).stop == 0.45
+    assert walk_r(RUNNER, fav, adv, cl, trail=trail, trail_step=0.25).stop == 0.3
+
+
+def test_a_stop_loosened_by_hand_is_not_pulled_back_by_the_same_swing():
+    fav, adv, cl, trail = [1.0, 2, 2, 2], [0.5, 1, 1, 1], [1.0, 2, 2, 2], [0.8, 0.8, 0.8, 0.9]
+    loosened = {2: Override(stop=0.3)}
+    assert walk_r(RUNNER, fav[:3], adv[:3], cl[:3], trail=trail[:3], overrides=loosened).stop == 0.3
+    assert walk_r(RUNNER, fav, adv, cl, trail=trail, overrides=loosened).stop == 0.9  # a new swing counts
+
+
+def test_the_walk_reports_what_each_exit_took():
+    assert walk_r(RUNNER, [1.0], [0.0], [1.0]).taken == [(1.0, 0.5)]
