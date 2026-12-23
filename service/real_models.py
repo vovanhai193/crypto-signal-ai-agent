@@ -77,3 +77,17 @@ class TelegramMessageRecord(Base):
     message_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
     signal_id: Mapped[int | None] = mapped_column(Integer, nullable=True, default=None)
     real_trade_id: Mapped[int | None] = mapped_column(Integer, nullable=True, default=None)
+
+
+class RealOutboxRecord(Base):
+    """A message about a real trade that Telegram has not taken yet. Written
+    together with the change it tells about, deleted once delivered, so an
+    outage or a crash delays it instead of losing it."""
+
+    __tablename__ = "real_outbox"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    real_trade_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    text: Mapped[str] = mapped_column(String, nullable=False)
+    reply_markup: Mapped[dict | None] = mapped_column(JSON, nullable=True, default=None)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)

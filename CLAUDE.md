@@ -88,6 +88,8 @@ sửa bằng cách trả lời tin (`entry 181.5 sl 178.5 tp 188,194 risk 40`, `
 - `service/real_tracker.py` (cron mỗi phút, chỉ nến 1m **đã đóng**, chấm lại từ lúc khớp mỗi lần): giá chạm entry = khớp; quá
   `real_pending_hours` hoặc chạm TP1 trước = huỷ theo dõi; SL/TP chạm = đóng; dời SL thì nhắc và coi như đã dời (trailing từng bước ≥
   `trail_notify_r`); thoát sớm và hết giờ giữ **chỉ nhắc**. Bot không thấy tài khoản nên mọi ghi nhận đều sửa lại được bằng nút.
+- Tin của tracker real đi qua bảng `real_outbox`: ghi cùng giao dịch với thay đổi của lệnh, gửi được mới xoá, hỏng thì phút sau gửi lại (đúng
+  thứ tự, quá 5' thì ghi giờ sự việc, quá 24h thì bỏ). Tin trễ có thể bị trùng, không bị mất.
 - 1R = |giá khớp − SL lúc khớp|, không đổi khi dời SL. Kết quả thắng/thua theo `net_r`.
 - Agent không có tool nào đọc dữ liệu real. Người đọc: `GET /stats?source=real`, tab `Real` / `Real Summary` (gồm so sánh tín hiệu
   đã vào / bỏ qua / không trả lời theo `net_r` của **tín hiệu gốc**).

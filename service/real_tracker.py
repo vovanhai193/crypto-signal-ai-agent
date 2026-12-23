@@ -25,7 +25,7 @@ from loguru import logger
 from service import real_trades as rules
 from service.costs import Leg, costs, fetch_funding
 from service.management import Override, PathResult, to_r, trail_levels, walk_r
-from service.real_messages import progress_message, reminder_message, trade_message
+from service.real_messages import late, progress_message, reminder_message, trade_message
 from service.real_models import ACTIVE_STATUSES
 from service.real_store import RealTradeStore
 from service.sizing import r_multiple
@@ -37,6 +37,8 @@ if TYPE_CHECKING:
 
 _MINUTE = timedelta(minutes=1)
 _EPS = 1e-9
+_LATE = timedelta(minutes=5)     # from then on a message says when it happened
+_GIVE_UP = timedelta(hours=24)  # a day-old note helps nobody
 
 
 @dataclass(frozen=True)
@@ -185,18 +187,44 @@ class _Run:
         return fetch_ohlcv_range(self.exchange, symbol, timeframe, int(start.timestamp() * 1000),
                                  int(until.timestamp() * 1000), now=self.now)
 
-    def say(self, trade, message: dict) -> None:
-        """Best effort, after the write: a failure must not undo or repeat it."""
-        try:
-            signal = self.store.get(trade.signal_id)
-            message_id = self.send(message, signal.telegram_message_id if signal else None)
-            if message_id is None:
-                raise RuntimeError("not delivered")
-            if message_id:
-                self.real.link_message(os.environ.get("TELEGRAM_CHAT_ID", ""), message_id, real_trade_id=trade.id)
-        except Exception:
-            self.counts["errors"] += 1
-            logger.exception("message about real trade id={} failed", trade.id)
+    def write(self, trade, values: dict, messages: list[dict]):
+        """The updated trade, its messages queued with it; None when someone
+        changed it meanwhile (nothing was written, the next run looks again)."""
+        return self.real.update(trade.id, trade.version, messages=messages, at=self.now, **values)
+
+    def deliver(self) -> None:
+        """Send what is queued, in order for each trade. What fails stays for
+        the next run; two failures mean Telegram is down, not a bad message."""
+        failed: set[int] = set()
+        for row in self.real.outbox():
+            if len(failed) >= 2:
+                break
+            if row.real_trade_id in failed:
+                continue
+            try:
+                self.deliver_one(row)
+            except Exception:
+                failed.add(row.real_trade_id)
+                self.counts["errors"] += 1
+                logger.exception("message about real trade id={} not delivered; tried again next run", row.real_trade_id)
+
+    def deliver_one(self, row) -> None:
+        age = self.now - row.created_at
+        if age > _GIVE_UP:
+            logger.error("message about real trade id={} given up after {}: {}", row.real_trade_id, age, row.text)
+            self.real.drop_from_outbox(row.id)
+            return
+        trade = self.real.get(row.real_trade_id)
+        signal = self.store.get(trade.signal_id)
+        message = {"text": row.text, "reply_markup": row.reply_markup}
+        if age >= _LATE:
+            message = late(message, row.created_at)
+        message_id = self.send(message, signal.telegram_message_id if signal else None)
+        if message_id is None:
+            raise RuntimeError("not delivered")
+        self.real.drop_from_outbox(row.id)
+        if message_id:
+            self.real.link_message(os.environ.get("TELEGRAM_CHAT_ID", ""), message_id, real_trade_id=trade.id)
 
     def follow(self, trade) -> None:
         if trade.status == "PENDING":
@@ -209,8 +237,7 @@ class _Run:
                 self.counts[name] += 1
 
     def waiting(self, trade):
-        """The trade as it is now; None when someone changed it meanwhile
-        (nothing was written then, the next run looks again)."""
+        """The trade as it is now, None as in `write`."""
         m1 = self.candles(trade.symbol, "1m", trade.fill_scan_from, trade.expires_at)
         event = check_pending(trade, m1, self.now)
         if event is None:
@@ -220,10 +247,7 @@ class _Run:
                                         self.store.get(trade.signal_id))
         else:
             values = rules.cancel(trade, event.kind, event.at)
-        updated = self.real.update(trade.id, trade.version, **values)
-        if updated is not None:
-            self.say(updated, trade_message(updated))
-        return updated
+        return self.write(trade, values, [trade_message(rules.with_values(trade, values))])
 
     def opened(self, trade):
         from toolkit.binance_client import _timeframe_to_ms
@@ -253,13 +277,10 @@ class _Run:
                 messages.append(lambda t, kind=kind: reminder_message(t, kind))
         if all(getattr(trade, k) == v for k, v in values.items()):
             return trade
-        updated = self.real.update(trade.id, trade.version, **values)
-        if updated is not None:
-            if updated.status == "CLOSED":
-                messages = [trade_message]
-            for build in messages:
-                self.say(updated, build(updated))
-        return updated
+        after = rules.with_values(trade, values)
+        if after.status == "CLOSED":
+            messages = [trade_message]
+        return self.write(trade, values, [build(after) for build in messages])
 
     def last_target(self, trade, path: PathResult, exits: list[dict]) -> float:
         if path.remaining <= _EPS:
@@ -317,9 +338,7 @@ class _Run:
         the trader, or funding was unavailable)."""
         values = self.costs(trade)
         if values is not None:
-            updated = self.real.update(trade.id, trade.version, **values)
-            if updated is not None:
-                self.say(updated, trade_message(updated))
+            self.write(trade, values, [trade_message(rules.with_values(trade, values))])
 
 
 def _unpriced(real: RealTradeStore) -> list:
@@ -339,6 +358,7 @@ def run_real_tracker(cfg: AppConfig, store: SignalStore, real: RealTradeStore, e
                 # One bad symbol must not keep the other trades waiting.
                 run.counts["errors"] += 1
                 logger.exception("real trade id={} ({}) failed; tried again next run", trade.id, trade.symbol)
+    run.deliver()
     return run.counts
 
 
@@ -350,7 +370,7 @@ def main() -> None:
     store = SignalStore(os.environ["DATABASE_URL"])
     real = RealTradeStore(store.engine)
     # Most minutes there is nothing to do: leave before importing ccxt.
-    if cfg.real.enabled and (real.list(ACTIVE_STATUSES) or _unpriced(real)):
+    if cfg.real.enabled and (real.list(ACTIVE_STATUSES) or _unpriced(real) or real.outbox()):
         from service.telegram import send_telegram
         from toolkit.binance_client import make_exchange
 

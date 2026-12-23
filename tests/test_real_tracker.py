@@ -436,3 +436,80 @@ def test_a_new_target_is_still_watched_after_the_edit(store, real):
                                                     store.get(t.signal_id), m(10.5)))
     run(store, real, Exchange({15: (103.2, 101, 101)}), m(20))
     assert real.get(t.id).cancel_reason == "TP_BEFORE_FILL"
+
+
+# --- messages survive a Telegram outage ------------------------------------------
+
+class Flaky(Chat):
+    """Telegram that is down until `up` is set; `refuses`: texts it never takes."""
+
+    def __init__(self, refuses=()):
+        super().__init__()
+        self.up, self.refuses, self.tried = False, refuses, 0
+
+    def __call__(self, message, reply_to):
+        self.tried += 1
+        if not self.up or any(word in message["text"] for word in self.refuses):
+            return None
+        return super().__call__(message, reply_to)
+
+
+def test_a_stop_move_missed_by_telegram_is_sent_later_and_once(store, real, monkeypatch):
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "chat1")
+    t = add(store, real, edit=Edit(fill_price=100))
+    ex, chat = Exchange({5: (104, 101, 103)}), Flaky()
+    counts, _ = run(store, real, ex, m(10), chat)
+    assert counts["errors"] == 1 and chat.sent == [] and real.get(t.id).stop_loss == 100
+    chat.up = True
+    counts, _ = run(store, real, ex, m(11), chat)
+    assert counts["errors"] == 0 and len(chat.sent) == 1 and "dời SL về entry 100" in chat.sent[0]
+    assert chat.replies == [500 + t.signal_id] and real.find_message("chat1", 901) == (None, t.id)
+    run(store, real, ex, m(12), chat)
+    assert len(chat.sent) == 1
+
+
+def test_late_messages_keep_their_order_and_say_when_it_happened(store, real):
+    add(store, real)
+    ex, chat = Exchange({3: (101, 100, 101), 8: (104, 101, 103), 14: (101, 99, 100)}), Flaky()
+    for minute in (5, 10, 16):
+        run(store, real, ex, m(minute), chat)
+    chat.up = True
+    run(store, real, ex, m(30), chat)
+    assert [any(w in s for s in [chat.sent[i]]) for i, w in enumerate(["đã khớp", "chạm TP1", "sau phí"])] == [True] * 3
+    # 10:05 UTC is 17:05 in Vietnam.
+    assert chat.sent[0].endswith("Tin gửi trễ, sự việc lúc 17:05.") and len(chat.sent) == 3
+
+
+def test_a_late_message_goes_out_even_when_no_trade_is_running(store, real):
+    add(store, real)
+    ex, chat = Exchange(), Flaky()
+    run(store, real, ex, m(250), chat)
+    assert real.list()[0].status == "CANCELLED" and real.outbox()
+    chat.up = True
+    run(store, real, ex, m(251), chat)
+    assert "Nhớ huỷ lệnh chờ" in chat.sent[0] and real.outbox() == []
+
+
+def test_a_message_telegram_never_takes_does_not_block_other_trades(store, real):
+    add(store, real, symbol="BAD/USDT:USDT")
+    add(store, real)
+    chat = Flaky(refuses=("BAD",))
+    chat.up = True
+    run(store, real, Exchange({3: (101, 100, 101)}), m(5), chat)
+    assert len(chat.sent) == 1 and "SOL" in chat.sent[0] and len(real.outbox()) == 1
+    run(store, real, Exchange({3: (101, 100, 101)}), m(60 * 25), chat)
+    assert not any(row.real_trade_id == 1 and "đã khớp" in row.text for row in real.outbox())  # given up after a day
+
+
+def test_an_outage_is_not_waited_out_once_per_message(store, real):
+    for i in range(5):
+        add(store, real, symbol=f"C{i}/USDT:USDT")
+    chat = Flaky()
+    run(store, real, Exchange({3: (101, 100, 101)}), m(5), chat)
+    assert chat.tried == 2 and len(real.outbox()) == 5
+
+
+def test_a_write_that_lost_the_race_leaves_no_message(store, real):
+    t = add(store, real)
+    assert real.update(t.id, t.version + 1, messages=[{"text": "x", "reply_markup": None}], status="OPEN") is None
+    assert real.outbox() == []

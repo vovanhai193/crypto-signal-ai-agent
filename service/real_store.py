@@ -4,12 +4,12 @@ version it was computed from and loses when the row has moved on."""
 
 from __future__ import annotations
 
-from sqlalchemy import update
+from sqlalchemy import delete, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from service.models import SignalRecord
-from service.real_models import ACTIVE_STATUSES, RealTradeRecord, TelegramMessageRecord
+from service.real_models import ACTIVE_STATUSES, RealOutboxRecord, RealTradeRecord, TelegramMessageRecord
 from service.store import with_utc
 
 
@@ -55,9 +55,11 @@ class RealTradeStore:
             session.expunge_all()
         return [with_utc(r) for r in records]
 
-    def update(self, trade_id: int, expected_version: int, **values) -> RealTradeRecord | None:
+    def update(self, trade_id: int, expected_version: int, messages: list[dict] = (), at=None,
+               **values) -> RealTradeRecord | None:
         """The updated trade, or None when it is gone or changed since
-        `expected_version` was read (nothing is written then)."""
+        `expected_version` was read (nothing is written then). `messages` go
+        to the outbox in the same transaction, dated `at`."""
         with Session(self._engine) as session:
             try:
                 result = session.execute(
@@ -65,12 +67,28 @@ class RealTradeStore:
                     .where(RealTradeRecord.id == trade_id, RealTradeRecord.version == expected_version)
                     .values(**values, version=expected_version + 1)
                 )
+                if result.rowcount == 1:
+                    session.add_all(RealOutboxRecord(real_trade_id=trade_id, text=m["text"],
+                                                     reply_markup=m["reply_markup"], **({"created_at": at} if at else {}))
+                                    for m in messages)
                 session.commit()
             except IntegrityError as exc:
                 if "UNIQUE" not in str(exc):
                     raise
                 raise ActiveTradeExists(trade_id) from exc
         return self.get(trade_id) if result.rowcount == 1 else None
+
+    def outbox(self) -> list[RealOutboxRecord]:
+        """Messages still to be delivered, oldest first."""
+        with Session(self._engine) as session:
+            rows = session.query(RealOutboxRecord).order_by(RealOutboxRecord.id).all()
+            session.expunge_all()
+        return [with_utc(r) for r in rows]
+
+    def drop_from_outbox(self, message_id: int) -> None:
+        with Session(self._engine) as session:
+            session.execute(delete(RealOutboxRecord).where(RealOutboxRecord.id == message_id))
+            session.commit()
 
     def link_message(self, chat_id: str, message_id: int, signal_id: int | None = None,
                      real_trade_id: int | None = None) -> None:

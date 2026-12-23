@@ -169,3 +169,8 @@ def reminder_message(trade, kind: Literal["invalidation", "expiry"]) -> dict:
         text = _head("⏰", trade) + "đã hết thời gian giữ của chiến lược\nGiá chưa chạm SL hay TP cuối."
     return {"text": text + "\nBot vẫn theo dõi tới khi lệnh đóng.",
             "reply_markup": _keyboard(("Đóng lệnh", f"r:{trade.id}:close"), ("Giữ tiếp", f"r:{trade.id}:keep"))}
+
+
+def late(message: dict, happened_at) -> dict:
+    """A message that could not be sent when it was news."""
+    return {**message, "text": f"{message['text']}\nTin gửi trễ, sự việc lúc {happened_at.astimezone(_VIETNAM):%H:%M}."}
