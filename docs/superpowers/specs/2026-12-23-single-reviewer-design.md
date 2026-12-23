@@ -1,6 +1,6 @@
 # Thiết kế: Reviewer một người, tự đọc nến trước
 
-Ngày 23/12/2026. Trạng thái: chờ duyệt. Thay cho [`2026-12-19-trade-reviewer-design.md`](./2026-12-19-trade-reviewer-design.md)
+Ngày 23/12/2026. Trạng thái: đã duyệt; đã code ngày 24/12/2026. Thay cho [`2026-12-19-trade-reviewer-design.md`](./2026-12-19-trade-reviewer-design.md)
 (Analyst + Critic + 10 tiêu chí cộng điểm).
 
 ## Vì sao
@@ -151,8 +151,8 @@ Sẽ sai nếu: nến H1 đóng dưới 177
 ## Lưu và thống kê
 
 - Vẫn cột `review` (JSON, thêm `version: 2`, `read`, `model`, `cost_usd`) và `review_verdict`. Không đổi cấu trúc bảng.
-- `GET /stats`: `by_review_verdict` chỉ đếm review bản mới, review cũ gom vào nhóm `old`; thêm `by_review_read` (`same` | `opposite`
-  | `none`: hướng reviewer tự chọn so với lệnh) và `by_review_risk`. Bỏ `by_review_criterion`.
+- `GET /stats`: `by_review_verdict` chỉ đếm review bản mới, review cũ gom vào nhóm `old`; thêm `by_review_read` (`enter_same` |
+  `enter_opposite` | `aside_same` | `aside_opposite`: reviewer tự vào hay đứng ngoài, và phía nó nghiêng về so với lệnh) và `by_review_risk`. Bỏ `by_review_criterion`.
 - Sheet: các cột `Review <kết luận>` chỉ đếm bản mới; tab `Review Criteria` ngừng ghi (dữ liệu cũ để nguyên); thêm tab `Review Read`.
 
 `by_review_read` là số đáng xem nhất: nó cho biết cách đọc chart **mù** có giá trị không, tách khỏi phần góp ý sau khi thấy lệnh.
@@ -181,6 +181,8 @@ Mức cần đạt, định trước khi thấy kết quả:
 sau khi model được huấn luyện nên khả năng model nhớ sẵn kết quả là thấp, nhưng tôi sẽ đối chiếu ngày huấn luyện của từng model.
 Thước đo thật vẫn là chạy live vài tuần.
 
+**Thực tế:** trader dừng phần này để tiết kiệm, chọn thay luôn và đo khi chạy thật; các mức ở bảng trên **chưa được kiểm**.
+
 Kết quả ghi vào `docs/research/single-reviewer.md`. **Trader xem rồi quyết định** có thay hay không; tới lúc đó reviewer cũ vẫn chạy.
 
 ## Thay bản cũ
@@ -190,7 +192,7 @@ Kết quả ghi vào `docs/research/single-reviewer.md`. **Trader xem rồi quy�
 - Xoá khi thay: SKILL `trade-review-analyst` / `trade-review-critic`, `scripts/review_tools.py`, `shared/review_rubric.py`, và những
   hàm trong `toolkit/reviewer.py` không còn ai dùng.
 - Config `reviewer`: còn `enabled`, `model`, `fallback_models`, `max_output_tokens`, `reasoning_effort`, `max_age_minutes`, `cron`,
-  `bars`, `btc_bars`. Các ngưỡng chấm điểm cũ bỏ hết.
+  `candles`, `btc_candles`. Các ngưỡng chấm điểm cũ bỏ hết.
 - Service và script phải deploy cùng lúc vì dạng dữ liệu của `POST /signals/{id}/review` đổi.
 
 ## Những điểm tôi tự chọn, trader xem lại

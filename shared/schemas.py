@@ -9,7 +9,7 @@ from __future__ import annotations
 from enum import Enum
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class Direction(str, Enum):
@@ -77,21 +77,30 @@ class SignalPayload(BaseModel):
 
 
 class ReviewPayload(BaseModel):
-    """POST /signals/{id}/review — the Trade Reviewer's two passes on an
-    accepted signal (scripts/trade_review.py). Advisory: stored and sent as a
-    Telegram reply, never changes the signal. FAILED = the review could not
-    be completed (stored so the cron does not retry forever; no Telegram)."""
+    """POST /signals/{id}/review — the Trade Reviewer's opinion of an accepted
+    signal (scripts/chart_review.py). Advisory: stored and sent as a Telegram
+    reply, never changes the signal. FAILED = the review could not be
+    completed (stored so the cron does not retry forever; no Telegram)."""
 
+    # 1 (absent in stored rows) = the scorecard reviewer until 2026-12-23.
+    version: Literal[2] = 2
     verdict: Literal["CONFIRM", "CAUTION", "REJECT", "FAILED"]
-    analyst: dict | None = None
-    critic: dict | None = None
-    # The 10 criteria after the Critic's changes (shared/review_rubric.py::merge)
-    # and their sum (::verdict) — the verdict above was computed from them.
-    criteria: dict | None = None
-    score: dict | None = None
-    analyst_model: str | None = None
-    critic_model: str | None = None
+    # The signal against the reviewer's own blind read: what it decided, and
+    # the side it leaned to even when it would not enter.
+    relation: Literal["same", "opposite", "none"] | None = None
+    lean_relation: Literal["same", "opposite"] | None = None
+    read: dict | None = None    # shared/review.py::READ_SCHEMA
+    review: dict | None = None  # shared/review.py::REVIEW_SCHEMA
+    model: str | None = None
+    cost_usd: float | None = None
+    resubmits: int | None = None
     error: str | None = None
+
+    @model_validator(mode="after")
+    def _has_answers(self):
+        if self.verdict != "FAILED" and not (self.read and self.review and self.lean_relation):
+            raise ValueError("a verdict needs read, review and lean_relation")
+        return self
 
 
 class AgentRunPayload(BaseModel):

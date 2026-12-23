@@ -106,38 +106,25 @@ trần/chặn trùng/`GET /stats` mặc định — agent **không** đọc đư
 chặt hay đang đúng. Mỗi (symbol, direction, method) chỉ có 1 shadow ACTIVE.
 
 **Trade Reviewer** (`scripts/trade_review.py`, cron riêng `reviewer.cron` qua `deploy/run_review.sh`, khoá
-`.review.lock`, log `review.log`): review 2 lượt mỗi signal live đã nhận (mọi method), chưa có review, tạo trong
-`reviewer.max_age_minutes`. Bộ tiêu chí ở `shared/review_rubric.py`: **10 tiêu chí, 5 nhóm** (vùng vào lệnh: vùng
-(gồm cả vị trí entry trong vùng), phản ứng (gồm cả H1/M15 đã quay chưa) · stop loss: SL (gồm cả mức M15 giữa
-entry và SL), quét SL · take profit: TP · xu hướng & động lượng: khung lớn, momentum (không chấm độ sâu hồi —
-đã ở vùng), volume profile · thị trường: BTC, phái sinh; gộp từ 13 ngày 20/12/2026 — `GET /stats`
-`by_review_criterion` chỉ đếm review chấm theo bộ hiện tại, `rubric.is_current`), mỗi cái 0/1/2 (`-1` khi nộp = thiếu
-dữ liệu). Lượt 1 **Analyst** (`reviewer.analyst_model`, SKILL `trade-review-analyst`) **mù** (chỉ biết
-coin/hướng/entry/SL/TP), tự xác định kiểu lệnh (pullback/breakout/reversal từ `trade_type_facts`) rồi chấm đủ 10;
-lượt 2 **Critic** (`reviewer.critic_model`, khác vendor, SKILL `trade-review-critic`) biết method + lý do scanner,
-chỉ chấm lại tiêu chí có bằng chứng (`adjustments`), viết `conclusion` + `wait_condition`. **Code ra kết luận**
-(`rubric.verdict`): % điểm ≥ `reviewer.confirm_pct` (75) CONFIRM, ≥ `caution_pct` (50) CAUTION, dưới là REJECT;
-0 điểm ở `cap_criteria` (`entry_zone`, `sl_sweep`) hoặc quá `max_unknown` tiêu chí thiếu dữ liệu → tối đa
-CAUTION. Lệnh hồi (`reviewer.shallow_pullback_methods`): nhịp hồi H1 chưa tới Fibo `min_pullback_fib` (0.382) của sóng đẩy (`toolkit/reviewer.py::pullback_fib`, cũng có trong `get_entry_setup`) → **code** chấm `entry_zone` = 0 (`rubric.apply_shallow_pullback`, `by: code`), đè điểm của 2 lượt (đo trên H1 cắt tại
-`candle_ts` của signal; 0 ở `entry_zone` → tối đa CAUTION).
-Critic chỉ được **nâng** điểm khi `evidence` chép một con số có trong kết quả tool chính nó gọi trong lượt
-(`rubric.cites_tool_data`, ±0.5%, không tính entry/SL/TP và số nhỏ kiểu 3 lần/4h; `reviewer.critic_raise_needs_tool_data`):
-thiếu thì bị trả lại 1 lần, nộp lại vẫn thiếu thì giữ điểm Analyst (`critic_raise_dropped`). Hạ điểm thì không cần.
-Tiêu chí "Cản trước TP" đã bỏ (20/12/2026): đo cản không phân biệt được với chính mục tiêu TP1. Model rẻ (~$0.01/review): analyst `deepseek/deepseek-v4.1-flash`, critic `openai/gpt-6-luna`, dự phòng
-`anthropic/claude-haiku-5.5` (Haiku qua OpenRouter hay viết các field cuối thành `<field>…</field>` trong 1 chuỗi —
-`validate_submission` gỡ lại được). Không dùng tiêu chí của SKILL scanner: fact riêng ở `toolkit/reviewer.py`
-(D1/H4/H1/M15: cấu trúc, vùng giá kể cả M15, hình học lệnh, pool, orderbook, phái sinh, bối cảnh BTC/độ rộng,
-vùng OB/breaker quanh entry `entry_zones`, kiểu lệnh, phản ứng nến, momentum (sóng đẩy vs sóng hồi tới điểm sâu nhất, nhịp bật lại tách riêng, 2 sóng đẩy gần nhất so với nhau), volume profile H1;
-**không** còn `setup_odds` — bootstrap ngẫu nhiên luôn ra quanh ngưỡng hoà vốn, không nói gì về setup), tool ở
-`scripts/review_tools.py` (chỉ đọc, cache 1 lần/review). Mỗi lượt nộp bằng tool `submit_analysis`/`submit_review`
-có schema (sai kiểu → trả lỗi cho model nộp lại). **Chỉ tư vấn**: `POST /signals/{id}/review` lưu
-`review` (gồm `criteria` + `score`)/`review_verdict` (1 lần, lần 2 → 409) và gửi tin trả lời vào tin tín hiệu gốc
-(kết luận + điểm, gợi ý theo kết luận, 10 dòng ✅/➖/❌/❔, kết luận Critic); không đổi signal, không chặn. Lỗi sau 1
-lần thử lại → `FAILED` (lưu, không Telegram). `GET /stats` có `by_review_verdict` và `by_review_criterion` (kết quả
-theo điểm của từng tiêu chí), Sheet có cột `review_verdict`, cột Summary `Review <verdict>`, tab `Review Criteria`.
-Signal đóng trước lượt review thì không được review. Thử: `uv run python -m scripts.trade_review --trade
-ETH/USDT:USDT LONG 1565 1534 1612,1658 --method trend-pullback --reasons "a|b"` (luôn dry-run, ~$0.01). Thiết kế:
-[`docs/superpowers/specs/2026-12-19-trade-reviewer-design.md`](./docs/superpowers/specs/2026-12-19-trade-reviewer-design.md).
+`.review.lock`, log `review.log`): **một model, một cuộc trò chuyện, hai câu hỏi** (`scripts/chart_review.py`, SKILL `trade-review`) cho mỗi
+signal live đã nhận (mọi method), chưa có review, tạo trong `reviewer.max_age_minutes`. Thay bản Analyst + Critic + 10 tiêu chí cộng điểm ngày
+24/12/2026 ([thiết kế](./docs/superpowers/specs/2026-12-23-single-reviewer-design.md)).
+- **Câu 1 (mù)**: chỉ bảng nến + khối lượng (`toolkit/candle_table.py`; coin D1/H4/H1/M15, BTC H4/H1; cắt tại `created_at` của signal),
+  không tên coin, **không** hé là có lệnh. Model chốt `decision` LONG/SHORT/NONE, luôn phải nói `lean` (nghiêng phía nào) + `conviction` 1–5.
+  `prompts()` tách SKILL tại `## PHẦN 2`: phần 1 không được nhắc gì tới lệnh được đề xuất (có test).
+- **Câu 2**: lộ lệnh + kiểu lệnh (`Strategy.style`) + phần so sánh do code tính (`shared/review.py::compare`). **Không** cho xem lý do,
+  `confidence`, ⭐ của scanner. Model tự chọn `verdict` CONFIRM/CAUTION/REJECT; CAUTION bắt buộc có `wait_for`.
+- **Code chỉ kiểm, không chấm** (`shared/review.py`): giá đúng phía, mỗi nhận xét phải chỉ đúng nến có thật (`points_at_candle`), không
+  CONFIRM lệnh ngược hướng mình vừa chọn. Sai → trả lại 1 lần; còn sai thì bỏ nhận xét / hạ xuống CAUTION / hỏi `fallback_models[0]` /
+  `FAILED` (lưu, không Telegram). OpenRouter từ chối cả tài khoản (429/402) → dừng, không ghi `FAILED`.
+- **Chỉ tư vấn**: `POST /signals/{id}/review` lưu `review` (JSON, `version: 2`) + `review_verdict` (1 lần, lần 2 → 409) và gửi tin trả lời vào
+  tin tín hiệu gốc; không đổi signal, không chặn. Không funding/OI/orderbook, không review shadow. Signal đóng trước lượt review thì bỏ.
+- **Đo**: `GET /stats` có `by_review_verdict` (review của bản cũ gom vào `old`), `by_review_read` (`enter_same`, `enter_opposite`, `aside_same`,
+  `aside_opposite` — cách đọc mù có giá trị không), `by_review_risk`; Sheet: cột Summary `Review <verdict>`, tab `Review Read` (tab
+  `Review Criteria` cũ không còn được ghi). **Chưa chứng minh có ích**: xem lại sau ~30 lệnh.
+- ~$0.005/review. Thử: `uv run python -m scripts.trade_review --trade ETH/USDT:USDT LONG 1565 1534 1612,1658 --method trend-pullback` (luôn
+  dry-run). Chạy lại trên signal đã đóng: `scripts/research/reviewer_replay.py` ([kết quả lần thử](./docs/research/single-reviewer.md)) —
+  dùng chung key OpenRouter với hệ thống live, xem hạn mức trước khi chạy.
 
 **Nhiều chiến lược chạy song song** (`trend-pullback` + `liquidity-sweep` + `breakout-volume`, cả ba `live`).
 Một method = 3 thứ, không có `if method == ...` ở chỗ nào khác:
@@ -339,7 +326,7 @@ và `scripts/local_run.py`.
 | Muốn đổi | Sửa ở |
 |---|---|
 | Danh sách cặp trade | `universe` — `mode`, `limit`, `include`, `exclude`, `underlying_types` (`[COIN]`: loại perp cổ phiếu/hàng hoá/FX của Binance theo `underlyingType`), `min_depth_usd`/`depth_band_pct` (lệnh chờ ±2% quanh giá, phía mỏng hơn ≥ $300k — loại coin rác/wash-trade; đọc order book lần lượt theo volume tới khi đủ `limit`), `min_listing_days` (90). `include` bỏ qua mọi bộ lọc |
-| Công thức SL/RR tính sẵn | `setup_geometry` — `leg_lookback_bars`, `sl_buffer_atr`, `htf_level_swing_lookback`. Điều kiện vào lệnh `trend-pullback` (20/12/2026, `review.checks`, `toolkit/setup_zones.py`): giá LTF đóng đúng phía EMA50 LTF (EMA20 LTF không còn là điều kiện, cả ở screener — `max_distance_to_ema_atr` đo tới EMA50); nhịp hồi ≥ `min_pullback_bars` nến LTF; nến xác nhận hoặc nến trước nó chạm một **vùng setup** (`setup_geometry.setup_zone`, `zone_reaction_bars`): order block H1/H4 hợp lệ (`order_block_touch`, `toolkit/order_blocks.py`, `order_block_*`; `BlockRules`: thân ≥ 0.3 ATR, cao ≤ 1.5 ATR hiện tại, tuổi tính từ chính nến OB, breaker phải đóng vượt ≥ 0.3 ATR, đỉnh/đáy xu hướng cách mép vùng ≥ 1 ATR LTF; cũng áp cho `entry_zones` của reviewer), đỉnh/đáy sóng trước bị sóng đẩy đóng vượt rõ (`prior_high_*`), hoặc EMA50 LTF (`ema_touch_tol_atr`); nhịp hồi sâu ≥ Fibo `min_pullback_fib` (0.382) của sóng đẩy (`pullback_fib`, dùng chung với reviewer); **nến xác nhận** (`review.confirmation`) đủ cả mẫu nến (nhấn chìm / pinbar `pin_wick_*`) + volume ≥ `reaction_volume`× + đóng qua EMA50; entry cách vùng ≤ `max_entry_to_zone_atr`. Thiếu thì shadow `pullback_too_young`/`no_setup_zone`/`shallow_pullback`/`no_confirmation`/`far_from_zone`. High-Q cần `confluence` ≥ 2 (số vùng trùng nhau, +1 nếu trong Fibo 0.5–0.618). `zone_type` (vd `order_block+ema50`) được `local_run` gắn vào signal/shadow như `fib_zone` — DB, Sheet, `GET /stats` `by_zone_type`. `stop_entry` (đỉnh/đáy nến phản ứng, hiệu lực
+| Công thức SL/RR tính sẵn | `setup_geometry` — `leg_lookback_bars`, `sl_buffer_atr`, `htf_level_swing_lookback`. Điều kiện vào lệnh `trend-pullback` (20/12/2026, `review.checks`, `toolkit/setup_zones.py`): giá LTF đóng đúng phía EMA50 LTF (EMA20 LTF không còn là điều kiện, cả ở screener — `max_distance_to_ema_atr` đo tới EMA50); nhịp hồi ≥ `min_pullback_bars` nến LTF; nến xác nhận hoặc nến trước nó chạm một **vùng setup** (`setup_geometry.setup_zone`, `zone_reaction_bars`): order block H1/H4 hợp lệ (`order_block_touch`, `toolkit/order_blocks.py`, `order_block_*`; `BlockRules`: thân ≥ 0.3 ATR, cao ≤ 1.5 ATR hiện tại, tuổi tính từ chính nến OB, breaker phải đóng vượt ≥ 0.3 ATR, đỉnh/đáy xu hướng cách mép vùng ≥ 1 ATR LTF), đỉnh/đáy sóng trước bị sóng đẩy đóng vượt rõ (`prior_high_*`), hoặc EMA50 LTF (`ema_touch_tol_atr`); nhịp hồi sâu ≥ Fibo `min_pullback_fib` (0.382) của sóng đẩy (`pullback_fib`); **nến xác nhận** (`review.confirmation`) đủ cả mẫu nến (nhấn chìm / pinbar `pin_wick_*`) + volume ≥ `reaction_volume`× + đóng qua EMA50; entry cách vùng ≤ `max_entry_to_zone_atr`. Thiếu thì shadow `pullback_too_young`/`no_setup_zone`/`shallow_pullback`/`no_confirmation`/`far_from_zone`. High-Q cần `confluence` ≥ 2 (số vùng trùng nhau, +1 nếu trong Fibo 0.5–0.618). `zone_type` (vd `order_block+ema50`) được `local_run` gắn vào signal/shadow như `fib_zone` — DB, Sheet, `GET /stats` `by_zone_type`. `stop_entry` (đỉnh/đáy nến phản ứng, hiệu lực
 `stop_entry_valid_bars` nến) chỉ là gợi ý "vào thận trọng" trong `reasons`, entry vẫn là giá đóng
 ([`docs/research/trend-confirmation.md`](./docs/research/trend-confirmation.md)). Chọn bằng replay cơ học: [`docs/research/sl-geometry.md`](./docs/research/sl-geometry.md) (script `scripts/research/sl_geometry.py`) |
 | Cặp khung giờ | `method.methods.<tên>.timeframes` → preset (`swing` H4–H1, `intraday` H1–M15, `scalp` M15–M5, `position` D1–H4, `sweep` H4–H1–M15); `timeframes.active` chỉ là mặc định khi method không khai. Đổi khung thì đổi luôn `cron` của method đó và cân nhắc `expire_after_bars` (tính theo số nến LTF), rồi chạy lại `provision.sh`. |

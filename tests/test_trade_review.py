@@ -1,139 +1,60 @@
-"""scripts/trade_review.py — the two-pass loop against a scripted fake LLM."""
+"""scripts/trade_review.py — what the reviewer cron does with each signal. The
+review itself: tests/test_chart_review.py."""
 
 from __future__ import annotations
 
-import json
 from datetime import datetime, timedelta, timezone
-from types import SimpleNamespace
 
 import pytest
 
 from scripts import trade_review as TR
-from shared.config import load_config
+from shared.config import ReviewerConfig, load_config
+from shared.submission import validate_submission
 
-from shared.review_rubric import KEYS
-
-# 2 on every criterion except reaction 1 and volume_profile without data.
-SCORES = {k: {"score": 2, "note": f"n {k}"} for k in KEYS} | {
-    "reaction": {"score": 1, "note": "pinbar, volume thấp"}, "volume_profile": {"score": -1, "note": ""}}
-ANALYSIS = {
-    "timeframes": [{"tf": t, "bias": "bullish", "note": "n"} for t in ("1d", "4h", "1h", "15m")],
-    "trade_type": "pullback", "criteria": SCORES, "thesis_for": "f", "thesis_against": "a",
-}
-CRITIQUE = {
-    "adjustments": [{"key": "sl_sweep", "score": 0, "note": "đáy bằng nhau 97.9 ngay dưới SL",
-                     "evidence": "equal_levels_1h low 97.9 x3"}],
-    "conclusion": "Vùng tốt nhưng SL dễ bị quét.", "wait_condition": "nến H1 đóng trên 100",
-    "counter_scenario": "c", "scanner_points": [], "analyst_disagreements": "không có",
-}
 SIGNAL = {"id": 7, "symbol": "ETH/USDT:USDT", "direction": "LONG", "entry": 100.0, "stop_loss": 98.0,
-          "take_profits": [104.0], "method": "trend-pullback", "htf": "4h", "ltf": "1h", "confidence": 0.7,
-          "reasons": ["LÝ_DO_BÍ_MẬT chạm OB H4"], "quality_tier": "standard", "created_at": "2026-12-19T10:00:00+00:00"}
+          "take_profits": [104.0], "method": "trend-pullback", "created_at": "2026-12-19T10:00:00+00:00"}
+DONE = {"version": 2, "verdict": "CONFIRM"}
 
 
-def _call(name, args, i=0):
-    raw = args if isinstance(args, str) else json.dumps(args)
-    fn = SimpleNamespace(name=name, arguments=raw)
-    return SimpleNamespace(id=f"c{i}", function=fn, model_dump=lambda: {"id": f"c{i}", "type": "function",
-                                                                        "function": {"name": name, "arguments": raw}})
+def outcomes(monkeypatch, *results):
+    """review_signal answers with these in turn; returns the list of calls."""
+    calls, queue = [], list(results)
+
+    def fake(signal, *args, **kwargs):
+        calls.append(signal["id"])
+        result = queue.pop(0)
+        if isinstance(result, Exception):
+            raise result
+        return result
+
+    monkeypatch.setattr(TR, "review_signal", fake)
+    return calls
 
 
-def _msg(content=None, calls=None):
-    return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=content, tool_calls=calls))],
-                           model="fake/model", usage=None)
+def attempt():
+    return TR.review_or_failed(SIGNAL, None, None, None, lambda *_: None)
 
 
-class FakeLLM:
-    """Replies in order; records every request."""
-
-    def __init__(self, replies):
-        self.replies = list(replies)
-        self.requests = []
-        self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._create))
-
-    def _create(self, **kwargs):
-        self.requests.append(kwargs)
-        return self.replies.pop(0)
+def test_a_passing_hiccup_is_tried_once_more(monkeypatch):
+    calls = outcomes(monkeypatch, TimeoutError("slow"), DONE)
+    assert attempt() == DONE and len(calls) == 2
 
 
-@pytest.fixture
-def cfg():
-    return load_config()
+def test_a_lasting_failure_is_stored_so_it_is_not_paid_for_again(monkeypatch):
+    outcomes(monkeypatch, TimeoutError("slow"), TimeoutError("slow"))
+    assert attempt() == {"version": 2, "verdict": "FAILED", "error": "TimeoutError: slow"}
 
 
-@pytest.fixture(autouse=True)
-def _stub_tools(monkeypatch):
-    monkeypatch.setattr(TR, "make_review_tool_fns", lambda ctx: {"get_key_levels": lambda: {"above": [], "below": []}})
+def test_models_that_could_not_answer_are_not_asked_again(monkeypatch):
+    calls = outcomes(monkeypatch, TR.ReviewFailed("no"))
+    assert attempt()["verdict"] == "FAILED" and len(calls) == 1
 
 
-def test_two_passes_produce_a_review(cfg):
-    llm = FakeLLM([
-        _msg(calls=[_call("get_key_levels", {})]),
-        _msg(calls=[_call("submit_analysis", ANALYSIS)]),
-        _msg(calls=[_call("submit_review", CRITIQUE)]),
-    ])
-    out = TR.review_signal(SIGNAL, cfg, llm, exchange=None, out=lambda *_: None)
-    # 9 known: 7×2 + reaction 1 + sl_sweep 0 (critic) = 15/18 = 83.3% -> CONFIRM, capped by sl_sweep = 0
-    assert out["score"] == {"points": 15, "max_points": 18, "pct": 83.3, "unknown": 1, "verdict": "CAUTION",
-                            "capped_by": ["sl_sweep"]}
-    assert out["verdict"] == "CAUTION"
-    assert out["criteria"]["sl_sweep"] == {"score": 0, "note": "đáy bằng nhau 97.9 ngay dưới SL", "by": "critic"}
-    assert out["criteria"]["volume_profile"]["score"] is None and out["criteria"]["htf_trend"]["by"] == "analyst"
-    assert out["analyst_model"] == out["critic_model"] == "fake/model"
-    # pass models come from config
-    assert llm.requests[0]["model"] == cfg.reviewer.analyst_model
-    assert llm.requests[2]["model"] == cfg.reviewer.critic_model
-
-
-def test_analyst_is_blind_and_critic_sees_everything(cfg):
-    llm = FakeLLM([_msg(calls=[_call("submit_analysis", ANALYSIS)]),
-                   _msg(calls=[_call("submit_review", CRITIQUE)])])
-    TR.review_signal(SIGNAL, cfg, llm, exchange=None, out=lambda *_: None)
-    analyst_user = llm.requests[0]["messages"][1]["content"]
-    critic_text = json.dumps(llm.requests[1]["messages"], ensure_ascii=False)
-    for secret in ("LÝ_DO_BÍ_MẬT", "trend-pullback", "0.7", "standard"):
-        assert secret not in analyst_user
-    assert "ETH/USDT:USDT" in analyst_user and "LONG" in analyst_user
-    assert "LÝ_DO_BÍ_MẬT" in critic_text and "trend-pullback" in critic_text
-    assert "thesis_against" in critic_text and "n htf_trend" in critic_text  # the analyst's scores are passed on
-
-
-def test_incomplete_submission_is_sent_back(cfg):
-    missing = dict(ANALYSIS, criteria={k: v for k, v in SCORES.items() if k != "momentum"})
-    bad_score = dict(ANALYSIS, criteria=SCORES | {"reaction": {"score": 3, "note": "x"}})
-    llm = FakeLLM([_msg(calls=[_call("submit_analysis", missing)]),
-                   _msg(calls=[_call("submit_analysis", bad_score)]),
-                   _msg(calls=[_call("submit_analysis", ANALYSIS)])])
-    result, _ = TR.run_pass(llm, {"model": "m"}, "sys", "user", {}, TR.ANALYST_SUBMIT_SCHEMA, 5, lambda *_: None)
-    assert result == ANALYSIS
-    errors = [m["content"] for m in llm.requests[2]["messages"] if m["role"] == "tool"]
-    assert any("criteria.momentum (thiếu)" in e for e in errors) and any("criteria.reaction.score" in e for e in errors)
-
-
-def test_text_without_submit_is_nudged_then_fails(cfg):
-    llm = FakeLLM([_msg("đang nghĩ"), _msg("vẫn nghĩ"), _msg("hết")])
-    result, _ = TR.run_pass(llm, {"model": "m"}, "sys", "user", {}, TR.ANALYST_SUBMIT_SCHEMA, 10, lambda *_: None)
-    assert result is None
-    assert len(llm.requests) == TR.MAX_SUBMIT_NUDGES + 1
-
-
-def test_failed_analyst_raises(cfg):
-    llm = FakeLLM([_msg("a"), _msg("b"), _msg("c")])
-    with pytest.raises(TR.ReviewFailed):
-        TR.review_signal(SIGNAL, cfg, llm, exchange=None, out=lambda *_: None)
-
-
-def test_retry_then_failed_payload(cfg, monkeypatch):
-    calls = []
-
-    def boom(*a, **k):
-        calls.append(1)
-        raise TimeoutError("slow")
-
-    monkeypatch.setattr(TR, "review_signal", boom)
-    out = TR._review_with_retry(SIGNAL, cfg, None, None, lambda *_: None)
-    assert out == {"verdict": "FAILED", "error": "TimeoutError: slow"}
-    assert len(calls) == 2
+def test_an_exhausted_account_is_not_a_failed_review(monkeypatch):
+    calls = outcomes(monkeypatch, TR.StopRun("402"))
+    with pytest.raises(TR.StopRun):
+        attempt()
+    assert len(calls) == 1
 
 
 def test_pending_filters_reviewed_closed_and_old():
@@ -146,71 +67,18 @@ def test_pending_filters_reviewed_closed_and_old():
         {"id": 3, "created_at": old, "review_verdict": None, "status": "ACTIVE"},
         {"id": 4, "created_at": "garbage", "review_verdict": None},
         {"id": 5, "created_at": (now - timedelta(minutes=5)).replace(tzinfo=None).isoformat()},
+        {"id": 6, "created_at": fresh, "review_verdict": None, "status": "CLOSED_LOSS"},
     ]
     assert [s["id"] for s in TR.pending(sigs, 90, now)] == [1, 5]
 
 
-def test_fallback_models_go_to_openrouter():
-    assert TR._model_kwargs("a", []) == {"model": "a"}
-    assert TR._model_kwargs("a", ["b"])["extra_body"] == {"models": ["a", "b"]}
-    assert TR._model_kwargs("a", [], 8000, "low")["extra_body"] == {"reasoning": {"effort": "low"}}
-
-
-def test_review_passes_cap_reasoning_from_config(cfg):
-    llm = FakeLLM([_msg(calls=[_call("submit_analysis", ANALYSIS)]), _msg(calls=[_call("submit_review", CRITIQUE)])])
-    TR.review_signal(SIGNAL, cfg, llm, exchange=None, out=lambda *_: None)
-    for request in llm.requests:
-        assert request["extra_body"]["reasoning"] == {"effort": cfg.reviewer.reasoning_effort}
-        assert request["max_tokens"] == cfg.reviewer.max_output_tokens
-
-
-def test_stringified_json_array_is_decoded():
-    args = dict(ANALYSIS, timeframes=json.dumps(ANALYSIS["timeframes"]))
-    cleaned, problems = TR.validate_submission(args, TR.ANALYST_SUBMIT_SCHEMA)
-    assert problems == [] and cleaned["timeframes"] == ANALYSIS["timeframes"]
-
-
-def test_broken_nested_items_are_reported():
-    # Seen live: a model sent timeframes as a string with a malformed item.
-    broken = '[{"tf":"1d","bias":"bearish","note":"x"},{"4h","bias":"bullish"}]'
-    _, problems = TR.validate_submission(dict(ANALYSIS, timeframes=broken), TR.ANALYST_SUBMIT_SCHEMA)
-    assert problems and "timeframes" in problems[0]
-    items = [{"tf": "1d", "bias": "up", "note": "x"}] + ANALYSIS["timeframes"][1:]
-    _, problems = TR.validate_submission(dict(ANALYSIS, timeframes=items), TR.ANALYST_SUBMIT_SCHEMA)
-    assert any("timeframes[0].bias" in p for p in problems)
-    _, problems = TR.validate_submission(dict(ANALYSIS, trade_type="scalp"), TR.ANALYST_SUBMIT_SCHEMA)
-    assert any("trade_type" in p for p in problems)
-    _, problems = TR.validate_submission(dict(ANALYSIS, timeframes=ANALYSIS["timeframes"][:2]),
-                                         TR.ANALYST_SUBMIT_SCHEMA)
-    assert any("ít nhất 4" in p for p in problems)
-
-
-@pytest.mark.parametrize("status", [429, 402])
-def test_account_level_refusal_stops_without_failed(cfg, monkeypatch, status):
-    import httpx
-    from openai import APIStatusError, RateLimitError
-
-    resp = httpx.Response(status, request=httpx.Request("POST", "https://openrouter.ai/api/v1/chat/completions"))
-    cls = RateLimitError if status == 429 else APIStatusError
-    calls = []
-
-    def refuse(*a, **k):
-        calls.append(1)
-        raise cls("quota", response=resp, body=None)
-
-    monkeypatch.setattr(TR, "review_signal", refuse)
-    with pytest.raises(TR.StopRun):
-        TR._review_with_retry(SIGNAL, cfg, None, None, lambda *_: None)
-    assert len(calls) == 1  # no retry, no FAILED payload
-
-
-def test_cron_run_stops_and_posts_nothing_on_quota(cfg, monkeypatch):
+@pytest.fixture
+def cron(monkeypatch):
+    """main() against a service with signals 1 and 2; returns what was posted."""
     posted = []
     monkeypatch.setenv("OPENROUTER_API_KEY", "k")
-    monkeypatch.setattr(TR, "load_config", lambda: cfg)
     monkeypatch.setattr(TR, "pending", lambda signals, *a: signals)
-    monkeypatch.setattr(TR, "_post_review", lambda *a: posted.append(a))
-    monkeypatch.setattr(TR, "_review_with_retry", lambda *a: (_ for _ in ()).throw(TR.StopRun("429")))
+    monkeypatch.setattr(TR, "_post_review", lambda base, token, signal_id, payload: posted.append((signal_id, payload)))
 
     class Resp:
         def raise_for_status(self):
@@ -221,57 +89,60 @@ def test_cron_run_stops_and_posts_nothing_on_quota(cfg, monkeypatch):
 
     monkeypatch.setattr(TR.httpx, "get", lambda *a, **k: Resp())
     monkeypatch.setattr("toolkit.binance_client.make_exchange", lambda: None)
-    assert TR.main([]) == 1
-    assert posted == []
+    return posted
 
 
-def test_fields_written_as_tags_inside_a_string_are_recovered():
-    # Seen live with claude-haiku-5.5: trailing fields as <tag>value</tag> text in another field.
-    args = {k: v for k, v in CRITIQUE.items() if k not in ("analyst_disagreements", "wait_condition")}
-    args["counter_scenario"] = ("ngược\n<wait_condition>nến 1h > 1574</wait_condition>\n"
-                                "<analyst_disagreements>không có</analyst_disagreements>\n")
-    cleaned, problems = TR.validate_submission(args, TR.CRITIC_SUBMIT_SCHEMA)
-    assert problems == []
-    assert cleaned["counter_scenario"] == "ngược"
-    assert cleaned["wait_condition"] == "nến 1h > 1574" and cleaned["analyst_disagreements"] == "không có"
+def test_every_waiting_signal_is_reviewed_and_posted(cron, monkeypatch):
+    outcomes(monkeypatch, DONE, TR.ReviewFailed("no"))
+    assert TR.main([]) == 0
+    assert [(i, p["verdict"]) for i, p in cron] == [(1, "CONFIRM"), (2, "FAILED")]
 
 
-def test_tag_salvage_never_overrides_a_real_field():
-    args = dict(ANALYSIS, thesis_for="x <thesis_against>khác</thesis_against>")
-    cleaned, _ = TR.validate_submission(args, TR.ANALYST_SUBMIT_SCHEMA)
-    assert cleaned["thesis_against"] == "a"
+def test_dry_run_posts_nothing(cron, monkeypatch):
+    outcomes(monkeypatch, DONE, DONE)
+    assert TR.main(["--dry-run"]) == 0 and cron == []
 
 
-def _raise_flow(cfg, critic_turns):
-    analysis = dict(ANALYSIS, criteria=dict(SCORES, entry_zone={"score": 1, "note": "vùng tạm"}))
-    llm = FakeLLM([_msg(calls=[_call("submit_analysis", analysis)]), *critic_turns])
-    return llm, TR.review_signal(SIGNAL, cfg, llm, exchange=None, out=lambda *_: None)
+def test_the_run_stops_and_posts_nothing_when_the_account_is_refused(cron, monkeypatch):
+    calls = outcomes(monkeypatch, TR.StopRun("429"))
+    assert TR.main([]) == 1 and cron == [] and calls == [1]
 
 
-RAISE = {"key": "entry_zone", "score": 2, "note": "OB H4 mạnh", "evidence": "scanner nói chạm OB H4"}
+def test_a_trade_typed_by_hand_is_never_posted(cron, monkeypatch, capsys):
+    outcomes(monkeypatch, DONE)
+    monkeypatch.setitem(SIGNAL, "id", None)
+    monkeypatch.setattr(TR, "review_signal", lambda signal, *a, **k: {**DONE, "seen": signal})
+    assert TR.main(["--trade", "ETH/USDT:USDT", "long", "100", "98", "104,106"]) == 0
+    assert cron == [] and '"take_profits": [\n   104.0' in capsys.readouterr().out
 
 
-def test_critic_raise_without_tool_data_is_sent_back_then_dropped(cfg):
-    critique = dict(CRITIQUE, adjustments=[RAISE])
-    llm, out = _raise_flow(cfg, [_msg(calls=[_call("submit_review", critique, 1)]),
-                                 _msg(calls=[_call("submit_review", critique, 2)])])
-    # first submission answered with an error naming the criterion, second taken as is
-    sent_back = [m for m in llm.requests[-1]["messages"] if m["role"] == "tool"]
-    assert "entry_zone" in sent_back[-1]["content"]
-    item = out["criteria"]["entry_zone"]
-    assert item["score"] == 1 and item["by"] == "analyst" and item["critic_raise_dropped"]["score"] == 2
+def test_config():
+    rc = load_config().reviewer
+    assert rc.model and rc.fallback_models[0] != rc.model
+    with pytest.raises(ValueError):
+        ReviewerConfig(candles={"5m": 100})
+    with pytest.raises(ValueError):
+        ReviewerConfig(candles={})
 
 
-def test_critic_raise_citing_a_number_it_fetched_counts(cfg, monkeypatch):
-    monkeypatch.setattr(TR, "make_review_tool_fns",
-                        lambda ctx: {"get_entry_setup": lambda: {"zones": [{"low": 99.12, "high": 99.87}]}})
-    good = dict(RAISE, evidence="get_entry_setup: OB H4 99.12–99.87, entry nằm trong vùng")
-    _, out = _raise_flow(cfg, [_msg(calls=[_call("get_entry_setup", {}, 1)]),
-                               _msg(calls=[_call("submit_review", dict(CRITIQUE, adjustments=[good]), 2)])])
-    assert out["criteria"]["entry_zone"]["score"] == 2 and out["criteria"]["entry_zone"]["by"] == "critic"
+SCHEMA = {"function": {"parameters": {"type": "object", "required": ["items", "note", "wait"], "properties": {
+    "items": {"type": "array", "minItems": 2, "items": {"type": "object", "required": ["side"], "properties": {
+        "side": {"type": "string", "enum": ["a", "b"]}}}},
+    "note": {"type": "string"}, "wait": {"type": "string"}}}}}
+GOOD = {"items": [{"side": "a"}, {"side": "b"}], "note": "n", "wait": "w"}
 
 
-def test_lowering_needs_no_tool_data(cfg):
-    lower = {"key": "momentum", "score": 0, "note": "đuối", "evidence": "nhìn yếu"}
-    _, out = _raise_flow(cfg, [_msg(calls=[_call("submit_review", dict(CRITIQUE, adjustments=[lower]), 1)])])
-    assert out["criteria"]["momentum"]["score"] == 0
+def test_submission_repairs_seen_in_practice():
+    assert validate_submission(dict(GOOD, items='[{"side": "a"}, {"side": "b"}]'), SCHEMA) == (GOOD, [])
+    tagged = {"items": GOOD["items"], "note": "n\n<wait>w</wait>"}
+    assert validate_submission(tagged, SCHEMA) == (GOOD, [])
+    assert validate_submission(dict(GOOD, note="n <wait>khác</wait>"), SCHEMA)[0]["wait"] == "w"
+
+
+@pytest.mark.parametrize("change, word", [
+    ({"items": [{"side": "a"}]}, "ít nhất 2"), ({"items": [{"side": "a"}, {"side": "x"}]}, "items[1].side"),
+    ({"items": "[{broken"}, "items"), ({"note": 3}, "note"),
+])
+def test_submission_problems_are_named(change, word):
+    cleaned, problems = validate_submission(dict(GOOD, **change), SCHEMA)
+    assert cleaned is None and word in problems[0]

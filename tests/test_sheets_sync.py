@@ -553,8 +553,10 @@ def test_fib_label_gets_a_column_and_its_own_summary_groups():
 def test_review_verdict_gets_a_column_and_summary_groups():
     a, b, c = _FakeRecord(id=1), _FakeRecord(id=2), _FakeRecord(id=3)
     a.review_verdict, b.review_verdict = "CONFIRM", "REJECT"
+    a.review = b.review = {"version": 2}
     b.status, b.outcome_rr = "CLOSED_LOSS", -1.0
     client = _FakeClient()
+    client.opened.worksheets["Review Read"] = _FakeWorksheet()
     sync_to_sheet("s", [a, b, c], compute_stats([a, b, c]), risk_per_trade_usd=20.0, client=client)
     header, *rows = client.opened.worksheets["Signals"].updated_rows
     assert [row[header.index("review_verdict")] for row in rows] == ["CONFIRM", "REJECT", ""]

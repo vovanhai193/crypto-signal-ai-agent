@@ -20,7 +20,7 @@ from service.management import open_r, plan_for
 from service.sizing import suggested_notional_usdt, suggested_volume
 from shared.config import ManagementConfig
 from service.real_stats import choice_stats, compute_real_stats, net_usd
-from service.stats import compute_shadow_stats, compute_stats, fib_label, weekly_stats
+from service.stats import compute_shadow_stats, compute_stats, fib_label, review_label, weekly_stats
 
 _SIGNALS_HEADER = [
     "id", "created_at", "symbol", "direction", "entry", "stop_loss", "take_profits",
@@ -297,7 +297,7 @@ def sync_to_sheet(
             columns.append((name, group))
     # Trade Reviewer verdicts (advisory), forward-tested like the labels above.
     for verdict in ("CONFIRM", "CAUTION", "REJECT"):
-        group = [r for r in records if getattr(r, "review_verdict", None) == verdict]
+        group = [r for r in records if review_label(r) == verdict]
         if group:
             columns.append((f"Review {verdict}", group))
     per_column = [compute_stats(group) for _, group in columns]
@@ -329,19 +329,22 @@ def sync_to_sheet(
         _write(weekly_ws, [header] + rows)
         _style_header(weekly_ws, len(header))
 
-    # Trade Reviewer: results by the score each criterion got (service.stats.review_criterion_stats).
-    by_criterion = stats.get("by_review_criterion") or {}
-    if by_criterion:
-        from shared.review_rubric import LABELS
+    # Trade Reviewer: results by its verdict, its own blind read and the risk it named.
+    rows = [[title, _REVIEW_READ_LABELS.get(value, value), g["total"], g["wins"], g["losses"],
+             _round_stat("win_rate", g["win_rate"]), _round_stat("overall_avg_rr", g["overall_avg_rr"])]
+            for title, key in (("Kết luận", "by_review_verdict"), ("Tự đọc chart", "by_review_read"),
+                               ("Rủi ro chính", "by_review_risk"))
+            for value, g in (stats.get(key) or {}).items() if value not in ("unreviewed", "old")]
+    if rows:
+        header = ["Nhóm", "Giá trị", "total", "wins", "losses", "win_rate", "overall_avg_rr"]
+        review_ws = _worksheet(sh, "Review Read")
+        review_ws.clear()
+        _write(review_ws, [header] + rows)
+        _style_header(review_ws, len(header))
 
-        header = ["criterion", "score", "total", "wins", "losses", "win_rate", "overall_avg_rr"]
-        rows = [[f"{LABELS.get(key, key)} ({key})", score, g["total"], g["wins"], g["losses"],
-                 _round_stat("win_rate", g["win_rate"]), _round_stat("overall_avg_rr", g["overall_avg_rr"])]
-                for key, scores in by_criterion.items() for score, g in scores.items()]
-        criteria_ws = _worksheet(sh, "Review Criteria")
-        criteria_ws.clear()
-        _write(criteria_ws, [header] + rows)
-        _style_header(criteria_ws, len(header))
+
+_REVIEW_READ_LABELS = {"enter_same": "vào, cùng hướng lệnh", "enter_opposite": "vào, ngược hướng lệnh",
+                       "aside_same": "đứng ngoài, nghiêng cùng hướng", "aside_opposite": "đứng ngoài, nghiêng ngược hướng"}
 
 
 def sync_shadow_to_sheet(spreadsheet_id: str, shadows: list, client=None, max_rows: int = 500) -> None:

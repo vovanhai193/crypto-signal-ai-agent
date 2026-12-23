@@ -67,8 +67,10 @@ def compute_stats(records: list, recent_limit: int = 5) -> dict:
     # trend-pullback's setup zone (toolkit/setup_zones.py), e.g. "order_block+ema50".
     by_zone_type = _counts(records, lambda r: getattr(r, "zone_type", None) or "unlabelled")
     # Trade Reviewer verdict (advisory): does REJECT lose more than CONFIRM?
-    by_review_verdict = _counts(records, lambda r: getattr(r, "review_verdict", None) or "unreviewed")
-    by_review_criterion = review_criterion_stats(records)
+    by_review_verdict = _counts(records, review_label)
+    answered = [r for r in records if (_reviewed_now(r) or {}).get("read")]
+    by_review_read = _counts(answered, _read_label)
+    by_review_risk = _counts(answered, lambda r: _reviewed_now(r)["review"]["main_risk"])
     # How closed trades ended (service/management.py): STOP / TP / INVALIDATED / EXPIRED.
     by_close_reason = _counts([r for r in records if r.status != "ACTIVE"],
                               lambda r: getattr(r, "close_reason", None) or "unknown")
@@ -97,7 +99,8 @@ def compute_stats(records: list, recent_limit: int = 5) -> dict:
         "by_zone_type": by_zone_type,
         "by_close_reason": by_close_reason,
         "by_review_verdict": by_review_verdict,
-        "by_review_criterion": by_review_criterion,
+        "by_review_read": by_review_read,
+        "by_review_risk": by_review_risk,
         "recent_outcomes": recent_outcomes,
     }
 
@@ -130,26 +133,26 @@ _STATUS_FIELD = {"ACTIVE": "active", "CLOSED_WIN": "wins", "CLOSED_LOSS": "losse
 _RESOLVED = ("CLOSED_WIN", "CLOSED_LOSS", "CLOSED_BE", "EXPIRED")
 
 
-def review_criterion_stats(records: list) -> dict[str, dict[str, dict]]:
-    """Per reviewer criterion (shared/review_rubric.py), the results of the
-    reviewed signals that got each score: {criterion: {"2"|"1"|"0"|"none":
-    total/wins/losses/win_rate/overall_avg_rr}}. Which criteria actually go
-    with winners — the data to keep or drop a criterion. Only reviews scored
-    on the current set of criteria count (review_rubric.is_current)."""
-    from shared.review_rubric import KEYS, is_current
+def _reviewed_now(record) -> dict | None:
+    """The record's review by the current reviewer (`version` 2)."""
+    review = getattr(record, "review", None)
+    return review if isinstance(review, dict) and review.get("version") == 2 else None
 
-    reviewed = [r for r in records if isinstance(getattr(r, "review", None), dict)
-                and is_current(r.review.get("criteria"))]
-    out: dict[str, dict[str, dict]] = {}
-    for key in KEYS:
-        def score(r, key=key):
-            item = r.review["criteria"].get(key)
-            s = item.get("score") if isinstance(item, dict) else None
-            return "none" if s is None else str(s)
-        groups = _counts(reviewed, score)
-        if groups:
-            out[key] = {k: groups[k] for k in ("2", "1", "0", "none") if k in groups}
-    return out
+
+def review_label(record) -> str:
+    """The Trade Reviewer's verdict; "old" for the reviewer until 2026-12-23,
+    whose verdicts were a sum of scores and do not mean the same thing."""
+    verdict = getattr(record, "review_verdict", None)
+    if not verdict:
+        return "unreviewed"
+    return verdict if _reviewed_now(record) else "old"
+
+
+def _read_label(record) -> str:
+    """The reviewer's blind read against the signal: would it have entered or
+    stood aside, and was the side it favoured the signal's."""
+    review = _reviewed_now(record)
+    return f"{'aside' if review['relation'] == 'none' else 'enter'}_{review['lean_relation']}"
 
 
 def fib_label(value: bool | None) -> str:

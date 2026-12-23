@@ -284,31 +284,30 @@ nếu giá live đã vượt SL/TP thì không lưu. Response `503` không sinh 
 
 ## `POST /signals/{id}/review`
 
-Trade Reviewer (`scripts/trade_review.py`, cron `reviewer.cron`) nộp bản review 2 lượt của một signal đã
-được nhận: Analyst (mù — không biết method/lý do của scanner) chấm 10 tiêu chí của `shared/review_rubric.py`
-(0/1/2, thiếu dữ liệu = `null`), Critic (model khác, biết method + lý do) chỉ chấm lại tiêu chí có bằng chứng sai.
-**Code** cộng điểm ra `verdict` (`reviewer.confirm_pct`/`caution_pct`/`cap_criteria`/`max_unknown`).
-**Chỉ tư vấn**: service lưu vào `signals.review` (JSON) + `signals.review_verdict`, gửi tin **trả lời vào
-tin tín hiệu gốc** (kết luận + điểm, gợi ý, 14 dòng ✅/➖/❌/❔ theo 5 nhóm, kết luận của Critic), không đổi gì
-của signal. Mỗi signal chỉ nhận 1 review.
+Trade Reviewer (`scripts/trade_review.py`, cron `reviewer.cron`) nộp nhận xét về một signal đã được nhận: `read` là cách nó tự đọc chart
+khi chưa biết có lệnh, `review` là nhận xét sau khi xem lệnh. **Chỉ tư vấn**: service lưu vào `signals.review` (JSON) +
+`signals.review_verdict`, gửi tin **trả lời vào tin tín hiệu gốc**, không đổi gì của signal. Mỗi signal chỉ nhận 1 review.
 
-Body (`ReviewPayload`):
+Body (`ReviewPayload`; field của `read`/`review` ở `shared/review.py`):
 ```json
 {
+  "version": 2,
   "verdict": "CAUTION",
-  "analyst": {"timeframes": [{"tf": "1d", "bias": "bullish", "note": "..."}], "trade_type": "pullback",
-              "criteria": {"entry_zone": {"score": 2, "note": "..."}}, "thesis_for": "...", "thesis_against": "..."},
-  "critic": {"adjustments": [{"key": "sl_sweep", "score": 0, "note": "...", "evidence": "..."}],
-             "conclusion": "...", "wait_condition": "nến H1 đóng trên 28.50", "counter_scenario": "...",
-             "scanner_points": [{"point": "...", "assessment": "valid", "note": "..."}], "analyst_disagreements": "..."},
-  "criteria": {"entry_zone": {"score": 2, "note": "...", "by": "analyst"}, "sl_sweep": {"score": 0, "note": "...", "by": "critic"}},
-  "score": {"points": 16, "max_points": 26, "pct": 61.5, "unknown": 1, "verdict": "CAUTION", "capped_by": ["sl_sweep"]},
-  "analyst_model": "deepseek/deepseek-v4.1-flash",
-  "critic_model": "openai/gpt-6-luna",
+  "relation": "none",
+  "lean_relation": "same",
+  "read": {"decision": "NONE", "lean": "LONG", "conviction": 3, "would_act_if": "...", "timeframes": [], "observations": []},
+  "review": {"verdict": "CAUTION", "comparison": "...", "strengths": [{"timeframe": "1h", "bars": [-1], "price": 67.7, "text": "..."}],
+             "risks": [], "main_risk": "chasing", "wrong_if": "...", "wait_for": "nến H1 đóng trên 68.4"},
+  "model": "openai/gpt-6-luna",
+  "cost_usd": 0.0052,
+  "resubmits": 0,
   "error": null
 }
 ```
-`verdict`: `CONFIRM` | `CAUTION` | `REJECT` | `FAILED`. `FAILED` (review không hoàn thành sau 1 lần thử lại)
+`relation`: `decision` so với hướng của signal (`same`/`opposite`/`none` = đứng ngoài). `lean_relation`: phía nó nghiêng về (`same`/`opposite`).
+Khác `FAILED` thì bắt buộc có `read`, `review`, `lean_relation`.
+
+`verdict`: `CONFIRM` | `CAUTION` | `REJECT` | `FAILED`. `FAILED` (không có bài dùng được, kể cả từ model dự phòng)
 được lưu để cron không thử lại mãi, **không** gửi Telegram.
 
 | Code | Khi nào |
@@ -429,8 +428,9 @@ curl -s "localhost:8000/stats?method=trend-pullback&symbol=BTC/USDT:USDT&directi
 | `overall_avg_rr` | RR trung bình gộp cả WIN + LOSS + EXPIRED + BE — cái nhìn toàn cảnh hơn `expectancy_rr` |
 | `total_rr` | Tổng R của mọi lệnh đã đóng (WIN + LOSS + EXPIRED + BE). × `risk.risk_per_trade_usd` = lời/lỗ USD, chưa trừ phí/funding (tab `Summary` có dòng `total_pnl_usd`) |
 | `by_method` | Theo từng `method` (cùng định nghĩa với field tổng): `total`, `active`, `wins`, `losses`, `expired`, `breakeven`, `win_rate`, `overall_avg_rr`, `total_rr`. `by_model` cùng dạng |
-| `by_review_criterion` | Theo từng tiêu chí của reviewer rồi theo điểm nó nhận (`"2"`/`"1"`/`"0"`/`"none"`): `total`, `wins`, `losses`, `win_rate`, `overall_avg_rr` — tiêu chí nào thật sự đi kèm lệnh thắng. Sheet: tab `Review Criteria` |
-| `by_review_verdict` | Theo verdict của Trade Reviewer (`CONFIRM`/`CAUTION`/`REJECT`/`FAILED`/`unreviewed`): `total`, `wins`, `losses`, `win_rate`, `overall_avg_rr` — để đo reviewer có đúng không trước khi tính tới việc dùng nó để chặn |
+| `by_review_read` | Cách reviewer đọc chart **khi chưa biết lệnh** so với signal: `enter_same`/`enter_opposite` (nó cũng vào lệnh), `aside_same`/`aside_opposite` (đứng ngoài, chỉ nghiêng về). Cùng dạng với `by_review_verdict` |
+| `by_review_risk` | Theo rủi ro chính reviewer nêu (`chasing`, `target_blocked`...). Sheet: tab `Review Read` có cả ba bảng |
+| `by_review_verdict` | Theo verdict của Trade Reviewer (`CONFIRM`/`CAUTION`/`REJECT`/`FAILED`/`unreviewed`; `old` = review của bản cũ, trước 24/12/2026): `total`, `wins`, `losses`, `win_rate`, `overall_avg_rr` — để đo reviewer có đúng không trước khi tính tới việc dùng nó để chặn |
 | `recent_outcomes` | Tối đa 5 signal **đã resolved** gần nhất trong tập đã lọc (gồm cả `EXPIRED`, khác với `win_rate`), mới nhất trước — cho thấy pattern gần đây mà một con số trung bình dài hạn có thể che mất |
 
 Mọi field RR/win_rate có thể là `null` nếu chưa có dữ liệu thuộc nhóm đó (ví dụ chưa có signal nào

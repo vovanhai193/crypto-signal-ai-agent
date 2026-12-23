@@ -10,11 +10,11 @@ from __future__ import annotations
 from pathlib import Path
 
 import yaml
-from typing import Literal
+from typing import Annotated, Literal
 
 from dataclasses import dataclass, field
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class ConfigError(Exception):
@@ -529,81 +529,32 @@ class TrendWatchConfig(BaseModel):
     dedupe_hours: float = Field(default=12, gt=0)
 
 
+_CandleCount = Annotated[int, Field(ge=20, le=500)]
+
+
 class ReviewerConfig(BaseModel):
-    """Trade Reviewer (scripts/trade_review.py): a two-pass reasoning review of
-    each accepted live signal — a blind Analyst, then a Critic on another model
-    (docs/superpowers/specs/2026-12-19-trade-reviewer-design.md). Advisory only."""
+    """Trade Reviewer (scripts/trade_review.py, scripts/chart_review.py): one
+    model reads candles blind, commits to its own trade, then judges the
+    signal (docs/superpowers/specs/2026-12-23-single-reviewer-design.md).
+    Advisory only."""
 
     enabled: bool = False
-    # The single reviewer (scripts/chart_review.py): one model, and how many
-    # closed candles of each timeframe it reads.
     model: str = "openai/gpt-6-luna"
-    candles: dict[str, int] = Field(default_factory=lambda: {"1d": 60, "4h": 90, "1h": 120, "15m": 96})
-    btc_candles: dict[str, int] = Field(default_factory=lambda: {"4h": 60, "1h": 48})
-    analyst_model: str = "anthropic/claude-sonnet-5.5"
-    critic_model: str = "google/gemini-3.1-pro-preview"
+    # The first one is asked once when `model` cannot hand in a usable answer.
     fallback_models: list[str] = Field(default_factory=list)
-    # Tool-calling turns per pass (Analyst / Critic each).
-    max_turns: int = Field(default=10, ge=2)
-    # Output cap per LLM reply. Set explicitly: a provider default (seen:
-    # ~2.5k tokens on claude-haiku) cut the submit call's JSON mid-way.
+    # Output cap per LLM reply, hidden reasoning included. Set explicitly: a
+    # provider default (seen: ~2.5k tokens) cut the submit call's JSON mid-way.
     max_output_tokens: int = Field(default=8000, ge=1000)
-    # Hidden reasoning per reply (OpenRouter `reasoning.effort`): kept low so
-    # the submission always has room in max_output_tokens. None = provider default.
-    reasoning_effort: Literal["minimal", "low", "medium", "high"] | None = "low"
+    # OpenRouter `reasoning.effort`. None = provider default.
+    reasoning_effort: Literal["minimal", "low", "medium", "high"] | None = "high"
+    # Closed candles of each timeframe the reviewer reads: of the coin, of BTC.
+    candles: dict[Literal["1d", "4h", "1h", "15m"], _CandleCount] = Field(
+        default_factory=lambda: {"1d": 60, "4h": 90, "1h": 120, "15m": 96}, min_length=1)
+    btc_candles: dict[Literal["4h", "1h"], _CandleCount] = Field(default_factory=lambda: {"4h": 60, "1h": 48})
     # Signals older than this when the reviewer cron sees them are skipped:
     # a late review is noise on a trade that has already moved.
     max_age_minutes: float = Field(default=90, gt=0)
     cron: str | None = None
-    timeframes: list[str] = Field(default_factory=lambda: ["1d", "4h", "1h", "15m"])
-    # Closed candles fetched per timeframe for get_mtf_view.
-    bars: int = Field(default=250, ge=60, le=1000)
-    # Fractal half-width for swings (structure, levels, equal highs/lows).
-    swing: int = Field(default=3, ge=1)
-    # Swings closer than this many ATR (of the timeframe) are one level.
-    level_merge_atr: float = Field(default=0.5, gt=0)
-    # Equal highs/lows: swings within this many ATR of each other.
-    equal_tol_atr: float = Field(default=0.15, gt=0)
-    orderbook_band_pct: float = Field(default=3.0, gt=0)
-    # Entry zones (toolkit/reviewer.py::entry_zones): order/breaker blocks of
-    # these frames within zone_max_dist_atr (1h ATR) of entry.
-    zone_timeframes: list[str] = Field(default_factory=lambda: ["4h", "1h"])
-    zone_break_bars: int = Field(default=10, ge=2)
-    zone_max_dist_atr: float = Field(default=3.0, gt=0)
-    # Volume profile of the last N 1h bars, in this many price bins.
-    volume_profile_bars: int = Field(default=168, ge=24, le=1000)
-    volume_profile_bins: int = Field(default=40, ge=10, le=200)
-    # Momentum: impulse vs correction over this many bars of each frame.
-    momentum_lookback: int = Field(default=60, ge=20)
-    # A push with the trade smaller than this (ATR) is noise when comparing
-    # the last push with the previous one.
-    momentum_min_wave_atr: float = Field(default=1.0, gt=0)
-    # Verdict from the 10 criteria (shared/review_rubric.py), in % of points:
-    # ≥ confirm_pct CONFIRM, ≥ caution_pct CAUTION, else REJECT. A 0 on a
-    # cap_criteria criterion, or more than max_unknown criteria without data,
-    # caps it at CAUTION.
-    confirm_pct: float = Field(default=75, gt=0, le=100)
-    caution_pct: float = Field(default=50, ge=0, le=100)
-    cap_criteria: list[str] = Field(default_factory=lambda: ["entry_zone", "sl_sweep"])
-    # Pullback methods: a pullback that retraced less than this share of its
-    # impulse (Fibonacci, H1) scores entry_zone 0, by code (review_rubric.apply_shallow_pullback).
-    min_pullback_fib: float = Field(default=0.382, gt=0, lt=1)
-    shallow_pullback_methods: list[str] = Field(default_factory=lambda: ["trend-pullback"])
-    # The Critic may raise a score only when its `evidence` cites a number from
-    # a tool result it fetched in its own pass (not the scanner's reasons).
-    critic_raise_needs_tool_data: bool = True
-    max_unknown: int = Field(default=3, ge=0)
-
-    @model_validator(mode="after")
-    def _rubric_keys(self):
-        from shared.review_rubric import KEYS
-
-        unknown = [k for k in self.cap_criteria if k not in KEYS]
-        if unknown:
-            raise ValueError(f"reviewer.cap_criteria: tiêu chí không tồn tại {unknown} (có: {KEYS})")
-        if self.caution_pct > self.confirm_pct:
-            raise ValueError("reviewer.caution_pct phải ≤ confirm_pct")
-        return self
 
 
 class AppConfig(BaseModel):

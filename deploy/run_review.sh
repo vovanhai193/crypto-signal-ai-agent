@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Một lượt Trade Reviewer (scripts.trade_review): review các tín hiệu live vừa
 # được nhận mà chưa có review. Khoá riêng (.review.lock), không dùng chung với
-# khoá của agent scanner: review chậm (2 lượt LLM) không bao giờ chặn lượt quét.
+# khoá của agent scanner: review chậm không bao giờ chặn lượt quét.
 # Lượt trước chưa xong thì lượt này bỏ qua (cùng cách làm với run_agent.sh).
 set -euo pipefail
 cd "$(dirname "$0")/.."

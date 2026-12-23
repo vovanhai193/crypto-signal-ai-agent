@@ -10,7 +10,7 @@ import httpx
 from loguru import logger
 
 from service.management import Exit, Plan, plan_for
-from service.sizing import r_multiple, suggested_notional_usdt, suggested_volume
+from service.sizing import plain_number, r_multiple, suggested_notional_usdt, suggested_volume
 from shared.config import ManagementConfig
 from shared.schemas import SignalPayload
 
@@ -356,18 +356,9 @@ def format_close_message(record, risk_per_trade_usd: float) -> str:
     return "\n".join(lines)
 
 
-_VERDICT_HEAD = {"CONFIRM": "✅ ỦNG HỘ", "CAUTION": "⚠️ THẬN TRỌNG", "REJECT": "⛔ PHẢN ĐỐI"}
-_SCORE_ICON = {2: "✅", 1: "➖", 0: "❌", None: "❔"}
-_REVIEW_TEXT_MAX = 400
-_NOTE_MAX = 130
-
-
-def _text(value, limit: int = _REVIEW_TEXT_MAX) -> str:
-    """Reviewer free text (LLM-written): trimmed and HTML-escaped."""
-    s = " ".join(str(value or "").split())
-    if len(s) > limit:
-        s = s[: limit - 1].rstrip() + "…"
-    return html.escape(s)
+_VERDICT_HEAD = {"CONFIRM": ("✅ ỦNG HỘ", "có thể vào"), "CAUTION": ("⚠️ THẬN TRỌNG", "chờ thêm rồi hãy vào"),
+                 "REJECT": ("⛔ PHẢN ĐỐI", "nên bỏ qua lệnh này")}
+_NOTE_MAX = 160
 
 
 def _clause(value, limit: int) -> str:
@@ -381,49 +372,46 @@ def _clause(value, limit: int) -> str:
     return html.escape(s)
 
 
-def _review_action(verdict: str, wait: str) -> str:
-    if verdict == "CONFIRM":
-        return "→ Gợi ý: có thể vào"
-    if verdict == "REJECT":
-        return "→ Gợi ý: bỏ qua lệnh này"
-    wait = re.sub(r"^(chờ|đợi)\s+", "", wait, flags=re.IGNORECASE)  # the model often starts with it too
-    return f"→ Gợi ý: chưa vào, chờ {_clause(wait, 100)}" if wait else "→ Gợi ý: vào nhỏ hoặc chờ thêm xác nhận"
+def _said(value, opening: str = "") -> str:
+    """One thing the reviewer wrote, as the rest of a line: without the closing
+    full stop, nor the word (`opening`) our own label already says."""
+    s = str(value or "").strip().rstrip(".")
+    return _clause(re.sub(rf"^({opening})\s+", "", s, flags=re.IGNORECASE) if opening else s, _NOTE_MAX)
 
 
-def format_review_message(record, review) -> str:
-    """The Trade Reviewer's scorecard, sent as a reply to the signal message
-    (scripts/trade_review.py): the code-computed verdict and score, the
-    suggested action, every criterion of shared/review_rubric.py by group, and
-    the Critic's conclusion. Notes and conclusion came from an LLM: escaped
-    and trimmed. Advisory — the trader decides."""
-    from shared.review_rubric import CRITERIA, GROUPS
+def _own_read(read: dict, entry: float) -> list[str]:
+    """What the reviewer would do, decided before it saw the signal."""
+    def price(value) -> str:
+        return plain_number(_round_price(value))
 
-    critic = review.critic or {}
+    if read["decision"] == "NONE":
+        lines = [f"Tự đọc chart: chưa vào lệnh, nghiêng {read['lean']} (độ chắc {read['conviction']}/5)"]
+        condition = _said(read.get("would_act_if"))
+        return lines + ([f"Điều kiện để vào: {condition}"] if condition else [])
+    low, high = read["entry_low"], read["entry_high"]
+    zone = price(low) if low == high else f"{price(low)}–{price(high)}"
+    verb = "mua" if read["decision"] == "LONG" else "bán"
+    return [f"Tự đọc chart: {read['decision']}, {'' if low <= entry <= high else 'chờ '}{verb} {zone}, "
+            f"SL {price(read['stop_loss'])}, TP {', '.join(price(tp) for tp in read['take_profits'])}"]
+
+
+def format_review_message(record, payload) -> str:
+    """The Trade Reviewer's opinion, sent as a reply to the signal message.
+    Everything but the labels was written by an LLM: trimmed and escaped."""
+    review = payload.review
+    head, action = _VERDICT_HEAD[payload.verdict]
     direction = str(getattr(record.direction, "value", record.direction))
-    coin = record.symbol.split("/")[0]
-    head = f"<b>{_VERDICT_HEAD.get(review.verdict, html.escape(review.verdict))}</b>"
-    score = getattr(review, "score", None) or {}
-    if score.get("max_points"):
-        head += f" · {score['points']}/{score['max_points']} điểm ({score['pct']:.0f}%)"
-    lines = [f"🧐 <b>Review #{record.id}</b> · {html.escape(coin)} {direction}", head,
-             _review_action(review.verdict, str(critic.get("wait_condition") or "").strip())]
-    criteria = getattr(review, "criteria", None) or {}
-    for group, title in GROUPS:
-        rows = []
-        for key, g, label, _ in CRITERIA:
-            item = criteria.get(key)
-            if g != group or not isinstance(item, dict):
-                continue
-            s = item.get("score")
-            note = _clause(item.get("note"), _NOTE_MAX) or ("thiếu dữ liệu" if s is None else "")
-            rows.append(f"{_SCORE_ICON.get(s, '❔')} {html.escape(label)}" + (f": {note}" if note else ""))
-        if rows:
-            lines += ["", f"<b>{html.escape(title)}</b>", *rows]
-    conclusion = critic.get("conclusion") or critic.get("summary")  # summary: a review from before the scorecard
-    if conclusion:
-        lines += ["", f"<b>Kết luận:</b> {_clause(conclusion, 240)}"]
-    lines += ["", "<i>Ý kiến tham khảo của AI — bạn quyết định.</i>"]
-    return "\n".join(lines)
+    comparison = _said(review.get("comparison"))
+    wait, wrong = _said(review.get("wait_for"), "chờ|đợi"), _said(review.get("wrong_if"), "nếu")
+    blocks = [
+        [f"🧐 <b>Review #{record.id}</b> · {html.escape(record.symbol.split('/')[0])} {direction}",
+         f"<b>{head}</b>: {action}"],
+        _own_read(payload.read, record.entry) + ([f"So với lệnh: {comparison}"] if comparison else []),
+        [f"✅ {_said(i['text'])}" for i in review["strengths"]] + [f"⚠️ {_said(i['text'])}" for i in review["risks"]],
+        ([f"Chờ: {wait}"] if wait and payload.verdict == "CAUTION" else []) + ([f"Sẽ sai nếu: {wrong}"] if wrong else []),
+        ["<i>Ý kiến tham khảo của AI, bạn quyết định.</i>"],
+    ]
+    return "\n\n".join("\n".join(block) for block in blocks if block)
 
 
 def send_error_alert(
