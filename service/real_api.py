@@ -1,0 +1,219 @@
+"""Routes of the trader's real trades, called by the bot container. No rules
+here: service/real_trades.py decides, service/real_messages.py words it.
+
+Telegram delivers an update again when the bot restarts at the wrong moment,
+so repeating a request must be harmless: one that asks for the state the
+trade is already in just returns it."""
+
+from __future__ import annotations
+
+import os
+from datetime import datetime, timezone
+from typing import Callable
+
+from fastapi import APIRouter, Depends
+from fastapi.responses import JSONResponse
+
+from service import real_trades as rules
+from service.deps import cfg, get_price_fetcher, get_store, require_api_token
+from service.real_messages import edit_prompt, trade_message
+from service.real_store import ActiveTradeExists, RealTradeStore
+from service.real_trades import Edit, RealTradeError
+from service.store import SignalStore
+from shared.schemas import PricePayload, RealEditPayload, RealEntryPayload, TelegramMessagePayload
+
+router = APIRouter(dependencies=[Depends(require_api_token)])
+_TRIES = 3  # the tracker may write the same trade between our read and our write
+
+
+def get_real_store(store: SignalStore = Depends(get_store)) -> RealTradeStore:
+    return RealTradeStore(store.engine)
+
+
+class _Refused(Exception):
+    def __init__(self, status: int, code: str, message: str):
+        self.response = JSONResponse(status_code=status, content={"errors": [code], "message": message})
+
+
+_CONFLICTS = {"signal_closed", "wrong_state"}
+
+
+def _json(record) -> dict:
+    out = {c.name: getattr(record, c.name) for c in record.__table__.columns}
+    return {k: v.isoformat() if isinstance(v, datetime) else v for k, v in out.items()}
+
+
+def _answer(trade, status: int = 200) -> JSONResponse:
+    notes = rules.warnings(trade, cfg) if trade.status in ("PENDING", "OPEN") else []
+    return JSONResponse(status_code=status, content={"trade": _json(trade), "message": trade_message(trade, notes)})
+
+
+def _handled(work: Callable[[], JSONResponse]) -> JSONResponse:
+    try:
+        return work()
+    except _Refused as exc:
+        return exc.response
+    except RealTradeError as exc:
+        return _Refused(409 if exc.code in _CONFLICTS else 422, exc.code, exc.message).response
+    except ActiveTradeExists:
+        return _Refused(409, "active_trade_exists", "Tín hiệu này đang có một lệnh khác đang chạy.").response
+
+
+def _price(fetch: Callable[[str], float], symbol: str) -> float:
+    try:
+        price = float(fetch(symbol))
+    except Exception:
+        price = float("nan")
+    if not 0 < price < float("inf"):
+        raise _Refused(503, "live_price_unavailable", "Chưa lấy được giá hiện tại, bạn thử lại sau ít phút.")
+    return price
+
+
+def _signal(store: SignalStore, signal_id: int):
+    signal = store.get(signal_id)
+    if signal is None:
+        raise _Refused(404, "signal_not_found", "Không tìm thấy tín hiệu này.")
+    return signal
+
+
+def _trade(real: RealTradeStore, trade_id: int):
+    trade = real.get(trade_id)
+    if trade is None:
+        raise _Refused(404, "trade_not_found", "Không tìm thấy lệnh này.")
+    return trade
+
+
+def _change(real: RealTradeStore, trade_id: int, compute: Callable) -> JSONResponse:
+    """Apply `compute(trade) -> values` (None = already so) to the trade as it
+    is now, again from a fresh read when someone else wrote in between."""
+    for _ in range(_TRIES):
+        trade = _trade(real, trade_id)
+        values = compute(trade)
+        if values is None:
+            return _answer(trade)
+        updated = real.update(trade_id, trade.version, **values)
+        if updated is not None:
+            return _answer(updated)
+    raise _Refused(409, "busy", "Lệnh đang được cập nhật, bạn thử lại nhé.")
+
+
+def _edit(payload: RealEditPayload) -> Edit:
+    return Edit(**payload.model_dump(exclude={"action"}))
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+@router.post("/signals/{signal_id}/real")
+def take_signal(signal_id: int, payload: RealEntryPayload, store: SignalStore = Depends(get_store),
+                real: RealTradeStore = Depends(get_real_store),
+                fetch: Callable[[str], float] = Depends(get_price_fetcher)):
+    def work():
+        signal, edit = _signal(store, signal_id), _edit(payload)
+        active = real.active_for(signal_id)
+        if payload.action == "skip":
+            if active is not None:
+                raise _Refused(409, "wrong_state", "Bạn đang có lệnh theo tín hiệu này. Muốn bỏ thì huỷ hoặc đóng lệnh đó.")
+            earlier = [t for t in real.list(("SKIPPED",)) if t.signal_id == signal_id]
+            return _answer(earlier[0]) if earlier else _answer(real.create(**rules.skipped(signal, _now())), 201)
+        if not cfg.real.enabled:
+            raise _Refused(409, "real_disabled", "Tính năng theo dõi lệnh thật đang tắt.")
+        if active is None:
+            values = rules.new_trade(signal, edit, _price(fetch, signal.symbol), cfg, _now())
+            try:
+                return _answer(real.create(**values), 201)
+            except ActiveTradeExists:  # a double tap: the other one was first
+                active = real.active_for(signal_id)
+                if active is None:
+                    raise
+        if edit.is_empty():
+            return _answer(active)
+        return _edit_trade(active.id, edit, store, real, fetch)
+
+    return _handled(work)
+
+
+def _edit_trade(trade_id: int, edit: Edit, store: SignalStore, real: RealTradeStore, fetch) -> JSONResponse:
+    price = _price(fetch, _trade(real, trade_id).symbol)
+    return _change(real, trade_id, lambda t: rules.edit_trade(t, edit, price, cfg, _signal(store, t.signal_id), _now()))
+
+
+@router.patch("/real-trades/{trade_id}")
+def change_trade(trade_id: int, payload: RealEditPayload, store: SignalStore = Depends(get_store),
+                 real: RealTradeStore = Depends(get_real_store),
+                 fetch: Callable[[str], float] = Depends(get_price_fetcher)):
+    return _handled(lambda: _edit_trade(trade_id, _edit(payload), store, real, fetch))
+
+
+@router.post("/real-trades/{trade_id}/fill")
+def fill_trade(trade_id: int, payload: PricePayload | None = None, store: SignalStore = Depends(get_store),
+               real: RealTradeStore = Depends(get_real_store)):
+    price = payload.price if payload else None
+
+    def compute(t):
+        if t.status == "OPEN" and price is None:
+            return None
+        return rules.confirm_fill(t, price or t.entry, _now(), "user", cfg, _signal(store, t.signal_id))
+
+    return _handled(lambda: _change(real, trade_id, compute))
+
+
+@router.post("/real-trades/{trade_id}/unfill")
+def unfill_trade(trade_id: int, real: RealTradeStore = Depends(get_real_store)):
+    return _handled(lambda: _change(real, trade_id,
+                                    lambda t: None if t.status == "PENDING" else rules.unfill(t, _now())))
+
+
+@router.post("/real-trades/{trade_id}/cancel")
+def cancel_trade(trade_id: int, real: RealTradeStore = Depends(get_real_store)):
+    return _handled(lambda: _change(real, trade_id,
+                                    lambda t: None if t.status == "CANCELLED" else rules.cancel(t, "USER", _now())))
+
+
+@router.post("/real-trades/{trade_id}/close")
+def close_trade(trade_id: int, payload: PricePayload | None = None, real: RealTradeStore = Depends(get_real_store),
+                fetch: Callable[[str], float] = Depends(get_price_fetcher)):
+    typed = payload.price if payload else None
+
+    def compute(t):
+        if typed is not None:
+            return rules.close(t, typed, "USER", _now(), cfg)
+        if t.status == "CLOSED":
+            return None
+        if t.status != "OPEN":
+            return rules.close(t, t.entry, "USER", _now())  # refuses, with its message
+        return rules.close(t, _price(fetch, t.symbol), "USER", _now())
+
+    return _handled(lambda: _change(real, trade_id, compute))
+
+
+@router.get("/real-trades")
+def list_trades(status: str | None = None, real: RealTradeStore = Depends(get_real_store)):
+    return [_json(t) for t in real.list((status,) if status else None)]
+
+
+@router.get("/signals/{signal_id}/edit-prompt")
+def signal_edit_prompt(signal_id: int, store: SignalStore = Depends(get_store)):
+    return _handled(lambda: JSONResponse(
+        {"message": edit_prompt(_signal(store, signal_id), cfg.risk.risk_per_trade_usd)}))
+
+
+@router.get("/real-trades/{trade_id}/edit-prompt")
+def trade_edit_prompt(trade_id: int, real: RealTradeStore = Depends(get_real_store)):
+    return _handled(lambda: JSONResponse(
+        {"message": edit_prompt(_trade(real, trade_id), cfg.risk.risk_per_trade_usd)}))
+
+
+@router.post("/telegram-messages", status_code=201)
+def link_message(payload: TelegramMessagePayload, real: RealTradeStore = Depends(get_real_store)):
+    real.link_message(os.environ["TELEGRAM_CHAT_ID"], payload.message_id, payload.signal_id, payload.real_trade_id)
+    return {"linked": True}
+
+
+@router.get("/telegram-messages/{message_id}")
+def find_message(message_id: int, real: RealTradeStore = Depends(get_real_store)):
+    signal_id, trade_id = real.find_message(os.environ["TELEGRAM_CHAT_ID"], message_id)
+    if signal_id is None and trade_id is None:
+        return _Refused(404, "unknown_message", "Tin này không thuộc lệnh nào.").response
+    return {"signal_id": signal_id, "real_trade_id": trade_id}

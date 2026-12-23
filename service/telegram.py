@@ -94,17 +94,22 @@ def send_telegram(
     chat_id: str,
     client: httpx.Client | None = None,
     reply_to: int | None = None,
+    reply_markup: dict | None = None,
 ) -> int | None:
     """Send an HTML message; return its Telegram message_id, None on any
     failure (never raises). `reply_to` threads it under an earlier message
-    — still delivered if that one was deleted."""
+    — still delivered if that one was deleted. `reply_markup`: buttons; if
+    Telegram refuses the message with them, it goes out once more without."""
     if client is None:
         with httpx.Client(timeout=TELEGRAM_TIMEOUT) as own:
-            return send_telegram(text, bot_token, chat_id, client=own, reply_to=reply_to)
+            return send_telegram(text, bot_token, chat_id, client=own, reply_to=reply_to,
+                                 reply_markup=reply_markup)
     http_client = client
     body: dict = {"chat_id": chat_id, "text": text, "parse_mode": "HTML"}
     if reply_to is not None:
         body["reply_parameters"] = {"message_id": reply_to, "allow_sending_without_reply": True}
+    if reply_markup is not None:
+        body["reply_markup"] = reply_markup
     url = f"https://api.telegram.org/bot{bot_token}/sendMessage"
     for attempt in range(len(_RETRY_DELAYS) + 1):
         wait = _RETRY_DELAYS[attempt] if attempt < len(_RETRY_DELAYS) else None
@@ -135,6 +140,8 @@ def send_telegram(
                 "Telegram send failed (attempt {}): status={} body={}",
                 attempt + 1, response.status_code, response.text,
             )
+            if response.status_code == 400 and reply_markup is not None:
+                return send_telegram(text, bot_token, chat_id, client=http_client, reply_to=reply_to)
             if not retryable:
                 break
             if response.status_code == 429 and wait is not None:

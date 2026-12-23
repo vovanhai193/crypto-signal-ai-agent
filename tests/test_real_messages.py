@@ -1,0 +1,147 @@
+import re
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace as NS
+
+import pytest
+
+from service.real_messages import (
+    edit_prompt, progress_message, reminder_message, signal_keyboard, trade_message,
+)
+
+CREATED = datetime(2026, 12, 23, 7, 30, tzinfo=timezone.utc)  # 14:30 in Vietnam
+
+
+def trade(**over):
+    base = dict(id=3, signal_id=57, status="PENDING", symbol="SOL/USDT:USDT", direction="LONG",
+                method="trend-pullback", ltf="1h", entry=181.5, stop_loss=178.5, take_profits=[188.0, 194.0],
+                risk_usd=20.0, qty=20 / 3, created_at=CREATED, expires_at=CREATED + timedelta(hours=4),
+                fill_price=None, fill_source=None, initial_stop=None, edits=[], exits=[], cancel_reason=None,
+                exit_price=None, close_reason=None, gross_r=None, net_r=None, management=None)
+    base.update(over)
+    return NS(**base)
+
+
+OPEN = dict(status="OPEN", fill_price=181.5, fill_source="candle", initial_stop=178.5)
+CLOSED = dict(OPEN, status="CLOSED", exit_price=187.0, close_reason="TP", gross_r=1.85, net_r=1.78)
+
+
+def text(message):
+    return re.sub(r"<[^>]+>", "", message["text"])
+
+
+def buttons(message):
+    return [(b["text"], b["callback_data"]) for row in message["reply_markup"]["inline_keyboard"] for b in row]
+
+
+# --- the four approved samples (docs/superpowers/specs/2026-12-23-real-signal-design.md) ---
+
+def test_waiting():
+    m = trade_message(trade())
+    assert text(m) == ("⏳ SOL LONG · chờ khớp\n"
+                       "Entry 181.5 · SL 178.5 (−1.7%) · TP 188 (+3.6%), 194 (+6.9%)\n"
+                       "Volume 6.67 SOL · rủi ro $20\n"
+                       "Tự huỷ lúc 18:30 nếu chưa khớp")
+    assert buttons(m) == [("Đã khớp", "r:3:fill"), ("✏️ Sửa", "r:3:edit"), ("Huỷ", "r:3:cancel")]
+
+
+def test_filled():
+    m = trade_message(trade(**OPEN))
+    assert text(m) == ('✅ SOL LONG · đã khớp 181.5\n'
+                       'Tính theo giá chạm. Nếu lệnh trên sàn chưa khớp, bấm "Chưa khớp".')
+    assert buttons(m) == [("Chưa khớp", "r:3:unfill"), ("✏️ Sửa SL/TP", "r:3:edit"), ("Đóng lệnh", "r:3:close")]
+
+
+def test_cancelled_after_the_wait():
+    m = trade_message(trade(status="CANCELLED", cancel_reason="TIMEOUT"))
+    assert text(m) == ("⌛ SOL LONG · đã huỷ theo dõi: sau 4 giờ giá chưa về 181.5\n"
+                       "Nhớ huỷ lệnh chờ trên Binance.")
+    assert buttons(m) == [("Thực ra đã khớp", "r:3:fill")]
+
+
+def test_closed():
+    m = trade_message(trade(**CLOSED))
+    assert text(m) == ("🟢 SOL LONG · lãi $35.60 sau phí\n"
+                       "Trước phí +1.85R · phí và funding −0.07R · còn lại +1.78R")
+    assert buttons(m) == [("✏️ Sửa kết quả", "r:3:fix")]
+
+
+# --- variants --------------------------------------------------------------------
+
+def test_a_loss_and_a_scratch():
+    assert text(trade_message(trade(**dict(CLOSED, gross_r=-1.0, net_r=-1.04)))).startswith(
+        "🔴 SOL LONG · lỗ $20.80 sau phí\n")
+    assert text(trade_message(trade(**dict(CLOSED, gross_r=0.04, net_r=0.0)))).startswith(
+        "⚪ SOL LONG · hoà vốn sau phí\n")
+
+
+def test_closed_before_the_costs_are_known():
+    assert text(trade_message(trade(**dict(CLOSED, net_r=None)))) == (
+        "🟢 SOL LONG · lãi $37.00 trước phí\nTrước phí +1.85R · phí đang tính")
+
+
+def test_other_ways_to_be_cancelled():
+    t = text(trade_message(trade(status="CANCELLED", cancel_reason="TP_BEFORE_FILL")))
+    assert "giá đã chạm TP1 188 trước khi về 181.5" in t and "Nhớ huỷ lệnh chờ trên Binance." in t
+    assert "Nhớ huỷ" in text(trade_message(trade(status="CANCELLED", cancel_reason="USER")))
+
+
+def test_an_open_trade_reads_its_numbers_back_after_an_edit():
+    t = text(trade_message(trade(**dict(OPEN, stop_loss=182.0, edits=[{"at": "x", "stop_loss": 182.0}]))))
+    assert "SL 182 (+0.3%) · TP 188 (+3.6%), 194 (+6.9%)" in t
+    market = text(trade_message(trade(**dict(OPEN, fill_source="market", fill_price=181.2))))
+    assert "đã khớp 181.2" in market and "SL 178.5" in market and "Tính theo giá chạm" not in market
+
+
+def test_skipped_can_still_be_entered():
+    assert buttons(trade_message(trade(status="SKIPPED"))) == [("Vào lệnh", "s:57:enter")]
+
+
+def test_warnings_are_shown():
+    assert text(trade_message(trade(), ["TP1 chỉ được 0.50R"])).endswith("\n⚠️ TP1 chỉ được 0.50R")
+
+
+def test_symbols_are_escaped():
+    for status in (dict(), OPEN, CLOSED, dict(status="CANCELLED", cancel_reason="TIMEOUT"), dict(status="SKIPPED")):
+        assert "<B&D" not in trade_message(trade(symbol="<B&D/USDT:USDT", **status))["text"]
+
+
+def test_tiny_prices_are_never_written_as_powers():
+    t = trade(entry=0.00001234, stop_loss=0.0000121, take_profits=[0.000013], qty=83333333.0)
+    assert "0.00001234" in text(trade_message(t)) and "e-0" not in trade_message(t)["text"]
+    assert "Volume 83333333 SOL" in text(trade_message(t))
+    assert "entry 0.00001234 sl 0.0000121 tp 0.000013 risk 20" in text(edit_prompt(t, 20))
+
+
+def test_signal_buttons():
+    row = signal_keyboard(57)["inline_keyboard"]
+    assert [b["callback_data"] for r in row for b in r] == ["s:57:enter", "s:57:edit", "s:57:skip"]
+
+
+def test_edit_prompt_offers_the_current_numbers_to_copy():
+    sig = NS(id=57, status="ACTIVE", symbol="SOL/USDT:USDT", direction="LONG", entry=181.5, stop_loss=178.5,
+             take_profits=[188.0, 194.0])
+    m = edit_prompt(sig, 20)
+    assert "entry 181.5 sl 178.5 tp 188,194 risk 20" in text(m) and m["reply_markup"]["force_reply"] is True
+    assert "risk 35" in text(edit_prompt(trade(risk_usd=35.0), 20))
+    o = text(edit_prompt(trade(**OPEN), 20))
+    assert "sl 178.5 tp 188,194" in o and "risk" not in o and "khớp 181.5" in o
+    assert "đóng 187" in text(edit_prompt(trade(**CLOSED), 20))
+    assert "khớp 181.5" in text(edit_prompt(trade(status="CANCELLED"), 20))
+
+
+def test_progress_says_what_was_taken_and_where_the_stop_goes():
+    t = trade(**OPEN)
+    tp1 = dict(price=188.0, fraction=0.4, label="TP1", at="x")
+    assert text(progress_message(t, 181.5, [tp1])) == (
+        "🎯 SOL LONG · chạm TP1 188\nChốt 40% · dời SL về entry 181.5")
+    assert text(progress_message(t, 185.0, [])) == "🛡 SOL LONG · dời SL lên 185 (+1.17R)"
+    second = dict(price=189.0, fraction=0.4, label="2.5R", at="x")
+    assert text(progress_message(t, None, [second])) == "🎯 SOL LONG · chạm 2.5R 189\nChốt 40%"
+    short = trade(**dict(OPEN, direction="SHORT", initial_stop=184.5))
+    assert "dời SL xuống 180" in text(progress_message(short, 180.0, []))
+
+
+@pytest.mark.parametrize("kind", ["invalidation", "expiry"])
+def test_reminders_offer_to_close_or_keep(kind):
+    m = reminder_message(trade(**OPEN), kind)
+    assert buttons(m) == [("Đóng lệnh", "r:3:close"), ("Giữ tiếp", "r:3:keep")]

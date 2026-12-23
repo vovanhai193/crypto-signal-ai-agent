@@ -9,6 +9,8 @@ exchange's lot-size/step-size rules, and the system never places orders.
 
 from __future__ import annotations
 
+from decimal import Decimal
+
 
 def suggested_volume(entry: float, stop_loss: float, risk_per_trade_usd: float) -> float:
     risk_per_unit = abs(entry - stop_loss)
@@ -33,6 +35,12 @@ def r_multiple(direction: str, entry: float, stop_loss: float, price: float | No
         return None
     move = price - entry if direction == "LONG" else entry - price
     return move / risk
+
+
+def plain_number(value: float) -> str:
+    """7 significant digits, never as a power of ten (1.234e-05): prices the
+    trader reads, copies and types back."""
+    return format(Decimal(f"{value:.7g}"), "f")
 
 
 # Trade management (partial exits, stop moves) lives in service/management.py.

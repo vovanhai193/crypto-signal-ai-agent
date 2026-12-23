@@ -7,9 +7,9 @@ to depend on the other's code.
 from __future__ import annotations
 
 from enum import Enum
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class Direction(str, Enum):
@@ -194,3 +194,36 @@ class ShadowSetupPayload(BaseModel):
     @classmethod
     def from_signal(cls, signal: SignalPayload, skip_reason: SkipReason | str) -> "ShadowSetupPayload":
         return cls(**signal.model_dump(exclude={"rr"}), skip_reason=skip_reason)
+
+
+class RealEditPayload(BaseModel):
+    """Numbers the trader typed for a real trade; what is left out stays."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    entry: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    stop_loss: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    take_profits: list[Annotated[float, Field(gt=0, allow_inf_nan=False)]] | None = Field(
+        default=None, min_length=1, max_length=5)
+    risk_usd: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    fill_price: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+
+
+class RealEntryPayload(RealEditPayload):
+    action: Literal["enter", "skip"]
+
+
+class PricePayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    price: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+
+
+class TelegramMessagePayload(BaseModel):
+    """A message the bot sent, and what it is about."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    message_id: int
+    signal_id: int | None = None
+    real_trade_id: int | None = None

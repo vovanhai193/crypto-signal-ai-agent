@@ -15,11 +15,14 @@ import threading
 from typing import Callable, Literal
 
 import httpx
-from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse
 from loguru import logger
 
+from service.deps import cfg, get_price_fetcher, get_store, require_api_token
 from service.management import Plan, open_r, resolve
+from service.real_api import router as real_router
+from service.real_messages import signal_keyboard
 from service.sizing import suggested_notional_usdt, suggested_volume
 from service.stats import compute_shadow_stats, compute_stats
 from service.store import SignalStore
@@ -28,11 +31,11 @@ from service.telegram import (
 )
 from service.validate import geometry_errors, geometry_rr, validate_signal
 from toolkit.binance_client import _timeframe_to_ms
-from shared.config import ConfigError, ManagementConfig, load_config
+from shared.config import ConfigError, ManagementConfig
 from shared.schemas import AgentRunPayload, ReviewPayload, ShadowSetupPayload, SignalPayload, SkipReason
 
-cfg = load_config()
 app = FastAPI()
+app.include_router(real_router)
 
 # Count-then-save must be atomic: the agent emits from parallel threads, and
 # uvicorn runs these sync endpoints in a threadpool — two requests that both
@@ -68,30 +71,6 @@ def handle_unexpected_error(request: Request, exc: Exception) -> JSONResponse:
     return JSONResponse(status_code=500, content={"error": "internal_error"})
 
 
-def get_store() -> SignalStore:
-    return SignalStore(os.environ["DATABASE_URL"])
-
-
-def get_live_price(symbol: str) -> float:
-    """Real implementation: current ticker price for `symbol`, Binance public API."""
-    from toolkit.binance_client import make_exchange
-
-    ticker = make_exchange().fetch_ticker(symbol)
-    return float(ticker["last"])
-
-
-def get_price_fetcher() -> Callable[[str], float]:
-    """FastAPI dependency producing the live-price function.
-
-    A level of indirection around get_live_price (rather than Depends(get_live_price)
-    directly) because the callable needs a dynamic argument (the symbol, known only
-    once the body is parsed) that Depends() cannot supply on its own. Tests override
-    this factory, not get_live_price itself, so app.dependency_overrides is the only
-    place behavior is ever swapped — production code never reads it.
-    """
-    return get_live_price
-
-
 def get_ltf_atr(symbol: str, timeframe: str | None = None) -> float:
     """Real implementation: ATR(risk.atr_period) of the signal's LTF (default:
     the active preset's), on closed candles, from Binance public data —
@@ -118,20 +97,6 @@ def get_telegram_client() -> httpx.Client:
     # Same timeouts as send_telegram's own client: the 5 s httpx default cut
     # off a slow-but-delivered send (then reported, wrongly, as failed).
     return httpx.Client(timeout=TELEGRAM_TIMEOUT)
-
-
-def require_api_token(authorization: str = Header(None)) -> None:
-    expected_token = os.environ.get("SIGNAL_API_TOKEN", "")
-    if not expected_token:
-        # An empty/unset token must never be treated as "no auth required" —
-        # `Authorization: Bearer ` (empty) would otherwise satisfy a naive
-        # `f"Bearer {expected_token}"` comparison. Fail loudly instead.
-        raise RuntimeError(
-            "SIGNAL_API_TOKEN is unset or empty — refusing to authenticate any request."
-        )
-    expected = f"Bearer {expected_token}"
-    if authorization != expected:
-        raise HTTPException(status_code=401, detail="invalid or missing token")
 
 
 def _plan_json(payload) -> dict:
@@ -279,6 +244,9 @@ def create_signal(
         bot_token,
         chat_id,
         client=telegram_client,
+        # Buttons only where someone can press them: the bot answers nobody
+        # but TELEGRAM_OWNER_ID.
+        reply_markup=signal_keyboard(record.id) if cfg.real.enabled and os.environ.get("TELEGRAM_OWNER_ID") else None,
     )
     notified = message_id is not None
     if not notified:

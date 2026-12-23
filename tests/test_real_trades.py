@@ -272,3 +272,35 @@ def test_low_reward_warns_but_is_allowed():
 def test_a_method_removed_from_config_still_works():
     t = opened(signal(method="gone"))
     assert t.status == "OPEN"
+
+
+def test_a_wrongly_recorded_win_can_be_unfilled():
+    """The price only touched the entry, never filled on the exchange, and ran to TP."""
+    t = opened()
+    t = after(t, close(t, 104.0, "TP", NOW))
+    u = after(t, unfill(t, NOW))
+    assert (u.status, u.gross_r, u.closed_at, u.exit_price, u.close_reason) == ("PENDING", None, None, None, None)
+
+
+def test_a_typed_fill_or_exit_price_far_off_is_a_typo():
+    t = opened()
+    assert code(confirm_fill, t, 60.0, NOW, "user", CFG, signal()) == "too_far_from_price"
+    assert code(confirm_fill, pending(), 118.0, NOW, "user", CFG, signal()) == "too_far_from_price"
+    assert code(close, t, 1040.0, "USER", NOW, CFG) == "too_far_from_price"
+    assert close(t, 140.0, "USER", NOW, CFG)["gross_r"] == pytest.approx(20)
+
+
+def test_correcting_the_fill_after_new_targets_keeps_the_original_exits():
+    """The path is scored again from the fill: exits already taken must not move."""
+    t = opened()
+    t = after(t, edit_trade(t, Edit(take_profits=[106.0, 112.0]), 101, CFG, signal(), NOW))
+    before = t.management
+    assert "management" not in confirm_fill(t, 100.2, NOW, "user", CFG, signal())
+    assert t.management == before
+
+
+def test_tiny_prices_are_written_out_in_errors():
+    pepe = signal(entry=0.00001234, stop_loss=0.000012, take_profits=[0.000013])
+    with pytest.raises(RealTradeError) as e:
+        new_trade(pepe, Edit(stop_loss=0.0000125), 0.0000124, CFG, NOW)
+    assert "0.00001234" in e.value.message

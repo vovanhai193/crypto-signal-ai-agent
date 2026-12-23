@@ -21,7 +21,7 @@ from datetime import datetime, timedelta
 from types import SimpleNamespace
 
 from service.management import Plan, resolve
-from service.sizing import r_multiple, suggested_volume
+from service.sizing import plain_number, r_multiple, suggested_volume
 from service.validate import geometry_errors
 from shared.config import ConfigError, ManagementConfig
 from shared.schemas import Direction
@@ -63,18 +63,23 @@ def _check_sides(direction: str, price: float, stop: float | None, tps: list[flo
         stop = price * (0.5 if direction == "LONG" else 2.0)  # on the right side
     errors = geometry_errors(Direction(direction), price, stop, tps)
     if errors:
-        raise RealTradeError(errors[0], _SIDE_TEXT[errors[0]][direction].format(ref=f"{what} ({price:.7g})"))
+        raise RealTradeError(errors[0], _SIDE_TEXT[errors[0]][direction].format(ref=f"{what} ({plain_number(price)})"))
+
+
+def _check_typo(name: str, value: float, base: float, what: str, limit_pct: float) -> None:
+    if abs(value - base) / base * 100 > limit_pct:
+        raise RealTradeError("too_far_from_price",
+                             f"{name} {plain_number(value)} cách {what} ({plain_number(base)}) hơn {limit_pct:g}%. "
+                             "Bạn kiểm tra lại số nhé.")
 
 
 def _check_distance(edit: Edit, price: float, cfg) -> None:
     typed = [("Entry", edit.entry, cfg.real.max_edit_distance_pct),
-             ("SL", edit.stop_loss, cfg.real.max_edit_distance_pct),
-             ("Giá khớp", edit.fill_price, cfg.real.max_edit_distance_pct)]
+             ("SL", edit.stop_loss, cfg.real.max_edit_distance_pct)]
     typed += [("TP", tp, cfg.real.max_tp_distance_pct) for tp in edit.take_profits or []]
     for name, value, limit in typed:
-        if value is not None and abs(value - price) / price * 100 > limit:
-            raise RealTradeError("too_far_from_price",
-                                 f"{name} {value:.7g} cách giá hiện tại ({price:.7g}) hơn {limit:g}%. Bạn kiểm tra lại số nhé.")
+        if value is not None:
+            _check_typo(name, value, price, "giá hiện tại", limit)
 
 
 def _wrong_state(message: str) -> RealTradeError:
@@ -167,6 +172,8 @@ def confirm_fill(trade, price: float, at: datetime, source: str, cfg, signal) ->
         raise _wrong_state("Lệnh này không ở trạng thái chờ khớp hoặc đang mở.")
     correcting = trade.status == "OPEN"
     stop = trade.initial_stop if correcting else trade.stop_loss
+    if source == "user":  # against the entry: the market may have moved far since
+        _check_typo("Giá khớp", price, trade.entry, "entry", cfg.real.max_edit_distance_pct)
     _check_sides(trade.direction, price, stop, list(trade.take_profits), "giá khớp")
     level = signal.invalidation_level
     if level is not None and not min(price, stop) < level < max(price, stop):
@@ -174,6 +181,10 @@ def confirm_fill(trade, price: float, at: datetime, source: str, cfg, signal) ->
     plan = resolve(trade.direction, price, stop, list(trade.take_profits), _rules(cfg, trade.method), level)
     values = dict(fill_price=price, fill_source=source, management=plan.to_json())
     if correcting:
+        if any("exits" in e for e in trade.edits):
+            # take_profits are the edited ones by now; the plan must keep the
+            # ones in force at the fill, or exits already taken would move.
+            del values["management"]
         return values
     return dict(values, status="OPEN", filled_at=at, initial_stop=stop, edits=[], exits=[], partials_hit=0,
                 notified={}, cancel_reason=None, closed_at=None)
@@ -181,12 +192,14 @@ def confirm_fill(trade, price: float, at: datetime, source: str, cfg, signal) ->
 
 def unfill(trade, now: datetime) -> dict:
     """The price touched the entry but the exchange did not fill: wait again,
-    until the same deadline, for a touch from now on."""
-    if trade.status != "OPEN":
+    until the same deadline, for a touch from now on. Also after a close: a
+    price that only touched the entry may have run to the TP without us."""
+    if trade.status not in ("OPEN", "CLOSED"):
         raise _wrong_state("Lệnh này không ở trạng thái đang mở.")
     return dict(status="PENDING", fill_scan_from=now, filled_at=None, fill_price=None, fill_source=None,
                 stop_loss=trade.initial_stop, initial_stop=None, management=None, edits=[], exits=[], partials_hit=0,
-                mfe_r=None, mae_r=None, notified={})
+                mfe_r=None, mae_r=None, notified={}, closed_at=None, exit_price=None, close_reason=None, gross_r=None,
+                fee_r=None, funding_r=None, net_r=None)
 
 
 # ----------------------------------------------------------------- editing
@@ -232,11 +245,14 @@ def edit_trade(trade, edit: Edit, price: float, cfg, signal, now: datetime) -> d
 
 # ------------------------------------------------------------------ ending
 
-def close(trade, exit_price: float, reason: str, at: datetime) -> dict:
+def close(trade, exit_price: float, reason: str, at: datetime, cfg=None) -> dict:
     """What is still open closed at `exit_price`. On a CLOSED trade: corrects
-    that price. The costs are worked out again afterwards."""
+    that price. The costs are worked out again afterwards. `cfg`: given when
+    the trader typed the price, to catch a typo."""
     if trade.status not in ("OPEN", "CLOSED"):
         raise _wrong_state("Lệnh này chưa khớp nên không có gì để đóng.")
+    if cfg is not None:
+        _check_typo("Giá đóng", exit_price, trade.fill_price, "giá khớp", cfg.real.max_tp_distance_pct)
     exits = list(trade.exits)
     if exits and 1.0 - sum(e["fraction"] for e in exits) <= _EPS:
         exits.pop()  # all out by partial exits: the last one is what gets corrected

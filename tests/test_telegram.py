@@ -494,3 +494,34 @@ def test_signal_message_describes_each_method_plan():
     sweep = message("liquidity-sweep", [108.5, 115.0], inv=97.0)
     assert "dời SL về <code>100.75</code> (entry +0.15R)" in sweep and "Chạm TP1: chốt 40%\n" in sweep
     assert "Thoát sớm nếu nến 15' đóng lại vượt <code>97</code> trong 4 nến đầu" in sweep
+
+
+from service.telegram import send_telegram  # noqa: E402
+
+BUTTONS = {"inline_keyboard": [[{"text": "Vào lệnh", "callback_data": "s:1:enter"}]]}
+
+
+@respx.mock
+def test_buttons_are_sent_with_the_message():
+    route = respx.post("https://api.telegram.org/bottoken123/sendMessage").mock(
+        return_value=httpx.Response(200, json={"ok": True, "result": {"message_id": 9}}))
+    assert send_telegram("hi", "token123", "chat1", reply_markup=BUTTONS) == 9
+    assert json.loads(route.calls[0].request.content)["reply_markup"] == BUTTONS
+
+
+@respx.mock
+def test_refused_buttons_never_cost_the_message():
+    route = respx.post("https://api.telegram.org/bottoken123/sendMessage").mock(side_effect=[
+        httpx.Response(400, json={"ok": False, "description": "BUTTON_DATA_INVALID"}),
+        httpx.Response(200, json={"ok": True, "result": {"message_id": 10}})])
+    assert send_telegram("hi", "token123", "chat1", reply_to=5, reply_markup=BUTTONS) == 10
+    body = json.loads(route.calls[1].request.content)
+    assert "reply_markup" not in body and body["reply_parameters"]["message_id"] == 5
+
+
+@respx.mock
+def test_a_message_refused_twice_is_given_up():
+    route = respx.post("https://api.telegram.org/bottoken123/sendMessage").mock(
+        return_value=httpx.Response(400, json={"ok": False}))
+    assert send_telegram("hi", "token123", "chat1", reply_markup=BUTTONS) is None
+    assert route.call_count == 2
