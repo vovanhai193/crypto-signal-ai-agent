@@ -1,0 +1,117 @@
+"""scripts/chart_review.py — the two questions, against a scripted fake LLM."""
+
+import json
+from types import SimpleNamespace
+
+import httpx
+import openai
+import pytest
+
+from scripts import chart_review as C
+from shared.config import load_config
+from tests.test_review_rules import NONE, READ, REVIEW, frame, obs
+
+SIGNAL = {"id": 7, "symbol": "ETH/USDT:USDT", "direction": "LONG", "entry": 100.0, "stop_loss": 98.0,
+          "take_profits": [104.0], "method": "trend-pullback", "htf": "4h", "ltf": "1h", "confidence": 0.7,
+          "reasons": ["LÝ_DO_BÍ_MẬT"], "quality_tier": "high_q", "created_at": "2026-12-19T10:00:00+00:00"}
+
+
+def reply(name=None, args=None, content=None, cost=0.001):
+    calls = None
+    if name:
+        raw = args if isinstance(args, str) else json.dumps(args)
+        calls = [SimpleNamespace(id="c", function=SimpleNamespace(name=name, arguments=raw), model_dump=lambda: {
+            "id": "c", "type": "function", "function": {"name": name, "arguments": raw}})]
+    usage = SimpleNamespace(model_dump=lambda: {"cost": cost, "completion_tokens": 10})
+    return SimpleNamespace(model="fake/model", usage=usage, choices=[
+        SimpleNamespace(finish_reason="stop", message=SimpleNamespace(content=content, tool_calls=calls))])
+
+
+class LLM:
+    def __init__(self, *replies):
+        self.replies, self.requests = list(replies), []
+        self.chat = SimpleNamespace(completions=SimpleNamespace(create=self.create))
+
+    def create(self, **kwargs):
+        self.requests.append(json.loads(json.dumps(kwargs, default=str)))
+        r = self.replies.pop(0)
+        if isinstance(r, Exception):
+            raise r
+        return r
+
+
+@pytest.fixture
+def fetched(monkeypatch):
+    seen = []
+
+    def fake(exchange, symbol, timeframe, bars, at):
+        seen.append((symbol, timeframe, bars, at.isoformat()))
+        df = frame(bars)
+        return df.assign(open=100.0, volume=1.0)
+
+    monkeypatch.setattr(C, "closed_candles", fake)
+    return seen
+
+
+def go(llm, signal=SIGNAL):
+    return C.review_signal(signal, load_config(), llm, exchange=None, out=lambda *_: None)
+
+
+def test_a_review(fetched):
+    llm = LLM(reply("submit_read", READ), reply("submit_review", REVIEW))
+    out = go(llm)
+    assert out["verdict"] == "CONFIRM" and out["version"] == 2 and out["relation"] == "same"
+    assert out["read"]["decision"] == "LONG" and out["model"] == "fake/model"
+    assert out["cost_usd"] == pytest.approx(0.002)
+    assert {at for *_, at in fetched} == {"2026-12-19T10:00:00+00:00"}
+    assert {(s, t) for s, t, *_ in fetched} >= {("ETH/USDT:USDT", "15m"), ("BTC/USDT:USDT", "4h")}
+
+
+def test_the_first_question_is_blind_and_the_second_hides_the_scanner(fetched):
+    llm = LLM(reply("submit_read", READ), reply("submit_review", REVIEW))
+    go(llm)
+    first, second = (json.dumps(r, ensure_ascii=False) for r in llm.requests)
+    for word in ("ETH", "submit_review", "scanner", "tín hiệu", "trend-pullback", "LÝ_DO_BÍ_MẬT"):
+        assert word not in first, word
+    assert "ETH" in second and "submit_review" in second and "100" in second
+    for word in ("LÝ_DO_BÍ_MẬT", "0.7\"", "high_q", "trend-pullback"):
+        assert word not in second, word
+
+
+def test_btc_itself_gets_no_btc_table(fetched):
+    go(LLM(reply("submit_read", READ), reply("submit_review", REVIEW)), {**SIGNAL, "symbol": "BTC/USDT:USDT"})
+    assert len(fetched) == 4
+
+
+def test_a_wrong_candle_is_sent_back_once_then_dropped(fetched):
+    bad = {**READ, "observations": [*READ["observations"], obs(price=500)]}
+    llm = LLM(reply("submit_read", bad), reply("submit_read", bad), reply("submit_review", REVIEW))
+    out = go(llm)
+    assert len(out["read"]["observations"]) == 2 and out["resubmits"] == 1
+    assert "500" in json.dumps(llm.requests[1]["messages"][-1])
+
+
+def test_a_contradiction_that_stays_becomes_caution(fetched):
+    short = {**READ, "decision": "SHORT", "stop_loss": 102.0, "take_profits": [95.0]}
+    out = go(LLM(reply("submit_read", short), reply("submit_review", REVIEW), reply("submit_review", REVIEW)))
+    assert out["verdict"] == "CAUTION" and out["relation"] == "opposite"
+
+
+def test_no_trade_is_a_normal_answer(fetched):
+    out = go(LLM(reply("submit_read", NONE), reply("submit_review", {**REVIEW, "wait_for": None})))
+    assert out["relation"] == "none" and out["verdict"] == "CONFIRM" and out["review"]["wait_for"] == ""
+
+
+def test_a_model_that_cannot_submit_is_replaced_once(fetched):
+    llm = LLM(reply(content="..."), reply("submit_read", "{bad"), reply("submit_read", READ), reply("submit_review", REVIEW))
+    go(llm)
+    assert llm.requests[0]["model"] != llm.requests[2]["model"]
+    assert len(llm.requests[2]["messages"]) == 2  # a fresh conversation
+    with pytest.raises(C.ReviewFailed):
+        go(LLM(*[reply(content="...")] * 4))
+
+
+def test_an_exhausted_account_stops_the_run(fetched):
+    response = httpx.Response(402, request=httpx.Request("POST", "http://x"))
+    with pytest.raises(C.StopRun):
+        go(LLM(openai.APIStatusError("no credit", response=response, body=None)))

@@ -43,6 +43,7 @@ class Strategy:
     name: str      # = the SKILL directory and the config key
     screener: str  # "module:function"
     snapshot: str  # "module:function"
+    style: str     # what kind of trade it makes, in a few words for the Trade Reviewer
 
     def screen(self, cfg: AppConfig, method: ResolvedMethod) -> list:
         return _load(self.screener)(cfg, method)
@@ -55,9 +56,12 @@ class Strategy:
 STRATEGIES: dict[str, Strategy] = {
     s.name: s
     for s in (
-        Strategy("trend-pullback", "toolkit.screener:run_screener", "toolkit.market:build_snapshot"),
-        Strategy("liquidity-sweep", "toolkit.sweep:run_screener", "toolkit.sweep:build_snapshot"),
-        Strategy("breakout-volume", "toolkit.breakout:run_screener", "toolkit.breakout:build_snapshot"),
+        Strategy("trend-pullback", "toolkit.screener:run_screener", "toolkit.market:build_snapshot",
+                 "hồi về một vùng giá trong xu hướng rồi đi tiếp"),
+        Strategy("liquidity-sweep", "toolkit.sweep:run_screener", "toolkit.sweep:build_snapshot",
+                 "đảo chiều sau khi giá quét qua một đỉnh/đáy cũ (vốn hay đi ngược khung lớn)"),
+        Strategy("breakout-volume", "toolkit.breakout:run_screener", "toolkit.breakout:build_snapshot",
+                 "theo đà ngay sau khi phá một đỉnh/đáy (vốn vào sau một nến mạnh)"),
     )
 }
 

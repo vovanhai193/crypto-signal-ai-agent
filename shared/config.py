@@ -535,6 +535,11 @@ class ReviewerConfig(BaseModel):
     (docs/superpowers/specs/2026-12-19-trade-reviewer-design.md). Advisory only."""
 
     enabled: bool = False
+    # The single reviewer (scripts/chart_review.py): one model, and how many
+    # closed candles of each timeframe it reads.
+    model: str = "openai/gpt-6-luna"
+    candles: dict[str, int] = Field(default_factory=lambda: {"1d": 60, "4h": 90, "1h": 120, "15m": 96})
+    btc_candles: dict[str, int] = Field(default_factory=lambda: {"4h": 60, "1h": 48})
     analyst_model: str = "anthropic/claude-sonnet-5.5"
     critic_model: str = "google/gemini-3.1-pro-preview"
     fallback_models: list[str] = Field(default_factory=list)

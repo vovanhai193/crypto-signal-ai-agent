@@ -256,6 +256,9 @@ trend_watch:                   # ===== tin "theo dõi" của trend-pullback (scr
 
 reviewer:                      # ===== Trade Reviewer: review 2 lượt mỗi tín hiệu live đã nhận (scripts/trade_review.py) — chỉ tư vấn, không chặn =====
   enabled: true                # false = cron reviewer chạy nhưng không review gì
+  model: openai/gpt-6-luna     # reviewer một lượt (scripts/chart_review.py), đang chạy thử
+  candles: {1d: 60, 4h: 90, 1h: 120, 15m: 96}     # số nến đã đóng mỗi khung đưa cho reviewer
+  btc_candles: {4h: 60, 1h: 48}
   analyst_model: deepseek/deepseek-v4.1-flash     # lượt 1 (mù: không thấy method/lý do của scanner) — $0.05 vào / $0.48 ra mỗi 1M token
   critic_model: openai/gpt-6-luna                 # lượt 2 — nên khác vendor với analyst và với agent.model — $0.10 / $0.50
   fallback_models: [anthropic/claude-haiku-5.5]   # OpenRouter tự chuyển khi model chính lỗi/429 — $0.10 / $0.50
