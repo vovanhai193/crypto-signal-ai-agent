@@ -219,3 +219,18 @@ def test_switched_off_no_trade_can_start(env, monkeypatch):
 
     monkeypatch.setattr(service_app.cfg.real, "enabled", False)
     assert enter(env).status_code == 409 and env.real.list() == []
+
+
+def test_stats_of_real_trades_are_apart(env):
+    enter(env, fill_price=100)
+    s = env.get("/stats", params={"source": "real"}).json()
+    assert s["trades"]["filled"] == 1 and s["choice"]["entered"]["count"] == 1
+    assert env.get("/stats", params={"source": "real", "method": "breakout-volume"}).json()["trades"]["total"] == 0
+    assert "choice" not in env.get("/stats").json()
+
+
+def test_the_agent_has_no_way_to_read_real_trades():
+    from scripts.local_run import TOOL_SCHEMAS
+
+    text = json.dumps(TOOL_SCHEMAS)
+    assert "real-trades" not in text and "source" not in text and "real_" not in text

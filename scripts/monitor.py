@@ -183,6 +183,36 @@ def evaluate_watch_log(text: str, now: datetime, cfg) -> Check:
     return Check("Tin theo dõi", "warn" if bad else "ok", detail)
 
 
+def evaluate_bot(state: str | None, health: str | None) -> Check:
+    """The container that reads the trader's button presses (bot/main.py)."""
+    if state is None:
+        return Check("Bot Telegram", "fail", "không tìm thấy container bot")
+    if state != "running":
+        return Check("Bot Telegram", "fail", f"{state} (thiếu TELEGRAM_OWNER_ID trong .env?)")
+    if health == "unhealthy":
+        return Check("Bot Telegram", "fail", "không nhận được tin từ Telegram, xem log container bot")
+    return Check("Bot Telegram", "ok", "đang chạy")
+
+
+_REAL_RUN = re.compile(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)Z real tracker: "
+                       r"pending=(\d+) open=(\d+) closed=\d+ errors=(\d+)", re.M)
+_REAL_STALE = timedelta(minutes=10)  # it runs every minute
+
+
+def evaluate_real_tracker_log(text: str, now: datetime, cfg) -> Check:
+    """Stopped, it leaves a real position without its stop and exit notes: a fail."""
+    name = "Tracker lệnh real"
+    runs = [(datetime.fromisoformat(m[1]).replace(tzinfo=timezone.utc), m) for m in _REAL_RUN.finditer(text)]
+    if not runs:
+        return Check(name, "fail", "real_tracker.log chưa có lượt nào")
+    at, last = runs[-1]
+    detail = f"lượt cuối cách {int((now - at).total_seconds() // 60)}', {last[2]} chờ khớp, {last[3]} đang mở"
+    if now - at > _REAL_STALE:
+        return Check(name, "fail", detail)
+    failed = sum(int(m[4]) > 0 for ts, m in runs if ts >= now - timedelta(hours=cfg.window_hours))
+    return Check(name, "warn" if failed else "ok", detail + (f", {failed} lượt có lỗi" if failed else ""))
+
+
 def evaluate_agent_runs(runs: list[dict] | None, now: datetime, window: timedelta,
                         error: str | None = None) -> Check:
     if runs is None:
@@ -251,18 +281,26 @@ def _http_json(client: httpx.Client, url: str, **kw):
         return None, str(exc)
 
 
-def _container_state(compose_file: Path):
+def _docker_inspect(compose_file: Path, service: str, fields: str) -> list[str] | None:
+    """The `|`-separated fields of a compose service's container, stopped or
+    restarting ones too; None when there is none."""
     try:
-        cid = subprocess.run(["docker", "compose", "-f", str(compose_file), "ps", "-q", "app"],
+        cid = subprocess.run(["docker", "compose", "-f", str(compose_file), "ps", "-a", "-q", service],
                              capture_output=True, text=True, timeout=30).stdout.strip()
         if not cid:
-            return None, None, None
-        out = subprocess.run(["docker", "inspect", "-f", "{{.State.Status}}|{{.RestartCount}}|{{.State.StartedAt}}", cid],
-                             capture_output=True, text=True, timeout=30).stdout.strip()
-        state, restarts, started = out.split("|")
-        return state, int(restarts), started[:16].replace("T", " ")
+            return None
+        out = subprocess.run(["docker", "inspect", "-f", fields, cid], capture_output=True, text=True, timeout=30)
+        return out.stdout.strip().split("|") if out.returncode == 0 else None
     except Exception:  # noqa: BLE001
+        return None
+
+
+def _container_state(compose_file: Path):
+    found = _docker_inspect(compose_file, "app", "{{.State.Status}}|{{.RestartCount}}|{{.State.StartedAt}}")
+    if found is None:
         return None, None, None
+    state, restarts, started = found
+    return state, int(restarts), started[:16].replace("T", " ")
 
 
 def _meminfo() -> tuple[float | None, float | None]:
@@ -323,6 +361,11 @@ def gather(cfg, now: datetime) -> list[Check]:
     if cfg.sheets.enabled:
         sheet_log = _REPO_ROOT / "sheets_sync.log"
         checks.append(evaluate_sheet_log(_tail(sheet_log, 16_000), now, mcfg))
+    if cfg.real.enabled:
+        bot = _docker_inspect(_REPO_ROOT / "service" / "docker-compose.yml", "bot",
+                              "{{.State.Status}}|{{if .State.Health}}{{.State.Health.Status}}{{end}}")
+        checks.append(evaluate_bot(*(bot or (None, None))))
+        checks.append(evaluate_real_tracker_log(_tail(_REPO_ROOT / "real_tracker.log", 64_000), now, mcfg))
     if cfg.trend_watch.enabled and cfg.trend_watch.cron:
         checks.append(evaluate_watch_log(_tail(_REPO_ROOT / "watch.log", 16_000), now, mcfg))
     return checks

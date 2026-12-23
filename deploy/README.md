@@ -79,6 +79,7 @@ sudo nano /opt/crypto-futures-signal/.env
 ```
 TELEGRAM_BOT_TOKEN=...
 TELEGRAM_CHAT_ID=...
+TELEGRAM_OWNER_ID=...         # user id (số) của trader, xem mục "Lệnh real"
 SIGNAL_API_TOKEN=...          # tự đặt 1 chuỗi ngẫu nhiên đủ dài
 DATABASE_URL=sqlite:///signals.db   # giữ nguyên — compose tự override thành path trong volume
 OPENROUTER_API_KEY=...        # scripts/local_run.py cần cái này (chạy trên host, không qua container)
@@ -88,7 +89,7 @@ GOOGLE_SERVICE_ACCOUNT_JSON=  # để trống nếu chưa bật Google Sheet (xe
 Rồi restart để container đọc `.env` mới:
 ```bash
 cd /opt/crypto-futures-signal
-sudo docker compose -f service/docker-compose.yml restart
+sudo docker compose -f service/docker-compose.yml up -d   # KHÔNG dùng `restart`: nó giữ .env cũ
 ```
 
 ## 6. Kiểm tra
@@ -104,6 +105,27 @@ tail -f /opt/crypto-futures-signal/agent_run.log     # trend-pullback: chờ t�
 tail -f /opt/crypto-futures-signal/agent_liquidity-sweep.log   # liquidity-sweep: mỗi 15'
 cat /etc/cron.d/crypto-futures-signal                # dòng agent sinh từ config
 ```
+
+## Lệnh real (nút trên Telegram)
+
+Container `bot` nhận nút bấm và tin trả lời của trader. Chỉ theo dõi, không đặt lệnh.
+
+1. Lấy user id: nhắn cho bot một tin bất kỳ, rồi **trước khi** container `bot` chạy, mở
+   `https://api.telegram.org/bot<TOKEN>/getUpdates` và đọc `message.from.id`. Điền vào `TELEGRAM_OWNER_ID` trong `.env`.
+   Thiếu id này thì container `bot` không chạy và tin tín hiệu không có nút. `TELEGRAM_CHAT_ID` phải là chat riêng hoặc nhóm;
+   trong kênh (channel) thì trả lời tin không hoạt động.
+2. Chạy lại `provision.sh` (thêm cron `real_tracker` mỗi phút, container `bot`).
+3. Tính `net_r` cho tín hiệu đã đóng từ trước, một lần:
+   ```bash
+   cd /opt/crypto-futures-signal
+   sudo docker compose -f service/docker-compose.yml exec -T app uv run python -m service.costs --dry-run
+   sudo docker compose -f service/docker-compose.yml exec -T app uv run python -m service.costs
+   ```
+4. Kiểm tra: `sudo docker compose -f service/docker-compose.yml logs bot` có dòng `bot started`; `tail real_tracker.log`.
+
+- **Tắt:** `real.enabled: false` trong `config/config.yaml`, rồi `up -d --build`. Phần phát tín hiệu không đổi.
+- **Không chạy bot ở máy cá nhân bằng token của server**: mỗi token chỉ một tiến trình được đọc, hai bên sẽ giành nhau (log ghi `409`).
+  Muốn thử thì tạo bot khác.
 
 ## Vận hành sau khi đã chạy
 

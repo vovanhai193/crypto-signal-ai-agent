@@ -377,7 +377,7 @@ trước khi ra tín hiệu mới, không phải qua Google Sheet.
 | `method` | Chỉ tính trên signal có `method` khớp đúng chuỗi này |
 | `symbol` | Chỉ tính trên signal có `symbol` khớp đúng chuỗi này (ví dụ `BTC/USDT:USDT`) |
 | `direction` | Chỉ tính trên signal có `direction` khớp đúng chuỗi này (`LONG`/`SHORT`) |
-| `source` | `live` (mặc định) hoặc `shadow` — xem `POST /shadow-setups`. Với `shadow`, response có thêm `by_skip_reason` và `by_service_error` (theo từng mã lỗi guardrail; một shadow có nhiều lỗi được đếm ở mỗi mã), cùng shape stats. Giá trị khác → `422` |
+| `source` | `real` → `{"trades": ..., "choice": ...}`: lệnh trader thật sự vào (`fill_rate`, `win_rate` theo `net_r`, `total_net_usd`, `by_method`) và so tín hiệu `entered`/`skipped`/`no_answer` theo `net_r` của tín hiệu gốc. `live` (mặc định) hoặc `shadow` — xem `POST /shadow-setups`. Với `shadow`, response có thêm `by_skip_reason` và `by_service_error` (theo từng mã lỗi guardrail; một shadow có nhiều lỗi được đếm ở mỗi mã), cùng shape stats. Giá trị khác → `422` |
 
 Không truyền param nào → tính trên **toàn bộ** lịch sử, y hệt hành vi trước khi có filter. Giá
 trị không khớp signal nào (symbol lạ, gõ sai) → trả về `200` với stats rỗng hợp lệ (`closed: 0`,
@@ -407,6 +407,8 @@ curl -s "localhost:8000/stats?method=trend-pullback&symbol=BTC/USDT:USDT&directi
   "overall_avg_rr": 0.72,
   "expectancy_rr": 0.86,
   "total_rr": 14.4,
+  "total_net_r": 13.1,
+  "net_count": 19,
   "by_method": {
     "trend-pullback": {"total": 23, "active": 3, "wins": 9, "losses": 6, "expired": 4, "breakeven": 1,
                        "win_rate": 0.6, "overall_avg_rr": 0.72, "total_rr": 14.4}
@@ -444,3 +446,36 @@ Mọi field RR/win_rate có thể là `null` nếu chưa có dữ liệu thuộc
 | `404` / `409` | `POST /signals/{id}/review`: signal không tồn tại / đã có review |
 | `422` | Body sai schema (lỗi pydantic, format `{"detail": [...]}`) **hoặc** bị guardrail từ chối (format `{"accepted": false, "errors": [...]}`) — phân biệt bằng key `detail` vs `accepted` |
 | `503` | Không lấy được giá live hoặc ATR LTF từ Binance — thử lại sau, không phải lỗi payload |
+
+## Lệnh real
+
+Lệnh trader tự đặt trên sàn theo một tín hiệu; service chỉ theo dõi, **không gửi gì lên sàn**. Container `bot` gọi các route này;
+luật ở `service/real_trades.py`. Tất cả cần token. Gọi lặp lại an toàn: lệnh đã ở trạng thái được yêu cầu thì trả về nguyên trạng.
+
+Body số (`Edit`, field nào không gửi thì giữ nguyên): `entry`, `stop_loss`, `take_profits` (list), `risk_usd`, `fill_price`; đều > 0,
+field lạ → `422`.
+
+| Route | Body | Kết quả |
+|---|---|---|
+| `POST /signals/{id}/real` | `{"action": "enter" \| "skip", ...Edit}` | `201` lệnh mới, `200` đã có (kèm số thì sửa lệnh đang có). Khớp ngay nếu giá đã bằng/tốt hơn entry |
+| `PATCH /real-trades/{id}` | `Edit` | Đang chờ: sửa được tất cả. Đang mở: chỉ SL, TP, `fill_price` |
+| `POST /real-trades/{id}/fill` | `{"price"?}` | Đã khớp (mặc định ở `entry`); trên lệnh đang mở là sửa giá khớp; dùng được cho lệnh đã huỷ |
+| `POST /real-trades/{id}/unfill` | | Về lại chờ khớp, kể cả khi lệnh đã được ghi là đóng |
+| `POST /real-trades/{id}/cancel` | | Thôi theo dõi lệnh đang chờ |
+| `POST /real-trades/{id}/close` | `{"price"?}` | Đóng phần còn lại (mặc định giá hiện tại); trên lệnh đã đóng là sửa giá thoát |
+| `GET /real-trades?status=` | | Danh sách |
+| `GET /signals/{id}/edit-prompt`, `GET /real-trades/{id}/edit-prompt` | | `{"message"}` hỏi số mới |
+| `POST /telegram-messages` | `{"message_id", "signal_id"?, "real_trade_id"?}` | `201`: nhớ tin này nói về lệnh nào |
+| `GET /telegram-messages/{message_id}` | | `{"signal_id", "real_trade_id"}`, `404` nếu không biết |
+
+Các route sửa trả `{"trade": {...}, "message": {"text", "reply_markup"}}`; `message` gửi thẳng lên Telegram được. Lỗi:
+`{"errors": [mã], "message": "câu cho trader"}`.
+
+| Code | Mã |
+|---|---|
+| `404` | `signal_not_found`, `trade_not_found`, `unknown_message` |
+| `409` | `signal_closed`, `wrong_state`, `active_trade_exists`, `busy` (tracker đang ghi, thử lại), `real_disabled` |
+| `422` | `invalid_sl_side`, `invalid_take_profit_side`, `too_far_from_price` (nghi gõ nhầm), `nothing_to_change` |
+| `503` | `live_price_unavailable` |
+
+Trạng thái: `SKIPPED`, `PENDING`, `OPEN`, `CLOSED`, `CANCELLED`. `net_r` có sau khi đóng tối đa vài phút.

@@ -78,6 +78,24 @@ Cùng lúc tracker lưu `last_price` (close của nến tracker mới nhất, k�
 tốn request thêm) + `price_at`; `current_r` (lời/lỗ hiện tại theo R, `service/sizing.py::r_multiple`)
 tính lúc hiển thị. Sheet chỉ hiện 3 cột này cho dòng `ACTIVE`; chậm tối đa 30' (nhịp cron Sheet) + 1 nhịp tracker.
 
+**Lệnh real** (`real` trong config; [thiết kế](./docs/superpowers/specs/2026-12-23-real-signal-design.md)): lệnh trader **tự đặt
+trên Binance** theo một tín hiệu; hệ thống chỉ theo dõi, không đặt/huỷ gì trên sàn. Tin tín hiệu có nút Vào lệnh / Sửa rồi vào / Bỏ qua;
+sửa bằng cách trả lời tin (`entry 181.5 sl 178.5 tp 188,194 risk 40`, `khớp 181.6`, `đóng 190`). Lệnh real là **bản sao** của signal
+(bảng `real_trades`, nối bằng `signal_id`): không bao giờ ghi ngược vào `signals`, không chiếm trần `max_active_*`.
+- `bot/` (container `bot`, long polling, chỉ nghe `TELEGRAM_OWNER_ID` trong `TELEGRAM_CHAT_ID`) → HTTP → `service/real_api.py` →
+  luật ở `service/real_trades.py` (hàm thuần, trả về giá trị cần ghi) → `service/real_store.py` (khoá `version`: ai đọc bản cũ thì ghi
+  hụt và đọc lại). Bot không có luật, không mở DB. Câu chữ ở `service/real_messages.py`.
+- `service/real_tracker.py` (cron mỗi phút, chỉ nến 1m **đã đóng**, chấm lại từ lúc khớp mỗi lần): giá chạm entry = khớp; quá
+  `real_pending_hours` hoặc chạm TP1 trước = huỷ theo dõi; SL/TP chạm = đóng; dời SL thì nhắc và coi như đã dời (trailing từng bước ≥
+  `trail_notify_r`); thoát sớm và hết giờ giữ **chỉ nhắc**. Bot không thấy tài khoản nên mọi ghi nhận đều sửa lại được bằng nút.
+- 1R = |giá khớp − SL lúc khớp|, không đổi khi dời SL. Kết quả thắng/thua theo `net_r`.
+- Agent không có tool nào đọc dữ liệu real. Người đọc: `GET /stats?source=real`, tab `Real` / `Real Summary` (gồm so sánh tín hiệu
+  đã vào / bỏ qua / không trả lời theo `net_r` của **tín hiệu gốc**).
+
+**net_r** (`service/costs.py`, config `costs`) = R − phí − funding (lịch sử công khai của Binance), cho signal (giả định taker hai chiều; cột
+`net_r`, `total_net_r` trong `GET /stats`) và lệnh real (chờ khớp = maker). Không đổi WIN/LOSS hay `outcome_rr` của signal. Tính sau khi
+đóng, lỗi mạng thì lượt sau tính lại. Lệnh cũ hơn 7 ngày: chạy tay `python -m service.costs [--dry-run]` trong container.
+
 **Shadow setups** (bảng `shadow_signals`, tách hẳn khỏi `signals`): setup agent tự bỏ, hoặc signal
 bị `validate.py` từ chối (service tự lưu, `skip_reason=rejected_by_service`). `service/tracker.py`
 chấm chúng bằng đúng luật của signal thật (`run_shadow_tracker`). Không Telegram, không tính vào
@@ -227,8 +245,9 @@ docker compose -f service/docker-compose.yml up -d --build
 ```
 
 Deploy lên EC2 (service + agent loop chạy chung 1 máy, qua `localhost`): `deploy/provision.sh` +
-`deploy/README.md`. Script cài 3 cron trong `/etc/cron.d/crypto-futures-signal`:
+`deploy/README.md`. Script cài các cron trong `/etc/cron.d/crypto-futures-signal`:
 - tracker mỗi 5' (`*/5`), exec vào container, bọc `flock` trong container (lượt trước chưa xong thì bỏ qua, im lặng)
+- real_tracker mỗi phút — exec vào container, khoá riêng, log `real_tracker.log`; không có lệnh real nào thì thoát ngay
 - Google Sheet `8,38 * * * *` — exec vào container chạy `python -m service.sheets_sync`, chỉ đọc DB; tracker và
   agent không ghi Sheet
 - reviewer `reviewer.cron` (`*/5`) — `deploy/run_review.sh`, khoá riêng, không chặn agent
@@ -259,6 +278,9 @@ uv run python -m toolkit.breakout screen                # candidates breakout-vo
 uv run python -m toolkit.breakout snapshot ETH/USDT:USDT  # fact breakout-volume
 uv run python -m scripts.research.liquidity_sweep core  # replay (cần data/research/)
 uv run python -m service.tracker     # chạy 1 lần (local, cần DATABASE_URL đã export trong shell)
+uv run python -m service.real_tracker  # như trên, cho lệnh real
+uv run python -m service.costs --dry-run  # net_r cho signal đã đóng chưa có
+# KHÔNG chạy bot.main ở máy cá nhân bằng token của server: một token chỉ một tiến trình được đọc
 # Trên VPS thật: KHÔNG chạy `uv run` trần ngoài container — service/app.py và
 # docker-compose.yml trỏ DATABASE_URL vào /app/data/signals.db bên trong volume,
 # còn .env không tự được load bởi tracker/service (không gọi load_dotenv() —
@@ -322,6 +344,8 @@ và `scripts/local_run.py`.
 | Phương pháp trade | `method.methods.<tên>` (`mode`, `timeframes`, `cron`, `max_candidates_per_run`, `expire_after_bars`, `max_active`) + code ở `toolkit/strategies.py`; `method.active` = method chạy khi `local_run` không có `--method` |
 | Fact của liquidity-sweep | `liquidity` — swing pool, tuổi pool, độ sâu râu tối đa, cửa sổ CHoCH, buffer SL |
 | Quản lý lệnh / RR riêng của method | `method.methods.<tên>.management` (`partials_two_tp`, `partials_one_tp`, `one_tp_runner`, `lock_at_r`, `lock_stop_r`, `lock_only_before_first_target`, `trail`, `invalidation_bars`), `min_rr`/`min_rr_tp2` (chỉ được chặt hơn `risk.*`) |
+| Lệnh real | `real` (`enabled`, `pending_hours`, `max_edit_distance_pct`, `max_tp_distance_pct`, `trail_notify_r`), `method.methods.<tên>.real_pending_hours`. `enabled: false` = không nút, không tracker real, phần phát tín hiệu như cũ |
+| Phí để tính `net_r` | `costs` — `maker_pct`, `taker_pct` |
 | Tin "theo dõi" của trend-pullback | `trend_watch` — `enabled`, `cron`, `zones` (`htf_order_block`/`any`), `allow_htf_pullback`, `dedupe_hours` |
 | Kiểm vùng D1 | `d1_zones` (`bars`, `swing`, `lookback_days`, `below_tol_atr`, `above_tol_atr`, `zone_types`, `counter_trend`); `method.methods.<tên>.d1_zone_check` (hiện `false` cả hai method: chỉ fact + dòng ❗ trên Telegram, không chặn) |
 | Lọc chung + ngưỡng của bản rà soát | `filters` (ATR% H1, phiên UTC+7, funding/OI); `setup_geometry` (`min_ob_score`, `min_reaction_count`, `sl_regime`, `tp1_r`, `tp2_min_r`, `one_tp_r`, `high_q_*`); `liquidity` (`period_pools`, `sl_min_atr`, `tp1_r`, `min_*`, `conf_*`, `high_q_*`); `screener.min_htf_ema_gap_atr`/`max_close_to_htf_ema_atr` |
@@ -374,7 +398,8 @@ private và không merge PR từ ngoài**.
 1. **Guardrail nằm ở `service/validate.py`, không nằm trong prompt.** Mọi ràng buộc kiểm chứng được
    (RR, phía của SL, độ lệch giá, dedupe, trần số lệnh) phải được enforce server-side. Prompt có thể
    bị hallucinate; `validate.py` thì không.
-2. **Telegram chỉ bắn tín hiệu sau khi validate pass.** Không có đường tắt nào từ agent thẳng tới Telegram. (Tin "theo dõi" và monitor
+2. **Telegram chỉ bắn tín hiệu sau khi validate pass.** Không có đường tắt nào từ agent thẳng tới Telegram. Chiều ngược lại, bot chỉ nhận
+   lệnh từ `TELEGRAM_OWNER_ID` và chỉ sửa được `real_trades`; tin về lệnh real do service tạo, không có text của agent. (Tin "theo dõi" và monitor
    do code tạo, không có text của agent, không có entry/SL/TP.)
 3. **`toolkit/` chỉ trả fact, không ra quyết định.** Nếu đang viết `if` để quyết định có vào lệnh
    hay không trong `toolkit/`, nghĩa là logic đó thuộc về `SKILL.md`. Ngoại lệ duy nhất là
@@ -412,7 +437,7 @@ nên các trần này tự giải phóng theo thời gian — không cần xóa 
 Sheet chỉ được `service/sheets_sync.py::sync_all` ghi một chiều (cron riêng, mỗi 30') — agent không bao giờ có
 credential này.
 
-Tab trên Sheet: `Signals` + `Summary` (signal thật), `Weekly` (mỗi tuần T2–CN giờ UTC+7 một dòng, lệnh tính vào tuần nó **đóng**: số lệnh mới/đã đóng, thắng/thua/hoà/hết hạn, winrate, tổng R, lãi/lỗ USD, R theo từng method — `service/stats.py::weekly_stats`, không có trong `GET /stats` để không làm dài kết quả tool của agent), `Shadow` + `Shadow Summary` (shadow setup —
+Tab trên Sheet: `Signals` + `Summary` (signal thật), `Real` + `Real Summary` (lệnh real, chỉ có khi đã có ít nhất một lệnh), `Weekly` (mỗi tuần T2–CN giờ UTC+7 một dòng, lệnh tính vào tuần nó **đóng**: số lệnh mới/đã đóng, thắng/thua/hoà/hết hạn, winrate, tổng R, lãi/lỗ USD, R theo từng method — `service/stats.py::weekly_stats`, không có trong `GET /stats` để không làm dài kết quả tool của agent), `Shadow` + `Shadow Summary` (shadow setup —
 `Shadow Summary` có 1 dòng cho tổng, mỗi `skip_reason`, mỗi mã lỗi guardrail: winrate/expectancy
 để quyết định quy tắc nào trong SKILL.md quá chặt). Lệnh mở đã chốt từng phần hiện status
 `ACTIVE · <nhãn mức chốt>` (`TP1`, `2.5R`, `3R`...), đã chạm mức khoá mà chưa chốt hiện

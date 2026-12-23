@@ -23,6 +23,8 @@ from service.deps import cfg, get_price_fetcher, get_store, require_api_token
 from service.management import Plan, open_r, resolve
 from service.real_api import router as real_router
 from service.real_messages import signal_keyboard
+from service.real_stats import choice_stats, compute_real_stats
+from service.real_store import RealTradeStore
 from service.sizing import suggested_notional_usdt, suggested_volume
 from service.stats import compute_shadow_stats, compute_stats
 from service.store import SignalStore
@@ -405,17 +407,18 @@ def get_stats(
     method: str | None = None,
     symbol: str | None = None,
     direction: str | None = None,
-    source: Literal["live", "shadow"] = "live",
+    source: Literal["live", "shadow", "real"] = "live",
     store: SignalStore = Depends(get_store),
 ):
     # Default is live: the agent's get_setup_history never passes `source`,
     # so shadow outcomes stay a tool for the human tuning SKILL.md.
-    records = store.list_all() if source == "live" else store.list_all_shadows()
-    if method is not None:
-        records = [r for r in records if r.method == method]
-    if symbol is not None:
-        records = [r for r in records if r.symbol == symbol]
-    if direction is not None:
-        records = [r for r in records if r.direction == direction]
+    records = store.list_all_shadows() if source == "shadow" else store.list_all()
+    trades = RealTradeStore(store.engine).list() if source == "real" else []
+    for name, wanted in (("method", method), ("symbol", symbol), ("direction", direction)):
+        if wanted is not None:
+            records = [r for r in records if getattr(r, name) == wanted]
+            trades = [t for t in trades if getattr(t, name) == wanted]
+    if source == "real":
+        return {"trades": compute_real_stats(trades), "choice": choice_stats(records, trades)}
     stats = compute_shadow_stats(records) if source == "shadow" else compute_stats(records)
     return stats

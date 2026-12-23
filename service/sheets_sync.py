@@ -19,6 +19,7 @@ from datetime import datetime, timedelta, timezone
 from service.management import open_r, plan_for
 from service.sizing import suggested_notional_usdt, suggested_volume
 from shared.config import ManagementConfig
+from service.real_stats import choice_stats, compute_real_stats, net_usd
 from service.stats import compute_shadow_stats, compute_stats, fib_label, weekly_stats
 
 _SIGNALS_HEADER = [
@@ -148,7 +149,7 @@ def _status_color(status: str):
     return None
 
 
-def _color_rows_by_status(ws, records: list, num_cols: int) -> None:
+def _color_rows_by_status(ws, records: list, num_cols: int, status_of=_display_status) -> None:
     """Tô nền từng dòng theo status, một batch_format duy nhất (không phải
     N lệnh format() riêng lẻ) — cron gọi sync_to_sheet mỗi 30 phút, số lệnh
     gọi Sheets API càng ít càng tránh được rate limit khi signal tích lũy
@@ -158,7 +159,7 @@ def _color_rows_by_status(ws, records: list, num_cols: int) -> None:
     last_col = rowcol_to_a1(1, num_cols).rstrip("0123456789")
     formats = []
     for i, r in enumerate(records):
-        color = _status_color(_display_status(r))
+        color = _status_color(status_of(r))
         if color is None:
             continue
         row_num = i + 2  # dòng 1 là header
@@ -403,6 +404,69 @@ def sync_shadow_to_sheet(spreadsheet_id: str, shadows: list, client=None, max_ro
     _style_header(summary_ws, len(summary_header))
 
 
+_REAL_HEADER = [
+    "id", "signal_id", "created_at", "symbol", "direction", "method", "status",
+    "signal_entry", "entry", "fill_price", "signal_stop_loss", "initial_stop", "stop_loss",
+    "signal_take_profits", "take_profits", "risk_usd", "qty", "filled_at", "fill_source", "closed_at", "exit_price",
+    "reason", "partials_hit", "mfe_r", "mae_r", "gross_r", "fee_r", "funding_r", "net_r", "net_usd", "signal_net_r",
+]
+_CHOICE_LABELS = {"entered": "Đã vào", "skipped": "Bỏ qua", "no_answer": "Không trả lời"}
+
+
+def _real_color(trade) -> str:
+    """The signal status whose colour fits a real trade."""
+    result = trade.net_r if trade.net_r is not None else trade.gross_r
+    if trade.status == "CLOSED" and result is not None:
+        return "CLOSED_WIN" if result > 0 else "CLOSED_LOSS" if result < 0 else "CLOSED_BE"
+    return {"OPEN": "ACTIVE", "CANCELLED": "EXPIRED"}.get(trade.status, "")
+
+
+def sync_real_to_sheet(spreadsheet_id: str, signals: list, trades: list, client=None, max_rows: int = 500) -> None:
+    """The trader's real trades: "Real" (one row each, the signal's own
+    numbers beside the traded ones) and "Real Summary" (totals per method,
+    then the signals entered / skipped / left alone by the signals' own net_r)."""
+    client = client or _get_client()
+    sh = client.open_by_key(spreadsheet_id)
+    by_id = {s.id: s for s in signals}
+
+    def row(t) -> list:
+        s = by_id.get(t.signal_id)
+        usd = net_usd(t)
+        return [
+            t.id, t.signal_id, _format_ts(t.created_at), t.symbol, t.direction, t.method, t.status,
+            _round_price(s.entry if s else None), _round_price(t.entry), _round_price(t.fill_price),
+            _round_price(s.stop_loss if s else None), _round_price(t.initial_stop), _round_price(t.stop_loss),
+            _tp_text(s.take_profits if s else None), _tp_text(t.take_profits), t.risk_usd,
+            _round_sig(t.qty, _VOLUME_SIG), _format_ts(t.filled_at), t.fill_source or "", _format_ts(t.closed_at),
+            _round_price(t.exit_price), t.close_reason or t.cancel_reason or "", t.partials_hit,
+            _round_r(t.mfe_r), _round_r(t.mae_r), _round_r(t.gross_r),
+            "" if t.fee_r is None else round(t.fee_r, 3), "" if t.funding_r is None else round(t.funding_r, 3),
+            _round_r(t.net_r), "" if usd is None else round(usd, 2), _round_r(s.net_r if s else None),
+        ]
+
+    display = trades[-max_rows:]
+    ws = _worksheet(sh, "Real")
+    ws.clear()
+    _write(ws, [_REAL_HEADER] + [row(t) for t in display])
+    _style_header(ws, len(_REAL_HEADER))
+    _color_rows_by_status(ws, display, len(_REAL_HEADER), status_of=_real_color)
+
+    stats = compute_real_stats(trades)
+    methods = stats.pop("by_method")
+    rows = [["Metric", "Tất cả", *methods]]
+    rows += [[k, _round_stat(k, v), *(_round_stat(k, g[k]) for g in methods.values())] for k, v in stats.items()]
+    fields = ["count", "closed", "win_rate", "total_net_r", "avg_net_r"]
+    rows += [[], ["Tín hiệu gốc", *fields]]
+    rows += [[_CHOICE_LABELS[name], *(_round_stat(f, g[f]) for f in fields)]
+             for name, g in choice_stats(signals, trades).items()]
+    width = max(len(r) for r in rows)
+    rows = [["" if v is None else v for v in r] + [""] * (width - len(r)) for r in rows]
+    ws = _worksheet(sh, "Real Summary")
+    ws.clear()
+    _write(ws, rows)
+    _style_header(ws, width)
+
+
 def sync_all(cfg, store) -> bool:
     """Rewrite every tab from the DB (no-op when sheets are disabled). Run by
     its own cron every 30 minutes (deploy/provision.sh). Only reads the DB, never closes or notifies — safe to run
@@ -426,6 +490,15 @@ def sync_all(cfg, store) -> bool:
         sync_shadow_to_sheet(cfg.sheets.spreadsheet_id, store.list_all_shadows(), max_rows=cfg.sheets.max_rows)
     except Exception as exc:
         logger.error("Google Sheets shadow sync failed: {}", exc)
+        ok = False
+    try:
+        from service.real_store import RealTradeStore
+
+        trades = RealTradeStore(store.engine).list()
+        if trades:
+            sync_real_to_sheet(cfg.sheets.spreadsheet_id, store.list_all(), trades, max_rows=cfg.sheets.max_rows)
+    except Exception as exc:
+        logger.error("Google Sheets real-trade sync failed: {}", exc)
         ok = False
     return ok
 

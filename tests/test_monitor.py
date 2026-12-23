@@ -179,3 +179,50 @@ def test_watch_log_tells_a_quiet_round_from_a_dead_cron():
     assert evaluate_watch_log(run(30, errors=20), NOW, CFG).level == "warn"
     assert evaluate_watch_log(run(30, failed=1), NOW, CFG).level == "warn"
     assert evaluate_watch_log("", NOW, CFG).level == "warn"
+
+
+def test_bot_container():
+    from scripts.monitor import evaluate_bot
+
+    assert evaluate_bot("running", "healthy").level == "ok"
+    assert evaluate_bot("running", "starting").level == "ok"
+    assert evaluate_bot("running", "unhealthy").level == "fail"
+    assert evaluate_bot("restarting", "").level == "fail"
+    assert "TELEGRAM_OWNER_ID" in evaluate_bot("restarting", "").detail
+    assert evaluate_bot(None, None).level == "fail"
+
+
+def test_real_tracker_log():
+    from datetime import datetime, timedelta, timezone
+    from types import SimpleNamespace
+
+    from scripts.monitor import evaluate_real_tracker_log
+
+    now = datetime(2026, 12, 23, 12, 0, tzinfo=timezone.utc)
+    cfg = SimpleNamespace(window_hours=4)
+
+    def line(minutes, errors=0):
+        return (f"{now - timedelta(minutes=minutes):%Y-%m-%dT%H:%M:%S}Z real tracker: "
+                f"pending=1 open=2 closed=0 errors={errors}\n")
+
+    ok = evaluate_real_tracker_log(line(3) + line(2), now, cfg)
+    assert ok.level == "ok" and "1 chờ khớp, 2 đang mở" in ok.detail
+    assert evaluate_real_tracker_log(line(11), now, cfg).level == "fail"
+    assert evaluate_real_tracker_log("", now, cfg).level == "fail"
+    assert evaluate_real_tracker_log(line(30, errors=1) + line(1), now, cfg).level == "warn"
+    assert evaluate_real_tracker_log(line(300, errors=1) + line(1), now, cfg).level == "ok"
+
+
+def test_real_trade_checks_follow_the_switch(monkeypatch):
+    import scripts.monitor as mon
+    from shared.config import load_config
+
+    monkeypatch.setattr(mon, "_http_json", lambda *a, **k: (None, "x"))
+    monkeypatch.setattr(mon, "_docker_inspect", lambda *a, **k: None)
+    cfg = load_config()
+    from datetime import datetime, timezone
+
+    names = lambda: {c.name for c in mon.gather(cfg, datetime.now(timezone.utc))}  # noqa: E731
+    assert {"Bot Telegram", "Tracker lệnh real"} <= names()
+    monkeypatch.setattr(cfg.real, "enabled", False)
+    assert not {"Bot Telegram", "Tracker lệnh real"} & names()

@@ -590,3 +590,56 @@ def test_net_r_sits_next_to_the_outcome():
     header, row = client.opened.worksheets["Signals"].updated_rows[:2]
     assert header[header.index("outcome_rr") + 1] == "net_r"
     assert row[header.index("net_r")] == 1.93
+
+
+def _real_env(tmp_path):
+    from service.real_store import RealTradeStore
+    from service.real_trades import Edit, close, new_trade
+    from service.store import SignalStore
+    from shared.config import load_config
+    from shared.schemas import Direction, SignalPayload
+
+    cfg, now = load_config(), datetime(2026, 12, 23, 10, 0, tzinfo=timezone.utc)
+    store = SignalStore(f"sqlite:///{tmp_path}/t.db")
+    s = store.save(SignalPayload(
+        symbol="SOL/USDT:USDT", direction=Direction.LONG, entry=100, stop_loss=98, take_profits=[104, 108], rr=4,
+        confidence=0.6, reasons=["x"], method="trend-pullback", htf="4h", ltf="1h", candle_ts=1_700_000_000))
+    real = RealTradeStore(store.engine)
+    t = real.create(**new_trade(s, Edit(stop_loss=97, fill_price=100), 101, cfg, now))
+    t = real.update(t.id, t.version, **close(t, 106, "USER", now))
+    real.update(t.id, t.version, fee_r=0.03, funding_r=0.0, net_r=1.97)
+    return cfg, store, real
+
+
+def test_real_tab_shows_the_signals_numbers_beside_the_traders(tmp_path):
+    from service.sheets_sync import sync_real_to_sheet
+
+    _, store, real = _real_env(tmp_path)
+    client = _FakeClient()
+    client.opened.worksheets |= {"Real": _FakeWorksheet(), "Real Summary": _FakeWorksheet()}
+    sync_real_to_sheet("s", store.list_all(), real.list(), client=client)
+    header, row = client.opened.worksheets["Real"].updated_rows
+    get = dict(zip(header, row, strict=True)).__getitem__
+    assert (get("signal_id"), get("signal_stop_loss"), get("initial_stop"), get("exit_price")) == (1, 98, 97, 106)
+    assert (get("gross_r"), get("net_r"), get("net_usd")) == (2, 1.97, 39.4)
+    summary = client.opened.worksheets["Real Summary"].updated_rows
+    assert ["total_net_usd", 39.4, 39.4] in [r[:3] for r in summary]
+    assert len({len(r) for r in summary}) == 1  # Sheets wants a rectangle
+    assert any(r[0] == "Đã vào" and r[1] == 1 for r in summary)
+
+
+def test_a_failing_real_tab_does_not_hide_the_others(tmp_path, monkeypatch):
+    import service.sheets_sync as ss
+
+    cfg, store, _ = _real_env(tmp_path)
+    cfg.sheets.enabled = True
+    calls = []
+    monkeypatch.setattr(ss, "sync_to_sheet", lambda *a, **k: calls.append("live"))
+    monkeypatch.setattr(ss, "sync_shadow_to_sheet", lambda *a, **k: calls.append("shadow"))
+
+    def boom(*a, **k):
+        calls.append("real")
+        raise RuntimeError("quota")
+
+    monkeypatch.setattr(ss, "sync_real_to_sheet", boom)
+    assert ss.sync_all(cfg, store) is False and calls == ["live", "shadow", "real"]
