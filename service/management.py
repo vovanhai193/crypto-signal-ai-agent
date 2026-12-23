@@ -171,6 +171,17 @@ def to_r(plan: Plan, direction: str, entry: float, stop_loss: float) -> PlanR:
     )
 
 
+@dataclass(frozen=True)
+class Override:
+    """The trader's edit of an open trade (service/real_trades.py), in R."""
+
+    stop: float | None = None  # exactly this stop, also when wider than before
+    # Replaces the exits not taken yet, and `final` with them (None = runner).
+    # Fractions are of the whole position.
+    exits: tuple[tuple[float, float], ...] | None = None
+    final: float | None = None
+
+
 @dataclass
 class PathResult:
     """How a trade went on the scanned bars. `r` is set when it closed."""
@@ -188,7 +199,8 @@ class PathResult:
 
 
 def walk_r(plan: PlanR, fav, adv, close, closed=None, trail=None,
-           seen_exit_bar: int | None = None, seen_lock_bar: int | None = None) -> PathResult:
+           seen_exit_bar: int | None = None, seen_lock_bar: int | None = None,
+           overrides: dict[int, Override] | None = None) -> PathResult:
     """Bar-by-bar path in R. `fav[j]`: best R the bar reached (its high for a
     LONG); `adv[j]`: worst R (its low); `close[j]`: R at its close;
     `closed[j]`: the bar has closed (default all) — invalidation reads closes
@@ -197,12 +209,22 @@ def walk_r(plan: PlanR, fav, adv, close, closed=None, trail=None,
 
     `seen_exit_bar` / `seen_lock_bar`: a stage an earlier tracker run already
     saw on that then-forming bar, with the stop untouched, came first for
-    certain — a stop touched later on the same bar no longer outranks it."""
+    certain — a stop touched later on the same bar no longer outranks it.
+
+    `overrides`: edits by bar, in force from that bar's open."""
     res = PathResult()
     stop = -1.0
     n = len(fav)
     pending = list(plan.exits)
+    final, trails = plan.final, bool(plan.exits)
     for j in range(n):
+        edit = overrides.get(j) if overrides else None
+        if edit is not None:
+            if edit.stop is not None:
+                stop = edit.stop
+            if edit.exits is not None:
+                pending, final = list(edit.exits), edit.final
+                trails = bool(pending or res.exits_at)
         res.mae = max(res.mae, -adv[j])
         if adv[j] <= stop + _EPS:
             if pending and seen_exit_bar == j:
@@ -236,8 +258,8 @@ def walk_r(plan: PlanR, fav, adv, close, closed=None, trail=None,
             res.r, res.event, res.at, res.stop = res.banked, "TP", j, stop
             res.remaining = 0.0
             return res
-        if plan.final is not None and fav[j] >= plan.final - _EPS:
-            res.r = res.banked + res.remaining * plan.final
+        if final is not None and fav[j] >= final - _EPS:
+            res.r = res.banked + res.remaining * final
             res.event, res.at, res.stop = "TP", j, stop
             return res
         is_closed = True if closed is None else bool(closed[j])
@@ -245,7 +267,7 @@ def walk_r(plan: PlanR, fav, adv, close, closed=None, trail=None,
             res.r = res.banked + res.remaining * close[j]
             res.event, res.at, res.stop = "INVALIDATED", j, stop
             return res
-        if plan.trail and plan.exits and not pending and trail is not None and not math.isnan(trail[j]):
+        if plan.trail and trails and not pending and trail is not None and not math.isnan(trail[j]):
             new = max(new, float(trail[j]))
         stop = new
     res.stop = stop

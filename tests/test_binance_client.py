@@ -223,3 +223,45 @@ def test_unknown_listing_date_is_excluded_when_age_filter_is_on(monkeypatch):
     ex = _LiquidityExchange({"X/USDT:USDT": {"quoteVolume": 1e9}}, {}, {})
     cfg = UniverseConfig(mode="top_volume", limit=5, quote="USDT", min_quote_volume_24h=1, min_listing_days=90)
     assert fetch_top_symbols(ex, cfg) == []
+
+
+class _MinuteExchange:
+    """One candle a minute from 0 to `last_min`, at most 1000 per call (what Binance really returns)."""
+
+    def __init__(self, last_min):
+        self.last_min, self.calls = last_min, 0
+
+    def fetch_ohlcv(self, symbol, timeframe, since=None, limit=None):
+        self.calls += 1
+        first = -(-since // 60_000)
+        stop = min(first + min(limit, 1000), self.last_min)
+        return [[m * 60_000, 1.0, 1.0, 1.0, 1.0, 1.0] for m in range(first, stop)]
+
+
+_LATER = datetime(2026, 1, 1, tzinfo=timezone.utc)
+
+
+def test_range_pages_past_the_1000_row_cap():
+    from toolkit.binance_client import fetch_ohlcv_range
+
+    df = fetch_ohlcv_range(_MinuteExchange(9999), "SOL/USDT:USDT", "1m", 0, 2500 * 60_000, now=_LATER)
+    assert len(df) == 2500 and df["timestamp"].is_unique and df["timestamp"].is_monotonic_increasing
+
+
+def test_range_stops_when_the_exchange_returns_nothing():
+    from toolkit.binance_client import fetch_ohlcv_range
+
+    ex = _MinuteExchange(1200)
+    df = fetch_ohlcv_range(ex, "SOL/USDT:USDT", "1m", 0, 5000 * 60_000, now=_LATER)
+    assert len(df) == 1200 and ex.calls <= 3
+    empty = fetch_ohlcv_range(_MinuteExchange(0), "SOL/USDT:USDT", "1m", 0, 5000 * 60_000, now=_LATER)
+    assert len(empty) == 0 and list(empty.columns) == ["timestamp", "open", "high", "low", "close", "volume"]
+
+
+def test_range_keeps_the_forming_candle_only_when_asked():
+    from toolkit.binance_client import fetch_ohlcv_range
+
+    now = datetime.fromtimestamp(10 * 60 + 30, tz=timezone.utc)  # minute 10 is forming
+    args = ("SOL/USDT:USDT", "1m", 0, 11 * 60_000)
+    assert len(fetch_ohlcv_range(_MinuteExchange(11), *args, now=now)) == 10
+    assert len(fetch_ohlcv_range(_MinuteExchange(11), *args, now=now, include_open=True)) == 11

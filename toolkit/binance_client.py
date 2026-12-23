@@ -14,6 +14,7 @@ from loguru import logger
 from shared.config import UniverseConfig
 
 _TIMEFRAME_MS: dict[str, int] = {
+    "1m": 60 * 1000,
     "5m": 5 * 60 * 1000,
     "15m": 15 * 60 * 1000,
     "1h": 60 * 60 * 1000,
@@ -62,6 +63,31 @@ def fetch_ohlcv(
 
     df["timestamp"] = pd.to_datetime(df["timestamp"], unit="ms", utc=True)
     return df
+
+
+_PAGE = 1000  # Binance returns at most this many candles a call, whatever `limit` says
+
+
+def fetch_ohlcv_range(
+    exchange, symbol: str, timeframe: str, since_ms: int, until_ms: int,
+    include_open: bool = False, now: datetime | None = None,
+) -> pd.DataFrame:
+    """fetch_ohlcv for every candle that opens in [since_ms, until_ms), over
+    as many calls as it takes."""
+    step = _timeframe_to_ms(timeframe)
+    now = now or datetime.now(timezone.utc)
+    until_ms = min(until_ms, int(now.timestamp() * 1000) + 1)
+    pages = []
+    while True:
+        page = fetch_ohlcv(exchange, symbol, timeframe, limit=_PAGE, since=since_ms, now=now, include_open=include_open)
+        pages.append(page)
+        if page.empty:
+            break
+        since_ms = int(page["timestamp"].iloc[-1].timestamp() * 1000) + step
+        if since_ms >= until_ms:
+            break
+    df = pd.concat([p for p in pages if not p.empty] or pages[:1], ignore_index=True)
+    return df[df["timestamp"] < pd.Timestamp(until_ms, unit="ms", tz="UTC")].reset_index(drop=True)
 
 
 # Levels requested per side when measuring depth. 500 reaches ±2% on all but

@@ -10,7 +10,7 @@ import pandas as pd
 import pytest
 
 from service.management import (
-    Plan, open_r, plan_for, resolve, status_of, to_r, trail_levels, walk_r,
+    Override, Plan, PlanR, open_r, plan_for, resolve, status_of, to_r, trail_levels, walk_r,
 )
 from shared.config import ManagementConfig
 
@@ -178,3 +178,38 @@ def test_tracker_scores_a_stored_sweep_plan_with_invalidation():
                            hit_tf_ms=900_000)
     assert outcome.status == "CLOSED_LOSS" and outcome.close_reason == "INVALIDATED"
     assert outcome.outcome_rr == pytest.approx((96.9 - 100) / 5)
+
+
+# --- edits in the middle of a trade (service/real_tracker.py) ------------------
+
+NO_EXITS = PlanR(exits=(), final=2.0, stop_to_entry=True, lock=None, trail=False, invalidation=None)
+
+
+def test_override_moves_the_stop_from_its_bar_on():
+    fav, adv, cl = [0.5, 0.6, 0.5], [0.0, 0.0, -0.2], [0.3, 0.4, 0.0]
+    assert walk_r(NO_EXITS, fav, adv, cl).event is None
+    res = walk_r(NO_EXITS, fav, adv, cl, overrides={2: Override(stop=0.1)})
+    assert (res.event, res.at, res.r) == ("STOP", 2, pytest.approx(0.1))
+
+
+def test_override_can_widen_the_stop():
+    res = walk_r(NO_EXITS, [0.1, 0.1], [0.0, -1.2], [0.0, -1.1], overrides={1: Override(stop=-1.5)})
+    assert res.event is None and res.stop == -1.5
+
+
+def test_override_replaces_the_remaining_exits():
+    plan = PlanR(exits=((1.0, 0.4), (2.5, 0.4)), final=3.0, stop_to_entry=True, lock=None, trail=False,
+                 invalidation=None)
+    res = walk_r(plan, [1.0, 2.0], [-0.5, 0.5], [0.9, 1.9], overrides={1: Override(exits=(), final=2.0)})
+    assert (res.event, res.at) == ("TP", 1)
+    assert res.r == pytest.approx(0.4 * 1.0 + 0.6 * 2.0)
+
+
+def test_override_to_a_runner_has_no_final_target():
+    res = walk_r(NO_EXITS, [0.5, 9.0], [0.0, 0.1], [0.4, 8.0], overrides={1: Override(exits=(), final=None)})
+    assert res.event is None
+
+
+def test_a_stop_only_override_keeps_the_targets():
+    res = walk_r(NO_EXITS, [0.5, 2.0], [0.0, 0.2], [0.4, 1.9], overrides={1: Override(stop=0.0)})
+    assert (res.event, res.r) == ("TP", 2.0)
