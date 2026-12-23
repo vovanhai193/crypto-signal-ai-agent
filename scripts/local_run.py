@@ -445,16 +445,16 @@ def run(symbol: str | None, dry_run: bool, method_name: str | None = None) -> No
             # requests, bộ đếm rate-limit) không được thiết kế để dùng chung
             # giữa các thread.
             tool_fns = _make_tool_fns(cfg, make_exchange(), base_url, token, dry_run, method)
-            code = None
+            snapshot: dict = {"error": "prefilter tắt"}
             if cfg.agent.prefilter:
                 snapshot = _call_tool("get_market_snapshot", json.dumps({"symbol": sym}), tool_fns)
                 if _dropped_by_code(sym, snapshot, strategy, cfg, method, tool_fns, base_url, token, dry_run, lines.append):
                     return
-                code = None if "error" in snapshot else code_decision(snapshot, strategy, cfg)
             calls: list[tuple[str, dict]] = []
             _analyze_symbol(sym, dry_run, cfg, client, _recording(tool_fns, calls), base_url, token,
                             out=lines.append, stop=stop, method=method)
-            if code is not None and not stop.is_set():
+            if "error" not in snapshot and not stop.is_set():
+                code = code_decision(snapshot, strategy, cfg)
                 lines.append(MARKER + json.dumps(comparison(sym, method.name, code, calls), ensure_ascii=False))
         except RateLimitError as exc:
             if not _is_daily_rate_limit(exc, api_key=os.environ["OPENROUTER_API_KEY"]):

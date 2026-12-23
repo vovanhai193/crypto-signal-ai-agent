@@ -187,3 +187,10 @@ def test_switched_off_or_without_facts_the_model_is_asked(world):
     world.snapshot = {"error": "timeout"}
     world.run()
     assert len(world.asked) == 2 and world.shadows == []
+
+
+def test_a_broken_comparison_never_costs_a_signal(world, monkeypatch):
+    world.snapshot = snap(TREND_SNAP)
+    monkeypatch.setattr(local_run, "code_decision", lambda *a: 1 / 0)
+    world.run()
+    assert world.asked == ["ENA/USDT:USDT"]
