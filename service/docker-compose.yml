@@ -28,5 +28,34 @@ services:
     volumes:
       - signals-data:/app/data
 
+  # Nút bấm và tin trả lời trên Telegram cho lệnh real (bot/main.py). Container
+  # riêng: bot lỗi không ảnh hưởng service. Không mở cổng, không mở DB — chỉ gọi
+  # service. Một token chỉ một tiến trình được đọc: đừng chạy bot này ở máy khác
+  # bằng token của server.
+  bot:
+    build:
+      context: ..
+      dockerfile: service/Dockerfile
+    command: ["uv", "run", "python", "-m", "bot.main"]
+    restart: unless-stopped
+    depends_on:
+      - app
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    env_file:
+      - ../.env
+    environment:
+      - SERVICE_URL=http://app:8000
+    healthcheck:
+      # Mỗi lượt hỏi Telegram dài tối đa ~50s; quá 120s không có lượt nào xong là hỏng.
+      test: ["CMD", "python", "-c", "import os, sys, time; sys.exit(time.time() - os.path.getmtime('/tmp/bot.alive') > 120)"]
+      interval: 60s
+      timeout: 10s
+      retries: 2
+      start_period: 60s
+
 volumes:
   signals-data:
