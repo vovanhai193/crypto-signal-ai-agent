@@ -1,0 +1,77 @@
+"""Tables of the trader's real trades (service/real_trades.py).
+
+A real trade starts as a copy of a signal and lives on its own from then on:
+nothing here ever writes back to `signals`."""
+
+from __future__ import annotations
+
+from datetime import datetime
+
+from sqlalchemy import JSON, DateTime, Float, Index, Integer, String, text
+from sqlalchemy.orm import Mapped, mapped_column
+
+from service.models import Base, _utcnow
+
+ACTIVE_STATUSES = ("PENDING", "OPEN")
+
+
+class RealTradeRecord(Base):
+    __tablename__ = "real_trades"
+    __table_args__ = (
+        # One trade at a time per signal; after a cancel or a close, another
+        # may start. Also what stops a double tap from making two.
+        Index("uq_real_active_signal", "signal_id", unique=True,
+              sqlite_where=text("status IN ('PENDING', 'OPEN')")),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    signal_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(String, nullable=False)  # SKIPPED | PENDING | OPEN | CLOSED | CANCELLED
+    symbol: Mapped[str] = mapped_column(String, nullable=False)
+    direction: Mapped[str] = mapped_column(String, nullable=False)
+    method: Mapped[str] = mapped_column(String, nullable=False)
+    ltf: Mapped[str] = mapped_column(String, nullable=False)
+    # What the trader wants now (edited in place).
+    entry: Mapped[float] = mapped_column(Float, nullable=False)
+    stop_loss: Mapped[float] = mapped_column(Float, nullable=False)
+    take_profits: Mapped[list] = mapped_column(JSON, nullable=False)
+    risk_usd: Mapped[float] = mapped_column(Float, nullable=False)
+    qty: Mapped[float] = mapped_column(Float, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
+    # Only candles opening from here on can fill the order.
+    fill_scan_from: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
+    filled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
+    fill_price: Mapped[float | None] = mapped_column(Float, nullable=True, default=None)
+    fill_source: Mapped[str | None] = mapped_column(String, nullable=True, default=None)  # candle | user | market
+    # 1R = |fill_price - initial_stop|, whatever happens to the stop later.
+    initial_stop: Mapped[float | None] = mapped_column(Float, nullable=True, default=None)
+    management: Mapped[dict | None] = mapped_column(JSON, nullable=True, default=None)  # Plan.to_json at the fill
+    # Edits while open: [{"at", "stop_loss"?, "exits"?: [[price, fraction, label]], "final"?}]
+    edits: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    exits: Mapped[list] = mapped_column(JSON, nullable=False, default=list)  # taken: [{price, fraction, at, label}]
+    partials_hit: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    mfe_r: Mapped[float | None] = mapped_column(Float, nullable=True, default=None)
+    mae_r: Mapped[float | None] = mapped_column(Float, nullable=True, default=None)
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
+    exit_price: Mapped[float | None] = mapped_column(Float, nullable=True, default=None)  # of what closed last
+    close_reason: Mapped[str | None] = mapped_column(String, nullable=True, default=None)  # STOP | TP | USER
+    cancel_reason: Mapped[str | None] = mapped_column(String, nullable=True, default=None)  # TIMEOUT | TP_BEFORE_FILL | USER
+    gross_r: Mapped[float | None] = mapped_column(Float, nullable=True, default=None)
+    fee_r: Mapped[float | None] = mapped_column(Float, nullable=True, default=None)
+    funding_r: Mapped[float | None] = mapped_column(Float, nullable=True, default=None)
+    net_r: Mapped[float | None] = mapped_column(Float, nullable=True, default=None)
+    notified: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)  # one-time notes already sent
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)  # +1 per write (RealTradeStore.update)
+
+
+class TelegramMessageRecord(Base):
+    """Which trade (or signal) a bot message is about, so a reply to it can be
+    understood. Signal messages themselves are found by signals.telegram_message_id."""
+
+    __tablename__ = "telegram_messages"
+
+    chat_id: Mapped[str] = mapped_column(String, primary_key=True)
+    message_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    signal_id: Mapped[int | None] = mapped_column(Integer, nullable=True, default=None)
+    real_trade_id: Mapped[int | None] = mapped_column(Integer, nullable=True, default=None)

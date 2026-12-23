@@ -6,15 +6,17 @@ construct per request (one engine per instance, SQLite-friendly).
 
 from __future__ import annotations
 
+import sqlite3
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-from sqlalchemy import MetaData, create_engine, update
+from sqlalchemy import MetaData, create_engine, event, update
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.schema import CreateTable
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import set_committed_value
 
+import service.real_models  # noqa: F401 — registers its tables for create_all
 from service.models import AgentRunRecord, Base, ShadowSignalRecord, SignalRecord
 from shared.schemas import Direction, ShadowSetupPayload, SignalPayload
 
@@ -55,12 +57,39 @@ def _copy_expr(column) -> str:
     return f"COALESCE({column.name}, {literal})"
 
 
+def with_utc(record):
+    """SQLite drops tzinfo through DateTime(timezone=True): every datetime
+    comes back naive though it was stored as aware UTC. Re-attach it, once, at
+    every read boundary, so no consumer has to know."""
+    for column in record.__table__.columns:
+        value = getattr(record, column.name)
+        if isinstance(value, datetime) and value.tzinfo is None:
+            set_committed_value(record, column.name, value.replace(tzinfo=timezone.utc))
+    return record
+
+
+def _use_wal(dbapi_connection, _record) -> None:
+    # Readers and the one writer no longer block each other: the API, two
+    # trackers and the Sheet sync share this file.
+    try:
+        dbapi_connection.execute("PRAGMA journal_mode=WAL")
+    except sqlite3.OperationalError:
+        pass  # switching needs the file to itself once; a later connection does it
+
+
 class SignalStore:
     def __init__(self, database_url: str):
         self._engine = create_engine(database_url)
+        if self._engine.dialect.name == "sqlite":
+            event.listen(self._engine, "connect", _use_wal)
         self._create_tables()
         self._ensure_columns()
         self._migrate_candle_key()
+
+    @property
+    def engine(self):
+        """Shared with RealTradeStore: same database, tables created here."""
+        return self._engine
 
     def _create_tables(self) -> None:
         # create_all checks then creates: stores opened at once (one per
@@ -164,20 +193,7 @@ class SignalStore:
             session.expunge(record)
         return record
 
-    @staticmethod
-    def _normalize_datetimes(record):
-        # SQLite drops tzinfo through DateTime(timezone=True) — every
-        # datetime round-tripped through it comes back naive, even though
-        # it was stored as an aware UTC datetime. Re-attach UTC rather than
-        # trust tzinfo to have survived. Applied once at every read boundary,
-        # to every datetime column, so no consumer (list_open_info,
-        # GET /signals, GET /stats, the Sheets sync) can rediscover this the
-        # way Task 12's smoke test did.
-        for column in record.__table__.columns:
-            value = getattr(record, column.name)
-            if isinstance(value, datetime) and value.tzinfo is None:
-                set_committed_value(record, column.name, value.replace(tzinfo=timezone.utc))
-        return record
+    _normalize_datetimes = staticmethod(with_utc)
 
     def list_open(self, symbol: str | None = None) -> list[SignalRecord]:
         with Session(self._engine) as session:
