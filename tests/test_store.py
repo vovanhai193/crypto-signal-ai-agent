@@ -265,3 +265,26 @@ def test_concurrent_stores_migrate_once(tmp_path):
     with ThreadPoolExecutor(8) as pool:
         stores = list(pool.map(lambda _: SignalStore(f"sqlite:///{path}"), range(8)))
     assert [r.id for r in stores[0].list_open()] == [7]
+
+
+def test_every_datetime_comes_back_aware(store):
+    r = store.save(_payload())
+    now = datetime.now(timezone.utc)
+    store.set_excursions(r.id, 1, 0, last_price=1.0, price_at=now, tp1_hit_at=now, be_hit_at=now)
+    store.close_signal(r.id, "CLOSED_WIN", 1.0, now)
+    got = store.get(r.id)
+    for name in ("created_at", "closed_at", "price_at", "tp1_hit_at", "be_hit_at"):
+        assert getattr(got, name).tzinfo is not None, name
+
+
+def test_a_database_without_the_cost_columns_still_opens(tmp_path):
+    import sqlite3
+
+    url = f"sqlite:///{tmp_path}/old.db"
+    r = SignalStore(url).save(_payload())
+    db = sqlite3.connect(tmp_path / "old.db")
+    for col in ("fee_r", "funding_r", "net_r"):
+        db.execute(f"ALTER TABLE signals DROP COLUMN {col}")
+    db.commit()
+    db.close()
+    assert SignalStore(url).get(r.id).net_r is None

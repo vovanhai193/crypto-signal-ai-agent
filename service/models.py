@@ -69,6 +69,11 @@ class SignalRecord(Base):
     management: Mapped[dict | None] = mapped_column(JSON, nullable=True, default=None)
     # Partial exits taken so far (tracker), for the open P&L.
     partials_hit: Mapped[int | None] = mapped_column(Integer, nullable=True, default=None)
+    # Fees and funding in R and what is left after them (service/costs.py),
+    # filled once the trade has closed; status/outcome_rr stay before costs.
+    fee_r: Mapped[float | None] = mapped_column(Float, nullable=True, default=None)
+    funding_r: Mapped[float | None] = mapped_column(Float, nullable=True, default=None)
+    net_r: Mapped[float | None] = mapped_column(Float, nullable=True, default=None)
     # How it closed: STOP | TP | INVALIDATED | EXPIRED (tracker).
     close_reason: Mapped[str | None] = mapped_column(String, nullable=True, default=None)
     # "high_q" | "standard" — the snapshot's High-Q label the agent copied.

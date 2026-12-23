@@ -186,8 +186,8 @@ def test_sync_colors_each_row_background_by_status():
     ws = client.opened.worksheets["Signals"]
     formats = dict(ws.formatted_ranges)  # range -> format dict
     # win là dòng 2 (dòng 1 là header), loss là dòng 3.
-    assert formats["A2:AA2"]["backgroundColor"] == {"red": 0.85, "green": 0.94, "blue": 0.85}
-    assert formats["A3:AA3"]["backgroundColor"] == {"red": 0.97, "green": 0.85, "blue": 0.85}
+    assert formats["A2:AB2"]["backgroundColor"] == {"red": 0.85, "green": 0.94, "blue": 0.85}
+    assert formats["A3:AB3"]["backgroundColor"] == {"red": 0.97, "green": 0.85, "blue": 0.85}
 
 
 def test_sync_skips_coloring_rows_with_unknown_status():
@@ -472,9 +472,9 @@ def test_open_trades_past_tp1_show_their_own_status_and_color():
     assert [row[header.index("status")] for row in ws.updated_rows[1:]] == [
         "ACTIVE", "ACTIVE · TP1", "CLOSED_WIN"]
     colors = dict(ws.formatted_ranges)
-    assert colors["A2:AA2"]["backgroundColor"] != colors["A3:AA3"]["backgroundColor"]
-    assert colors["A3:AA3"]["backgroundColor"] not in (
-        colors["A2:AA2"]["backgroundColor"], colors["A4:AA4"]["backgroundColor"])
+    assert colors["A2:AB2"]["backgroundColor"] != colors["A3:AB3"]["backgroundColor"]
+    assert colors["A3:AB3"]["backgroundColor"] not in (
+        colors["A2:AB2"]["backgroundColor"], colors["A4:AB4"]["backgroundColor"])
 
     client = _shadow_client()
     shadow = _FakeShadow()
@@ -580,3 +580,13 @@ def test_weekly_tab_one_row_per_week_with_r_and_usd_per_method():
                        "Tổng R", "Lãi/lỗ USD", "R TB/lệnh", "R a", "R b"]
     assert rows[1] == ["21/12 – 27/12/2026", 0, 1, 0, 1, 0, 0, 0.0, -1.0, -20.0, -1.0, "", -1.0]
     assert rows[2] == ["14/12 – 20/12/2026", 2, 1, 1, 0, 0, 0, 1.0, 2.0, 40.0, 2.0, 2.0, ""]
+
+
+def test_net_r_sits_next_to_the_outcome():
+    client = _FakeClient()
+    r = _FakeRecord()
+    r.net_r = 1.934
+    sync_to_sheet("sheet-id", [r], compute_stats([r]), risk_per_trade_usd=20.0, client=client)
+    header, row = client.opened.worksheets["Signals"].updated_rows[:2]
+    assert header[header.index("outcome_rr") + 1] == "net_r"
+    assert row[header.index("net_r")] == 1.93

@@ -24,7 +24,7 @@ from service.stats import compute_shadow_stats, compute_stats, fib_label, weekly
 _SIGNALS_HEADER = [
     "id", "created_at", "symbol", "direction", "entry", "stop_loss", "take_profits",
     "rr", "confidence", "method", "status", "closed_at",
-    "outcome_rr", "suggested_volume", "suggested_volume_usdt", "quality_tier", "fib_zone", "zone_type", "close_reason",
+    "outcome_rr", "net_r", "suggested_volume", "suggested_volume_usdt", "quality_tier", "fib_zone", "zone_type", "close_reason",
     "model", "mfe_r", "mae_r",
     "last_price", "current_r", "price_at", "tp1_hit_at", "review_verdict",
 ]
@@ -255,7 +255,7 @@ def sync_to_sheet(
             _round_price(r.entry), _round_price(r.stop_loss), _tp_text(r.take_profits),
             _round_r(r.rr), _round_r(r.confidence), r.method, _display_status(r),
             _format_ts(r.closed_at),
-            _round_r(r.outcome_rr),
+            _round_r(r.outcome_rr), _round_r(getattr(r, "net_r", None)),
             _round_sig(suggested_volume(r.entry, r.stop_loss, risk_per_trade_usd), _VOLUME_SIG),
             round(suggested_notional_usdt(r.entry, r.stop_loss, risk_per_trade_usd), 2),
             getattr(r, "quality_tier", None) or "", _fib_cell(r), getattr(r, "zone_type", None) or "",

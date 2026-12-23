@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pandas as pd
 from loguru import logger
@@ -385,3 +385,10 @@ if __name__ == "__main__":
     print(f"closed {len(closed)} signal(s): {closed}")
     closed_shadows = run_shadow_tracker(app_cfg, store, exchange)
     print(f"closed {len(closed_shadows)} shadow setup(s): {closed_shadows}")
+    # After everything else and on its own: costs never hold up a close.
+    try:
+        from service.costs import fill_signal_costs
+
+        fill_signal_costs(store, exchange, app_cfg, since=_utcnow() - timedelta(days=7))
+    except Exception:
+        logger.exception("net_r of closed signals failed; retried next run")

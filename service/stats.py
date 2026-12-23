@@ -34,6 +34,10 @@ def compute_stats(records: list, recent_limit: int = 5) -> dict:
     # Sum of R over every closed trade: × risk_per_trade_usd = P&L before fees/funding.
     total_rr = sum(r.outcome_rr for r in resolved) if resolved else None
 
+    # After fees and funding (service/costs.py): only trades already priced, so
+    # compare it with total_rr only when net_count covers them all.
+    net = [r.net_r for r in resolved if getattr(r, "net_r", None) is not None]
+
     # Shows the agent a recent pattern (e.g. "last 2 SHORTs on this exact
     # coin both lost") that a long-run win_rate average would smooth away —
     # includes EXPIRED like overall_avg_rr does, unlike win_rate/expectancy.
@@ -84,6 +88,8 @@ def compute_stats(records: list, recent_limit: int = 5) -> dict:
         "overall_avg_rr": overall_avg_rr,
         "expectancy_rr": expectancy_rr,
         "total_rr": total_rr,
+        "total_net_r": sum(net) if net else None,
+        "net_count": len(net),
         "by_method": by_method,
         "by_model": by_model,
         "by_quality_tier": by_quality_tier,

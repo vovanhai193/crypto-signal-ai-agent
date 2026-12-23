@@ -194,6 +194,15 @@ class RiskConfig(BaseModel):
     risk_per_trade_usd: float
 
 
+class CostsConfig(BaseModel):
+    """Exchange fees in % of the traded value (service/costs.py), for net_r."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    maker_pct: float = Field(default=0.02, ge=0)
+    taker_pct: float = Field(default=0.05, ge=0)
+
+
 class SignalsConfig(BaseModel):
     dedupe_hours: float
     max_active_per_symbol: int
@@ -582,6 +591,7 @@ class AppConfig(BaseModel):
     screener: ScreenerConfig
     risk: RiskConfig
     signals: SignalsConfig
+    costs: CostsConfig = Field(default_factory=CostsConfig)
     agent: AgentConfig
     service: ServiceConfig
     sheets: SheetsConfig

@@ -13,6 +13,7 @@ from sqlalchemy import MetaData, create_engine, update
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.schema import CreateTable
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import set_committed_value
 
 from service.models import AgentRunRecord, Base, ShadowSignalRecord, SignalRecord
 from shared.schemas import Direction, ShadowSetupPayload, SignalPayload
@@ -169,13 +170,13 @@ class SignalStore:
         # datetime round-tripped through it comes back naive, even though
         # it was stored as an aware UTC datetime. Re-attach UTC rather than
         # trust tzinfo to have survived. Applied once at every read boundary,
-        # to both created_at and closed_at, so no consumer (list_open_info,
+        # to every datetime column, so no consumer (list_open_info,
         # GET /signals, GET /stats, the Sheets sync) can rediscover this the
         # way Task 12's smoke test did.
-        if record.created_at.tzinfo is None:
-            record.created_at = record.created_at.replace(tzinfo=timezone.utc)
-        if record.closed_at is not None and record.closed_at.tzinfo is None:
-            record.closed_at = record.closed_at.replace(tzinfo=timezone.utc)
+        for column in record.__table__.columns:
+            value = getattr(record, column.name)
+            if isinstance(value, datetime) and value.tzinfo is None:
+                set_committed_value(record, column.name, value.replace(tzinfo=timezone.utc))
         return record
 
     def list_open(self, symbol: str | None = None) -> list[SignalRecord]:
@@ -261,6 +262,24 @@ class SignalStore:
             session.refresh(record)
             session.expunge(record)
             return record
+
+    def list_missing_costs(self, since: datetime | None) -> list[SignalRecord]:
+        """Closed signals with no net_r yet, closed at or after `since`."""
+        with Session(self._engine) as session:
+            query = session.query(SignalRecord).filter(
+                SignalRecord.status != "ACTIVE", SignalRecord.closed_at.is_not(None),
+                SignalRecord.outcome_rr.is_not(None), SignalRecord.net_r.is_(None))
+            if since is not None:
+                query = query.filter(SignalRecord.closed_at >= since)
+            records = query.order_by(SignalRecord.id).all()
+            session.expunge_all()
+        return [self._normalize_datetimes(record) for record in records]
+
+    def set_costs(self, signal_id: int, fee_r: float, funding_r: float, net_r: float) -> None:
+        with Session(self._engine) as session:
+            session.execute(update(SignalRecord).where(SignalRecord.id == signal_id)
+                            .values(fee_r=fee_r, funding_r=funding_r, net_r=net_r))
+            session.commit()
 
     def mark_notified(self, signal_id: int, notified: bool, message_id: int | None = None) -> None:
         with Session(self._engine) as session:

@@ -202,6 +202,10 @@ signals:
   expire_after_bars: 24        # entry chưa khớp sau N nến → EXPIRED (24 bars × ltf 1h = 24h, khớp nhịp swing)
   tracker_timeframe: 15m       # nến dùng để xét chạm SL/TP, KỂ CẢ nến đang chạy (5m | 15m | 1h...) — EXPIRED vẫn đếm theo ltf
 
+costs:                         # ===== phí để tính net_r (service/costs.py) — % giá trị lệnh, mức USDT-M thường của Binance =====
+  maker_pct: 0.02              # lệnh chờ
+  taker_pct: 0.05              # khớp ngay; tín hiệu gốc tính taker cả hai chiều
+
 agent:
   model: deepseek/deepseek-v4-flash  # chuỗi model OpenRouter (vendor/model[:free]) — xem openrouter.ai/models; đổi provider (kể cả Claude) chỉ cần đổi dòng này; trả phí, trừ vào credit OpenRouter, không còn trần free_model_daily_requests
   per_session_budget_usd: 0.40 # hard cap MỖI SESSION (deployment budget), không phải cap tháng

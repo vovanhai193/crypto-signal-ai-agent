@@ -223,3 +223,14 @@ def test_weekly_stats_groups_closed_trades_by_week_in_utc7():
     assert weeks[0]["breakeven"] == 1 and weeks[0]["win_rate"] is None and weeks[0]["opened"] == 1
     # the week of 7/12 only opened a trade (created Sunday 17:00 UTC+7), closed nothing
     assert weeks[2]["opened"] == 1 and weeks[2]["closed"] == 0 and weeks[2]["total_rr"] is None
+
+
+def test_net_r_is_summed_over_the_trades_that_have_it():
+    a = _FakeRecord(status="CLOSED_WIN", outcome_rr=2.0)
+    a.net_r = 1.9
+    b = _FakeRecord(status="CLOSED_LOSS", outcome_rr=-1.0)
+    b.net_r = -1.05
+    c = _FakeRecord(status="CLOSED_WIN", outcome_rr=1.0)  # not priced yet
+    stats = compute_stats([a, b, c])
+    assert stats["total_net_r"] == pytest.approx(0.85) and stats["net_count"] == 2
+    assert compute_stats([c])["total_net_r"] is None
