@@ -120,6 +120,8 @@ class MethodSettings(BaseModel):
     # tighten risk.min_rr / risk.min_rr_tp2 (load_config checks).
     min_rr: float | None = Field(default=None, gt=0)
     min_rr_tp2: float | None = Field(default=None, gt=0)
+    # Hours a real trade of this method waits for its entry; None = real.pending_hours.
+    real_pending_hours: float | None = Field(default=None, gt=0)
     # D1 zone check (toolkit/htf_zones.py): off = facts still returned, check always true.
     d1_zone_check: bool = True
 
@@ -159,6 +161,7 @@ class ResolvedMethod:
     min_rr: float = 1.0
     min_rr_tp2: float = 2.0
     d1_zone_check: bool = True
+    real_pending_hours: float = 4
 
     @property
     def log_file(self) -> str:
@@ -201,6 +204,20 @@ class CostsConfig(BaseModel):
 
     maker_pct: float = Field(default=0.02, ge=0)
     taker_pct: float = Field(default=0.05, ge=0)
+
+
+class RealConfig(BaseModel):
+    """Trades the trader really takes, followed over Telegram
+    (service/real_trades.py). Tracking only: nothing is ever sent to an exchange."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = False
+    pending_hours: float = Field(default=4, gt=0)  # unfilled for longer = no longer tracked
+    # A typed entry/SL (TP) further than this from the price is taken for a typo.
+    max_edit_distance_pct: float = Field(default=15, gt=0)
+    max_tp_distance_pct: float = Field(default=50, gt=0)
+    trail_notify_r: float = Field(default=0.25, gt=0)  # smallest trailing-stop move worth a message
 
 
 class SignalsConfig(BaseModel):
@@ -592,6 +609,7 @@ class AppConfig(BaseModel):
     risk: RiskConfig
     signals: SignalsConfig
     costs: CostsConfig = Field(default_factory=CostsConfig)
+    real: RealConfig = Field(default_factory=RealConfig)
     agent: AgentConfig
     service: ServiceConfig
     sheets: SheetsConfig
@@ -632,6 +650,7 @@ class AppConfig(BaseModel):
             min_rr=o.min_rr if o.min_rr is not None else self.risk.min_rr,
             min_rr_tp2=o.min_rr_tp2 if o.min_rr_tp2 is not None else self.risk.min_rr_tp2,
             d1_zone_check=o.d1_zone_check,
+            real_pending_hours=o.real_pending_hours or self.real.pending_hours,
         )
 
     def resolved_methods(self) -> list[ResolvedMethod]:

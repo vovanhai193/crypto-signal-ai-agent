@@ -213,3 +213,10 @@ def test_override_to_a_runner_has_no_final_target():
 def test_a_stop_only_override_keeps_the_targets():
     res = walk_r(NO_EXITS, [0.5, 2.0], [0.0, 0.2], [0.4, 1.9], overrides={1: Override(stop=0.0)})
     assert (res.event, res.r) == ("TP", 2.0)
+
+
+def test_override_fractions_are_of_what_is_still_open():
+    plan = PlanR(exits=((1.0, 0.4),), final=3.0, stop_to_entry=True, lock=None, trail=False, invalidation=None)
+    res = walk_r(plan, [1.0, 1.5, 2.0], [-0.5, 0.5, 0.5], [0.9, 1.4, 1.9],
+                 overrides={1: Override(exits=((1.5, 0.5),), final=2.0)})
+    assert res.r == pytest.approx(0.4 * 1.0 + 0.3 * 1.5 + 0.3 * 2.0)

@@ -177,7 +177,8 @@ class Override:
 
     stop: float | None = None  # exactly this stop, also when wider than before
     # Replaces the exits not taken yet, and `final` with them (None = runner).
-    # Fractions are of the whole position.
+    # Fractions are of what is still open then, so they never add up to more
+    # than that, whichever partial exits came before.
     exits: tuple[tuple[float, float], ...] | None = None
     final: float | None = None
 
@@ -223,7 +224,7 @@ def walk_r(plan: PlanR, fav, adv, close, closed=None, trail=None,
             if edit.stop is not None:
                 stop = edit.stop
             if edit.exits is not None:
-                pending, final = list(edit.exits), edit.final
+                pending, final = [(r, f * res.remaining) for r, f in edit.exits], edit.final
                 trails = bool(pending or res.exits_at)
         res.mae = max(res.mae, -adv[j])
         if adv[j] <= stop + _EPS:

@@ -48,6 +48,7 @@ method:                        # ===== phương pháp trade =====
       timeframes: sweep
       cron: "1,16,31,46 * * * *"   # mỗi 15' (sau khi nến 15m đóng)
       max_candidates_per_run: 4
+      real_pending_hours: 1    # lệnh real chờ khớp tối đa 1h
       expire_after_bars: 96    # 96 × 15m = 24h, như replay
       max_active: 5            # trần lệnh mở riêng của method này (ngoài trần chung signals.*) — chạy 15'/lần, không để nó chiếm hết chỗ
       min_rr_tp2: 2.4          # TP2 = pool H4 đối diện ≥ 2.4R
@@ -64,6 +65,7 @@ method:                        # ===== phương pháp trade =====
       cron: "4 * * * *"        # mỗi giờ phút :04 — lệch phút với trend-pullback (:02) và sweep (:01) để không dồn request Binance
       d1_zone_check: false     # docs/research/d1-zone.md: replay 21/12 — luật làm mất R ở cả hai method; chỉ còn fact + dòng ❗ trên Telegram
       max_candidates_per_run: 3
+      real_pending_hours: 1    # lệnh real chờ khớp tối đa 1h
       expire_after_bars: 24    # 24 × 1h = 24h, như replay
       max_active: 5
       management:              # như replay: đóng hết ở TP 2R, không chốt từng phần, không dời SL
@@ -201,6 +203,13 @@ signals:
   max_active_total: 20
   expire_after_bars: 24        # entry chưa khớp sau N nến → EXPIRED (24 bars × ltf 1h = 24h, khớp nhịp swing)
   tracker_timeframe: 15m       # nến dùng để xét chạm SL/TP, KỂ CẢ nến đang chạy (5m | 15m | 1h...) — EXPIRED vẫn đếm theo ltf
+
+real:                          # ===== lệnh trader thật sự vào, theo dõi qua Telegram (service/real_trades.py) — chỉ ghi nhận, KHÔNG đặt lệnh =====
+  enabled: true                # false = tin tín hiệu không có nút, tracker lệnh real không chạy
+  pending_hours: 4             # chờ khớp tối đa; method ghi đè bằng real_pending_hours
+  max_edit_distance_pct: 15    # entry/SL gõ vào cách giá hơn mức này = gõ nhầm, từ chối
+  max_tp_distance_pct: 50      # như trên, cho TP
+  trail_notify_r: 0.25         # SL kéo theo đổi ít nhất chừng này R mới nhắn
 
 costs:                         # ===== phí để tính net_r (service/costs.py) — % giá trị lệnh, mức USDT-M thường của Binance =====
   maker_pct: 0.02              # lệnh chờ

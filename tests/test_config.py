@@ -236,3 +236,11 @@ def test_method_d1_zone_check_is_off_in_real_config():
     cfg = load_config()
     assert cfg.resolve_method("breakout-volume").d1_zone_check is False
     assert cfg.resolve_method("trend-pullback").d1_zone_check is False
+
+
+def test_real_trade_settings():
+    cfg = load_config()
+    assert cfg.real.enabled and (cfg.real.pending_hours, cfg.real.trail_notify_r) == (4, 0.25)
+    assert (cfg.real.max_edit_distance_pct, cfg.real.max_tp_distance_pct) == (15, 50)
+    assert {m.name: m.real_pending_hours for m in cfg.resolved_methods()} == {
+        "trend-pullback": 4, "liquidity-sweep": 1, "breakout-volume": 1}
