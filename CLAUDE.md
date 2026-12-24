@@ -251,9 +251,9 @@ Deploy lên EC2 (service + agent loop chạy chung 1 máy, qua `localhost`): `de
   agent không ghi Sheet
 - reviewer `reviewer.cron` (`*/5`) — `deploy/run_review.sh`, khoá riêng, không chặn agent
 - tin theo dõi `trend_watch.cron` (`:06` mỗi giờ) — `deploy/run_watch.sh`, khoá riêng
-- monitor `40 */4 * * *` — `scripts/monitor.py` chạy trên host (không trong container): báo
+- monitor `20 1 * * *` (8h20 sáng giờ VN, 1 lần/ngày) — `scripts/monitor.py` chạy trên host (không trong container): báo
   Telegram tình trạng service/container, ổ đĩa/RAM/CPU, độ mới + lỗi của các cron khác (đọc
-  `agent_run.log`/`tracker.log`), số kết luận agent trong 4h (`GET /agent-runs`), hạn mức key +
+  `agent_run.log`/`tracker.log`), số kết luận agent trong 24h (`GET /agent-runs`), hạn mức key +
   số dư credits OpenRouter. Chỉ đọc, không tự sửa gì. Ngưỡng ở `monitor` trong config
   (`notify: always|problems`). Thử: `uv run python -m scripts.monitor --dry-run`.
 - agent: mỗi method một dòng `deploy/run_agent.sh --method <tên>` (bọc `uv run python -m

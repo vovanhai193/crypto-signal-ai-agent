@@ -226,3 +226,17 @@ def test_real_trade_checks_follow_the_switch(monkeypatch):
     assert {"Bot Telegram", "Tracker lệnh real"} <= names()
     monkeypatch.setattr(cfg.real, "enabled", False)
     assert not {"Bot Telegram", "Tracker lệnh real"} & names()
+
+
+def test_the_daily_report_covers_a_whole_day():
+    """One report a day at 8:20 in Vietnam (01:20 UTC): the window and the
+    parts of the logs it reads must reach back 24 h."""
+    from pathlib import Path
+
+    import scripts.monitor as monitor
+    from shared.config import load_config
+
+    assert "\n20 1 * * * $DEPLOY_USER cd $APP_DIR && uv run python -m scripts.monitor" in Path("deploy/provision.sh").read_text()
+    assert load_config().monitor.window_hours == 24
+    assert monitor.REAL_TRACKER_TAIL >= 24 * 60 * len("2026-12-23T18:03:03Z real tracker: pending=10 open=10 closed=10 errors=0\n")
+    assert monitor.TRACKER_TAIL >= 24 * 12 * 200  # a run every 5 minutes, two lines naming what it closed

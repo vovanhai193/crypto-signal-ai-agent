@@ -312,6 +312,11 @@ def _meminfo() -> tuple[float | None, float | None]:
         return None, None
 
 
+# Bytes read from the end of each log: more than monitor.window_hours (a day) of lines.
+TRACKER_TAIL = 200_000
+REAL_TRACKER_TAIL = 300_000
+
+
 def _tail(path: Path, max_bytes: int) -> str:
     if not path.exists():
         return ""
@@ -357,7 +362,7 @@ def gather(cfg, now: datetime) -> list[Check]:
     tracker_log = _REPO_ROOT / "tracker.log"
     mtime = (datetime.fromtimestamp(tracker_log.stat().st_mtime, tz=timezone.utc)
              if tracker_log.exists() else None)
-    checks.append(evaluate_tracker_log(mtime, _tail(tracker_log, 16_000), now, window, mcfg))
+    checks.append(evaluate_tracker_log(mtime, _tail(tracker_log, TRACKER_TAIL), now, window, mcfg))
     if cfg.sheets.enabled:
         sheet_log = _REPO_ROOT / "sheets_sync.log"
         checks.append(evaluate_sheet_log(_tail(sheet_log, 16_000), now, mcfg))
@@ -365,7 +370,7 @@ def gather(cfg, now: datetime) -> list[Check]:
         bot = _docker_inspect(_REPO_ROOT / "service" / "docker-compose.yml", "bot",
                               "{{.State.Status}}|{{if .State.Health}}{{.State.Health.Status}}{{end}}")
         checks.append(evaluate_bot(*(bot or (None, None))))
-        checks.append(evaluate_real_tracker_log(_tail(_REPO_ROOT / "real_tracker.log", 64_000), now, mcfg))
+        checks.append(evaluate_real_tracker_log(_tail(_REPO_ROOT / "real_tracker.log", REAL_TRACKER_TAIL), now, mcfg))
     if cfg.trend_watch.enabled and cfg.trend_watch.cron:
         checks.append(evaluate_watch_log(_tail(_REPO_ROOT / "watch.log", 16_000), now, mcfg))
     return checks

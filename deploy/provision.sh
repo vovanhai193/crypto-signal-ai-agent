@@ -153,7 +153,7 @@ PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$DEPLOY_HOME/.
 * * * * * $DEPLOY_USER cd $APP_DIR && docker compose -f $APP_DIR/service/docker-compose.yml exec -T app flock -n -E 0 /tmp/real_tracker.lock uv run python -m service.real_tracker >> $APP_DIR/real_tracker.log 2>&1
 8,38 * * * * $DEPLOY_USER cd $APP_DIR && docker compose -f $APP_DIR/service/docker-compose.yml exec -T app uv run python -m service.sheets_sync >> $APP_DIR/sheets_sync.log 2>&1
 $AGENT_CRON
-40 */4 * * * $DEPLOY_USER cd $APP_DIR && uv run python -m scripts.monitor >> $APP_DIR/monitor.log 2>&1
+20 1 * * * $DEPLOY_USER cd $APP_DIR && uv run python -m scripts.monitor >> $APP_DIR/monitor.log 2>&1
 EOF
 chmod 644 /etc/cron.d/crypto-futures-signal
 

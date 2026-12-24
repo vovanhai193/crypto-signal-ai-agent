@@ -241,8 +241,8 @@ sheets:                         # ===== đồng bộ Google Sheet một chiều 
   spreadsheet_id: "1fwM-cvchIx0E7AOAB8geZE2ORMXDGw_ZDkjB9CQFNMY"
   max_rows: 500                  # trần số dòng hiển thị tab Signals — DB vẫn giữ full lịch sử, Sheet chỉ mirror N gần nhất
 
-monitor:                       # ===== scripts/monitor.py — cron 4h/lần (phút :40), báo Telegram =====
-  window_hours: 4              # khoảng thời gian tổng hợp (khớp chu kỳ cron)
+monitor:                       # ===== scripts/monitor.py — cron mỗi ngày 8h20 giờ VN (01:20 UTC, deploy/provision.sh), báo Telegram =====
+  window_hours: 24             # khoảng thời gian tổng hợp (khớp chu kỳ cron)
   notify: always               # always = báo mọi lần | problems = chỉ báo khi có cảnh báo/lỗi
   disk_warn_pct: 80
   disk_fail_pct: 90
