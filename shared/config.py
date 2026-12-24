@@ -373,6 +373,8 @@ class LiquidityConfig(BaseModel):
     max_depth_atr: float = Field(default=1.5, gt=0)   # deeper wick = not a sweep, H1 ATR
     choch_fractal: int = Field(default=2, ge=1)       # M15 swing low/high: ±N bars
     choch_window_bars: int = Field(default=16, ge=1)  # M15 bars after the sweep hour
+    # Early CHoCH: newest swing of candle bodies, close beyond it by N ATR M15 (toolkit/liquidity.py::find_choch).
+    choch_break_atr: float | None = Field(default=None, ge=0)
     sl_buffer_atr: float = Field(default=0.1, ge=0)   # beyond the extreme, H1 ATR
 
     # --- docs/strategies-review.md (2026-12-19). Defaults reproduce the rules
@@ -420,7 +422,6 @@ class LiquidityConfig(BaseModel):
     conf_fvg_bonus: float = 0.10
     conf_room_r: float = 0.5             # nearest opposite H4 pool closer than N R: obstacle, still sent
     conf_room_penalty: float = 0.10
-    retest_hint_r: float = 0.2           # broken M15 swing at least N R behind the entry: hint line only
     conf_volume: float = 1.8
     conf_volume_bonus: float = 0.10
     conf_close_extreme: float = 0.25     # close in this share of the candle at the far end

@@ -85,7 +85,8 @@ def latest_setups(h4, h1, m15, cfg: AppConfig) -> list[dict]:
             if sw.depth_atr > p.max_depth_atr:
                 continue
             choch = L.find_choch(m15, end_ts, sw.pool.level, sw.extreme, direction,
-                                 fractal=p.choch_fractal, window=p.choch_window_bars)
+                                 fractal=p.choch_fractal, window=p.choch_window_bars,
+                                 break_atr=p.choch_break_atr)
             out.append({"direction": direction, "sweep": sw, "choch": choch, "sweep_end_ts": end_ts, "pools": pools})
     out.sort(key=lambda x: x["sweep_end_ts"], reverse=True)
     return out
@@ -344,7 +345,6 @@ def review_facts(s: dict, h4, h1, m15, cfg: AppConfig, geometry: dict, taker: di
         "nearest_obstacle": None if room is None or not geometry.get("sl_pct") else {
             "side": "resistance" if d == "LONG" else "support", "r": round(room, 3),
             "pct": round(room * geometry["sl_pct"], 3)},
-        "retest": _retest(ch, geometry, d, p.retest_hint_r),
         "entry_to_pool_atr": None if entry_to_pool is None else round(entry_to_pool, 3),
         "closed_back_within_fail_bars": closed_back,
         "oi_change_after_sweep_pct": None if oi_after_pct is None else round(oi_after_pct, 3),
@@ -355,20 +355,6 @@ def review_facts(s: dict, h4, h1, m15, cfg: AppConfig, geometry: dict, taker: di
         "invalidation_level": L.real_price(sw.pool.level, d),
         "invalidation_bars": p.fail_close_back_bars,
     }
-
-
-def _retest(ch, geometry: dict, direction: str, min_r: float) -> dict | None:
-    """The M15 swing the CHoCH broke, when it lies >= min_r R behind the entry
-    (a better price): {price, r, pct}. A hint for the trader; the entry, and
-    what the tracker scores, stay at the close (docs/research/sweep-smc.md)."""
-    entry, stop = geometry.get("entry_reference"), geometry.get("stop_loss")
-    if ch is None or not entry or stop is None or entry == stop:
-        return None
-    price = L.real_price(ch.level, direction)
-    r = (entry - price) / (entry - stop)
-    if not min_r <= r < 1:
-        return None
-    return {"price": price, "r": round(r, 3), "pct": round(abs(entry - price) / entry * 100, 3)}
 
 
 def pick_setup(evaluated: list[tuple[dict, dict, dict]], cfg: AppConfig) -> tuple[dict, dict, dict]:

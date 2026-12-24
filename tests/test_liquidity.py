@@ -121,6 +121,53 @@ def test_choch_cancelled_by_hourly_close_above_pool():
     assert find_choch(m15, end, 20, 20.5, "SHORT", fractal=2) is None
 
 
+def body_frame(rows, sweep_end, before, flip):
+    """rows: (open, high, low, close); `before` of them open before the sweep hour ends."""
+    o, h, l, c = (np.array(x, float) for x in zip(*rows))
+    if flip:
+        o, h, l, c = -o, -l, -h, -c
+    return pd.DataFrame({"ts": sweep_end + M15_MS * (np.arange(len(rows)) - before), "open": o, "high": h, "low": l,
+                         "close": c, "volume": 1.0})
+
+
+# TRUMP 2026-12-23: an old swing low (wick 14.0) before the sweep, a newer one after it whose
+# bodies end at 17.0 (wick 16.2), then a close at 16.5: below the bodies, above every wick low.
+EARLY = [(16, 16.5, 15.5, 16), (16, 16.2, 15, 15.2), (15.2, 15.5, 14, 15), (15, 17, 15, 17), (17, 19, 17, 19),
+         (19, 20.5, 18.8, 19.2),
+         (19.2, 19.3, 18, 18.2), (18.2, 18.3, 16.2, 17), (17, 18.4, 16.9, 18.3), (18.3, 19, 18, 18.8),
+         (18.8, 18.9, 17.4, 17.6)]
+
+
+@pytest.mark.parametrize("flip", [False, True])
+def test_early_choch_breaks_the_bodies_of_the_newest_swing(flip):
+    end, side = T0 + 100 * H1_MS, "LONG" if flip else "SHORT"
+    m15 = body_frame(EARLY + [(17.6, 17.7, 16.4, 16.5)], end, 6, flip)
+    ch = find_choch(m15, end, 20, 20.5, side, break_atr=0.1)
+    assert ch is not None and (ch.m15, ch.level, ch.bars, ch.extreme) == (11, 17.0, 6, 20.5)
+    assert find_choch(m15, end, 20, 20.5, side) is None  # the retired rule still waits for 14.0
+
+
+@pytest.mark.parametrize("flip", [False, True])
+def test_early_choch_needs_a_close_clearly_beyond(flip):
+    end, side = T0 + 100 * H1_MS, "LONG" if flip else "SHORT"
+    m15 = body_frame(EARLY + [(17.6, 17.7, 16.0, 16.95)], end, 6, flip)  # a long wick, the body barely through
+    assert find_choch(m15, end, 20, 20.5, side, break_atr=0.1) is None
+    assert find_choch(m15, end, 20, 20.5, side, break_atr=0.0) is not None
+
+
+def test_early_choch_uses_a_swing_only_once_two_candles_closed_after_it():
+    end = T0 + 100 * H1_MS
+    # the bar right after the 17.0 low closes below it: that low is no swing yet, 15.0 still counts
+    m15 = body_frame(EARLY[:8] + [(17, 17.1, 16, 16.2)], end, 6, False)
+    assert find_choch(m15, end, 20, 20.5, "SHORT", break_atr=0.1) is None
+
+
+def test_early_choch_is_still_cancelled_by_an_hourly_close_beyond_the_pool():
+    end = T0 + 100 * H1_MS
+    rows = EARLY[:9] + [(18.3, 20.8, 18, 20.6), (20.6, 20.7, 17.4, 17.6), (17.6, 17.7, 16.4, 16.5)]
+    assert find_choch(body_frame(rows, end, 6, False), end, 20, 20.5, "SHORT", break_atr=0.1) is None
+
+
 def test_opposite_levels_only_known_ones():
     lows = [10, 9, 8, 5, 8, 9, 10, 11, 12, 13, 14, 15]
     h4 = frame(np.asarray(lows) + 2, lows=lows)

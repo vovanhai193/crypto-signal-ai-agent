@@ -156,8 +156,8 @@ def pool_states(h1: pd.DataFrame, pools: list[Pool], direction: str, max_age_h4:
 
 @dataclass(frozen=True)
 class Choch:
-    """The first M15 close below the last M15 swing low before the sweep's
-    extreme: the up-leg's structure broke, the sweep has failed."""
+    """The first M15 close below an M15 swing low (which one: find_choch): the
+    up-leg's structure broke, the sweep has failed."""
 
     m15: int            # M15 index of the confirming close (entry possible at its close)
     level: float        # the swing low that was broken
@@ -174,33 +174,45 @@ def find_choch(
     fractal: int = 2,
     window: int = 16,
     lookback: int = 48,
+    break_atr: float | None = None,
 ) -> Choch | None:
     """Walk M15 bars that open at or after `sweep_end_ts` (the close of the
     sweep H1 bar) for at most `window` bars. Cancel when a completed hour
     closes back above the pool (breakout). New highs above the extreme are
     allowed (the sweep is still running) and raise the extreme.
 
+    `break_atr` (live: liquidity.choch_break_atr): the swing low is made of candle
+    BODIES, it is the newest one confirmed before the closing bar (also one formed
+    after the sweep), and the close must lie `break_atr` x ATR M15 below it.
+    None = the rule until 2026-12-24, kept for the older replays: the last WICK
+    low confirmed before the sweep hour ended, any close below it.
+
     `pool_level` and `extreme` are in SHORT orientation (as Pool/Sweep hold them;
     negated for LONG), and so are the returned prices."""
-    _, h, l, c = oriented(m15, direction)
+    o, h, l, c = oriented(m15, direction)
     ts = m15["ts"].to_numpy(np.int64)
     s = int(np.searchsorted(ts, sweep_end_ts))
     if s == 0 or s >= len(h):
         return None
-    # last swing low confirmed before the sweep hour ended
+    early = break_atr is not None
+    low = np.minimum(o, c) if early else l
+    margin = break_atr * _atr(h, l, c) if early else np.zeros(len(h))
     lo = max(fractal, s - lookback)
-    level = None
-    for i in range(s - 1 - fractal, lo - 1, -1):
-        if l[i] == l[i - fractal:i + fractal + 1].min():
-            level = float(l[i])
-            break
-    if level is None:
+
+    def last_swing(before: int) -> float | None:  # confirmed by the close of bar `before` - 1
+        for i in range(before - 1 - fractal, lo - 1, -1):
+            if low[i] == low[i - fractal:i + fractal + 1].min():
+                return float(low[i])
         return None
+
+    level = last_swing(s)
     for j in range(s, min(s + window, len(h))):
         extreme = max(extreme, h[j])
         if (ts[j] + M15_MS) % H1_MS == 0 and c[j] > pool_level:
             return None
-        if c[j] < level:
+        if early:
+            level = last_swing(j)
+        if level is not None and c[j] < level - margin[j]:
             return Choch(m15=j, level=level, extreme=float(extreme), bars=j - s + 1)
     return None
 
