@@ -375,6 +375,9 @@ class LiquidityConfig(BaseModel):
     choch_window_bars: int = Field(default=16, ge=1)  # M15 bars after the sweep hour
     # Early CHoCH: newest swing of candle bodies, close beyond it by N ATR M15 (toolkit/liquidity.py::find_choch).
     choch_break_atr: float | None = Field(default=None, ge=0)
+    # Old D1 high/low still standing: ±N daily bars; "reached" within N ATR D1. A fact, never a check.
+    d1_swing: int = Field(default=2, ge=1)
+    d1_near_atr: float = Field(default=0.25, ge=0)
     sl_buffer_atr: float = Field(default=0.1, ge=0)   # beyond the extreme, H1 ATR
 
     # --- docs/strategies-review.md (2026-12-19). Defaults reproduce the rules

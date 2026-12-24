@@ -298,6 +298,9 @@ def test_analyze_symbol_stamps_the_snapshot_fib_label_on_emit_and_shadow():
     # zone_type likewise: the snapshot's, not what the LLM wrote
     assert emitted[0]["zone_type"] == "order_block+ema50" and shadows[0]["zone_type"] == "order_block+ema50"
     assert lr._zone_type({"review": {"pool_kind": "day"}}) == "pool_day"  # liquidity-sweep: the swept pool
+    for reached, label in ((True, "pool_day+at_d1"), (False, "pool_day+off_d1")):  # ...and where it is on D1
+        assert lr._zone_type({"review": {"pool_kind": "day", "d1_level": {"reached": reached}}}) == label
+    assert lr._zone_type({"review": {"pool_kind": "day", "d1_level": None}}) == "pool_day"
     assert lr._zone_type({"setup_geometry": None}) is None and lr._zone_type({}) is None
     assert lr._zone_type({"setup_geometry": {"setup_zone": None}}) is None
     assert lr._fib_zone({"review": None}) is None and lr._fib_zone({}) is None

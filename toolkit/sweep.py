@@ -24,6 +24,7 @@ from shared.config import AppConfig, ResolvedMethod, load_config
 from toolkit import scorecard
 from toolkit import liquidity as L
 from toolkit.filters import crowding, session, volatility
+from toolkit.indicators import ema
 from toolkit.market import take_profit_plan
 
 METHOD = "liquidity-sweep"
@@ -357,6 +358,21 @@ def review_facts(s: dict, h4, h1, m15, cfg: AppConfig, geometry: dict, taker: di
     }
 
 
+def d1_level_fact(s: dict, d1, h4, entry: float, cfg: AppConfig) -> dict | None:
+    """Where the sweep happened on D1: liquidity.old_d1_level + `pct` (entry to
+    the level) and `h4_against` (H4 closed on the wrong side of its EMA50 for
+    this trade). A line for the trader and a label on the record, never a
+    check (docs/research/sweep-d1-level.md)."""
+    p, d = cfg.liquidity, s["direction"]
+    extreme = s["choch"].extreme if s["choch"] is not None else s["sweep"].extreme
+    fact = L.old_d1_level(None if d1 is None else _with_ts(d1), d, extreme, p.d1_near_atr, p.d1_swing)
+    if fact is None:
+        return None
+    close = h4["close"].astype(float)
+    above = bool(close.iloc[-1] > ema(close, 50).iloc[-1])
+    return {**fact, "pct": round(abs(fact["level"] - entry) / entry * 100, 3), "h4_against": above == (d == "SHORT")}
+
+
 def pick_setup(evaluated: list[tuple[dict, dict, dict]], cfg: AppConfig) -> tuple[dict, dict, dict]:
     """The setup a snapshot describes when several sweeps of one coin confirmed
     together: (setup, geometry, review) items, newest first. The one that gets
@@ -489,6 +505,11 @@ def build_snapshot(exchange, symbol: str, cfg: AppConfig, method: ResolvedMethod
                 *oi_5m, start, min(start + cfg.liquidity.oi_after_bars * L.H1_MS, now_ts))
             evaluated.append((s, geo, review_facts(s, h4, h1, m15, cfg, geo, taker_h1, oi_after, funding)))
         best, geometry, review = pick_setup(evaluated, cfg)
+        try:
+            d1 = fetch_ohlcv(exchange, symbol, "1d", cfg.d1_zones.bars, now=now)
+        except Exception:  # only a fact: the setup stands without it
+            d1 = None
+        review["d1_level"] = d1_level_fact(best, d1, h4, geometry["entry_reference"], cfg)
     choch = None
     if best is not None:
         ch = best["choch"]

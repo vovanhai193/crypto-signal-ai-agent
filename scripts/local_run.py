@@ -209,7 +209,8 @@ def _zone_type(snapshot: dict) -> str | None:
     "pool_week", "pool_swing"); None for any other snapshot or no zone."""
     review = snapshot.get("review")
     if isinstance(review, dict) and review.get("pool_kind"):
-        return f"pool_{review['pool_kind']}"
+        d1 = review.get("d1_level")
+        return f"pool_{review['pool_kind']}" + ("" if not d1 else "+at_d1" if d1["reached"] else "+off_d1")
     geometry = snapshot.get("setup_geometry")
     zone = geometry.get("setup_zone") if isinstance(geometry, dict) else None
     return zone.get("zone_type") if isinstance(zone, dict) else None

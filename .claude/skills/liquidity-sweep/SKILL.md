@@ -113,6 +113,9 @@ Một lần gọi `snapshot <symbol>` trả về (giá thật, timestamp là ms 
   - `weekend`: nến quét thuộc thứ 7/CN (UTC). `pool_kind`: loại pool bị quét (`swing` / `day` / `week`).
   - `nearest_obstacle` = `{side, r, pct}`: pool H4 đối diện gần nhất (kháng cự với LONG, hỗ trợ với SHORT), cách
     entry bao nhiêu R và % giá.
+  - `d1_level` = `{level, reached, pct, h4_against}` hoặc null: đỉnh cũ D1 (SHORT) / đáy cũ D1 (LONG) còn nguyên, cú quét đã tới đó
+    chưa, cách entry bao nhiêu %, H4 có đang chạy ngược lệnh không. Chỉ là fact, **không** phải lý do bỏ setup hay đổi `confidence`; tin đã
+    có dòng riêng nên không lặp trong `reasons`.
   - `confidence` = `{score, base, parts}` — điểm tin cậy: gốc 0.5; +0.10 FVG ≥ 0.5 ATR M15; +0.10 volume
     nến quét ≥ 1.8×; +0.08 nến quét đóng trong 25% cuối phía ngược râu; +0.10 OI giảm ≥ 0.8% sau cú
     quét; −0.15 OI **tăng** ≥ 2% sau cú quét; −0.10 funding cực đoan cùng hướng cú phá; −0.10 `near_obstacle`: pool đối diện cách < 0.5R

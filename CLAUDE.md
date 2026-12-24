@@ -207,7 +207,9 @@ Sau replay, 3 luật làm tệ hơn **không còn bắt buộc**, chỉ là fact
 `weekend`, xét cuối cùng). CHoCH ≥ 5 nến bỏ ngày 22/12/2026, thay bằng điểm cộng FVG ≥ 0.5 ATR (`review.displacement_fvg`,
 `toolkit/liquidity.py::leg_fvg`, không phải chỗ đặt lệnh chờ). Nhiều cú quét cùng CHoCH: `toolkit/sweep.py::pick_setup` lấy cú qua được nhiều `checks` nhất. Loại pool lưu ở `zone_type` (`pool_day`/`pool_week`/`pool_swing`), xem kết quả ở `by_zone_type`. Pool H4 đối diện cách < `conf_room_r` (0.5R): −0.10 `confidence` + dòng ⚠️, vẫn gửi. **CHoCH sớm** (`choch_break_atr`, 24/12/2026, trader yêu cầu sau TRUMP #59): swing M15 tính theo
 thân nến, lấy swing mới nhất kể cả sau cú quét, nến đóng qua ≥ 0.1 ATR; sớm hơn luật cũ ~30 phút nhưng gấp đôi số setup, R/lệnh không
-hơn ([`docs/research/choch-body.md`](./docs/research/choch-body.md)); SL/TP không đổi. Dòng gợi ý chờ giá hồi về đã bỏ. Các yếu tố SMC/ICT khác đo rồi, không giúp:
+hơn ([`docs/research/choch-body.md`](./docs/research/choch-body.md)); SL/TP không đổi. Dòng gợi ý chờ giá hồi về đã bỏ. **Đỉnh/đáy cũ D1** (`review.d1_level`, `d1_swing`,
+`d1_near_atr`): dòng ✅ đã quét tới / ⚠️ chưa tới + H4 ngược lệnh, và đuôi `+at_d1`/`+off_d1` của `zone_type`; chỉ là fact, không chặn, lỗi tải D1 thì
+không có dòng ([`docs/research/sweep-d1-level.md`](./docs/research/sweep-d1-level.md)). Các yếu tố SMC/ICT khác đo rồi, không giúp:
 [`docs/research/sweep-smc.md`](./docs/research/sweep-smc.md). Replay A/B: `scripts/research/review_replay.py`, kết quả ở
 [`docs/research/strategies-review-replay.md`](./docs/research/strategies-review-replay.md).
 trend-pullback còn có `review.ob_fib` (`toolkit/market.py::ob_fib`, config `setup_geometry.fib_*`): vùng

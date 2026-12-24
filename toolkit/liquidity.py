@@ -344,6 +344,22 @@ def sweep_quality(h1: pd.DataFrame, sw: Sweep, direction: str, taker_buy_ratio: 
     }
 
 
+def old_d1_level(d1: pd.DataFrame | None, direction: str, extreme: float, near_atr: float, swing: int = 2) -> dict | None:
+    """The old D1 high (SHORT; low for LONG) still standing: the newest daily
+    swing (±`swing` bars) no later daily close has passed. `extreme`: the
+    sweep's furthest wick, SHORT orientation; `reached` = it came within
+    `near_atr` ATR D1 of the level, or beyond. Closed daily bars only.
+    {level (real price), reached}, or None without history or such a level."""
+    if d1 is None or len(d1) < 2 * swing + 1:
+        return None
+    _, h, l, c = oriented(d1, direction)
+    for i in range(len(h) - 1 - swing, swing - 1, -1):
+        if h[i] == h[i - swing:i + swing + 1].max() and not (c[i + 1:] > h[i]).any():
+            return {"level": real_price(float(h[i]), direction),
+                    "reached": bool(extreme >= h[i] - near_atr * _atr(h, l, c)[-1])}
+    return None
+
+
 def leg_fvg(m15: pd.DataFrame, sweep_ts: int, choch_bar: int, direction: str) -> dict | None:
     """Widest fair value gap left by the move from the sweep's extreme to the
     CHoCH bar (displacement): three candles whose first and third do not

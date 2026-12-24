@@ -221,6 +221,15 @@ def liquidity_sweep(review: dict | None) -> str | None:
         name = "Kháng cự" if near["side"] == "resistance" else "Hỗ trợ"
         lines.append(_line(WEAK, f"{name} H4 rất gần, chỉ cách entry {near['pct']:.1f}%"))
         shown.add("room")
+    if review.get("d1_level"):
+        d1, long = review["d1_level"], review["direction"] == "LONG"
+        name = f"{'đáy' if long else 'đỉnh'} cũ D1"
+        if d1["reached"]:
+            lines.append(_line(OK, f"Quét đúng vùng {name} ({d1['level']:.7g})"))
+        else:
+            against = f", H4 đang {'giảm' if long else 'tăng'} ngược lệnh" if d1["h4_against"] else ""
+            lines.append(_line(WEAK if against else INFO,
+                               f"Chưa tới {name} {d1['level']:.7g} (cách entry {d1['pct']:.1f}%){against}"))
     if oi is not None:
         lines.append(_line(INFO, f"OI sau cú quét {oi:+.1f}%"))
     lines += _extra_misses(review, _SWEEP_NAMES, shown)

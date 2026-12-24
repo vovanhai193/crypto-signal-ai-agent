@@ -293,3 +293,67 @@ def test_no_wait_for_a_pullback_line():
     [setup] = [s for s in S.latest_setups(*frames, cfg) if s["choch"] is not None]
     facts = S.review_facts(setup, *frames, cfg, S.sweep_geometry(setup, *frames, cfg), {}, None, None)
     assert "retest" not in facts and "chờ giá" not in liquidity_sweep(facts)
+
+
+# --- the old D1 high/low (TRUMP #59, 2026-12-23) ---------------------------------
+
+def _d1(highs, closes=None, flip=False):
+    """Daily bars 2 high; `closes` defaults to 1 below the high."""
+    h = [float(x) for x in highs]
+    c = [x - 1 for x in h] if closes is None else [float(x) for x in closes]
+    df = pd.DataFrame({"ts": [DAY0 + i * L.DAY_MS for i in range(len(h))], "open": c, "high": h,
+                       "low": [x - 2 for x in h], "close": c, "volume": 1.0})
+    return mirror(df) if flip else df
+
+
+TWO_TOPS = [100, 101, 102, 110, 102, 101, 100, 106, 101, 100, 99]  # tops at 110 and, newer, 106
+
+
+@pytest.mark.parametrize("flip", [False, True])
+def test_old_d1_level_is_the_newest_top_no_daily_close_has_passed(flip):
+    side, real = ("LONG", lambda x: 200 - x) if flip else ("SHORT", lambda x: x)
+    got = lambda d1, top: L.old_d1_level(d1, side, L.real_price(real(top), side), 0.25, 2)  # noqa: E731
+    far = got(_d1(TWO_TOPS, flip=flip), 103)
+    assert far == {"level": real(106.0), "reached": False}
+    assert got(_d1(TWO_TOPS, flip=flip), 106.4)["reached"] is True
+    assert got(_d1(TWO_TOPS, flip=flip), 105.9)["reached"] is True  # within 0.25 ATR of it
+    closes = [x - 1 for x in TWO_TOPS] + [107]  # a later day closed above 106: 110 is the one still standing
+    assert got(_d1(TWO_TOPS + [108], closes, flip), 107)["level"] == real(110.0)
+    assert got(_d1(TWO_TOPS + [112], [x - 1 for x in TWO_TOPS] + [111], flip), 112) is None  # none left
+    assert got(None, 103) is None and got(_d1([100, 101], flip=flip), 103) is None
+
+
+@pytest.mark.parametrize("flip,word,move", [(False, "đỉnh", "tăng"), (True, "đáy", "giảm")])
+def test_the_card_says_where_the_sweep_is_on_d1(flip, word, move):
+    from toolkit.scorecard import liquidity_sweep
+    cfg = _review_cfg()
+    frames = [mirror(x) for x in chart()] if flip else chart()
+    [setup] = [s for s in S.latest_setups(*frames, cfg) if s["choch"] is not None]
+    facts = S.review_facts(setup, *frames, cfg, S.sweep_geometry(setup, *frames, cfg), {}, None, None)
+    card = lambda **d1: liquidity_sweep({**facts, "d1_level": d1})  # noqa: E731
+    base = {"level": 120.5, "pct": 6.02}
+    assert f"✅ Quét đúng vùng {word} cũ D1 (120.5)" in card(**base, reached=True, h4_against=True)
+    assert f"⚠️ Chưa tới {word} cũ D1 120.5 (cách entry 6.0%), H4 đang {move} ngược lệnh" in card(
+        **base, reached=False, h4_against=True)
+    line = f"➖ Chưa tới {word} cũ D1 120.5 (cách entry 6.0%)"
+    assert line in card(**base, reached=False, h4_against=False).split("\n")
+    assert "D1" not in liquidity_sweep({**facts, "d1_level": None}) and "D1" not in liquidity_sweep(facts)
+
+
+@pytest.mark.parametrize("flip", [False, True])
+def test_snapshot_carries_the_d1_level_and_lives_without_it(monkeypatch, flip):
+    frames = dict(zip(("4h", "1h", "15m"), chart()))
+    frames["1d"] = _d1([100, 101, 102, 118, 102, 101, 100, 99])
+    if flip:
+        frames = {k: mirror(v) for k, v in frames.items()}
+    monkeypatch.setattr("toolkit.binance_client.fetch_ohlcv", lambda ex, sym, tf, n, now=None: frames[tf])
+    snap = lambda: S.build_snapshot(_SweepExchange(), "X/USDT:USDT", _review_cfg())  # noqa: E731
+    with_d1 = snap()
+    fact, entry = with_d1["review"]["d1_level"], with_d1["sweep_geometry"]["entry_reference"]
+    assert fact["level"] == (82.0 if flip else 118.0) and fact["reached"] is False
+    assert fact["pct"] == pytest.approx(abs(fact["level"] - entry) / entry * 100, abs=0.01)
+    assert isinstance(fact["h4_against"], bool)
+    del frames["1d"]  # the D1 request fails: same setup, no fact, nothing blocked
+    without = snap()
+    assert without["review"]["d1_level"] is None
+    assert without["review"]["checks"] == with_d1["review"]["checks"] and without["sweep_geometry"] == with_d1["sweep_geometry"]
