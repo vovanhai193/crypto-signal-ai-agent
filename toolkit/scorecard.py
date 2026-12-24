@@ -192,6 +192,9 @@ def trend_pullback(review: dict | None, geometry: dict | None = None) -> str | N
     return "\n".join(lines)
 
 
+_POOL_NAMES = {"day": "ngày trước", "week": "tuần trước", "swing": "swing H4"}
+
+
 def liquidity_sweep(review: dict | None) -> str | None:
     """`review`: toolkit.sweep.review_facts."""
     if not review:
@@ -201,8 +204,14 @@ def liquidity_sweep(review: dict | None) -> str | None:
     rv, wick, bars, oi = q.get("rel_volume"), q.get("wick_beyond_pool_atr"), review["choch_bars"], \
         review["oi_change_after_sweep_pct"]
     # No confidence line: the message header shows the agent's final one.
-    lines = [_header(review, _SWEEP_NAMES),
-             _line(INFO, f"Pool thanh khoản {review['pool_score']['score']:.1f}/5 điểm")]
+    # The sweep, the break and the nearest level are written here, not by the
+    # agent: it mixed them up (DOGE 2026-12-24).
+    lines = [_header(review, _SWEEP_NAMES)]
+    if sweep := review.get("sweep"):
+        side = "đáy" if review["direction"] == "LONG" else "đỉnh"
+        lines.append(_line(OK, f"Quét {side} {_POOL_NAMES.get(sweep['kind'], sweep['kind'])} {sweep['pool']:.7g} "
+                               f"(lần {sweep['number']}), râu tới {sweep['extreme']:.7g}"))
+    lines += [_line(INFO, f"Pool thanh khoản {review['pool_score']['score']:.1f}/5 điểm")]
     shown = set()
     if wick is not None:
         lines.append(_line(OK if conds.get("wick", True) else WEAK, f"Râu quét qua pool {wick:.1f} ATR"))
@@ -211,7 +220,9 @@ def liquidity_sweep(review: dict | None) -> str | None:
         lines.append(_line(OK if conds.get("sweep_volume", True) else WEAK, f"Volume nến quét {rv:.1f}× trung bình"))
         shown.add("sweep_volume")
     if bars is not None:
-        lines.append(_line(INFO, f"M15 đổi cấu trúc (CHoCH) sau {bars} nến"))
+        level = review.get("choch_level")
+        broke = "đổi cấu trúc" if level is None else f"phá {level:.7g}"
+        lines.append(_line(INFO, f"M15 {broke} (CHoCH) sau {bars} nến"))
     if "displacement_fvg" in review["confidence"]["parts"]:
         lines.append(_line(OK, "Nhịp đảo chiều mạnh, để lại khoảng trống giá (FVG)"))
     else:
@@ -219,7 +230,8 @@ def liquidity_sweep(review: dict | None) -> str | None:
     if "near_obstacle" in review["confidence"]["parts"]:
         near = review["nearest_obstacle"]
         name = "Kháng cự" if near["side"] == "resistance" else "Hỗ trợ"
-        lines.append(_line(WEAK, f"{name} H4 rất gần, chỉ cách entry {near['pct']:.1f}%"))
+        at = f" {near['level']:.7g}" if near.get("level") is not None else ""
+        lines.append(_line(WEAK, f"{name} H4{at} rất gần, chỉ cách entry {near['pct']:.1f}%"))
         shown.add("room")
     if review.get("d1_level"):
         d1, long = review["d1_level"], review["direction"] == "LONG"

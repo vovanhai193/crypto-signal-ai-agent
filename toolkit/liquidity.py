@@ -217,10 +217,13 @@ def find_choch(
     return None
 
 
-def opposite_levels(h4: pd.DataFrame, direction: str, before_ts: int, swing: int = 5, count: int = 3) -> list[float]:
+def opposite_levels(h4: pd.DataFrame, direction: str, before_ts: int, swing: int = 5, count: int = 3,
+                    standing_only: bool = False) -> list[float]:
     """Confirmed H4 swing lows (SHORT orientation) known at `before_ts`, nearest
     first below the last confirmed close: the liquidity on the other side,
-    where targets go. Returned in SHORT orientation."""
+    where targets go. `standing_only`: leave out a low that a later H4 bar
+    closed below — its liquidity is gone (DOGE 2026-12-24,
+    docs/research/sweep-broken-levels.md). Returned in SHORT orientation."""
     _, h, l, c = oriented(h4, direction)
     ts = h4["ts"].to_numpy(np.int64)
     last = int(np.searchsorted(ts, before_ts - H4_MS, side="right")) - 1  # last H4 bar closed by then
@@ -228,7 +231,7 @@ def opposite_levels(h4: pd.DataFrame, direction: str, before_ts: int, swing: int
         return []
     out = []
     for i in range(last - swing, max(swing, last - 200) - 1, -1):
-        if l[i] == l[i - swing:i + swing + 1].min():
+        if l[i] == l[i - swing:i + swing + 1].min() and not (standing_only and c[i + 1:last + 1].min() < l[i]):
             out.append(float(l[i]))
     price = c[last]
     below = sorted({x for x in out if x < price}, reverse=True)

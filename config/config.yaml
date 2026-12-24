@@ -129,6 +129,7 @@ liquidity:                     # ===== fact của liquidity-sweep (toolkit/liqui
   sl_min_atr: 0.45             # SL = cụm quét + max(0.45 ATR H1, 0.3 × râu nến quét); râu > 1.5 ATR thì +0.3 ATR
   tp1_r: 1.7                   # TP1 = 1.7R cố định; TP2 = pool H4 đối diện ≥ tp2_min_r
   tp2_min_r: 2.4
+  standing_levels_only: true   # hỗ trợ/kháng cự H4 và TP2 bỏ các đáy/đỉnh đã bị một nến H4 đóng xuyên qua (docs/research/sweep-broken-levels.md)
   sl_range_atr: [0.5, 3.5]     # khoảng SL của SKILL (ATR H1) — ở đây chỉ dùng để chọn khi nhiều cú quét cùng CHoCH
   conf_room_r: 0.5             # pool H4 đối diện cách entry < N R: trừ conf_room_penalty điểm tin cậy + dòng ⚠️, vẫn gửi
   conf_room_penalty: 0.10

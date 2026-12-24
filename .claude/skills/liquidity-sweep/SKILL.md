@@ -95,7 +95,7 @@ Một lần gọi `snapshot <symbol>` trả về (giá thật, timestamp là ms 
 - **`open_interest_change`**: `{"1h": %, "4h": %}` thay đổi OI. Có thể `null`.
 - **`sweep_geometry`** (`null` nếu không có cú quét): `direction`, `cluster_extreme`,
   `entry_reference`, `stop_loss`, `sl_distance_atr` (ATR H1), `sl_pct`, `valid_geometry`, `targets`
-  (`[{level, rr}]`, pool H4 phía đối diện, gần → xa), `take_profits` và `rr` (đã chọn theo công
+  (`[{level, rr}]`, pool H4 phía đối diện còn nguyên — chưa bị nến H4 nào đóng xuyên qua —, gần → xa), `take_profits` và `rr` (đã chọn theo công
   thức RR của hệ thống, `null` nếu không có mức nào hợp lệ), `candle_ts`, `params`.
   Thêm: `rr1` (RR của TP1), `room_to_first_pool_r` (RR tới pool đối diện gần nhất),
   `sl_buffer_atr_used` (buffer SL đã dùng, ATR H1).
@@ -111,7 +111,8 @@ Một lần gọi `snapshot <symbol>` trả về (giá thật, timestamp là ms 
   - `displacement_fvg` = `{low, high, size_atr}` hoặc `null`: khoảng trống giá (FVG) lớn nhất trong nhịp từ râu
     quét tới CHoCH. Chỉ nói nhịp đảo chiều mạnh hay yếu, **không phải chỗ đặt lệnh chờ**.
   - `weekend`: nến quét thuộc thứ 7/CN (UTC). `pool_kind`: loại pool bị quét (`swing` / `day` / `week`).
-  - `nearest_obstacle` = `{side, r, pct}`: pool H4 đối diện gần nhất (kháng cự với LONG, hỗ trợ với SHORT), cách
+  - `sweep` = `{pool, kind, number, extreme}` và `choch_level`: cú quét code đã chọn và mức M15 bị phá. Tin đã in sẵn.
+  - `nearest_obstacle` = `{side, r, pct, level}`: pool H4 đối diện gần nhất (kháng cự với LONG, hỗ trợ với SHORT), cách
     entry bao nhiêu R và % giá.
   - `d1_level` = `{level, reached, pct, h4_against}` hoặc null: đỉnh cũ D1 (SHORT) / đáy cũ D1 (LONG) còn nguyên, cú quét đã tới đó
     chưa, cách entry bao nhiêu %, H4 có đang chạy ngược lệnh không. Chỉ là fact, **không** phải lý do bỏ setup hay đổi `confidence`; tin đã
@@ -119,7 +120,7 @@ Một lần gọi `snapshot <symbol>` trả về (giá thật, timestamp là ms 
   - `confidence` = `{score, base, parts}` — điểm tin cậy: gốc 0.5; +0.10 FVG ≥ 0.5 ATR M15; +0.10 volume
     nến quét ≥ 1.8×; +0.08 nến quét đóng trong 25% cuối phía ngược râu; +0.10 OI giảm ≥ 0.8% sau cú
     quét; −0.15 OI **tăng** ≥ 2% sau cú quét; −0.10 funding cực đoan cùng hướng cú phá; −0.10 `near_obstacle`: pool đối diện cách < 0.5R
-    (nhóm này kém hơn ~0.08R trong replay; vẫn gửi, tin đã có dòng ⚠️ riêng nên không lặp trong `reasons`); −0.05 volume
+    (vẫn gửi, tin đã có dòng ⚠️ riêng nên không lặp trong `reasons`); −0.05 volume
     cực lớn kèm OI tăng (dấu hiệu breakout thật).
   - `checks` — các điều kiện **bắt buộc**: `no_close_back`, `sweep_volume`, `confidence`, `weekday`.
   - `flags` — các tiêu chí khác của bản rà soát, **chỉ là dữ kiện** (không chặn setup): `pool_score`
@@ -170,7 +171,7 @@ Crypto hay quét một vùng 2–3 lần. Đọc **cả cụm** (các cú có c�
   `confidence` (mục "`confidence`").
 - Nhiều cú quét cùng được CHoCH xác nhận thì `sweep_geometry` và `review` là của cú **đạt nhiều điều kiện bắt
   buộc nhất** (bằng nhau thì cú mới nhất), không nhất thiết là cú đầu danh sách `sweeps`. Dùng đúng cú code đã
-  chọn; volume và điểm trong `reasons` lấy từ `review`, không lấy từ cú khác.
+  chọn (`review.sweep`), không lấy số của cú khác.
 - SL luôn theo `cluster_extreme`, tức râu sâu nhất cả cụm. Code đã làm sẵn.
 
 ## Xác nhận (M15) và entry
@@ -180,9 +181,17 @@ kể cả swing hình thành sau cú quét. Swing tính theo **thân nến**, kh
 thân nến). Luật này báo sớm hơn luật cũ nhưng cũng nhiều lần phá giả hơn. Phải xảy ra trong tối đa
 `choch_window_bars` nến M15 sau giờ quét. Nếu có một nến H1 đóng vượt pool trước đó thì không tính.
 
-**`entry` = `sweep_geometry.entry_reference`** (`close` của nến M15 đã đóng gần nhất). Không dùng
-giá nào khác. Service từ chối nếu entry lệch giá live quá `risk.max_price_drift_atr` ATR M15 hoặc
-`risk.max_price_drift_pct` %.
+**`entry` = `sweep_geometry.entry_reference`**: giá thật lúc snapshot (giữa bid/ask), không phải giá đóng nến.
+Không dùng giá nào khác. Cú quét, CHoCH và các `checks` vẫn xét trên nến đã đóng.
+
+## Lấy giá mới ngay trước khi gửi
+
+Service từ chối tín hiệu nếu `entry` lệch giá live quá `risk.max_price_drift_atr` ATR M15 hoặc
+`risk.max_price_drift_pct` % (`price_drift_exceeded`). Vì vậy, khi đã quyết định gửi: **gọi lại
+`snapshot <symbol>` một lần, ngay trước `emit_signal`**, rồi chép `entry`, `stop_loss`, `take_profits`, `rr`,
+`candle_ts`, `confidence`, `quality_tier`, `invalidation_level` từ lần gọi **mới** này. Nếu lần gọi mới có một
+điều kiện trong `checks` không đạt, hoặc `sl_distance_atr` ngoài khoảng: không gửi, ghi shadow như thường với số
+của lần gọi mới. Nếu CHoCH không còn xác nhận, `direction` hoặc `invalidation_level` đã khác: không gửi, kết luận không có setup.
 
 ## Điều kiện bắt buộc
 
@@ -237,7 +246,7 @@ Khoảng cho phép: `sl_distance_atr` trong **0.5–3.5** ATR H1. Ngoài khoản
 
 **`take_profits = sweep_geometry.take_profits`, `rr = sweep_geometry.rr`:**
 - TP1 = **1.7R** cố định (`rr1`).
-- TP2 = pool H4 phía đối diện gần nhất cách ≥ **2.4R** (≤ `risk.max_rr`); không có thì chỉ 1 TP.
+- TP2 = pool H4 phía đối diện **còn nguyên** gần nhất cách ≥ **2.4R** (≤ `risk.max_rr`); không có thì chỉ 1 TP.
 
 Chép nguyên, không thêm, bớt hay đổi mức.
 
@@ -270,16 +279,14 @@ Cách viết, áp cho mọi ý:
 - **Không ghi giờ nến** (kiểu "nến 09:00"): giờ trong dữ liệu là UTC, trader đọc theo giờ VN nên sẽ lệch
   7 tiếng. Viết "nến vừa đóng", "nến trước đó", "3 nến gần nhất".
 - **Mỗi điều chỉ nói một lần**: một chướng ngại hay một rủi ro đã nêu ở ý này thì không nhắc lại ở ý khác.
-- Ý rủi ro bắt đầu bằng "⚠️ ". Khoảng cách tới một mức giá ghi bằng % giá, vd "kháng cự 28.36 chỉ cách
-  entry +1%" (không ghi "0.26" hay "0.39R").
+- Ý rủi ro bắt đầu bằng "⚠️ ". Trong `reasons` **không ghi mức giá**, số lần quét hay khoảng cách %:
+  code đã in đúng các số đó ở khối ✅/⚠️ (pool, lần quét, râu, mức CHoCH, hỗ trợ/kháng cự gần), chép lại dễ nhầm.
 - Không viết tắt, không tên field kỹ thuật (`swallow50`, `ema_gap_atr`...).
 
-`reasons`: **3 ý**, mỗi ý một câu ngắn (dưới ~90 ký tự), tiếng Việt dễ hiểu:
-1. **Cú quét** — pool nào (mức; đỉnh/đáy ngày, tuần hay swing H4; mấy đỉnh/đáy bằng nhau), lần quét
-   thứ mấy, CHoCH M15 ở mức nào. Vd "Quét đáy ngày trước 2.415 (lần 1), CHoCH M15 phá 2.452".
-2. **Vì sao tin cậy cao/thấp** — 1–2 mục cộng/trừ chính của `review.confidence.parts` bằng lời, vd
+`reasons`: **2 ý**, mỗi ý một câu ngắn (dưới ~90 ký tự), tiếng Việt dễ hiểu:
+1. **Vì sao tin cậy cao/thấp** — 1–2 mục cộng/trừ chính của `review.confidence.parts` bằng lời, vd
    "OI giảm sau quét: phe phá bị xả" (số đã ở dòng điểm, không chép lại).
-3. **Rủi ro chính** theo bảng thống kê, vd "⚠️ SL sát, dễ bị quét lần hai"; "⚠️ TP2 xa".
+2. **Rủi ro chính** theo bảng thống kê, vd "⚠️ SL sát, dễ bị quét lần hai"; "⚠️ TP2 xa".
 Dòng thoát sớm (nến M15 đóng lại vượt pool) service đã tự in, không viết lại.
 
 ## Ghi lại setup bị bỏ (shadow)

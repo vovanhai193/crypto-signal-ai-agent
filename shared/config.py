@@ -375,6 +375,8 @@ class LiquidityConfig(BaseModel):
     choch_window_bars: int = Field(default=16, ge=1)  # M15 bars after the sweep hour
     # Early CHoCH: newest swing of candle bodies, close beyond it by N ATR M15 (toolkit/liquidity.py::find_choch).
     choch_break_atr: float | None = Field(default=None, ge=0)
+    # Targets / nearest opposite level: skip H4 swings a later H4 bar closed through.
+    standing_levels_only: bool = False
     # Old D1 high/low still standing: ±N daily bars; "reached" within N ATR D1. A fact, never a check.
     d1_swing: int = Field(default=2, ge=1)
     d1_near_atr: float = Field(default=0.25, ge=0)

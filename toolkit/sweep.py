@@ -230,8 +230,10 @@ def _sweep_fact(s: dict, h1: pd.DataFrame, h1_bars: dict[int, dict]) -> dict:
     }
 
 
-def sweep_geometry(s: dict, h4, h1, m15, cfg: AppConfig, quality: dict | None = None) -> dict:
-    """Entry/SL/TP for one setup: entry = last closed M15 close; SL = extreme
+def sweep_geometry(s: dict, h4, h1, m15, cfg: AppConfig, quality: dict | None = None,
+                   live_price: float | None = None) -> dict:
+    """Entry/SL/TP for one setup: entry = `live_price`, or the last closed M15
+    close without it (replay); SL = extreme
     of the sweep cluster up to the CHoCH + a buffer (toolkit.liquidity.review_stop:
     the old fixed sl_buffer_atr × ATR H1, or the review's wick-based buffer);
     targets = opposite H4 pools. Take-profits by the configured RR formula
@@ -242,12 +244,13 @@ def sweep_geometry(s: dict, h4, h1, m15, cfg: AppConfig, quality: dict | None = 
     quality = quality or L.sweep_quality(h1, sw, d, None, p)
     a1 = quality["atr_h1"]
     _, _, _, mc = L.oriented(m15, d)
-    entry_o = float(mc[-1])
+    entry_o = float(mc[-1]) if live_price is None else L.real_price(live_price, d)
     extreme_o = ch.extreme if ch is not None else sw.extreme
     stop_o = L.review_stop(extreme_o, quality, p)
     risk = stop_o - entry_o
     last_close_ts = int(m15["ts"].iloc[-1]) + L.M15_MS
-    levels = L.opposite_levels(h4, d, last_close_ts, swing=p.pool_swing, count=4)
+    levels = L.opposite_levels(h4, d, last_close_ts, swing=p.pool_swing, count=4,
+                               standing_only=p.standing_levels_only)
     targets = [{"level": L.real_price(x, d), "rr": round((entry_o - x) / risk, 3) if risk > 0 else None}
                for x in levels if x < entry_o]
     room_r = None
@@ -266,6 +269,7 @@ def sweep_geometry(s: dict, h4, h1, m15, cfg: AppConfig, quality: dict | None = 
         "direction": d,
         "cluster_extreme": L.real_price(extreme_o, d),
         "entry_reference": entry,
+        "entry_source": "close" if live_price is None else "orderbook_mid",
         "stop_loss": L.real_price(stop_o, d),
         "sl_distance_atr": round(risk / a1, 3) if a1 > 0 else None,
         "sl_pct": round(risk / abs(entry_o) * 100, 3),
@@ -297,7 +301,7 @@ def review_facts(s: dict, h4, h1, m15, cfg: AppConfig, geometry: dict, taker: di
     score = L.pool_score(sw.pool, s.get("pools") or [sw.pool], h4, h1, sweep_ts, d, p)
     _, _, _, mc = L.oriented(m15, d)
     a1 = quality["atr_h1"]
-    entry_to_pool = abs(float(mc[-1]) - sw.pool.level) / a1 if a1 > 0 else None
+    entry_to_pool = abs(L.real_price(geometry["entry_reference"], d) - sw.pool.level) / a1 if a1 > 0 else None
     closed_back = False
     if ch is not None:
         window = mc[ch.m15 + 1:ch.m15 + 1 + p.fail_close_back_bars]
@@ -338,6 +342,9 @@ def review_facts(s: dict, h4, h1, m15, cfg: AppConfig, geometry: dict, taker: di
     return {
         "pool_score": {k: v for k, v in score.items() if k != "atr_h4"},
         "sweep_quality": quality,
+        "sweep": {"pool": L.real_price(sw.pool.level, d), "kind": sw.pool.kind, "number": sw.number,
+                  "extreme": geometry["cluster_extreme"]},
+        "choch_level": L.real_price(ch.level, d) if ch else None,
         "choch_bars": ch.bars if ch else None,
         "displacement_fvg": fvg,
         "weekend": weekend,
@@ -345,7 +352,8 @@ def review_facts(s: dict, h4, h1, m15, cfg: AppConfig, geometry: dict, taker: di
         "pool_kind": sw.pool.kind,  # swing | day | week — stamped as the record's zone_type (scripts/local_run.py)
         "nearest_obstacle": None if room is None or not geometry.get("sl_pct") else {
             "side": "resistance" if d == "LONG" else "support", "r": round(room, 3),
-            "pct": round(room * geometry["sl_pct"], 3)},
+            "pct": round(room * geometry["sl_pct"], 3),
+            "level": geometry["targets"][0]["level"] if geometry.get("targets") else None},
         "entry_to_pool_atr": None if entry_to_pool is None else round(entry_to_pool, 3),
         "closed_back_within_fail_bars": closed_back,
         "oi_change_after_sweep_pct": None if oi_after_pct is None else round(oi_after_pct, 3),
@@ -475,6 +483,13 @@ def build_snapshot(exchange, symbol: str, cfg: AppConfig, method: ResolvedMethod
     h1 = _with_ts(fetch_ohlcv(exchange, symbol, pr.mid, pr.mid_bars, now=now))
     m15 = _with_ts(fetch_ohlcv(exchange, symbol, pr.ltf, pr.ltf_bars, now=now))
     price = float(m15["close"].iloc[-1])
+    try:
+        book = exchange.fetch_order_book(symbol, limit=500)
+        # Live: enter at the price of the moment, so the scan's own delay does not end in
+        # price_drift_exceeded. A replay (`now`) has no order book of that time.
+        live_price = (float(book["bids"][0][0]) + float(book["asks"][0][0])) / 2 if now is None else None
+    except Exception:
+        book = live_price = None
 
     h1_all = _bars(h1, 200, _taker_ratios(exchange, symbol, pr.mid, 200))
     h1_bar_list = h1_all[-24:]
@@ -499,7 +514,7 @@ def build_snapshot(exchange, symbol: str, cfg: AppConfig, method: ResolvedMethod
         for s in pool:
             quality = L.sweep_quality(h1, s["sweep"], s["direction"], taker_h1.get(int(h1["ts"].iloc[s["sweep"].h1])),
                                       cfg.liquidity)
-            geo = sweep_geometry(s, h4, h1, m15, cfg, quality)
+            geo = sweep_geometry(s, h4, h1, m15, cfg, quality, live_price)
             start = s["sweep_end_ts"]
             oi_after = None if oi_5m is None else L.oi_change_pct(
                 *oi_5m, start, min(start + cfg.liquidity.oi_after_bars * L.H1_MS, now_ts))
@@ -522,7 +537,7 @@ def build_snapshot(exchange, symbol: str, cfg: AppConfig, method: ResolvedMethod
             "closed_back_beyond_pool": closed_back_beyond_pool(m15, best),
         }
     try:
-        depth = _depth(exchange.fetch_order_book(symbol, limit=500))
+        depth = _depth(book)
     except Exception:
         depth = None
     if best is not None:

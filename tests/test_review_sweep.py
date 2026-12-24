@@ -270,7 +270,7 @@ def test_a_near_opposite_pool_is_a_warning_not_a_gate(flip, word):
     assert facts["pool_kind"] == "swing" and "near_obstacle" in facts["confidence"]["parts"]
     assert list(facts["checks"]) == ["no_close_back", "sweep_volume", "confidence", "weekday"]
     card = liquidity_sweep(facts)
-    assert f"⚠️ {word} H4 rất gần, chỉ cách entry 0.2%" in card and "đủ khoảng trống" not in card.split("\n", 1)[1]
+    assert f"⚠️ {word} H4 {105 if flip else 95} rất gần, chỉ cách entry 0.2%" in card and "đủ khoảng trống" not in card.split("\n", 1)[1]
     far = S.review_facts(setup, *frames, cfg, {**geo, "room_to_first_pool_r": 1.0}, {}, None, None)
     assert "rất gần" not in liquidity_sweep(far)
 
