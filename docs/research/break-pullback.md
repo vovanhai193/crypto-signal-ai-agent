@@ -18,3 +18,20 @@ R/lệnh sau phí, đóng hết ở 2R, giữ tối đa 48 giờ, swing H1 ±3 (
 
 **Liquidity-sweep với CHoCH sớm bắt được chính ca này**: 9h sáng 23/12 giá quét đáy ngày trước 0.002463 (râu 0.002461, volume 3.3×). Dựng lại
 snapshot 10:46: LONG 0.002519, SL 0.002436, TP 0.00266 (1.7R) và 0.002728 (2.5R), qua mọi điều kiện, cả hai TP đều chạm. Luật CHoCH cũ không báo.
+
+## Đặt TP xa hơn: 3R, 4R (24/12/2026)
+
+`scripts/research/break_pullback_3r.py`, cùng entry và SL, R/lệnh sau phí, gộp mọi giai đoạn:
+
+| | 2R 48h | 3R 48h | 3R 72h | 3R 7 ngày | 3R, SL về entry ở 1.5R | 4R 7 ngày |
+|---|---|---|---|---|---|---|
+| Nến H1 | −0.049 | −0.040 | −0.041 | −0.042 | −0.038 | −0.032 |
+| M15 | −0.069 | −0.064 | −0.063 | −0.058 | −0.059 | −0.051 |
+| M15 + volume | −0.041 | −0.036 | −0.041 | −0.029 | −0.039 | −0.018 |
+| liquidity-sweep, CHoCH sớm (kế hoạch live −0.056) | −0.067 | −0.056 | −0.056 | −0.057 | −0.045 | −0.050 |
+
+- Sai số ±0.014–0.033: không ô nào dương, không ô nào khác 2R một cách rõ ràng. 3R trong 7 ngày: 23–25% chạm TP, 73–74% dính SL; hoà vốn trước phí
+  cần 25%.
+- Nhóm giống PUMP (hồi ≥ 75%, volume phá ≥ 2×, volume kích hoạt ≥ 1.5×) với nến H1: 3R 7 ngày +0.081 ± 0.103, có kéo SL về entry +0.093 ± 0.097
+  (331–342 lệnh từ 2022). Trong sai số; cùng nhóm đó với M15 + volume thì âm (−0.029, −0.025). Nhóm này cũng được rút ra từ chính PUMP.
+- Vì vậy không đổi TP của liquidity-sweep và không thêm chiến lược.
