@@ -26,7 +26,8 @@ cộng `funding_rate` và `orderbook.{best_bid,best_ask}` ở cấp cao nhất, 
 hình học SL/RR **đã tính sẵn bằng code** theo đúng công thức ở "Đặt SL"/"Đặt TP", cho hướng mà
 thứ tự EMA HTF đang chỉ (`null` nếu thứ tự EMA HTF không rõ):
 
-- `direction`, `entry_reference` (= `last_close` LTF, chính là `entry`), `atr` (LTF)
+- `direction`, `entry_reference` (giá **hiện tại** lúc snapshot, giữa bid/ask — chính là `entry`), `atr` (LTF)
+- `move_since_close_atr` = giá đã chạy bao xa theo hướng lệnh kể từ lúc nến xác nhận đóng (ATR LTF, âm = lùi lại)
 - `pullback_leg` = `{trend_extreme, trend_extreme_ts, pullback_extreme, bars_since_trend_extreme}`
   — đỉnh (LONG) / đáy (SHORT) xu hướng trong `params.leg_lookback_bars` nến LTF gần nhất, và
   đáy (LONG) / đỉnh (SHORT) của nhịp hồi tính từ đó tới nay. `null` = nến mới nhất chính là
@@ -57,7 +58,7 @@ thứ tự EMA HTF đang chỉ (`null` nếu thứ tự EMA HTF không rõ):
   (`fib_band`). `entry_to_zone_atr` = entry cách vùng gần nhất (ATR LTF, 0 = trong vùng).
   `pullback_fib` = `{impulse_start, trend_extreme, pullback_depth, entry_fib, levels}`: nhịp hồi đã sâu
   bao nhiêu so với sóng đẩy (0 = còn ở đỉnh/đáy xu hướng, 1 = về hết điểm bắt đầu sóng đẩy).
-- `stop_entry` = `{level, valid_bars, distance_atr}` — mức cho **cách vào thận trọng**: lệnh chờ
+- `stop_entry` = `{level, valid_bars, distance_atr}` (`null` khi giá đã vượt mức này) — mức cho **cách vào thận trọng**: lệnh chờ
   buy-stop (LONG) ở đỉnh / sell-stop (SHORT) ở đáy của nến phản ứng (nến LTF vừa đóng), hiệu lực
   `valid_bars` nến. Chỉ để gợi ý cho trader trong `reasons`; `entry` của tín hiệu vẫn là
   `entry_reference`. Replay (`docs/research/trend-confirmation.md`): ít lệnh hơn ~18%, winrate cao hơn
@@ -178,7 +179,7 @@ thứ tự này, thiếu điều nào thì dừng ở điều đó):
 4. **Nến xác nhận** (`confirmation`): `review.confirmation.ok` — đủ cả mẫu nến (nhấn chìm, sao mai/sao hôm hoặc pinbar),
    volume và đóng qua EMA50 LTF.
 5. **Entry sát vùng** (`near_zone`): `setup_zone.entry_to_zone_atr` ≤ `params.max_entry_to_zone_atr`
-   (1 ATR LTF). Xa hơn là đã đuổi giá.
+   (1 ATR LTF) và giá hiện tại vẫn đúng phía EMA50 LTF. Xa hơn là đã đuổi giá; lùi qua EMA50 là nến xác nhận đã hỏng.
 
 Thiếu một điều → **bỏ setup**, kể cả khi mọi yếu tố khác đẹp. Không tự nhìn nến để thay cho các dữ kiện
 này, không bù bằng `confidence`. Nếu `setup_geometry` có `stop_loss` và `tp_plan` khác `null` thì **vẫn
@@ -203,12 +204,21 @@ gọi) — gọi lại `fetch_ohlcv` một lần nữa để lấy đúng nến 
 
 Đủ cả bốn điều kiện trên (và xu hướng đủ mạnh ở phần HTF) mới được vào lệnh.
 
-**`entry` = `last_close` của chính nến LTF xác nhận này.** Đây là giá duy nhất được dùng
-làm `entry` trong tín hiệu — không phải một điểm nào khác trong vùng EMA. Lưu ý: hệ thống
-sẽ từ chối nếu `entry` lệch so với giá live lúc gửi quá `risk.max_price_drift_atr` lần `atr`
-(LTF, service tự tính) hoặc quá `risk.max_price_drift_pct` % — nếu
-run bị trễ (lịch có thể jitter), giá có thể đã trôi khỏi `entry` này; đó không phải lỗi
-tính toán, cứ gửi bình thường, hệ thống tự kiểm tra việc này.
+**`entry` = `setup_geometry.entry_reference`**: giá thật lúc snapshot, không phải giá đóng nến và không
+phải một điểm nào khác trong vùng. Nến xác nhận vẫn xét trên nến đã đóng; SL, TP, RR đã được code tính theo
+`entry` này. Giá đã chạy quá xa vùng, hoặc đã lùi lại qua EMA50 LTF, thì `near_zone` là `false` → bỏ.
+
+## Lấy giá mới ngay trước khi gửi
+
+Hệ thống từ chối tín hiệu nếu `entry` lệch giá live quá `risk.max_price_drift_atr` ATR
+(`price_drift_exceeded`). Vì vậy, khi đã quyết định gửi: **gọi lại
+`snapshot <symbol>` một lần, ngay trước `emit_signal`**, rồi lấy `entry`, `stop_loss`, `take_profits`,
+`rr`, `stop_entry`, `quality_tier` từ lần gọi **mới** này. Chỉ chép, không tự tính. Nếu lần gọi mới có một điều kiện
+trong `review.checks` là `false` hoặc `sl_distance_atr` > 3.5: không gửi, ghi shadow như thường với số của lần
+gọi mới. Nếu không còn `tp_plan`, hoặc `last_closed_ts` LTF đã khác (sang nến mới): không gửi, kết luận không
+có setup.
+
+## Hợp lưu
 
 Nhiều vùng trùng nhau (`setup_zone.confluence` ≥ 2) là hợp lưu tốt — nêu ngắn trong ý điểm cộng của
 `reasons`.
@@ -393,7 +403,7 @@ thì lệnh đó thắng hay thua, để biết quy tắc vừa loại nó có �
 - `low_confidence` — mọi điều kiện đạt nhưng `confidence` < 0.5.
 - `other` — lý do khác, giải thích trong `reasons`.
 
-Số liệu ghi đúng như setup đã tính, **không sửa cho đẹp**: `entry` = `last_close` nến xác nhận,
+Số liệu ghi đúng như setup đã tính, **không sửa cho đẹp**: `entry` = `entry_reference`,
 `stop_loss` = `setup_geometry.stop_loss` (kể cả khi `sl_distance_atr` nằm ngoài khoảng cho phép).
 `take_profits` = `tp_plan.take_profits`. `quality_tier` như tín hiệu thật.
 

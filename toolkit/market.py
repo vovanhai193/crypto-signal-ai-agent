@@ -394,9 +394,12 @@ def review_tp_plan(direction: str, entry: float, stop_loss: float | None, htf_le
     return {"take_profits": [one], "rr": params.one_tp_r, "rr1": params.one_tp_r, "tp1_source": "one_tp", "one_tp": True}
 
 
-def _snapshot_geometry(htf: dict, ltf: dict, htf_df, ltf_df, cfg: AppConfig, preset) -> dict | None:
+def _snapshot_geometry(htf: dict, ltf: dict, htf_df, ltf_df, cfg: AppConfig, preset,
+                       live_price: float | None = None) -> dict | None:
     """Geometry for the direction the HTF EMA order points to (null when it
-    points nowhere — no trend, nothing to compute)."""
+    points nowhere — no trend, nothing to compute). `live_price`: the entry,
+    when given; without it (replay) the entry is the last closed bar's close.
+    The candle and the zones are always judged on closed bars."""
     if htf["last_close"] > htf["ema_fast"] > htf["ema_slow"]:
         direction = "LONG"
     elif htf["last_close"] < htf["ema_fast"] < htf["ema_slow"]:
@@ -404,11 +407,16 @@ def _snapshot_geometry(htf: dict, ltf: dict, htf_df, ltf_df, cfg: AppConfig, pre
     else:
         return None
     params = cfg.setup_geometry
+    entry = ltf["last_close"] if live_price is None else live_price
+    sign = 1 if direction == "LONG" else -1
     leg = pullback_leg(ltf_df, direction, params.leg_lookback_bars)
     levels = htf["resistance_levels"] if direction == "LONG" else htf["support_levels"]
-    buffer, floor = stop_buffer(ltf["last_close"], ltf["atr"], leg, params)
-    geometry = setup_geometry(direction, ltf["last_close"], ltf["atr"], leg, levels, params.sl_buffer_atr,
+    buffer, floor = stop_buffer(entry, ltf["atr"], leg, params)
+    geometry = setup_geometry(direction, entry, ltf["atr"], leg, levels, params.sl_buffer_atr,
                               buffer_price=buffer, min_distance=floor)
+    geometry["entry_source"] = "close" if live_price is None else "orderbook_mid"
+    # How far price already ran in the trade's direction since the close (ATR LTF).
+    geometry["move_since_close_atr"] = round(sign * (entry - ltf["last_close"]) / ltf["atr"], 3) if ltf["atr"] else None
     if params.tp1_r is None:
         geometry["tp_plan"] = take_profit_plan(
             geometry["targets"], cfg.risk.min_rr, cfg.risk.min_rr_tp2, cfg.risk.max_rr,
@@ -416,20 +424,20 @@ def _snapshot_geometry(htf: dict, ltf: dict, htf_df, ltf_df, cfg: AppConfig, pre
         )
     else:
         geometry["tp_plan"] = review_tp_plan(
-            direction, ltf["last_close"], geometry["stop_loss"], levels,
+            direction, entry, geometry["stop_loss"], levels,
             volume_swing_levels(ltf_df, direction, params.tp1_swing_fractal, params.tp1_volume_ratio),
             params, cfg.risk.min_rr, cfg.risk.max_rr,
         )
     # docs/research/trend-confirmation.md: a cautious entry the trader may take
     # instead — a stop order beyond the reaction (last closed) bar. Shown in the
-    # signal's reasons only; the signal's entry stays the close.
+    # signal's reasons only, and only while price has not passed it yet.
     last = ltf_df.iloc[-1]
     level = float(last["high"] if direction == "LONG" else last["low"])
     geometry["stop_entry"] = {
         "level": level,
         "valid_bars": params.stop_entry_valid_bars,
-        "distance_atr": abs(level - ltf["last_close"]) / ltf["atr"] if ltf["atr"] else None,
-    }
+        "distance_atr": abs(level - entry) / ltf["atr"] if ltf["atr"] else None,
+    } if sign * (level - entry) >= 0 else None
     geometry["order_block_touch"] = touched_order_block(
         {preset.htf: htf_df, preset.ltf: ltf_df}, ltf_df, direction, leg["bars_since_trend_extreme"],
         params.order_block_break_bars,
@@ -448,7 +456,7 @@ def _snapshot_geometry(htf: dict, ltf: dict, htf_df, ltf_df, cfg: AppConfig, pre
     ) if leg is not None else None
     geometry["setup_zone"] = setup_zone_facts(
         ltf_df, direction, leg, geometry["order_block_touch"], ema(ltf_df["close"], cfg.screener.ema_slow),
-        atr(ltf_df, cfg.risk.atr_period).to_numpy(float), params, reacted_block=reacted_block,
+        atr(ltf_df, cfg.risk.atr_period).to_numpy(float), params, reacted_block=reacted_block, entry=entry,
     )
     geometry["params"] = {
         "leg_lookback_bars": params.leg_lookback_bars,
@@ -511,7 +519,7 @@ def review_facts(htf: dict, ltf: dict, htf_df, ltf_df, geometry: dict | None, cf
     direction = geometry["direction"]
     sign = 1 if direction == "LONG" else -1
     leg = geometry["pullback_leg"]
-    ltf_close = ltf["last_close"]
+    ltf_close, entry = ltf["last_close"], geometry["entry_reference"]
     out: dict = {}
 
     gap = sign * htf["ema_gap_atr"]
@@ -556,13 +564,15 @@ def review_facts(htf: dict, ltf: dict, htf_df, ltf_df, geometry: dict | None, cf
         "setup_zone": bool(zone and zone["zone_type"]),
         "pullback_depth": fib is not None and fib["pullback_depth"] >= params.min_pullback_fib,
         "confirmation": out["confirmation"]["ok"],
-        "near_zone": to_zone is not None and to_zone <= params.max_entry_to_zone_atr,
+        # The entry (live price) is still near the zone and has not fallen back across EMA50.
+        "near_zone": bool(to_zone is not None and to_zone <= params.max_entry_to_zone_atr
+                          and sign * (entry - ltf["ema_slow"]) > 0),
         "volatility": out["filters"]["volatility"]["ok"],
         "not_crowded": crowded is not True,
     }
     # D1 zone (2026-12-21): the trade is a pullback that runs into a strong D1
     # zone against it. Facts always computed; the per-method switch only mutes the check.
-    out["d1_zone"] = d1_zone_facts(d1, direction, ltf_close, cfg.d1_zones, cfg.risk.atr_period)
+    out["d1_zone"] = d1_zone_facts(d1, direction, entry, cfg.d1_zones, cfg.risk.atr_period)
     out["checks"]["clear_of_d1_zone"] = not (d1_zone_check and out["d1_zone"]["blocked"])
     plan = geometry.get("tp_plan")
     rr1 = plan.get("rr1", plan["rr"]) if plan else None
@@ -595,7 +605,7 @@ def computed_setup(snapshot: dict, cfg: AppConfig) -> dict | None:
     g, ltf = snapshot.get("setup_geometry"), snapshot["timeframes"]["ltf"]
     if not g or g["stop_loss"] is None or not g.get("tp_plan"):
         return None
-    entry = ltf["last_close"]
+    entry = g["entry_reference"]
     if (entry - ltf["ema_slow"]) * (1 if g["direction"] == "LONG" else -1) <= 0:
         return None
     sl = g["sl_distance_atr"]
@@ -627,13 +637,17 @@ def build_snapshot(
 
     funding_rate = exchange.fetch_funding_rate(symbol)["fundingRate"]
     order_book = exchange.fetch_order_book(symbol, limit=5)
+    best_bid, best_ask = float(order_book["bids"][0][0]), float(order_book["asks"][0][0])
+    # Live: enter at the price of the moment, so a strong confirmation candle does not end in
+    # price_drift_exceeded (ENA 2026-12-23). A replay (`now`) has no order book of that time.
+    live_price = (best_bid + best_ask) / 2 if now is None else None
 
     htf = _summarize_timeframe(
-        htf_df, cfg, level_reference=float(ltf_df["close"].iloc[-1]),
+        htf_df, cfg, level_reference=float(ltf_df["close"].iloc[-1]) if live_price is None else live_price,
         level_lookback=cfg.setup_geometry.htf_level_swing_lookback,
     )
     ltf = _summarize_timeframe(ltf_df, cfg)
-    geometry = _snapshot_geometry(htf, ltf, htf_df, ltf_df, cfg, preset)
+    geometry = _snapshot_geometry(htf, ltf, htf_df, ltf_df, cfg, preset, live_price)
     review = review_facts(htf, ltf, htf_df, ltf_df, geometry, cfg, preset, funding_rate, oi_change(exchange, symbol),
                           d1=d1_df, d1_zone_check=resolved.d1_zone_check)
     return {
@@ -644,8 +658,8 @@ def build_snapshot(
         "scorecard": scorecard.trend_pullback(review, geometry),
         "funding_rate": funding_rate,
         "orderbook": {
-            "best_bid": float(order_book["bids"][0][0]),
-            "best_ask": float(order_book["asks"][0][0]),
+            "best_bid": best_bid,
+            "best_ask": best_ask,
         },
     }
 

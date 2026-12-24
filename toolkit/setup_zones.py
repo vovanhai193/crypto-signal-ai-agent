@@ -215,17 +215,18 @@ def confirmation_candle(ltf_df: pd.DataFrame, direction: str, atr: float, ema_sl
 
 def setup_zone_facts(ltf_df: pd.DataFrame, direction: str, leg: dict | None, block: dict | None,
                      ema_slow: pd.Series, atr_values: np.ndarray, params,
-                     reacted_block: dict | None = None) -> dict | None:
+                     reacted_block: dict | None = None, entry: float | None = None) -> dict | None:
     """The zones the pullback reached and which of them the confirmation
     candle reacted at. `zone_type` joins the reacted types ("order_block",
     "prior_high", "ema50") with "+"; `confluence` counts them plus one when a
     reacted zone lies in the Fibonacci band (`fib_zone`, 0.5-0.618);
-    `entry_to_zone_atr` = entry to the nearest reacted zone (0 inside it)."""
+    `entry_to_zone_atr` = entry to the nearest reacted zone (0 inside it).
+    `entry`: the live price; None = the last close."""
     if leg is None:
         return None
     bars = leg["bars_since_trend_extreme"]
     atr = float(atr_values[-1])
-    entry = float(ltf_df["close"].iloc[-1])
+    entry = float(ltf_df["close"].iloc[-1]) if entry is None else entry
     sign = 1 if direction == "LONG" else -1
     fib = pullback_fib(ltf_df, direction, leg, params.fib_impulse_bars, entry)
 

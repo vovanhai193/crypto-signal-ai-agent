@@ -17,7 +17,7 @@ TREND, SWEEP, BREAK = (CFG.resolve_method(m) for m in ("trend-pullback", "liquid
 TREND_SNAP = {
     "symbol": "ENA/USDT:USDT",
     "timeframes": {"ltf": {"last_close": 100.0, "ema_slow": 98.0, "last_closed_ts": 1_700_000_000}},
-    "setup_geometry": {"direction": "LONG", "stop_loss": 96.0, "sl_distance_atr": 2.0,
+    "setup_geometry": {"direction": "LONG", "entry_reference": 100.0, "stop_loss": 96.0, "sl_distance_atr": 2.0,
                        "tp_plan": {"take_profits": [106.0, 110.0], "rr": 2.5}, "setup_zone": {"zone_type": "ema50"}},
     "review": {"checks": {k: True for k in ("trend_strength", "pullback_age", "setup_zone", "pullback_depth", "confirmation",
                                             "near_zone", "volatility", "not_crowded", "clear_of_d1_zone")},
