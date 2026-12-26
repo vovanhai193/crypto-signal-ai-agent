@@ -1,6 +1,6 @@
 # Risk & Execution: đường tới tự động đặt lệnh
 
-Trạng thái: **bản nháp 2, đã rà lại, chờ trader duyệt** (27/12/2026). Chỉ là plan, chưa có code. `CLAUDE.md` hiện cấm cả API key sàn lẫn code đặt lệnh; các luật đó **vẫn hiệu
+Trạng thái: **trader duyệt hướng đi 27/12/2026, để làm sau**; còn một câu hỏi mở ở cuối. Chỉ là plan, chưa có code. `CLAUDE.md` hiện cấm cả API key sàn lẫn code đặt lệnh; các luật đó **vẫn hiệu
 lực** tới khi trader tự đổi (E1: cho key chỉ đọc; E2: cho code đặt lệnh). Thuộc [Agent Team](./2026-12-27-agent-team-design.md).
 
 ## Mục đích
@@ -48,7 +48,7 @@ luật chậm và lộ ra, không phải làm cho nó bất khả thi.
 
 Trader đề xuất Binance Agent OS (ra mắt 20/8/2026). **Ý tưởng tách tài khoản là đúng và được giữ.** Nhưng cách nối của Agent OS không hợp với phần này:
 
-| | Agentic sub-account (Agent OS) | **Tài khoản phụ ảo, API key riêng** (đề xuất) |
+| | Agentic sub-account (Agent OS) | **Tài khoản phụ ảo, API key riêng** (trader chọn 27/12) |
 |---|---|---|
 | Tách tiền khỏi tài khoản chính | Có | Có |
 | Rút ra ngoài | Không có quyền này | Tài khoản phụ không tự chuyển ra ngoài; key không bật quyền rút |
@@ -65,7 +65,7 @@ Lý do chính: Agent OS đặt **một AI vào đúng chỗ bấm lệnh**, trá
 không đăng nhập được, chỉ thao tác qua API. Tài khoản thường được mở tối đa 5 tài khoản phụ, cần xác minh danh tính và 2FA. Xem lại Agent OS khi Binance cho nó API key hoặc danh
 sách công cụ đầy đủ.
 
-**Tiền:** chỉ nạp số chấp nhận mất. Tiền nạp thêm **24 giờ sau mới được tính vào vốn**, để không nạp gỡ lúc nóng. Rút bớt thì tính ngay.
+**Tiền:** vốn ban đầu **500U** (trader, 27/12); chỉ nạp số chấp nhận mất. Tiền nạp thêm **24 giờ sau mới được tính vào vốn**, để không nạp gỡ lúc nóng. Rút bớt thì tính ngay.
 
 **Key:** chỉ quyền Futures, khoá theo IP của VPS, nằm trong file mà service, bot, agent không đọc được.
 
@@ -96,13 +96,14 @@ sách công cụ đầy đủ.
 
 Chạy ngay trước khi gửi. Một điều không đạt, **hoặc không đọc được**, là từ chối. Mọi giới hạn tính bằng tiền, chốt theo mức 1R đang dùng.
 
-| Kiểm | Khởi điểm đề xuất |
+| Kiểm | Khởi điểm (1R do trader chọn, còn lại là đề xuất) |
 |---|---|
-| Rủi ro mỗi lệnh (1R) | $5–10 và ≤ 0.5% vốn |
-| Tổng rủi ro đang mở, theo SL hiện tại | ≤ 3R |
+| Rủi ro mỗi lệnh (1R) | **1% vốn = 5U**. Vốn giảm thì 1R giảm theo ngay; vốn tăng thì giữ 5U tới khi trader nâng (chờ 24 giờ) |
+| Tổng rủi ro đang mở, theo SL hiện tại | ≤ 3R (15U) |
 | Cùng một hướng cược (crypto: LONG/SHORT; vàng/forex: theo USD) | ≤ 2R |
-| **Xấu nhất trong ngày** = đã lỗ hôm nay + rủi ro đang mở + lệnh mới | ≤ 3R |
-| **Xấu nhất trong tuần**, tính như trên | ≤ 6R; chạm thì trader tự mở lại |
+| **Xấu nhất trong ngày** = đã lỗ hôm nay + rủi ro đang mở + lệnh mới | ≤ 3R (15U, 3% vốn) |
+| **Xấu nhất trong tuần**, tính như trên | ≤ 6R (30U, 6% vốn); chạm thì trader tự mở lại |
+| Vốn giảm từ đỉnh | 20% (100U): ngừng hẳn, xem lại cùng Coach rồi mới chạy tiếp |
 | Thua 2 lệnh liền (hoà không tính) | nghỉ 4 giờ |
 | Vị thế mỗi coin | 1 |
 | Ký quỹ | tách từng vị thế (isolated), đòn bẩy có trần; giá thanh lý xa hơn SL ít nhất 2 lần khoảng SL |
@@ -112,6 +113,8 @@ Chạy ngay trước khi gửi. Một điều không đạt, **hoặc không đ�
 
 - **Vì sao tính xấu nhất:** nếu chỉ dừng *sau khi* đã lỗ 3R thì lúc đang lỗ 2.5R vẫn mở được 3 lệnh, và ngày đó có thể mất 5.5R.
 - Khối lượng = rủi ro / (khoảng SL + phí hai chiều + trượt giá dự phòng), làm tròn **xuống** theo bước của sàn. Dưới mức tối thiểu của sàn thì bỏ lệnh.
+- **500U có đủ không:** SL cách 1% thì một vị thế khoảng 500U, SL cách 0.5% thì khoảng 1.000U (chưa trừ phí). Ba lệnh cùng mở có thể tới 1.500–3.000U, tức đòn bẩy chung 3–6 lần, nên
+  vẫn cần trần đòn bẩy và ký quỹ tách riêng. Phí taker hai chiều ~0.1% là khoảng 0.1R khi SL 1%, 0.2R khi SL 0.5%. Mức lệnh tối thiểu của từng coin, nhất là phần chốt TP1, kiểm ở E2.
 - SL là lệnh thị trường khi giá chạm, nên giá nhảy mạnh có thể lỗ hơn 1R. Phần vượt được ghi lại và tính vào giới hạn ngày.
 - Khoá và thời điểm hết khoá lưu trong DB; khởi động lại không làm mất.
 
@@ -207,9 +210,9 @@ qua SL; nạp thêm tiền khi đang khoá; VPS chết hẳn và dùng cửa tho
 
 ## Trader cần quyết
 
-1. Đồng ý dùng tài khoản phụ ảo + API key thay cho Agent OS không.
-2. Vốn ban đầu, và các con số ở mục 1.
-3. Có chấp nhận máy tự đóng khi thoát sớm / hết giờ, kể cả lúc trader muốn giữ không. Đề xuất: có, đó là mục đích.
+- ~~Tài khoản~~ Tài khoản phụ ảo + API key (27/12).
+- ~~Vốn, rủi ro mỗi lệnh~~ 500U, 1R = 1% = 5U (27/12). Các số còn lại ở mục 1 xem lại trước E2.
+- **Còn mở:** có chấp nhận máy tự đóng khi thoát sớm / hết giờ, kể cả lúc trader muốn giữ không. Đề xuất: có, đó là mục đích.
 
 ## Nguồn (đọc 27/12/2026)
 

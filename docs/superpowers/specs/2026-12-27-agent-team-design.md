@@ -1,6 +1,6 @@
 # AI Agent Team cho trading: bản thiết kế khung
 
-Trạng thái: **bản nháp, chờ trader duyệt** (27/12/2026). Đây là bản đồ để mở rộng dần, chưa có code. Mỗi giai đoạn khi làm sẽ có thiết kế chi tiết
+Trạng thái: **trader cho đưa vào master làm bản đồ 27/12/2026, để làm sau**; các câu hỏi mở ở cuối. Đây là bản đồ để mở rộng dần, chưa có code. Mỗi giai đoạn khi làm sẽ có thiết kế chi tiết
 riêng. Thay phần "Để sau: Agent Team" của bản plan 19/12. Bản 2 (cùng ngày): thêm vàng và forex, gộp phần dùng được của đề xuất "Multi-Agent Trading System"
 (11 agent + Orchestrator, MT5) mà trader đưa.
 
