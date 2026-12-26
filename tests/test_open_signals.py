@@ -42,17 +42,17 @@ def test_what_entering_now_would_pay():
 def test_the_list_puts_what_can_still_be_entered_first():
     rows = [(sig(id=1, symbol="AAA/USDT:USDT"), "SKIPPED"), (sig(id=2, symbol="BBB/USDT:USDT"), None),
             (sig(id=3, symbol="CCC/USDT:USDT"), None)]
-    m = O.list_message(rows, {"AAA/USDT:USDT": 100.0, "BBB/USDT:USDT": 102.0, "CCC/USDT:USDT": 100.0}, 2, 0.25, NOW)
+    m = O.list_message(rows, {"AAA/USDT:USDT": 100.0, "BBB/USDT:USDT": 102.0, "CCC/USDT:USDT": 100.0}, 0.25, NOW)
     t = plain(m)
     assert t.startswith("📡 SCANNER · 3 TÍN HIỆU CHƯA VÀO") and t.index("CCC") < t.index("BBB") < t.index("AAA")
-    assert "gửi 5h trước" in t and "(bạn đã bỏ qua)" in t and "Không tính 2 tín hiệu" in t
+    assert "gửi 5h trước" in t and "(bạn đã bỏ qua)" in t
     assert [b["callback_data"] for b in m["reply_markup"]["inline_keyboard"][0]] == ["s:3:show", "s:2:show", "s:1:show"]
-    assert "Không có tín hiệu nào" in plain(O.list_message([], {}, 0, 0.25, NOW))
+    assert "Không có tín hiệu nào" in plain(O.list_message([], {}, 0.25, NOW))
 
 
 def test_a_long_list_stays_within_one_message():
     rows = [(sig(id=i), "SKIPPED") for i in range(20)]
-    m = O.list_message(rows, {"SOL/USDT:USDT": 99.0}, 3, 0.25, NOW)
+    m = O.list_message(rows, {"SOL/USDT:USDT": 99.0}, 0.25, NOW)
     assert "Còn 5 tín hiệu nữa" in m["text"] and len(plain(m)) < 4096
 
 
@@ -92,7 +92,7 @@ def test_the_list_leaves_out_what_the_trader_entered(env, monkeypatch):  # noqa:
     env.price["now"] = 101.0
     enter(env)
     t = env.get("/open-signals/message").json()["message"]["text"]
-    assert "Không có tín hiệu nào" in t and "Không tính 1" in t
+    assert "Không có tín hiệu nào" in t
     assert env.get("/signals/999/message").status_code == 404
 
 

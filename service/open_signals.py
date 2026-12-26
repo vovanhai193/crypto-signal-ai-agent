@@ -66,12 +66,11 @@ def _age(signal, now: datetime) -> str:
     return f"gửi {minutes // 60}h trước" if minutes >= 60 else f"gửi {minutes} phút trước"
 
 
-def list_message(rows: list[tuple], prices: dict[str, float | None], entered: int, near_r: float, now: datetime) -> dict:
+def list_message(rows: list[tuple], prices: dict[str, float | None], near_r: float, now: datetime) -> dict:
     """`rows`: (signal, status of the trader's own copy or None). The ones still
     near their entry first, the ones the trader passed on last."""
-    also = f"\n\nKhông tính {entered} tín hiệu bạn đang có lệnh real, xem ở /lenh." if entered else ""
     if not rows:
-        return {"text": _scanner_head("TÍN HIỆU CHƯA VÀO") + "Không có tín hiệu nào đang mở mà bạn chưa vào." + also,
+        return {"text": _scanner_head("TÍN HIỆU CHƯA VÀO") + "Không có tín hiệu nào đang mở mà bạn chưa vào.",
                 "reply_markup": None}
     placed = sorted(((own is not None, *where(s, prices.get(s.symbol), near_r), -s.id, s, own) for s, own in rows),
                     key=lambda row: (row[0], row[1], row[3]))
@@ -86,7 +85,7 @@ def list_message(rows: list[tuple], prices: dict[str, float | None], entered: in
         blocks.append("\n".join(lines))
         keys.append({"text": s.symbol.split("/")[0], "callback_data": f"s:{s.id}:show"})
     more = f"\n\nCòn {len(rows) - _LISTED} tín hiệu nữa, xem ở tab Signals trên Google Sheet." if len(rows) > _LISTED else ""
-    return {"text": "\n\n".join([_scanner_head(f"{len(rows)} TÍN HIỆU CHƯA VÀO").rstrip(), *blocks]) + more + also,
+    return {"text": "\n\n".join([_scanner_head(f"{len(rows)} TÍN HIỆU CHƯA VÀO").rstrip(), *blocks]) + more,
             "reply_markup": {"inline_keyboard": [keys[i:i + 4] for i in range(0, len(keys), 4)]}}
 
 
@@ -146,13 +145,12 @@ def _hours(signal) -> float | None:
 def list_open(store: SignalStore = Depends(get_store), real: RealTradeStore = Depends(get_real_store),
               fetch: Callable[[str], float] = Depends(get_price_fetcher)):
     """The answer to /tinhieu. A price that cannot be read costs only its own line."""
-    own, signals = _own_status(real.list()), store.list_open()
-    rows = [(s, own.get(s.id)) for s in signals if own.get(s.id) not in (*ACTIVE_STATUSES, "CLOSED")]
-    entered = sum(own.get(s.id) in ACTIVE_STATUSES for s in signals)
+    own = _own_status(real.list())
+    rows = [(s, own.get(s.id)) for s in store.list_open() if own.get(s.id) not in (*ACTIVE_STATUSES, "CLOSED")]
     symbols = sorted({s.symbol for s, _ in rows})
     with ThreadPoolExecutor(max_workers=4) as pool:
         prices = dict(zip(symbols, pool.map(lambda x: _price_or_none(fetch, x), symbols)))
-    return {"message": list_message(rows, prices, entered, cfg.real.near_entry_r, datetime.now(timezone.utc))}
+    return {"message": list_message(rows, prices, cfg.real.near_entry_r, datetime.now(timezone.utc))}
 
 
 @router.get("/signals/{signal_id}/message")
