@@ -238,6 +238,8 @@ def test_a_signal_is_judged_at_the_price_now(waiting, how):
     r = ask(waiting, **({"signal_id": waiting.sid} if how == "id" else {"coin": "sol"}))
     assert r.status_code == 200 and "Đang đọc lại chart SOL" in r.json()["message"]["text"]
     facts = waiting.asked[0]
+    shown = C.trade_text(facts, NONE, 101.0, load_config())
+    assert "Setup được tìm thấy 0 phút trước, khi giá ở 100." in shown and "Entry 101 " in shown
     assert (facts["entry"], facts["stop_loss"], facts["take_profits"]) == (101.0, 98, [104, 108])
     m = told(waiting)
     for part in ("theo giá hiện tại", "✅ ỦNG HỘ", "101</code>", "entry gốc", "gấp 1.0 lần lỗ", "Dấu hiệu xấu"):

@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 
 from service.deps import cfg, get_price_fetcher, get_store, require_api_token
 from service.management import Plan, resolve
-from service.open_signals import not_entered, payoff, where
+from service.open_signals import _age, not_entered, payoff, where
 from service.real_api import _price_or_none, get_real_store
 from service.real_messages import _VIETNAM, _coin, _r_now, held_review_message, review_choice, signal_keyboard
 from service.real_models import HeldReviewRecord, SignalRecheckRecord
@@ -61,7 +61,7 @@ def signal_facts(signal, price: float, now: datetime) -> dict:
     return {"id": signal.id, "symbol": signal.symbol, "direction": signal.direction, "method": signal.method, "ltf": signal.ltf,
             "entry": price, "stop_loss": signal.stop_loss, "take_profits": list(signal.take_profits),
             "zone_type": signal.zone_type, "invalidation_level": signal.invalidation_level, "management": plan.to_json(),
-            "created_at": now.isoformat()}
+            "created_at": now.isoformat(), "found": {"ago": _age(signal, now).removeprefix("gửi "), "price": signal.entry}}
 
 
 def _ask_model(review: Callable, facts: dict) -> dict:
