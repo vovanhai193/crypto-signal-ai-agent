@@ -11,7 +11,7 @@ from bot.handlers import handle_update
 
 OWNER, CHAT = 42, "-100"
 TRADE = {"trade": {"id": 3, "signal_id": 57}, "message": {"text": "ok", "reply_markup": None}}
-PROMPT = {"message": {"text": "sửa", "reply_markup": {"force_reply": True}}}
+PROMPT = {"message": {"text": "sửa", "reply_markup": None}}
 
 
 class Api:
