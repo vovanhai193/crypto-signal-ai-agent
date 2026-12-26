@@ -274,8 +274,8 @@ def detail_message(trade, price: float | None, now) -> dict:
     text = (f"💼 <b>LỆNH REAL</b> · 📊 ĐANG MỞ\n{_result_now(trade, price)}\n"
             f"Vào {_num(trade.fill_price)} · {_held(trade.filled_at, now)}\n\n"
             f"{taken}{chr(10).join(lines)}{_ends_early(trade)}\n{_size(trade)}")
-    rows = keys["inline_keyboard"]
-    rows.insert(1, [{"text": "🧐 AI đọc lại chart", "callback_data": f"r:{trade.id}:review"}])
+    # Beside the Binance link, which is always the last row.
+    keys["inline_keyboard"][-1].insert(0, {"text": "🧐 Review", "callback_data": f"r:{trade.id}:review"})
     return {"text": text, "reply_markup": keys}
 
 

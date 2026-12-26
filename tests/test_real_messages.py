@@ -283,7 +283,7 @@ def test_the_detail_of_an_open_trade():
         "Đã chốt 40% ở TP1, còn chạy 60%\nSL 181.5 (+0.00R) · còn cách 3.2%\nTP2 194 (+4.17R) · còn cách 3.5%\n"
         "Volume 6.67 SOL · rủi ro $20")
     keys = buttons(m)
-    assert ("🧐 AI đọc lại chart", "r:3:review") in keys
+    assert [b["text"] for b in m["reply_markup"]["inline_keyboard"][-1]] == ["🧐 Review", "🔗 Mở SOL trên Binance"]
     assert [k for k in keys if k[1] != "r:3:review"] == buttons(trade_message(t))
 
 
