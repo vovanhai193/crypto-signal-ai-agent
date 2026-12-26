@@ -14,7 +14,8 @@ from bot.api import ServiceApi, Telegram
 from bot.parse import HELP, ParseError, parse_edit
 
 _DOWN = "Hệ thống chưa phản hồi, thử lại sau ít phút."
-COMMANDS = {"lenh": "Các lệnh real đang mở", "scan": "Coin đang chờ gì, hoặc /scan SOL"}  # shown in Telegram's "/" menu
+COMMANDS = {"lenh": "Các lệnh real đang mở", "scan": "Coin đang chờ gì, hoặc /scan SOL",
+            "review": "AI đọc lại lệnh real đang mở, hoặc /review SOL"}  # shown in Telegram's "/" menu
 _COMMAND = re.compile(r"/([a-z]+)(?:@[a-z0-9_]+)?(?:\s+(\S{1,40}))?")  # a group's menu adds @<bot name>
 _COIN = re.compile(r"c:(\w{1,30}):scan")  # some coins have non-Latin names
 _BUTTON = re.compile(r"([sr]):(\d+):([a-z]+)", re.ASCII)
@@ -40,6 +41,10 @@ def handle_update(update: dict, api: ServiceApi, tg: Telegram, owner_id: int, ch
         command = _COMMAND.fullmatch((message.get("text") or "").strip().lower())
         if command and command[1] in COMMANDS:
             if _allowed(message.get("from") or {}, message.get("chat") or {}, owner_id, chat_id):
+                if command[1] == "review":
+                    _request(api, tg, message["message_id"], "POST", "/held-reviews",
+                             {"coin": command[2], "reply_to": message["message_id"]})
+                    return
                 path = "/real-trades/overview" if command[1] == "lenh" else _scan_path(command[2])
                 _request(api, tg, message["message_id"], "GET", path)
         elif replied and message.get("text") and _allowed(message.get("from") or {}, message.get("chat") or {},
@@ -71,6 +76,8 @@ def _button(data: str, message_id: int | None, api: ServiceApi, tg: Telegram) ->
         _request(api, tg, message_id, "GET", f"/real-trades/{target}/edit-prompt", link={"real_trade_id": int(target)})
     elif kind == "r" and action == "show":
         _request(api, tg, message_id, "GET", f"/real-trades/{target}/message", link={"real_trade_id": int(target)})
+    elif kind == "r" and action == "review":
+        _request(api, tg, message_id, "POST", "/held-reviews", {"trade_id": int(target), "reply_to": message_id})
     elif kind == "r" and action == "keep":
         tg.clear_buttons(message_id)
     else:

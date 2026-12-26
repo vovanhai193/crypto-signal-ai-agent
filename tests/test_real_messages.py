@@ -282,7 +282,9 @@ def test_the_detail_of_an_open_trade():
         "💼 LỆNH REAL · 📊 ĐANG MỞ\n🟢 SOL LONG · 💰 +2.07R (+$41.33)\nGiá hiện tại 187.5 (+3.3%)\nVào 181.5 · giữ 3h05'\n\n"
         "Đã chốt 40% ở TP1, còn chạy 60%\nSL 181.5 (+0.00R) · còn cách 3.2%\nTP2 194 (+4.17R) · còn cách 3.5%\n"
         "Volume 6.67 SOL · rủi ro $20")
-    assert buttons(m) == buttons(trade_message(t))
+    keys = buttons(m)
+    assert ("🧐 AI đọc lại chart", "r:3:review") in keys
+    assert [k for k in keys if k[1] != "r:3:review"] == buttons(trade_message(t))
 
 
 def test_the_detail_of_a_short_shows_every_target_and_a_level_already_reached():

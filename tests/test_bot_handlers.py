@@ -334,3 +334,17 @@ def test_scan_is_for_the_owner_only():
     for update in (reply("/scan", to=None, user=7), tap("c:SOL:scan", user=7)):
         api, tg = go(update)
         assert api.calls == [] and tg.sent == []
+
+
+@pytest.mark.parametrize("update, body", [
+    (reply("/review", to=None), {"coin": None, "reply_to": 12}), (reply("/review SOL", to=None), {"coin": "sol", "reply_to": 12}),
+    (tap("r:3:review"), {"trade_id": 3, "reply_to": 11})])
+def test_review_commands_and_buttons(update, body):
+    api, tg = go(update, {("POST", "/held-reviews"): (200, {"message": {"text": "ĐANG ĐỌC", "reply_markup": None}})})
+    assert api.calls == [("POST", "/held-reviews", body)] and [t for t, _ in tg.sent] == ["ĐANG ĐỌC"]
+
+
+def test_review_is_for_the_owner_only():
+    for update in (reply("/review", to=None, user=7), tap("r:3:review", user=7)):
+        api, tg = go(update)
+        assert api.calls == [] and tg.sent == []

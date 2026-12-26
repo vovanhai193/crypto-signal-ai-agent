@@ -12,7 +12,7 @@ from typing import Literal
 from service.management import Plan, status_of
 from service.real_trades import final_target, open_targets
 from service.sizing import plain_number, r_multiple
-from service.telegram import _code, _held, _move, _pct, _signed_r, _signed_usd, side_icon
+from service.telegram import _REGIME, _code, _held, _move, _pct, _said, _signed_r, _signed_usd, side_icon
 
 _VIETNAM = timezone(timedelta(hours=7))
 
@@ -274,7 +274,40 @@ def detail_message(trade, price: float | None, now) -> dict:
     text = (f"💼 <b>LỆNH REAL</b> · 📊 ĐANG MỞ\n{_result_now(trade, price)}\n"
             f"Vào {_num(trade.fill_price)} · {_held(trade.filled_at, now)}\n\n"
             f"{taken}{chr(10).join(lines)}{_ends_early(trade)}\n{_size(trade)}")
+    rows = keys["inline_keyboard"]
+    rows.insert(1, [{"text": "🧐 AI đọc lại chart", "callback_data": f"r:{trade.id}:review"}])
     return {"text": text, "reply_markup": keys}
+
+
+def review_choice(trades) -> dict:
+    """/review: which open trade to look at."""
+    if not trades:
+        return {"text": "🧐 <b>REVIEW</b>\nKhông có lệnh real nào đang mở để xem lại.", "reply_markup": None}
+    keys = [{"text": f"{_coin(t)} {t.direction}", "callback_data": f"r:{t.id}:review"} for t in trades]
+    return {"text": "🧐 <b>REVIEW LỆNH ĐANG MỞ</b>\nChọn lệnh muốn AI đọc lại chart:",
+            "reply_markup": {"inline_keyboard": [keys[i:i + 3] for i in range(0, len(keys), 3)]}}
+
+
+_HOLD_HEAD = {"HOLD": "✅ GIỮ", "CAREFUL": "⚠️ CẨN THẬN, vẫn giữ được", "EXIT": "🚪 NÊN THOÁT"}
+
+
+def held_review_message(trade, result: dict) -> dict:
+    """The reviewer's opinion on a trade being held. Everything but the labels
+    and numbers was written by an LLM: trimmed and escaped by _said."""
+    read, hold, needed = result["read"], result["hold"], result["needs_pct"]
+    own = f"chọn {read['decision']}" if read["decision"] != "NONE" else f"chưa muốn vào lệnh, nghiêng {read['lean']}"
+    chance = f"Khả năng tới {result['target_name']} {_num(float(f'{result["target"]:.7g}'))} trước khi chạm SL: {hold['target_chance']:.0f}%"
+    if needed is not None:
+        chance += f"\n(giữ lợi hơn đóng ngay khi trên {needed:.0f}%)"
+    points = [f"✅ {_said(i['text'])}" for i in hold["keep"][:2]] + [f"⚠️ {_said(i['text'])}" for i in hold["leave"][:2]]
+    blocks = [f"🧐 <b>REVIEW LỆNH ĐANG MỞ</b>\n{_result_now(trade, result['price'])}",
+              f"<b>{_HOLD_HEAD[hold['verdict']]}</b>",
+              f"Tự đọc chart: thị trường {_REGIME[read['regime']]}, {own}\nSo với lệnh: {_said(hold['comparison'])}",
+              chance, "\n".join(points), f"Nên thoát nếu: {_said(hold['exit_if'], 'nếu')}",
+              "<i>Ý kiến tham khảo của AI, chưa đo được đúng bao nhiêu. Bạn quyết định.</i>"]
+    return {"text": "\n\n".join(b for b in blocks if b),
+            "reply_markup": _keyboard(("✏️ Sửa SL/TP", f"r:{trade.id}:edit"), ("Đóng lệnh", f"r:{trade.id}:close"),
+                                      open_symbol=trade.symbol)}
 
 
 def _result_now(trade, price: float | None) -> str:

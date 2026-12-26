@@ -282,4 +282,5 @@ reviewer:                      # ===== Trade Reviewer: một model đọc nến 
   candles: {1d: 60, 4h: 90, 1h: 120, 15m: 96}     # số nến đã đóng mỗi khung đưa cho reviewer
   btc_candles: {4h: 60, 1h: 48}                   # của BTC
   max_age_minutes: 90          # tín hiệu cũ hơn lúc cron thấy thì bỏ qua (review trễ không còn giá trị)
+  held_max_per_day: 10         # /review lệnh real đang mở: tối đa mỗi ngày (giờ VN), ~$0.005/lần, dùng chung key với scanner. 0 = tắt
   cron: "*/5 * * * *"          # deploy/run_review.sh — sinh bởi scripts/deploy_cron.py, chạy lại provision.sh khi đổi

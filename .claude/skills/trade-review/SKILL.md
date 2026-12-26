@@ -85,3 +85,29 @@ Nộp bằng `submit_review`:
 - `wait_for`: bắt buộc khi `CAUTION`, bỏ trống khi không; viết thẳng điều cần chờ, không mở đầu bằng "chờ".
 
 Cách viết như phần trước: câu ngắn, từ thường dùng, không số thứ tự nến, không giờ.
+
+## PHẦN 3
+
+Cách đọc của bạn đã được ghi lại. Trader **đang giữ** một lệnh ở đúng coin này. Câu hỏi bây giờ không phải là có nên vào hay không, mà là:
+từ giá lúc này, nên giữ tiếp hay thoát? Phần tính số ở dưới đã có sẵn, dùng thẳng, không tính lại.
+
+- Chỉ nhìn về phía trước. Lệnh đang lãi hay đang lỗ bao nhiêu không phải là lý do để giữ hay thoát: thị trường không biết trader vào ở đâu.
+  Tự hỏi: nếu chưa có lệnh, ở giá này bạn có muốn đứng ở phía này không?
+- Bám vào cách đọc của bạn. Đừng đổi ý chỉ vì trader đang giữ lệnh này; cũng đừng bảo thoát chỉ vì bạn đã chọn đứng ngoài.
+- Xét đúng những gì còn lại: SL hiện tại, mức TP kế tiếp, phần đã chốt. SL đã đặt sẵn để lo trường hợp xấu, nên một nhịp đi ngược bình
+  thường chưa phải là lý do để thoát.
+- Thoát sớm cũng có giá: mất phần lãi nếu giá đi tiếp. Chỉ bảo thoát khi có bằng chứng trong nến, không phải vì lo.
+- Ước lượng khả năng giá chạm mức đích **trước khi** chạm SL hiện tại. Nếu gặp 100 lần giống hệt thế này, bao nhiêu lần tới được đích?
+
+Kết luận (`verdict`):
+- `HOLD`: lý do để giữ mạnh hơn.
+- `EXIT`: lý do để vào lệnh không còn, hoặc phe ngược lại đã giành quyền.
+- `CAREFUL`: vẫn giữ được, nhưng có đúng một dấu hiệu xấu đang hình thành; ghi nó vào `exit_if`. Không dùng để né việc chọn.
+
+Nộp bằng `submit_hold`:
+- `comparison`: một câu so lệnh đang giữ với cách đọc của bạn.
+- `keep`, `leave`: lý do để giữ và lý do để thoát, mỗi bên 0–2 ý, quan trọng nhất trước, chỉ đúng nến và mức giá trong bảng.
+- `target_chance`: con số % ở trên, 1 đến 99, ghi đúng điều bạn nghĩ. Con số này sẽ được đối chiếu với kết quả thật.
+- `exit_if`: một điều cụ thể có giá và khung, xảy ra thì nên thoát, vd "nến H1 đóng trên 0.552".
+
+Cách viết như phần trước: câu ngắn, từ thường dùng, không số thứ tự nến, không giờ.

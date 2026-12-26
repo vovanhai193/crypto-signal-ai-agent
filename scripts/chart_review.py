@@ -24,6 +24,7 @@ _SKILL = Path(__file__).resolve().parent.parent / ".claude" / "skills" / "trade-
 _BTC = "BTC/USDT:USDT"
 _NAMES = {"1d": "D1", "4h": "H4", "1h": "H1", "15m": "M15"}
 VERSION = 3  # of the two questions; results of different versions are never counted together
+HOLD_VERSION = 1  # of the question about a trade being held
 
 
 class ReviewFailed(Exception):
@@ -42,11 +43,13 @@ def _refused(exc: Exception) -> bool:
     return isinstance(exc, RateLimitError) or (isinstance(exc, APIStatusError) and exc.status_code == 402)
 
 
-def prompts() -> tuple[str, str]:
-    """The SKILL's two parts. The first must not hint at the second."""
+def prompts() -> tuple[str, str, str]:
+    """The SKILL's parts: the blind read, then the question about a proposed
+    trade or about one being held. The first must not hint at the others."""
     text = _SKILL.read_text(encoding="utf-8")
-    first, second = text.split("## PHẦN 1\n", 1)[1].split("## PHẦN 2\n", 1)
-    return first.strip(), second.strip()
+    first, rest = text.split("## PHẦN 1\n", 1)[1].split("## PHẦN 2\n", 1)
+    proposed, held = rest.split("## PHẦN 3\n", 1)
+    return first.strip(), proposed.strip(), held.strip()
 
 
 def load_frames(exchange, symbol: str, cfg, at: datetime) -> dict:
@@ -142,18 +145,20 @@ class _Chat:
         return (args, check(args), call) if args is not None else (None, rules.Problems(hard=wrong), call)
 
 
-def _review_with(client, model: str, effort: str | None, signal: dict, frames: dict, cfg, out) -> dict:
-    rc = cfg.reviewer
-    kwargs: dict = {"model": model, "max_tokens": rc.max_output_tokens}
+def _blind_read(client, model: str, effort: str | None, frames: dict, cfg, out) -> tuple[_Chat, dict]:
+    kwargs: dict = {"model": model, "max_tokens": cfg.reviewer.max_output_tokens}
     if effort:
         kwargs["extra_body"] = {"reasoning": {"effort": effort}}
-    first, second = prompts()
+    chat = _Chat(client, kwargs, prompts()[0], out)
+    read, _ = chat.ask(chart_text(frames), rules.READ_SCHEMA, lambda a: rules.check_read(a, frames))
+    return chat, rules.repair_read(read, frames)
+
+
+def _review_with(client, model: str, effort: str | None, signal: dict, frames: dict, cfg, out) -> dict:
     direction = signal["direction"]
     trade = {k: signal[k] for k in ("direction", "entry", "stop_loss", "take_profits")}
-    chat = _Chat(client, kwargs, first, out)
-    read, _ = chat.ask(chart_text(frames), rules.READ_SCHEMA, lambda a: rules.check_read(a, frames))
-    read = rules.repair_read(read, frames)
-    review, _ = chat.ask(f"{second}\n\n{trade_text(signal, read, rules.price_now(frames), cfg)}", rules.REVIEW_SCHEMA,
+    chat, read = _blind_read(client, model, effort, frames, cfg, out)
+    review, _ = chat.ask(f"{prompts()[1]}\n\n{trade_text(signal, read, rules.price_now(frames), cfg)}", rules.REVIEW_SCHEMA,
                          lambda a: rules.check_review(a, read, trade, frames))
     review = rules.repair_review(review, read, direction, frames)
     room = rules.barrier_r(trade, read)
@@ -161,6 +166,29 @@ def _review_with(client, model: str, effort: str | None, signal: dict, frames: d
             "lean_relation": rules.lean_relation(direction, read), "read": read,
             "review": review, "breakeven_pct": round(rules.breakeven_pct(trade), 1),
             "barrier_r": None if room is None else round(room, 2), "model": chat.model, "cost_usd": round(chat.cost, 6), "resubmits": chat.resubmits}
+
+
+def _hold_with(client, model: str, effort: str | None, held: dict, frames: dict, cfg, out) -> dict:
+    chat, read = _blind_read(client, model, effort, frames, cfg, out)
+    price, strategy = rules.price_now(frames), STRATEGIES.get(held["method"])
+    style = f"- Kiểu lệnh: {strategy.style}\n" if strategy else ""
+    about = (f"### Lệnh đang giữ\n- Coin: {held['symbol'].split('/')[0]}\n- Hướng: {held['direction']}\n{style}"
+             f"{rules.held_text(held, read, price)}")
+    answer, _ = chat.ask(f"{prompts()[2]}\n\n{about}", rules.HOLD_SCHEMA, lambda a: rules.check_hold(a, read, held, frames))
+    needed = rules.hold_needs_pct(held, price)
+    return {"version": HOLD_VERSION, "read": read, "hold": rules.repair_hold(answer, read, held, frames), "price": price,
+            "needs_pct": None if needed is None else round(needed, 1), "target": held["target"],
+            "target_name": held["target_name"], "stop": held["stop"], "model": chat.model,
+            "cost_usd": round(chat.cost, 6), "resubmits": chat.resubmits}
+
+
+def review_held(held: dict, cfg, client, exchange, out=print) -> dict:
+    """Hold or leave a trade being held (`held`: shared/review.py::held_text,
+    plus symbol and method), on the market right now. Raises as review_signal."""
+    rc = cfg.reviewer
+    frames = load_frames(exchange, held["symbol"], cfg, datetime.now(timezone.utc))
+    return _first_usable([rc.model, *rc.fallback_models[:1]], out,
+                         lambda name: _hold_with(client, name, rc.reasoning_effort, held, frames, cfg, out))
 
 
 def review_signal(signal: dict, cfg, client, exchange, out=print, model: str | None = None,
@@ -172,11 +200,15 @@ def review_signal(signal: dict, cfg, client, exchange, out=print, model: str | N
     at = datetime.fromisoformat(re.sub(r"Z$", "+00:00", signal["created_at"]))
     at = at if at.tzinfo else at.replace(tzinfo=timezone.utc)
     frames = load_frames(exchange, signal["symbol"], cfg, at)
-    models = [model or rc.model, *([] if model else rc.fallback_models[:1])]
+    return _first_usable([model or rc.model, *([] if model else rc.fallback_models[:1])], out,
+                         lambda name: _review_with(client, name, effort or rc.reasoning_effort, signal, frames, cfg, out))
+
+
+def _first_usable(models: list[str], out, ask) -> dict:
     failures, blocked = [], 0
     for name in models:
         try:
-            return _review_with(client, name, effort or rc.reasoning_effort, signal, frames, cfg, out)
+            return ask(name)
         except Exception as exc:  # noqa: BLE001 — whatever went wrong, the fallback may still manage
             blocked += _refused(exc)
             failures.append(f"{type(exc).__name__}: {exc}")

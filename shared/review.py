@@ -73,6 +73,17 @@ REVIEW_SCHEMA = _tool("submit_review", "Nộp nhận xét về lệnh được �
 }, optional=("wait_for",))
 
 
+HOLD_VERDICTS = ["HOLD", "CAREFUL", "EXIT"]
+HOLD_SCHEMA = _tool("submit_hold", "Nộp ý kiến về lệnh đang giữ.", {
+    "comparison": {**_TEXT, "description": "một câu: lệnh đang giữ so với cách đọc của bạn"},
+    "keep": {"type": "array", "items": _evidence(with_side=False), "description": "lý do để giữ"},
+    "leave": {"type": "array", "items": _evidence(with_side=False), "description": "lý do để thoát"},
+    "target_chance": {**_PRICE, "description": "bao nhiêu % khả năng giá chạm mức đích trước khi chạm SL, 1 đến 99"},
+    "exit_if": {**_TEXT, "description": "điều gì xảy ra thì nên thoát, có giá và khung"},
+    "verdict": {"type": "string", "enum": HOLD_VERDICTS},
+})
+
+
 @dataclass
 class Problems:
     """`hard`: the answer cannot be used. `soft`: code can repair it."""
@@ -293,3 +304,59 @@ def plan_text(trade: dict, ltf: str, hold_hours: float | None) -> str:
     if lines and hold_hours:
         lines.append(f"- Giữ tối đa {hold_hours:g} giờ")
     return "\n".join(lines)
+
+
+# ------------------------------------------------------------- a trade being held
+
+def hold_needs_pct(held: dict, price: float) -> float | None:
+    """How often the target must come before the stop for holding to beat
+    closing at `price`; None when the price is not between the two."""
+    ahead, behind = held["target"] - price, price - held["stop"]
+    return 100 * behind / (ahead + behind) if ahead * behind > 0 else None
+
+
+def check_hold(answer: dict, read: dict, held: dict, frames: dict) -> Problems:
+    problems = Problems(soft=_misplaced([*answer["keep"], *answer["leave"]], frames))
+    verdict, chance = answer["verdict"], answer["target_chance"]
+    needed = hold_needs_pct(held, price_now(frames))
+    if not str(answer["exit_if"]).strip():
+        problems.hard.append("phải ghi exit_if")
+    if not 1 <= chance <= 99:
+        problems.hard.append("target_chance là số % từ 1 đến 99, vd 45")
+    elif needed is not None and ((verdict == "HOLD" and chance < needed) or (verdict == "EXIT" and chance > needed)):
+        problems.soft.append(f"bạn chọn {verdict} nhưng cho {chance:.0f}% chạm đích, trong khi giữ chỉ lợi hơn đóng ngay khi trên "
+                             f"{needed:.0f}%: xem lại con số hoặc kết luận")
+    if verdict == "HOLD" and relation(held["direction"], read) == "opposite":
+        problems.soft.append(f"bạn vừa tự chọn {read['decision']} mà lại HOLD một lệnh {held['direction']}")
+    return problems
+
+
+def repair_hold(answer: dict, read: dict, held: dict, frames: dict) -> dict:
+    out = {**answer, **{side: [i for i in answer[side] if points_at_candle(i, frames)] for side in ("keep", "leave")}}
+    if out["verdict"] == "HOLD" and relation(held["direction"], read) == "opposite":
+        out["verdict"] = "CAREFUL"
+    return out
+
+
+def held_text(held: dict, read: dict, price: float) -> str:
+    """The trade as it stands, in numbers. `held`: direction, entry, stop,
+    target, target_name, risk (1R as a price distance), taken (fraction), trail (bool)."""
+    sign, risk = 1 if held["direction"] == "LONG" else -1, held["risk"]
+
+    def r(level: float) -> float:
+        return sign * (level - held["entry"]) / risk
+
+    lines = [f"- Vào {plain_number(held['entry'])}, giá lúc này {plain_number(price)} ({r(price):+.2f}R)",
+             f"- SL hiện tại {plain_number(held['stop'])} ({r(held['stop']):+.2f}R), cách giá {abs(price - held['stop']) / price:.2%}",
+             f"- Đích: {held['target_name']} {plain_number(held['target'])} ({r(held['target']):+.2f}R), "
+             f"cách giá {abs(held['target'] - price) / price:.2%}"]
+    if held["taken"] > 0:
+        lines.append(f"- Đã chốt {held['taken']:.0%}, còn giữ {1 - held['taken']:.0%}")
+    if held["trail"]:
+        lines.append("- SL được kéo theo swing khi giá đi tiếp")
+    level = read.get("resistance" if sign > 0 else "support")
+    if level is not None and sign * (held["target"] - level) > 0:
+        lines.append(f"- Mức cản gần nhất bạn nêu nằm trước đích: {plain_number(level)}, cách giá {abs(level - price) / price:.2%}")
+    same = lean_relation(held["direction"], read) == "same"
+    whose = "phía bạn nghiêng về" if read["decision"] == "NONE" else "lệnh bạn tự chọn"
+    return "\n".join([*lines, f"- Lệnh này {'cùng' if same else 'ngược'} hướng với {whose}"])

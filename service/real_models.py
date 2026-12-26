@@ -79,6 +79,22 @@ class TelegramMessageRecord(Base):
     real_trade_id: Mapped[int | None] = mapped_column(Integer, nullable=True, default=None)
 
 
+class HeldReviewRecord(Base):
+    """One /review of an open real trade. `r_now`: what the trade would have
+    made if closed at that moment, to compare with what it made in the end."""
+
+    __tablename__ = "held_reviews"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    real_trade_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    status: Mapped[str] = mapped_column(String, nullable=False, default="RUNNING")  # RUNNING | DONE | FAILED
+    verdict: Mapped[str | None] = mapped_column(String, nullable=True, default=None)  # HOLD | CAREFUL | EXIT
+    r_now: Mapped[float | None] = mapped_column(Float, nullable=True, default=None)
+    result: Mapped[dict | None] = mapped_column(JSON, nullable=True, default=None)
+    error: Mapped[str | None] = mapped_column(String, nullable=True, default=None)
+
+
 class RealOutboxRecord(Base):
     """A message about a real trade that Telegram has not taken yet. Written
     together with the change it tells about, deleted once delivered, so an

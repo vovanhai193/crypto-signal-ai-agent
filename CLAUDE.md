@@ -107,6 +107,12 @@ coin (`Strategy.scan` → `toolkit/scan.py`; breakout-volume không có). `GET /
 kiện / chờ nến xác nhận / chờ hồi thêm / còn xa, kèm giá hiện tại; `/scan SOL` đọc lại ngay một coin. Không gọi AI, không tạo tín hiệu, không entry/SL/TP. Thiếu đúng nến xác
 nhận chỉ ~10% thành tín hiệu trong 12h (5/48) nên không gọi là "sắp có". Lỗi lưu chỉ in cảnh báo, không ảnh hưởng tín hiệu.
 
+**`/review`** (`service/held_review.py`, `POST /held-reviews`, 26/12/2026): Reviewer đọc lại chart cho **lệnh real đang mở** (gõ `/review`, `/review SOL` hoặc nút
+trong `/lenh`): câu 1 mù như review tín hiệu, câu 2 (`## PHẦN 3` của SKILL, `chart_review.review_held`) lộ vị thế hiện tại → `HOLD`/`CAREFUL`/`EXIT`, % chạm TP kế tiếp trước SL
+(code tính mức cần để giữ lợi hơn đóng ngay), `exit_if`. Chỉ tư vấn, không sửa lệnh. Chạy nền trong container `app`, kết quả gửi bằng tin riêng; 1 lượt một lúc,
+`reviewer.held_max_per_day`/ngày (dùng chung key OpenRouter với scanner), cùng nến M15 và cùng SL/TP thì gửi lại kết quả cũ. Lưu ở bảng `held_reviews` kèm
+`r_now` (R nếu đóng lúc đó) để sau này so với `net_r`; **chưa chứng minh có ích**.
+
 **net_r** (`service/costs.py`, config `costs`) = R − phí − funding (lịch sử công khai của Binance), cho signal (giả định taker hai chiều; cột
 `net_r`, `total_net_r` trong `GET /stats`) và lệnh real (chờ khớp = maker). Không đổi WIN/LOSS/HÒA hay `outcome_rr` của signal. Tính sau khi
 đóng, lỗi mạng thì lượt sau tính lại. Lệnh real tự đóng tay: tính ngay khi bấm (`real_api._priced`) nên chỉ có 1 tin; lỗi mạng thì tracker tính và gửi lại. Lệnh cũ hơn 7 ngày: chạy tay `python -m service.costs [--dry-run]` trong container.

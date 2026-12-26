@@ -127,6 +127,14 @@ class AgentRunPayload(BaseModel):
     model: str | None = None
 
 
+class HeldReviewPayload(BaseModel):
+    """/review: one open real trade by id, by coin, or neither (choose)."""
+
+    trade_id: int | None = None
+    coin: str | None = Field(default=None, max_length=40)
+    reply_to: int | None = None
+
+
 class ScanPayload(BaseModel):
     """What one scan of a method saw (toolkit/scan.py), kept for /scan."""
 

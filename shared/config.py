@@ -593,6 +593,8 @@ class ReviewerConfig(BaseModel):
     # Signals older than this when the reviewer cron sees them are skipped:
     # a late review is noise on a trade that has already moved.
     max_age_minutes: float = Field(default=90, gt=0)
+    # /review of a trade being held (service/held_review.py): reviews a day, Vietnam time.
+    held_max_per_day: int = Field(default=10, ge=0)
     cron: str | None = None
 
 
