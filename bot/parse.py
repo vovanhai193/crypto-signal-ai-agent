@@ -24,6 +24,10 @@ class ParseError(Exception):
         self.message = message
 
 
+def is_keyword(word: str) -> bool:
+    return _KEYWORD.match(unicodedata.normalize("NFC", word).lower()) is not None
+
+
 def _number(text: str) -> float:
     if not _NUMBER.fullmatch(text) or float(text) <= 0:
         raise ParseError

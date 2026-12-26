@@ -479,6 +479,7 @@ field lạ → `422`.
 | `POST /real-trades/{id}/cancel` | | Thôi theo dõi lệnh đang chờ |
 | `POST /real-trades/{id}/close` | `{"price"?}` | Đóng phần còn lại (mặc định giá hiện tại); trên lệnh đã đóng là sửa giá thoát |
 | `GET /real-trades?status=` | | Danh sách |
+| `GET /real-trades/find` | `?coin=` | Lệnh mà `/sua` nói tới: `{"trade", "message"}` khi coin chỉ có đúng một lệnh đang mở/chờ khớp, không thì `{"message"}` để chọn. `404 trade_not_found` |
 | `GET /real-trades/overview` | | `{"message"}`: mọi lệnh đang mở / chờ khớp kèm giá hiện tại (lệnh `/lenh`) |
 | `GET /real-trades/{id}/message` | | Chi tiết một lệnh kèm giá hiện tại; lệnh đã đóng thì là kết quả |
 | `POST /held-reviews` | `{"trade_id"?, "signal_id"?, "coin"?, "reply_to"?}` | `/review`: AI đọc lại chart cho một lệnh real đang mở, hoặc một tín hiệu chưa vào **ở giá hiện tại**; trả lời ngay, kết quả gửi bằng tin riêng sau khoảng 1 phút, trả lời vào tin tín hiệu gốc (`reply_to` chỉ dùng khi không có tin gốc). Không rõ lệnh nào → `{"message"}` để chọn. `409 wrong_state`/`busy`/`no_target`/`setup_over`, `404 trade_not_found`, `429 daily_limit`, `503 live_price_unavailable` |

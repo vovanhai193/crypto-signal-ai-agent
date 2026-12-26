@@ -285,6 +285,20 @@ def detail_message(trade, price: float | None, now) -> dict:
     return {"text": text, "reply_markup": keys}
 
 
+def _example(trade) -> str:
+    return plain_number(trade.take_profits[-1])
+
+
+def edit_choice(trades) -> dict:
+    """/sua without a coin, or with one that has several trades."""
+    if not trades:
+        return {"text": "✏️ <b>SỬA LỆNH</b>\nKhông có lệnh real nào đang mở hoặc chờ khớp.", "reply_markup": None}
+    keys = [{"text": f"{t.symbol.split('/')[0]} {t.direction}", "callback_data": f"r:{t.id}:edit"} for t in trades]
+    return {"text": f"✏️ <b>SỬA LỆNH</b>\nGhi kèm tên coin và số muốn đổi, ví dụ:\n{_code(f'/sua {_coin(trades[0]).lower()} tp {_example(trades[0])}')}\n"
+                    "Hoặc chọn lệnh muốn sửa:",
+            "reply_markup": {"inline_keyboard": [keys[i:i + 3] for i in range(0, len(keys), 3)]}}
+
+
 def review_choice(trades, signals=()) -> dict:
     """/review: which open trade, or signal not entered yet, to look at."""
     if not trades and not signals:
@@ -360,9 +374,9 @@ def _waiting_short(trade, price: float | None) -> str:
 
 def edit_prompt(target, risk_usd: float) -> dict:
     """Asks for new numbers, giving the current ones ready to copy. `target`:
-    a real trade, or a signal not entered yet (`risk_usd` is for that one). No
-    force_reply: Telegram keeps its hint in the input box until it is answered,
-    long after the trader changed their mind."""
+    a real trade, or a signal not entered yet (`risk_usd` is for that one).
+    force_reply opens the reply box; the bot deletes a prompt left unanswered
+    (bot/api.py::drop_unanswered), or its hint would stay there."""
     is_trade = hasattr(target, "signal_id")
     status = target.status if is_trade else None
     tps = open_targets(target) if is_trade else target.take_profits
@@ -378,8 +392,8 @@ def edit_prompt(target, risk_usd: float) -> dict:
     else:
         risk = target.risk_usd if is_trade and target.risk_usd else risk_usd
         sample = f"entry {plain_number(target.entry)} {levels} risk {risk:g}"
-    return {"text": _head("✏️ SỬA LỆNH", target) + f"\nVuốt tin này để trả lời, chạm dòng dưới để chép:\n{_code(sample)}\n{note}",
-            "reply_markup": None}
+    return {"text": _head("✏️ SỬA LỆNH", target) + f"\nGõ số mới rồi gửi, chạm dòng dưới để chép:\n{_code(sample)}\n{note}",
+            "reply_markup": {"force_reply": True, "input_field_placeholder": sample[:64]}}
 
 
 def progress_message(trade, stop: float | None, new_exits: list[dict]) -> dict:

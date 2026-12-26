@@ -32,7 +32,10 @@ class Api:
 
 class Tg:
     def __init__(self):
-        self.sent, self.answered, self.cleared = [], [], []
+        self.sent, self.answered, self.cleared, self.replied = [], [], [], []
+
+    def replied_to(self, message_id):
+        self.replied.append(message_id)
 
     def send(self, message, reply_to=None):
         self.sent.append((message["text"], reply_to))
@@ -211,7 +214,7 @@ class Stop(Exception):
     pass
 
 
-def poll(client_answers, handle, tmp_path):
+def poll(client_answers, handle, tmp_path, **options):
     """Run the loop over a script of getUpdates answers; returns the request bodies and the waits."""
     bodies, waits = [], []
 
@@ -225,7 +228,7 @@ def poll(client_answers, handle, tmp_path):
         return answer
 
     with httpx.Client(transport=httpx.MockTransport(respond)) as client, pytest.raises(Stop):
-        bot_main.poll_forever(client, "tok", handle, alive=str(tmp_path / "alive"), sleep=waits.append)
+        bot_main.poll_forever(client, "tok", handle, alive=str(tmp_path / "alive"), sleep=waits.append, **options)
     return bodies, waits
 
 
@@ -354,3 +357,70 @@ def test_reviewing_a_signal_links_the_answer_to_it():
     api, tg = go(tap("s:7:review"), {("POST", "/held-reviews"): (200, {"message": {"text": "ĐANG ĐỌC", "reply_markup": None}})})
     assert api.calls[0] == ("POST", "/held-reviews", {"signal_id": 7, "reply_to": 11})
     assert ("POST", "/telegram-messages", {"message_id": 900, "signal_id": 7}) in api.calls
+
+
+# --- /sua ----------------------------------------------------------------------------
+
+FOUND = {("GET", "/real-trades/find?coin=xrp"): (200, {"trade": {"id": 9}, "message": {"text": "SỬA XRP", "reply_markup": None}})}
+
+
+@pytest.mark.parametrize("typed, call", [
+    ("/sua xrp tp 0.818", ("PATCH", "/real-trades/9", {"take_profits": [0.818]})),
+    ("/sua@some_bot xrp sl 0.79 tp 0.818,0.83", ("PATCH", "/real-trades/9", {"stop_loss": 0.79, "take_profits": [0.818, 0.83]})),
+    ("/SUA xrp\nTP 0.818", ("PATCH", "/real-trades/9", {"take_profits": [0.818]})),
+    ("/sua xrp khớp 0.8051", ("POST", "/real-trades/9/fill", {"price": 0.8051}))])
+def test_edit_by_command(typed, call):
+    api, tg = go(reply(typed, to=None), FOUND)
+    assert call in api.calls and len(tg.sent) == 1
+
+
+@pytest.mark.parametrize("typed, path", [("/sua", "/real-trades/find"), ("/sua tp 0.818", "/real-trades/find"),
+                                         ("/sua xrp", "/real-trades/find?coin=xrp")])
+def test_the_edit_command_changes_nothing_without_coin_and_numbers(typed, path):
+    api, tg = go(reply(typed, to=None), {("GET", path): (200, {"message": {"text": "CHỌN", "reply_markup": None}})})
+    assert api.calls == [("GET", path, None)] and tg.sent == [("CHỌN", 12)]
+
+
+def test_the_edit_command_refuses_what_it_cannot_place():
+    several = {("GET", "/real-trades/find?coin=xrp"): (200, {"message": {"text": "CHỌN", "reply_markup": None}})}
+    gone = {("GET", "/real-trades/find?coin=xrp"): (404, {"message": "Không có"})}
+    for answers, said in ((several, "CHỌN"), (gone, "Không có")):
+        api, tg = go(reply("/sua xrp tp 0.818", to=None), answers)
+        assert [c[0] for c in api.calls] == ["GET"] and tg.sent == [(said, 12)]
+    api, tg = go(reply("/sua xrp tp 0,818,x", to=None), FOUND)
+    assert "chưa hiểu" in tg.sent[0][0] and not any(c[0] == "PATCH" for c in api.calls)
+    api, tg = go(reply("/sua xrp tp 0.818", to=None, user=7), FOUND)
+    assert api.calls == [] and tg.sent == []
+
+
+# --- a prompt nobody answers -----------------------------------------------------------
+
+@respx.mock
+def test_an_unanswered_prompt_is_deleted_and_an_answered_one_stays(monkeypatch):
+    from bot import api as A
+
+    clock = {"now": 1000.0}
+    monkeypatch.setattr(A.time, "monotonic", lambda: clock["now"])
+    ids = iter((901, 902, 903))
+    respx.post("https://api.telegram.org/bott/sendMessage").mock(
+        side_effect=lambda r: httpx.Response(200, json={"ok": True, "result": {"message_id": next(ids)}}))
+    gone = respx.post("https://api.telegram.org/bott/deleteMessage").mock(
+        side_effect=[httpx.ConnectError("x"), httpx.Response(400, json={"ok": False})])
+    tg = Telegram("t", CHAT, httpx.Client())
+    ask = {"text": "sửa", "reply_markup": {"force_reply": True}}
+    tg.send(ask), tg.send(ask), tg.send({"text": "tin thường", "reply_markup": None})
+    handle_update(reply("tp 109", to=901), Api({("GET", "/telegram-messages/901"): (404, {})}), tg, OWNER, CHAT)
+    clock["now"] += A.PROMPT_SECONDS
+    tg.drop_unanswered()
+    assert not gone.called
+    clock["now"] += 1
+    for _ in range(3):  # the network fails once, then Telegram refuses: not asked a third time
+        tg.drop_unanswered()
+    assert [json.loads(c.request.content)["message_id"] for c in gone.calls] == [902, 902]
+
+
+def test_the_loop_looks_for_unanswered_prompts_after_each_good_poll(tmp_path):
+    done = []
+    poll([updates(7), httpx.ConnectError("x"), updates()], lambda u: done.append("update"), tmp_path,
+         after_poll=lambda: done.append("tidy"))
+    assert done == ["update", "tidy", "tidy"]
