@@ -135,7 +135,7 @@ def message(**change):
 
 def test_the_message():
     assert message().splitlines() == [
-        "🧐 <b>Review #61</b> · SOL LONG",
+        "🧐 <b>REVIEW #61</b> · SOL LONG",
         "<b>⚠️ THẬN TRỌNG</b>: chờ thêm rồi hãy vào",
         "",
         "Tự đọc chart: thị trường đang tăng, chọn LONG",

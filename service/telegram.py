@@ -467,7 +467,7 @@ def format_review_message(record, payload) -> str:
     comparison = _said(review.get("comparison"))
     wait, wrong = _said(review.get("wait_for"), "chờ|đợi"), _said(review.get("wrong_if"), "nếu")
     blocks = [
-        [f"🧐 <b>Review #{record.id}</b> · {html.escape(record.symbol.split('/')[0])} {direction}",
+        [f"🧐 <b>REVIEW #{record.id}</b> · {html.escape(record.symbol.split('/')[0])} {direction}",
          f"<b>{head}</b>: {action}"],
         _own_read(payload.read, record.entry) + ([f"So với lệnh: {comparison}"] if comparison else []),
         _odds(record, payload),
