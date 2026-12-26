@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import sqlite3
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import MetaData, create_engine, event, select, update
 from sqlalchemy.exc import OperationalError
@@ -18,7 +18,7 @@ from sqlalchemy.orm.attributes import set_committed_value
 
 import service.real_models  # noqa: F401 — registers its tables for create_all
 from service.management import status_of
-from service.models import AgentRunRecord, Base, ShadowSignalRecord, SignalRecord
+from service.models import AgentRunRecord, Base, ScanRunRecord, ShadowSignalRecord, SignalRecord
 from shared.schemas import Direction, ShadowSetupPayload, SignalPayload
 
 
@@ -41,6 +41,7 @@ def _add_column_if_missing(conn, table: str, column: str, col_type: str) -> None
             raise
 
 
+_SCANS_KEPT = timedelta(days=90)
 _SIGNALS_DDL_SQL = "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'signals'"
 
 
@@ -374,6 +375,37 @@ class SignalStore:
             session.refresh(record)
             session.expunge(record)
         return record
+
+    def record_scan(self, method: str, found: int, coins: list[dict]) -> int:
+        with Session(self._engine) as session:
+            record = ScanRunRecord(method=method, found=found, coins=coins)
+            session.add(record)
+            session.query(ScanRunRecord).filter(ScanRunRecord.ran_at < datetime.now(timezone.utc) - _SCANS_KEPT).delete()
+            session.commit()
+            return record.id
+
+    def latest_scan(self, method: str) -> ScanRunRecord | None:
+        with Session(self._engine) as session:
+            record = session.query(ScanRunRecord).filter(ScanRunRecord.method == method).order_by(
+                ScanRunRecord.id.desc()).first()
+            session.expunge_all()
+        if record is not None and record.ran_at.tzinfo is None:  # SQLite drops the zone
+            record.ran_at = record.ran_at.replace(tzinfo=timezone.utc)
+        return record
+
+    def outcome_of(self, method: str, symbol: str, direction: str, candle_ts: int):
+        """(signal, shadow) made from exactly this candle, each or None; with
+        neither, the signal the method still has open on this coin and side."""
+        with Session(self._engine) as session:
+            found = [session.query(table).filter(
+                table.method == method, table.symbol == symbol, table.direction == direction,
+                table.candle_ts == candle_ts).order_by(table.id.desc()).first()
+                for table in (SignalRecord, ShadowSignalRecord)]
+            if found == [None, None]:
+                found[0] = session.query(SignalRecord).filter_by(
+                    method=method, symbol=symbol, direction=direction, status="ACTIVE").first()
+            session.expunge_all()
+        return tuple(found)
 
     def list_agent_runs(
         self, symbol: str | None = None, method: str | None = None, limit: int = 20

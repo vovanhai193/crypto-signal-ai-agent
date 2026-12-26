@@ -101,6 +101,19 @@ class SignalRecord(Base):
     review_verdict: Mapped[str | None] = mapped_column(String, nullable=True, default=None)
 
 
+class ScanRunRecord(Base):
+    """One scan of a method: what it saw of each coin (toolkit/scan.py). Read by
+    /scan, and later to measure which waiting coins became signals."""
+
+    __tablename__ = "scan_runs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    method: Mapped[str] = mapped_column(String, nullable=False, index=True)
+    ran_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, index=True)
+    found: Mapped[int] = mapped_column(Integer, nullable=False)
+    coins: Mapped[list] = mapped_column(JSON, nullable=False)
+
+
 class AgentRunRecord(Base):
     """Journal of every conclusion the agent reaches, not just the ones that
     became a stored signal — ACCEPTED/REJECTED are logged by the service

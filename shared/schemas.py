@@ -127,6 +127,14 @@ class AgentRunPayload(BaseModel):
     model: str | None = None
 
 
+class ScanPayload(BaseModel):
+    """What one scan of a method saw (toolkit/scan.py), kept for /scan."""
+
+    method: str
+    found: int = Field(ge=0)  # coins the screener kept, before max_candidates_per_run
+    coins: list[dict] = Field(max_length=100)
+
+
 class SkipReason(str, Enum):
     """Why a computed setup was not sent as a live signal. A closed set, so
     shadow outcomes can be grouped and judged per rule."""

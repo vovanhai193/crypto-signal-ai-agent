@@ -102,6 +102,11 @@ gõ `/lenh` để xem mọi lệnh đang mở/chờ khớp kèm giá hiện tạ
 - Agent không có tool nào đọc dữ liệu real. Người đọc: `GET /stats?source=real`, tab `Real` / `Real Summary` (gồm so sánh tín hiệu
   đã vào / bỏ qua / không trả lời theo `net_r` của **tín hiệu gốc**).
 
+**`/scan`** (26/12/2026): coin nào đang chờ gì. Cuối mỗi lượt quét thật, `local_run` gửi `POST /scans` (bảng `scan_runs`, giữ 90 ngày) phần tóm tắt snapshot của từng
+coin (`Strategy.scan` → `toolkit/scan.py`; breakout-volume không có). `GET /scan` (`service/scan_api.py`, lời ở `service/scan_messages.py`) xếp theo việc đang chờ: đủ điều
+kiện / chờ nến xác nhận / chờ hồi thêm / còn xa, kèm giá hiện tại; `/scan SOL` đọc lại ngay một coin. Không gọi AI, không tạo tín hiệu, không entry/SL/TP. Thiếu đúng nến xác
+nhận chỉ ~10% thành tín hiệu trong 12h (5/48) nên không gọi là "sắp có". Lỗi lưu chỉ in cảnh báo, không ảnh hưởng tín hiệu.
+
 **net_r** (`service/costs.py`, config `costs`) = R − phí − funding (lịch sử công khai của Binance), cho signal (giả định taker hai chiều; cột
 `net_r`, `total_net_r` trong `GET /stats`) và lệnh real (chờ khớp = maker). Không đổi WIN/LOSS/HÒA hay `outcome_rr` của signal. Tính sau khi
 đóng, lỗi mạng thì lượt sau tính lại. Lệnh real tự đóng tay: tính ngay khi bấm (`real_api._priced`) nên chỉ có 1 tin; lỗi mạng thì tracker tính và gửi lại. Lệnh cũ hơn 7 ngày: chạy tay `python -m service.costs [--dry-run]` trong container.

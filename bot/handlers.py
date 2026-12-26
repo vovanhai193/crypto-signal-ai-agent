@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import html
 import re
+from urllib.parse import quote
 
 import httpx
 from loguru import logger
@@ -13,8 +14,9 @@ from bot.api import ServiceApi, Telegram
 from bot.parse import HELP, ParseError, parse_edit
 
 _DOWN = "Hệ thống chưa phản hồi, thử lại sau ít phút."
-COMMANDS = {"lenh": "Các lệnh real đang mở"}  # shown in Telegram's "/" menu
-_COMMAND = re.compile(r"/([a-z]+)(?:@\w+)?", re.ASCII)  # a group's menu adds @<bot name>
+COMMANDS = {"lenh": "Các lệnh real đang mở", "scan": "Coin đang chờ gì, hoặc /scan SOL"}  # shown in Telegram's "/" menu
+_COMMAND = re.compile(r"/([a-z]+)(?:@[a-z0-9_]+)?(?:\s+(\S{1,40}))?")  # a group's menu adds @<bot name>
+_COIN = re.compile(r"c:(\w{1,30}):scan")  # some coins have non-Latin names
 _BUTTON = re.compile(r"([sr]):(\d+):([a-z]+)", re.ASCII)
 
 
@@ -38,13 +40,21 @@ def handle_update(update: dict, api: ServiceApi, tg: Telegram, owner_id: int, ch
         command = _COMMAND.fullmatch((message.get("text") or "").strip().lower())
         if command and command[1] in COMMANDS:
             if _allowed(message.get("from") or {}, message.get("chat") or {}, owner_id, chat_id):
-                _request(api, tg, message["message_id"], "GET", "/real-trades/overview")
+                path = "/real-trades/overview" if command[1] == "lenh" else _scan_path(command[2])
+                _request(api, tg, message["message_id"], "GET", path)
         elif replied and message.get("text") and _allowed(message.get("from") or {}, message.get("chat") or {},
                                                         owner_id, chat_id):
             _reply(message["text"], message["message_id"], replied["message_id"], api, tg)
 
 
+def _scan_path(coin: str | None) -> str:
+    return f"/scan?coin={quote(coin, safe='')}" if coin else "/scan"
+
+
 def _button(data: str, message_id: int | None, api: ServiceApi, tg: Telegram) -> None:
+    if coin := _COIN.fullmatch(data):
+        _request(api, tg, message_id, "GET", _scan_path(coin[1]))
+        return
     match = _BUTTON.fullmatch(data)
     if match is None:
         logger.warning("unknown button {!r}", data)

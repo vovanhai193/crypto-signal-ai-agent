@@ -319,3 +319,18 @@ def test_the_command_menu_is_best_effort():
     Telegram("t", CHAT, httpx.Client()).set_commands(COMMANDS)
     body = json.loads(route.calls[0].request.content)
     assert body["commands"][0]["command"] == "lenh" and body["scope"] == {"type": "chat", "chat_id": CHAT}
+
+
+@pytest.mark.parametrize("update, path", [
+    (reply("/scan", to=None), "/scan"), (reply("/scan@some_bot SOL", to=None), "/scan?coin=sol"),
+    (reply("/scan sol/usdt", to=11), "/scan?coin=sol%2Fusdt"), (tap("c:1000PEPE:scan"), "/scan?coin=1000PEPE")])
+def test_scan_commands_and_buttons(update, path):
+    answer = {("GET", path): (200, {"message": {"text": "SCAN", "reply_markup": None}})}
+    api, tg = go(update, answer)
+    assert api.calls == [("GET", path, None)] and [t for t, _ in tg.sent] == ["SCAN"]
+
+
+def test_scan_is_for_the_owner_only():
+    for update in (reply("/scan", to=None, user=7), tap("c:SOL:scan", user=7)):
+        api, tg = go(update)
+        assert api.calls == [] and tg.sent == []
