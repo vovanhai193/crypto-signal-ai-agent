@@ -236,7 +236,7 @@ def test_the_list_shows_each_trade_with_the_price_now_best_first():
     w = trade(id=5, symbol="XRP/USDT:USDT")
     m = listed(a, w, b, prices={"SOL/USDT:USDT": 180.0, "ETH/USDT:USDT": 187.5, "XRP/USDT:USDT": 183.315})
     assert text(m) == (
-        "💼 LỆNH REAL · 2 đang mở, 1 chờ khớp\nTạm tính: +$31.33 (chưa trừ phí)\n\n"
+        "💼 LỆNH REAL · 2 đang mở, 1 chờ khớp\nTạm tính: +$31.33 (chưa trừ phí)\nNếu mọi lệnh cùng chạm SL: −$2.67 · cả 2 đều LONG\n\n"
         "🟢 ETH LONG · 💰 +2.07R (+$41.33)\nGiá hiện tại 187.5 (+3.3%)\nVào 181.5 · đã chốt 40% ở TP1\n"
         "SL 181.5 (+0.00R) · TP2 194 (+4.17R)\nGiữ 3h05'\n\n"
         "🟢 SOL LONG · 🩸 −0.50R (−$10.00)\nGiá hiện tại 180 (−0.8%)\nVào 181.5\n"

@@ -230,6 +230,11 @@ def list_message(trades, prices: dict[str, float | None], now) -> dict:
         total = sum(_usd(t, _r_now(t, price)) for t, price in running)
         head += (f"\nTạm tính: <b>{_signed_usd(total, 1)}</b> (chưa trừ phí"
                  + (f", thiếu {len(unpriced)} lệnh chưa có giá)" if unpriced else ")"))
+    if opened:
+        worst = sum(_usd(t, _r_now(t, t.stop_loss)) for t, _ in opened)
+        sides = {t.direction for t, _ in opened}
+        head += (f"\nNếu {'mọi lệnh cùng' if len(opened) > 1 else 'lệnh này'} chạm SL: {_signed_usd(worst, 1)}"
+                 + (f" · cả {len(opened)} đều {sides.pop()}" if len(opened) > 1 and len(sides) == 1 else ""))
     blocks = [(t, _running(t, price, now)) for t, price in opened] + [
         (t, _waiting_short(t, prices.get(t.symbol))) for t in waiting]
     shown = blocks[:_LISTED]

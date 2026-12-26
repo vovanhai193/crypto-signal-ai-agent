@@ -482,6 +482,8 @@ field lạ → `422`.
 | `GET /real-trades/overview` | | `{"message"}`: mọi lệnh đang mở / chờ khớp kèm giá hiện tại (lệnh `/lenh`) |
 | `GET /real-trades/{id}/message` | | Chi tiết một lệnh kèm giá hiện tại; lệnh đã đóng thì là kết quả |
 | `POST /held-reviews` | `{"trade_id"?, "coin"?, "reply_to"?}` | `/review`: AI đọc lại chart cho một lệnh đang mở; trả lời ngay, kết quả gửi bằng tin riêng sau vài phút. Không nêu lệnh → `{"message"}` để chọn. `409 wrong_state`/`busy`/`no_target`, `404 trade_not_found`, `429 daily_limit` |
+| `GET /open-signals/message` | | `{"message"}`: tín hiệu còn mở mà trader chưa vào, kèm giá hiện tại (lệnh `/tinhieu`) |
+| `GET /signals/{id}/message` | | `{"message", "reply_to"}`: một tín hiệu lúc này, kèm nút Vào lệnh; `reply_to` = tin tín hiệu gốc |
 | `POST /scans` | `{"method", "found", "coins"}` | Agent lưu những gì lượt quét thấy (`toolkit/scan.py`), giữ 90 ngày |
 | `GET /scan`, `GET /scan?coin=SOL` | | `{"message"}`: lượt quét gần nhất, hoặc một coin đọc ngay lúc này. `404 unknown_coin`, `503 market_data_unavailable` |
 | `GET /signals/{id}/edit-prompt`, `GET /real-trades/{id}/edit-prompt` | | `{"message"}` hỏi số mới |

@@ -228,6 +228,7 @@ real:                          # ===== lệnh trader thật sự vào, theo dõi
   max_edit_distance_pct: 15    # entry/SL gõ vào cách giá hơn mức này = gõ nhầm, từ chối
   max_tp_distance_pct: 50      # như trên, cho TP
   trail_notify_r: 0.25         # SL kéo theo đổi ít nhất chừng này R mới nhắn
+  near_entry_r: 0.25           # /tinhieu: giá cách entry trong mức này (R) = còn gần entry
 
 costs:                         # ===== phí để tính net_r (service/costs.py) — % giá trị lệnh, mức USDT-M thường của Binance =====
   maker_pct: 0.02              # lệnh chờ

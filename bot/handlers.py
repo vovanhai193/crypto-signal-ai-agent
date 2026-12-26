@@ -14,7 +14,8 @@ from bot.api import ServiceApi, Telegram
 from bot.parse import HELP, ParseError, parse_edit
 
 _DOWN = "Hệ thống chưa phản hồi, thử lại sau ít phút."
-COMMANDS = {"lenh": "Các lệnh real đang mở", "scan": "Coin đang chờ gì, hoặc /scan SOL",
+COMMANDS = {"lenh": "Các lệnh real đang mở", "tinhieu": "Tín hiệu còn mở mà bạn chưa vào",
+            "scan": "Coin đang chờ gì, hoặc /scan SOL",
             "review": "AI đọc lại lệnh real đang mở, hoặc /review SOL"}  # shown in Telegram's "/" menu
 _COMMAND = re.compile(r"/([a-z]+)(?:@[a-z0-9_]+)?(?:\s+(\S{1,40}))?")  # a group's menu adds @<bot name>
 _COIN = re.compile(r"c:(\w{1,30}):scan")  # some coins have non-Latin names
@@ -45,7 +46,8 @@ def handle_update(update: dict, api: ServiceApi, tg: Telegram, owner_id: int, ch
                     _request(api, tg, message["message_id"], "POST", "/held-reviews",
                              {"coin": command[2], "reply_to": message["message_id"]})
                     return
-                path = "/real-trades/overview" if command[1] == "lenh" else _scan_path(command[2])
+                path = {"lenh": "/real-trades/overview", "tinhieu": "/open-signals/message"}.get(
+                    command[1]) or _scan_path(command[2])
                 _request(api, tg, message["message_id"], "GET", path)
         elif replied and message.get("text") and _allowed(message.get("from") or {}, message.get("chat") or {},
                                                         owner_id, chat_id):
@@ -68,6 +70,8 @@ def _button(data: str, message_id: int | None, api: ServiceApi, tg: Telegram) ->
     if kind == "s" and action in ("enter", "skip"):
         _request(api, tg, message_id, "POST", f"/signals/{target}/real", {"action": action},
                  {"signal_id": int(target)})
+    elif kind == "s" and action == "show":
+        _request(api, tg, message_id, "GET", f"/signals/{target}/message", link={"signal_id": int(target)})
     elif kind == "s" and action == "edit":
         _request(api, tg, message_id, "GET", f"/signals/{target}/edit-prompt", link={"signal_id": int(target)})
     elif kind == "r" and action in ("fill", "unfill", "cancel", "close"):
@@ -127,6 +131,7 @@ def _request(api: ServiceApi, tg: Telegram, reply_to: int | None, method: str, p
         status, answer = 0, {}
     if status in (200, 201):
         message = answer["message"]
+        reply_to = answer.get("reply_to") or reply_to  # the service knows a better message to thread it under
         link = {"real_trade_id": answer["trade"]["id"]} if "trade" in answer else link
     else:
         message = {"text": html.escape(answer.get("message") or (HELP if status == 422 else _DOWN))}

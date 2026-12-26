@@ -25,6 +25,7 @@ from service.deps import cfg, get_price_fetcher, get_store, require_api_token
 from service.desk import blocked_by, week_start
 from service.held_review import router as held_review_router
 from service.management import Plan, open_r, resolve
+from service.open_signals import router as open_signals_router
 from service.real_api import router as real_router
 from service.scan_api import router as scan_router
 from service.real_messages import signal_keyboard
@@ -47,6 +48,7 @@ app = FastAPI()
 app.include_router(real_router)
 app.include_router(scan_router)
 app.include_router(held_review_router)
+app.include_router(open_signals_router)
 
 # Count-then-save must be atomic: the agent emits from parallel threads, and
 # uvicorn runs these sync endpoints in a threadpool — two requests that both
