@@ -266,6 +266,8 @@ def _management_lines(payload, plan: Plan | None = None, ltf: str | None = None,
         move = ", dời SL về entry" if plan.stop_to_entry_after_exit and not moved else ""
         moved = moved or bool(move)
         lines += f"Chạm {_exit_text(e)}: chốt {e.fraction:.0%}{move}\n"
+    if not plan.exits and len(payload.take_profits) > 1 and plan.final == payload.take_profits[0]:
+        lines += "Chạm TP1: đóng hết\n"
     rest = 1 - sum(e.fraction for e in plan.exits)
     if plan.exits and rest > 1e-9 and plan.trail:
         swing = "đáy" if str(getattr(payload.direction, "value", payload.direction)) == "LONG" else "đỉnh"
@@ -290,7 +292,7 @@ def format_be_message(record) -> str:
     ]
     for e in plan.exits:
         lines.append(f"Chạm {_exit_at(record, e)}: chốt {e.fraction:.0%}")
-    lines.append(f"TP cuối {_at(record, record.take_profits[-1])}")
+    lines.append(f"TP cuối {_at(record, _final(record, plan))}")
     return "\n".join(lines)
 
 
@@ -308,7 +310,7 @@ def format_tp1_message(record, risk_per_trade_usd: float) -> str:
                  else f"Dời SL về entry {_code(record.entry)} nếu chưa dời")
     rest = 1 - first.fraction
     if plan.final is not None:
-        tail = f"{rest:.0%} còn lại chạy tới TP {_at(record, record.take_profits[-1])}"
+        tail = f"{rest:.0%} còn lại chạy tới TP {_at(record, _final(record, plan))}"
     else:
         tail = f"{rest:.0%} còn lại chạy tiếp, SL kéo theo swing"
     if len(plan.exits) > 1:
@@ -318,6 +320,11 @@ def format_tp1_message(record, risk_per_trade_usd: float) -> str:
         f"Chốt {first.fraction:.0%}: <b>{_signed_r(banked)}</b> (giả định {_signed_usd(banked, risk_per_trade_usd)})",
         f"{move_stop} — {tail}" if move_stop else tail,
     ])
+
+
+def _final(record, plan: Plan) -> float:
+    """The target the plan ends at: not always the last TP (tp1_bank_r)."""
+    return record.take_profits[-1] if plan.final is None else plan.final
 
 
 def _taken(record, plan: Plan) -> tuple[Exit, ...]:
@@ -340,7 +347,7 @@ def format_close_message(record, risk_per_trade_usd: float) -> str:
     banked = sum(e.fraction * _rr_at(record, e.price) for e in taken)
     rest = 1 - sum(e.fraction for e in taken)
     reason = getattr(record, "close_reason", None)
-    final = record.take_profits[-1]
+    final = _final(record, plan)
     full = banked + rest * _rr_at(record, final)
     hit_final = plan.final is not None and abs(record.outcome_rr - full) < 1e-3
     left_at = (record.outcome_rr - banked) / rest if rest > 1e-9 else 0.0
@@ -362,7 +369,7 @@ def format_close_message(record, risk_per_trade_usd: float) -> str:
             how = f"{part}, {rest:.0%} còn lại dừng ở SL đã dời ({_signed_r(left_at)})"
     elif record.status == "CLOSED_WIN" and (reason == "TP" or hit_final):
         how = f"chạm TP {_at(record, final)}"
-    elif record.status == "CLOSED_WIN":
+    elif record.status == "CLOSED_WIN" or (record.status == "CLOSED_BE" and record.outcome_rr > 1e-9):
         how = f"đạt {plan.lock_label} rồi dừng ở SL đã dời ({_signed_r(record.outcome_rr)})"
     elif record.status == "CLOSED_BE":
         how = f"đạt {plan.lock_label or '2R'} rồi về entry"

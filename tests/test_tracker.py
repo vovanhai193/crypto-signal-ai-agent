@@ -703,3 +703,32 @@ def test_tracker_falls_back_to_the_preset_ltf_when_record_ltf_is_unknown(store):
 
     run_tracker(cfg, store, RecordingExchange())
     assert ("15m", record.candle_ts * 1000) in calls
+
+
+def test_a_small_profit_closes_as_breakeven_and_keeps_its_r(store):
+    # TP1 at 0.8R takes half, the rest is stopped at entry: +0.4R.
+    rec = _record(store, take_profits=[104.0, 110.0], rr=2.0)
+    bars = _candles([(1, 104.5, 99.0, 104.0), (2, 104.0, 99.0, 99.5)])
+    small = check_signal(rec, bars, 5, min_win_r=0.5)
+    assert (small.status, small.outcome_rr) == ("CLOSED_BE", pytest.approx(0.4))
+    assert check_signal(rec, bars, 5).status == "CLOSED_WIN"
+
+
+def test_closed_trades_are_relabelled_when_the_minimum_changes(store):
+    from datetime import datetime, timezone
+
+    at = datetime(2026, 12, 20, tzinfo=timezone.utc)
+    ids = {}
+    for i, (status, r) in enumerate([("CLOSED_WIN", 0.4), ("CLOSED_WIN", 0.5), ("CLOSED_BE", 0.0),
+                                     ("CLOSED_LOSS", -0.2), ("EXPIRED", 0.3)]):
+        rec = _record(store, candle_ts=1_700_000_000 + i * 3600)
+        store.close_signal(rec.id, status, r, at)
+        ids[rec.id] = r
+
+    def labels():
+        return [(r.status, r.outcome_rr) for r in sorted(store.list_all(), key=lambda r: r.id)]
+
+    before = labels()
+    assert store.relabel_closed(0.5) == 1 and store.relabel_closed(0.5) == 0
+    assert labels() == [("CLOSED_BE", 0.4), *before[1:]]
+    assert store.relabel_closed(0.0) == 1 and labels() == before

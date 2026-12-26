@@ -236,6 +236,9 @@ class _Run:
             if name:
                 self.counts[name] += 1
 
+    def message(self, trade) -> dict:
+        return trade_message(trade, min_win_r=self.cfg.signals.min_win_r)
+
     def waiting(self, trade):
         """The trade as it is now, None as in `write`."""
         m1 = self.candles(trade.symbol, "1m", trade.fill_scan_from, trade.expires_at)
@@ -247,7 +250,7 @@ class _Run:
                                         self.store.get(trade.signal_id))
         else:
             values = rules.cancel(trade, event.kind, event.at)
-        return self.write(trade, values, [trade_message(rules.with_values(trade, values))])
+        return self.write(trade, values, [self.message(rules.with_values(trade, values))])
 
     def opened(self, trade):
         from toolkit.binance_client import _timeframe_to_ms
@@ -279,7 +282,7 @@ class _Run:
             return trade
         after = rules.with_values(trade, values)
         if after.status == "CLOSED":
-            messages = [trade_message]
+            messages = [self.message]
         return self.write(trade, values, [build(after) for build in messages])
 
     def last_target(self, trade, path: PathResult, exits: list[dict]) -> float:
@@ -338,7 +341,7 @@ class _Run:
         the trader, or funding was unavailable)."""
         values = self.costs(trade)
         if values is not None:
-            self.write(trade, values, [trade_message(rules.with_values(trade, values))])
+            self.write(trade, values, [self.message(rules.with_values(trade, values))])
 
 
 def _unpriced(real: RealTradeStore) -> list:

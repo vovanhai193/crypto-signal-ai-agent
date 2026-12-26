@@ -173,3 +173,26 @@ def test_targets_already_taken_are_not_offered_again():
     assert "sl 178.5" in text(edit_prompt(runner, 20)) and "tp" not in text(edit_prompt(runner, 20))
     runner.edits = [{"at": "x", "stop_loss": 180.0}]
     assert "TP" not in text(trade_message(runner))
+
+
+def test_a_small_profit_reads_as_a_breakeven_with_its_money():
+    small = trade(**dict(CLOSED, gross_r=0.36, net_r=0.3))
+    assert text(trade_message(small, min_win_r=0.5)).startswith(
+        "💼 LỆNH REAL · ⚪ HOÀ (lãi $6.00)\nSOL LONG · sau phí\n")
+    assert "🟢 LÃI $6.00" in text(trade_message(small))
+
+
+def test_a_plan_that_ends_before_the_last_target_says_so():
+    """TP1 worth under 1R at the real fill: everything closes there (tp1_bank_r)."""
+    from service.management import Plan
+
+    all_at_tp1 = Plan(final=188.0).to_json()
+    line = "\nChạm TP1: đóng hết, không chờ TP2"
+    assert line in text(trade_message(trade(**OPEN, management=all_at_tp1)))
+    assert "đóng hết" not in text(trade_message(trade(**OPEN, management=Plan(final=194.0).to_json())))
+    assert "đóng hết" not in text(trade_message(trade(**OPEN, management=all_at_tp1, take_profits=[188.0])))
+    # The last edit of the targets is what counts.
+    edits = [{"at": "x", "exits": [], "final": 194.0}, {"at": "y", "stop_loss": 180.0}]
+    assert "đóng hết" not in text(trade_message(trade(**{**OPEN, "edits": edits}, management=all_at_tp1)))
+    edits = [{"at": "x", "exits": [], "final": 188.0}]
+    assert line in text(trade_message(trade(**{**OPEN, "edits": edits}, management=Plan(final=194.0).to_json())))

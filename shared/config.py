@@ -67,6 +67,10 @@ class ManagementConfig(BaseModel):
     # the rest closes at the final TP. One TP: "tp" is the TP itself.
     partials_two_tp: list[tuple[str | float, float]] = Field(default_factory=lambda: [("tp1", 0.5)])
     partials_one_tp: list[tuple[str | float, float]] = Field(default_factory=lambda: [(3.0, 0.5)])
+    # Two TPs: close at least this many R at TP1. The share there is then
+    # tp1_bank_r / (R of TP1), rounded up to a whole %, instead of the one in
+    # partials_two_tp; a TP1 nearer than this closes the whole trade.
+    tp1_bank_r: float | None = Field(default=None, gt=0)
     # One TP: the rest does not close at the TP, it runs on (trailing/expiry).
     one_tp_runner: bool = False
     stop_to_entry_after_partial: bool = True
@@ -228,6 +232,9 @@ class SignalsConfig(BaseModel):
     # Khung nến tracker dùng để xét chạm SL/TP (kể cả nến đang chạy) — nhỏ hơn
     # LTF để ít gặp cảnh 1 nến chạm cả SL lẫn TP. EXPIRED vẫn đếm theo LTF.
     tracker_timeframe: str = "15m"
+    # A closed trade that made less than this many R is a breakeven, not a win
+    # (service/management.py::status_of). 0 = any profit is a win.
+    min_win_r: float = Field(default=0.0, ge=0)
 
 
 class DeskConfig(BaseModel):
@@ -327,7 +334,8 @@ class SetupGeometryConfig(BaseModel):
     tp1_volume_ratio: float = Field(default=1.3, gt=0)           # swing candle volume / median 20
     tp1_swing_fractal: int = Field(default=2, ge=1)
     tp2_min_r: float = Field(default=2.8, gt=0)                  # HTF swing at least this far
-    one_tp_r: float = Field(default=2.0, gt=0)                   # no TP2: one TP here
+    one_tp_r: float | None = Field(default=2.0, gt=0)            # no TP2: one TP here (None = at TP1)
+    two_tp_min_rr1: float = Field(default=0.0, ge=0)             # a TP1 nearer than this is the only TP
     # Cautious-entry hint (setup_geometry.stop_entry): a stop order beyond the
     # reaction bar, valid this many LTF bars (docs/research/trend-confirmation.md).
     stop_entry_valid_bars: int = Field(default=3, gt=0)

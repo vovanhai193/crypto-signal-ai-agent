@@ -40,3 +40,10 @@ def test_choice_is_judged_by_the_signals_own_result():
 
 def test_choice_without_trades_is_empty():
     assert all(g["count"] == 0 for g in choice_stats([NS(id=1, status="ACTIVE", net_r=None)], []).values())
+
+
+def test_a_small_profit_is_neither_a_win_nor_a_loss():
+    s = compute_real_stats([trade("CLOSED", 1.0), trade("CLOSED", 0.3), trade("CLOSED", -1.0)], 0.5)
+    assert (s["win_rate"], s["breakeven"]) == (0.5, 1) and s["total_net_r"] == pytest.approx(0.3)
+    c = choice_stats([NS(id=1, status="CLOSED_BE", net_r=0.3)], [trade("CLOSED", 1.0)], 0.5)
+    assert (c["entered"]["breakeven"], c["entered"]["win_rate"]) == (1, None)

@@ -446,6 +446,7 @@ def get_stats(
             records = [r for r in records if getattr(r, name) == wanted]
             trades = [t for t in trades if getattr(t, name) == wanted]
     if source == "real":
-        return {"trades": compute_real_stats(trades), "choice": choice_stats(records, trades)}
+        return {"trades": compute_real_stats(trades, cfg.signals.min_win_r),
+                "choice": choice_stats(records, trades, cfg.signals.min_win_r)}
     stats = compute_shadow_stats(records) if source == "shadow" else compute_stats(records)
     return stats

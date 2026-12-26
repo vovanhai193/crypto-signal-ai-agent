@@ -132,6 +132,12 @@ def test_review_targets_fixed_tp1_and_pool_tp2():
     assert L.review_targets(100.0, 99.0, [97.0], REVIEW, 1.0, 10.0) is None
 
 
+def test_live_targets_need_tp2_at_3r_else_only_tp1():
+    p = load_config().liquidity
+    assert L.review_targets(100.0, 102.0, [94.1], p, 1.0, 10.0)["take_profits"] == [pytest.approx(96.6)]  # 2.95R
+    assert L.review_targets(100.0, 102.0, [94.1, 94.0], p, 1.0, 10.0)["take_profits"] == [pytest.approx(96.6), 94.0]
+
+
 # --- snapshot -------------------------------------------------------------------
 
 def _review_cfg():

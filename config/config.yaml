@@ -35,11 +35,11 @@ method:                        # ===== phương pháp trade =====
       cron: "2 * * * *"
       d1_zone_check: false     # docs/research/d1-zone.md: replay 21/12 — luật làm mất R ở cả hai method; chỉ còn fact + dòng ❗ trên Telegram
       max_active: 10           # trần riêng: 10 + 5 (sweep) + 5 (breakout) = trần chung 20 — không method nào chiếm hết chỗ của method khác        # lượt agent: mỗi giờ phút :02 (sau khi nến 1h đóng) — provision.sh sinh dòng cron từ đây
-      min_rr_tp2: 2.8          # TP2 = swing H4 cách entry ≥ 2.8R (docs/strategies-review.md); chỉ được chặt hơn risk.*
+      min_rr_tp2: 3.0          # TP2 = swing H4 cách entry ≥ 3R (26/12/2026); chỉ được chặt hơn risk.*
       management:              # quản lý lệnh (service/management.py) — lưu cùng mỗi lệnh lúc tạo, đổi ở đây không chấm lại lệnh cũ
-        partials_two_tp: [[tp1, 0.4], [2.5, 0.4]]   # 40% ở TP1, 40% ở 2.5R, 20% còn lại chạy tới TP2 / trailing
-        partials_one_tp: [[tp, 0.7]]                # 1 TP (2R): chốt 70% ở đó...
-        one_tp_runner: true                         # ...30% còn lại không có TP, chỉ trailing
+        partials_two_tp: [[tp1, 0.4]]               # tỷ lệ này bị tp1_bank_r thay
+        tp1_bank_r: 1.0                             # chốt ở TP1 đủ lời ≥ 1R: tỷ lệ = 1 / R của TP1 (1.5R → 67%); còn lại tới TP2 (docs/research/tp1-one-r.md)
+        partials_one_tp: []                         # không có TP2 ≥ 3R: đóng hết ở TP1
         lock_at_r: null                             # không dời SL trước mục tiêu đầu
         trail: ltf_swing                            # phần còn lại: SL theo đáy/đỉnh swing H1 đã xác nhận
         trail_fractal: 2
@@ -51,9 +51,10 @@ method:                        # ===== phương pháp trade =====
       real_pending_hours: 1    # lệnh real chờ khớp tối đa 1h
       expire_after_bars: 96    # 96 × 15m = 24h, như replay
       max_active: 5            # trần lệnh mở riêng của method này (ngoài trần chung signals.*) — chạy 15'/lần, không để nó chiếm hết chỗ
-      min_rr_tp2: 2.4          # TP2 = pool H4 đối diện ≥ 2.4R
+      min_rr_tp2: 3.0          # TP2 = pool H4 đối diện ≥ 3R (26/12/2026)
       management:
-        partials_two_tp: [[tp1, 0.4]]               # 40% ở TP1 (1.7R), 60% tới TP2
+        partials_two_tp: [[tp1, 0.4]]               # tỷ lệ này bị tp1_bank_r thay
+        tp1_bank_r: 1.0                             # chốt ở TP1 đủ lời ≥ 1R: 1.7R → 59%, 41% còn lại tới TP2
         partials_one_tp: []                         # chỉ có TP1: đóng hết ở đó
         lock_at_r: 1.3                              # chạm 1.3R → SL về entry + 0.15R
         lock_stop_r: 0.15
@@ -102,13 +103,15 @@ setup_geometry:                # ===== SL/RR tính sẵn trong snapshot (fact, a
   reaction_volume: 1.4         # nến xác nhận: volume ≥ 1.4 × trung vị 12 nến trước (bắt buộc)
   min_pullback_fib: 0.382      # nhịp hồi phải sâu ≥ Fibo 0.382 của sóng đẩy
   max_entry_to_zone_atr: 1.0   # entry cách vùng đã phản ứng ≤ 1 ATR H1 (thay "cách EMA20 ≤ 1 ATR")
+  high_q_min_rr1: 1.5          # High-Q: TP1 ≥ 1.5R (1.8 tới 26/12/2026, khi lệnh 1 TP còn đặt ở 2R)
   high_q_min_confluence: 2     # High-Q: ≥ 2 trong (OB, đỉnh/đáy cũ, EMA50, vùng Fibo 0.5–0.618)
   sl_regime: [[1.2, 0.6], [2.0, 0.8], [1000, 1.0]]  # buffer SL theo ATR% H1: <1.2% → 0.6 ATR, <2% → 0.8, còn lại 1.0
   sl_leg_share: 0.35           # ...hoặc 0.35 × (entry − đáy hồi) nếu lớn hơn
   sl_min_atr: 0.7              # SL không bao giờ gần hơn 0.7 ATR
   tp1_r: 1.5                   # TP1 = 1.5R, hoặc đỉnh/đáy swing H1 có volume ≥ 1.3× gần hơn 2R
-  tp2_min_r: 2.8               # TP2 = swing H4 ≥ 2.8R; không có thì 1 TP ở one_tp_r
-  one_tp_r: 2.0
+  tp2_min_r: 3.0               # TP2 = swing H4 ≥ 3R; không có thì 1 TP: ở one_tp_r, bỏ trống = đóng hết ở TP1
+  one_tp_r: null
+  two_tp_min_rr1: 1.1          # TP1 gần hơn 1.1R: chốt đủ 1R là gần hết lệnh → đóng hết ở TP1, không đặt TP2
   stop_entry_valid_bars: 3     # gợi ý "vào thận trọng": lệnh chờ buy/sell-stop vượt đỉnh/đáy nến phản ứng, hiệu lực N nến LTF (docs/research/trend-confirmation.md)
   min_htf_ema_gap_atr: 0.7     # EMA20−EMA50 H4 ≥ 0.7 ATR H4
   max_htf_close_to_ema_atr: 2.2
@@ -128,7 +131,7 @@ liquidity:                     # ===== fact của liquidity-sweep (toolkit/liqui
   period_pools: true           # PDH/PDL, PWH/PWL cũng là pool
   sl_min_atr: 0.45             # SL = cụm quét + max(0.45 ATR H1, 0.3 × râu nến quét); râu > 1.5 ATR thì +0.3 ATR
   tp1_r: 1.7                   # TP1 = 1.7R cố định; TP2 = pool H4 đối diện ≥ tp2_min_r
-  tp2_min_r: 2.4
+  tp2_min_r: 3.0
   standing_levels_only: true   # hỗ trợ/kháng cự H4 và TP2 bỏ các đáy/đỉnh đã bị một nến H4 đóng xuyên qua (docs/research/sweep-broken-levels.md)
   sl_range_atr: [0.5, 3.5]     # khoảng SL của SKILL (ATR H1) — ở đây chỉ dùng để chọn khi nhiều cú quét cùng CHoCH
   conf_room_r: 0.5             # pool H4 đối diện cách entry < N R: trừ conf_room_penalty điểm tin cậy + dòng ⚠️, vẫn gửi
@@ -205,6 +208,7 @@ signals:
   max_active_per_symbol: 3    # = số method live: mỗi method tối đa 1 lệnh/coin mà không chặn method khác (dedupe theo method)
   max_active_total: 20
   expire_after_bars: 24        # entry chưa khớp sau N nến → EXPIRED (24 bars × ltf 1h = 24h, khớp nhịp swing)
+  min_win_r: 0.5               # lãi dưới mức này (R) tính là HÒA, không phải WIN — tín hiệu, shadow và lệnh real; đổi thì lệnh cũ cũng được xếp lại
   tracker_timeframe: 15m       # nến dùng để xét chạm SL/TP, KỂ CẢ nến đang chạy (5m | 15m | 1h...) — EXPIRED vẫn đếm theo ltf
 
 desk:                          # ===== giữ lại tín hiệu hợp lệ khi ra dồn (service/desk.py) — lưu shadow để chấm, không Telegram =====

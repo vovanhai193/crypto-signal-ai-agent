@@ -16,7 +16,7 @@ import os
 from loguru import logger
 from datetime import datetime, timedelta, timezone
 
-from service.management import open_r, plan_for
+from service.management import open_r, plan_for, status_of
 from service.sizing import suggested_notional_usdt, suggested_volume
 from shared.config import ManagementConfig
 from service.real_stats import choice_stats, compute_real_stats, net_usd
@@ -416,15 +416,16 @@ _REAL_HEADER = [
 _CHOICE_LABELS = {"entered": "Đã vào", "skipped": "Bỏ qua", "no_answer": "Không trả lời"}
 
 
-def _real_color(trade) -> str:
+def _real_color(trade, min_win_r: float = 0.0) -> str:
     """The signal status whose colour fits a real trade."""
     result = trade.net_r if trade.net_r is not None else trade.gross_r
     if trade.status == "CLOSED" and result is not None:
-        return "CLOSED_WIN" if result > 0 else "CLOSED_LOSS" if result < 0 else "CLOSED_BE"
+        return status_of(result, min_win_r=min_win_r)
     return {"OPEN": "ACTIVE", "CANCELLED": "EXPIRED"}.get(trade.status, "")
 
 
-def sync_real_to_sheet(spreadsheet_id: str, signals: list, trades: list, client=None, max_rows: int = 500) -> None:
+def sync_real_to_sheet(spreadsheet_id: str, signals: list, trades: list, client=None, max_rows: int = 500,
+                       min_win_r: float = 0.0) -> None:
     """The trader's real trades: "Real" (one row each, the signal's own
     numbers beside the traded ones) and "Real Summary" (totals per method,
     then the signals entered / skipped / left alone by the signals' own net_r)."""
@@ -452,16 +453,16 @@ def sync_real_to_sheet(spreadsheet_id: str, signals: list, trades: list, client=
     ws.clear()
     _write(ws, [_REAL_HEADER] + [row(t) for t in display])
     _style_header(ws, len(_REAL_HEADER))
-    _color_rows_by_status(ws, display, len(_REAL_HEADER), status_of=_real_color)
+    _color_rows_by_status(ws, display, len(_REAL_HEADER), status_of=lambda t: _real_color(t, min_win_r))
 
-    stats = compute_real_stats(trades)
+    stats = compute_real_stats(trades, min_win_r)
     methods = stats.pop("by_method")
     rows = [["Metric", "Tất cả", *methods]]
     rows += [[k, _round_stat(k, v), *(_round_stat(k, g[k]) for g in methods.values())] for k, v in stats.items()]
-    fields = ["count", "closed", "win_rate", "total_net_r", "avg_net_r"]
+    fields = ["count", "closed", "breakeven", "win_rate", "total_net_r", "avg_net_r"]
     rows += [[], ["Tín hiệu gốc", *fields]]
     rows += [[_CHOICE_LABELS[name], *(_round_stat(f, g[f]) for f in fields)]
-             for name, g in choice_stats(signals, trades).items()]
+             for name, g in choice_stats(signals, trades, min_win_r).items()]
     width = max(len(r) for r in rows)
     rows = [["" if v is None else v for v in r] + [""] * (width - len(r)) for r in rows]
     ws = _worksheet(sh, "Real Summary")
@@ -499,7 +500,8 @@ def sync_all(cfg, store) -> bool:
 
         trades = RealTradeStore(store.engine).list()
         if trades:
-            sync_real_to_sheet(cfg.sheets.spreadsheet_id, store.list_all(), trades, max_rows=cfg.sheets.max_rows)
+            sync_real_to_sheet(cfg.sheets.spreadsheet_id, store.list_all(), trades, max_rows=cfg.sheets.max_rows,
+                               min_win_r=cfg.signals.min_win_r)
     except Exception as exc:
         logger.error("Google Sheets real-trade sync failed: {}", exc)
         ok = False

@@ -63,15 +63,18 @@ không bao giờ báo. Chỉ chứa số do service tính, không có text của
 `lock_stop_r`), **trailing** phần còn lại theo swing LTF đã xác nhận, và **thoát sớm** khi một nến đã
 đóng quay lại vượt `invalidation_level` trong `invalidation_bars` nến đầu. Lõi chấm theo R `walk_r`
 dùng chung cho tracker và replay; trong 1 nến SL được xét trước, mọi thay đổi SL có hiệu lực từ nến kế.
-Kết quả theo dấu R: WIN / LOSS / `CLOSED_BE` (0R, ngoài winrate/expectancy); EXPIRED = giá cuối.
+Kết quả theo R (`status_of`): WIN khi ≥ `signals.min_win_r` (0.5R, 26/12/2026, trader yêu cầu) / LOSS khi âm / `CLOSED_BE` = HÒA ở giữa (ngoài
+winrate/expectancy, nhưng R và tiền vẫn cộng vào tổng); EXPIRED = giá cuối. Lệnh real cùng ngưỡng, theo `net_r`. Đổi ngưỡng thì lượt tracker kế
+xếp lại nhãn mọi lệnh đã đóng (`SignalStore.relabel_closed`), `outcome_rr` không đổi.
 `close_reason` = `STOP` | `TP` | `INVALIDATED` | `EXPIRED`; `partials_hit` = số phần đã chốt;
 `tp1_hit_at` / `be_hit_at` = lần chốt đầu / lần khoá (mỗi cái 1 tin Telegram trả lời tin gốc nếu lệnh
 còn mở). Lệnh cũ không có plan (`management` NULL) dùng luật cũ = mặc định code của `ManagementConfig`:
 50% ở TP1 (hoặc 3R với 1 TP xa hơn), SL về entry, khoá 2R trước mục tiêu đầu
 ([`docs/research/trade-management.md`](./docs/research/trade-management.md)).
-Plan hiện tại ([`docs/strategies-review.md`](./docs/strategies-review.md)): trend-pullback 40% TP1 /
-40% ở 2.5R / 20% trailing swing H1 (1 TP: 70% ở TP, 30% trailing không TP); liquidity-sweep khoá
-+0.15R ở 1.3R, 40% ở TP1, thoát sớm khi nến M15 đóng lại vượt pool trong 4 nến đầu.
+Plan hiện tại (26/12/2026, trader yêu cầu; [`docs/research/tp1-one-r.md`](./docs/research/tp1-one-r.md)):
+**chốt ở TP1 phải lời ≥ 1R** (`management.tp1_bank_r`: tỷ lệ = 1 / R của TP1, làm tròn lên) và **TP2 ≥ 3R, không có thì đóng hết ở TP1**.
+trend-pullback: phần còn lại trailing swing H1 tới TP2 (TP1 < `two_tp_min_rr1` 1.1R thì chỉ đặt 1 TP); liquidity-sweep: khoá
++0.15R ở 1.3R, 59% ở TP1 (1.7R), thoát sớm khi nến M15 đóng lại vượt pool trong 4 nến đầu.
 `current_r` = `open_r` (tính cả phần đã chốt). Tracker quét lại từ đầu mỗi lần (không có state).
 
 **MFE/MAE**: `service/tracker.py` ghi `mfe_r`/`mae_r` (giá đi thuận/nghịch xa nhất, tính bằng R)
@@ -94,12 +97,12 @@ sửa bằng cách trả lời tin (`entry 181.5 sl 178.5 tp 188,194 risk 40`, `
   `trail_notify_r`); thoát sớm và hết giờ giữ **chỉ nhắc**. Bot không thấy tài khoản nên mọi ghi nhận đều sửa lại được bằng nút.
 - Tin của tracker real đi qua bảng `real_outbox`: ghi cùng giao dịch với thay đổi của lệnh, gửi được mới xoá, hỏng thì phút sau gửi lại (đúng
   thứ tự, quá 5' thì ghi giờ sự việc, quá 24h thì bỏ). Tin trễ có thể bị trùng, không bị mất.
-- 1R = |giá khớp − SL lúc khớp|, không đổi khi dời SL. Kết quả thắng/thua theo `net_r`.
+- 1R = |giá khớp − SL lúc khớp|, không đổi khi dời SL. Kết quả thắng/hoà/thua theo `net_r` (hoà: lãi < `signals.min_win_r`).
 - Agent không có tool nào đọc dữ liệu real. Người đọc: `GET /stats?source=real`, tab `Real` / `Real Summary` (gồm so sánh tín hiệu
   đã vào / bỏ qua / không trả lời theo `net_r` của **tín hiệu gốc**).
 
 **net_r** (`service/costs.py`, config `costs`) = R − phí − funding (lịch sử công khai của Binance), cho signal (giả định taker hai chiều; cột
-`net_r`, `total_net_r` trong `GET /stats`) và lệnh real (chờ khớp = maker). Không đổi WIN/LOSS hay `outcome_rr` của signal. Tính sau khi
+`net_r`, `total_net_r` trong `GET /stats`) và lệnh real (chờ khớp = maker). Không đổi WIN/LOSS/HÒA hay `outcome_rr` của signal. Tính sau khi
 đóng, lỗi mạng thì lượt sau tính lại. Lệnh cũ hơn 7 ngày: chạy tay `python -m service.costs [--dry-run]` trong container.
 
 **Shadow setups** (bảng `shadow_signals`, tách hẳn khỏi `signals`): setup agent tự bỏ, hoặc signal
@@ -349,12 +352,12 @@ và `scripts/local_run.py`.
 | Cặp khung giờ | `method.methods.<tên>.timeframes` → preset (`swing` H4–H1, `intraday` H1–M15, `scalp` M15–M5, `position` D1–H4, `sweep` H4–H1–M15); `timeframes.active` chỉ là mặc định khi method không khai. Đổi khung thì đổi luôn `cron` của method đó và cân nhắc `expire_after_bars` (tính theo số nến LTF), rồi chạy lại `provision.sh`. |
 | Phương pháp trade | `method.methods.<tên>` (`mode`, `timeframes`, `cron`, `max_candidates_per_run`, `expire_after_bars`, `max_active`) + code ở `toolkit/strategies.py`; `method.active` = method chạy khi `local_run` không có `--method` |
 | Fact của liquidity-sweep | `liquidity` — swing pool, tuổi pool, độ sâu râu tối đa, cửa sổ CHoCH, buffer SL |
-| Quản lý lệnh / RR riêng của method | `method.methods.<tên>.management` (`partials_two_tp`, `partials_one_tp`, `one_tp_runner`, `lock_at_r`, `lock_stop_r`, `lock_only_before_first_target`, `trail`, `invalidation_bars`), `min_rr`/`min_rr_tp2` (chỉ được chặt hơn `risk.*`) |
+| Quản lý lệnh / RR riêng của method | `method.methods.<tên>.management` (`partials_two_tp`, `partials_one_tp`, `tp1_bank_r`, `one_tp_runner`, `lock_at_r`, `lock_stop_r`, `lock_only_before_first_target`, `trail`, `invalidation_bars`), `min_rr`/`min_rr_tp2` (chỉ được chặt hơn `risk.*`) |
 | Lệnh real | `real` (`enabled`, `pending_hours`, `max_edit_distance_pct`, `max_tp_distance_pct`, `trail_notify_r`), `method.methods.<tên>.real_pending_hours`. `enabled: false` = không nút, không tracker real, phần phát tín hiệu như cũ |
 | Phí để tính `net_r` | `costs` — `maker_pct`, `taker_pct` |
 | Tin "theo dõi" của trend-pullback | `trend_watch` — `enabled`, `cron`, `zones` (`htf_order_block`/`any`), `allow_htf_pullback`, `dedupe_hours` |
 | Kiểm vùng D1 | `d1_zones` (`bars`, `swing`, `lookback_days`, `below_tol_atr`, `above_tol_atr`, `zone_types`, `counter_trend`); `method.methods.<tên>.d1_zone_check` (hiện `false` cả hai method: chỉ fact + dòng ❗ trên Telegram, không chặn) |
-| Lọc chung + ngưỡng của bản rà soát | `filters` (ATR% H1, phiên UTC+7, funding/OI); `setup_geometry` (`min_ob_score`, `min_reaction_count`, `sl_regime`, `tp1_r`, `tp2_min_r`, `one_tp_r`, `high_q_*`); `liquidity` (`period_pools`, `sl_min_atr`, `tp1_r`, `min_*`, `conf_*`, `high_q_*`); `screener.min_htf_ema_gap_atr`/`max_close_to_htf_ema_atr` |
+| Lọc chung + ngưỡng của bản rà soát | `filters` (ATR% H1, phiên UTC+7, funding/OI); `setup_geometry` (`min_ob_score`, `min_reaction_count`, `sl_regime`, `tp1_r`, `tp2_min_r`, `one_tp_r`, `two_tp_min_rr1`, `high_q_*`); `liquidity` (`period_pools`, `sl_min_atr`, `tp1_r`, `min_*`, `conf_*`, `high_q_*`); `screener.min_htf_ema_gap_atr`/`max_close_to_htf_ema_atr` |
 | Tỷ lệ RR và guardrail | `risk` — `min_rr` (TP1 hoặc TP duy nhất), `min_rr_tp2` (từ TP2), `max_rr`; toolkit chọn sẵn TP theo luật này (`setup_geometry.tp_plan`; đỉnh/đáy nơi nhịp hồi bắt đầu thành TP1 nếu ≥ `min_rr`, gần hơn TP1 cũ và còn TP2 phía sau), `validate.py` kiểm lại; `max_price_drift_atr` (ngưỡng lệch chính, theo ATR LTF do service tự tính), `max_price_drift_pct` (trần cứng %) |
 | Độ chặt của bộ lọc / chi phí | `screener`, `method.max_candidates_per_run` |
 | Lọc trước khi gọi model | `agent.prefilter` |
@@ -362,6 +365,7 @@ và `scripts/local_run.py`.
 | Song song / timeout của agent | `agent.max_parallel`, `agent.request_timeout_seconds`, `agent.max_retries` |
 | Model/provider của agent | `agent.model` — chuỗi OpenRouter tự do (`vendor/model[:free]`, xem openrouter.ai/models); đổi provider (kể cả sang/từ Claude) chỉ cần đổi dòng này, không đổi code. `agent.fallback_models`: OpenRouter tự chuyển sang khi model chính lỗi/429/timeout. Model **thực sự trả lời** (lấy từ response, không phải do LLM khai) được lưu ở cột `model` của `signals`/`shadow_signals`/`agent_runs`; `GET /stats` có `by_model` |
 | Độ mịn khi tracker xét chạm SL/TP | `signals.tracker_timeframe` (mặc định `15m`) — nến càng to càng dễ gặp 1 nến chạm cả SL lẫn TP (tính là thua) |
+| Lãi tối thiểu để tính là WIN | `signals.min_win_r` (0.5R; dưới mức này là HÒA) |
 | Trần số dòng hiển thị trên Google Sheet | `sheets.max_rows` (mặc định 500) — DB vẫn giữ full lịch sử, chỉ Sheet bị cắt để tránh phình vô hạn |
 
 Secret **không bao giờ** nằm trong YAML, chỉ nằm trong `.env`. Không đặt key vào system prompt hay

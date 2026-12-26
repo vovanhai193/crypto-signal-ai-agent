@@ -14,7 +14,18 @@ from shared.schemas import Direction, SignalPayload
 
 T0 = datetime(2026, 12, 23, 10, 0, tzinfo=timezone.utc)
 PRESSED = T0 + timedelta(seconds=30)
-CFG = load_config()
+def _three_steps(cfg):
+    """trend-pullback with the plan it had until 2026-12-26 (40% at TP1, 40% at
+    2.5R, a trailing runner): trades opened then still follow it."""
+    cfg = cfg.model_copy(deep=True)
+    m = cfg.method.methods["trend-pullback"]
+    m.management = m.management.model_copy(update=dict(
+        partials_two_tp=[("tp1", 0.4), (2.5, 0.4)], partials_one_tp=[("tp", 0.7)], one_tp_runner=True, tp1_bank_r=None))
+    return cfg
+
+
+
+CFG = _three_steps(load_config())
 
 
 def m(minutes):
@@ -513,3 +524,12 @@ def test_a_write_that_lost_the_race_leaves_no_message(store, real):
     t = add(store, real)
     assert real.update(t.id, t.version + 1, messages=[{"text": "x", "reply_markup": None}], status="OPEN") is None
     assert real.outbox() == []
+
+
+def test_a_small_profit_is_announced_as_a_breakeven(store, real):
+    """Stop locked at +0.15R, then hit: under signals.min_win_r."""
+    add(store, real, method="liquidity-sweep", ltf="15m", edit=Edit(fill_price=100), tps=(103.4, 108.0))
+    _, chat = run(store, real, Exchange({5: (102.7, 101, 102), 9: (101, 100.2, 100.3)}), m(12))
+    [t] = real.list()
+    assert (t.status, t.close_reason) == ("CLOSED", "STOP") and 0 < t.net_r < 0.5
+    assert "HOÀ (lãi $" in chat.sent[-1] and "LÃI $" not in chat.sent[-1]

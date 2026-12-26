@@ -45,7 +45,8 @@ def _json(record) -> dict:
 
 def _answer(trade, status: int = 200) -> JSONResponse:
     notes = rules.warnings(trade, cfg) if trade.status in ("PENDING", "OPEN") else []
-    return JSONResponse(status_code=status, content={"trade": _json(trade), "message": trade_message(trade, notes)})
+    return JSONResponse(status_code=status, content={
+        "trade": _json(trade), "message": trade_message(trade, notes, cfg.signals.min_win_r)})
 
 
 def _handled(work: Callable[[], JSONResponse]) -> JSONResponse:

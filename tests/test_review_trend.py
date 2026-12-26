@@ -56,6 +56,18 @@ def test_tp_plan_uses_a_high_volume_swing_nearer_than_2r_else_a_fixed_1_5r():
     assert review_tp_plan("LONG", 100.0, None, [106.0], [], REVIEW, 1.0, 10.0) is None
 
 
+def test_live_tp_plan_needs_tp2_at_3r_else_only_tp1():
+    from shared.config import load_config
+
+    p = load_config().setup_geometry
+    assert review_tp_plan("LONG", 100.0, 98.0, [106.0], [], p, 1.0, 10.0)["take_profits"] == [103.0, 106.0]
+    for direction, stop, level, tp in (("LONG", 98.0, 105.9, 103.0), ("SHORT", 102.0, 94.1, 97.0)):  # 2.95R
+        plan = review_tp_plan(direction, 100.0, stop, [level], [], p, 1.0, 10.0)
+        assert plan["take_profits"] == [tp] and plan["one_tp"] and plan["rr"] == plan["rr1"] == pytest.approx(1.5)
+    # TP1 at 1.05R: banking 1R there leaves nothing worth running.
+    assert review_tp_plan("LONG", 100.0, 98.0, [106.0], [102.1], p, 1.0, 10.0)["take_profits"] == [102.1]
+
+
 def test_volume_swing_levels_keep_swings_on_heavy_volume():
     rows = [(10, 11, 9, 10)] * 25 + [(10, 13, 9, 12), (12, 12.5, 10, 11), (11, 11.5, 9, 10), (10, 11, 9, 10)]
     vol = [100.0] * 25 + [300.0, 100.0, 100.0, 100.0]

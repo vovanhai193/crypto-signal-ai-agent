@@ -370,8 +370,9 @@ def review_tp_plan(direction: str, entry: float, stop_loss: float | None, htf_le
                    volume_levels: list[float], params, min_rr: float, max_rr: float) -> dict | None:
     """Targets by docs/strategies-review.md: TP1 = the nearest high-volume LTF
     swing worth between min_rr and tp1_volume_max_r, else a fixed tp1_r; TP2 =
-    the nearest HTF level at least tp2_min_r away (≤ max_rr). Without a TP2,
-    one TP at one_tp_r (the management takes 70% there, the rest runs)."""
+    the nearest HTF level at least tp2_min_r away (≤ max_rr). Without a TP2, or
+    with a TP1 nearer than two_tp_min_rr1 (nothing left to run once 1R is
+    banked there), one TP: at one_tp_r, or at TP1 when that is None."""
     if stop_loss is None:
         return None
     long = direction == "LONG"
@@ -388,8 +389,10 @@ def review_tp_plan(direction: str, entry: float, stop_loss: float | None, htf_le
     vols = sorted((x for x in volume_levels if min_rr <= rr(x) < params.tp1_volume_max_r), key=rr)
     tp1, source = (vols[0], "volume_swing") if vols else (at(params.tp1_r), "fixed_r")
     tp2 = next((x for x in sorted(htf_levels, key=rr) if params.tp2_min_r <= rr(x) <= max_rr and rr(x) > rr(tp1)), None)
-    if tp2 is not None:
+    if tp2 is not None and rr(tp1) >= params.two_tp_min_rr1:
         return {"take_profits": [tp1, tp2], "rr": rr(tp2), "rr1": rr(tp1), "tp1_source": source, "one_tp": False}
+    if params.one_tp_r is None:
+        return {"take_profits": [tp1], "rr": rr(tp1), "rr1": rr(tp1), "tp1_source": source, "one_tp": True}
     one = at(params.one_tp_r)
     return {"take_profits": [one], "rr": params.one_tp_r, "rr1": params.one_tp_r, "tp1_source": "one_tp", "one_tp": True}
 
@@ -579,7 +582,7 @@ def review_facts(htf: dict, ltf: dict, htf_df, ltf_df, geometry: dict | None, cf
     extreme_funding = funding_rate is not None and not f.funding_short_min <= funding_rate <= f.funding_long_max
     hq = {
         "confluence": bool(zone) and zone["confluence"] >= params.high_q_min_confluence,
-        "rr1": rr1 is not None and rr1 >= params.high_q_min_rr1,
+        "rr1": rr1 is not None and rr1 >= params.high_q_min_rr1 - 1e-9,
         "volatility": out["filters"]["volatility"]["ok"],
         "funding_not_extreme": not extreme_funding,
     }

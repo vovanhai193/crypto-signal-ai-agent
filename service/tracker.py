@@ -100,13 +100,14 @@ def _walk(record, scan: pd.DataFrame, plan: Plan | None = None, closed=None, tra
                  path.mfe, path.mae, len(path.exits_at), path)
 
 
-def _score(record, walk: _Walk, candles: pd.DataFrame, expire_after_bars: int) -> Outcome | None:
+def _score(record, walk: _Walk, candles: pd.DataFrame, expire_after_bars: int,
+           min_win_r: float = 0.0) -> Outcome | None:
     path = walk.path
     if path.event is not None:
         # Recomputed from geometry by the walk, never record.rr (the agent's
         # claimed value) — the one place the system reports its own edge back
         # to itself must not inherit the agent's arithmetic error.
-        return Outcome(status_of(path.r), float(path.r), walk.at, walk.tp1_at, path.event)
+        return Outcome(status_of(path.r, min_win_r=min_win_r), float(path.r), walk.at, walk.tp1_at, path.event)
     if len(candles) >= expire_after_bars:
         mtm = r_multiple(record.direction, record.entry, record.stop_loss, candles.iloc[-1].close)
         return Outcome("EXPIRED", float(mark(path, mtm)), candles.iloc[-1].timestamp, walk.tp1_at, "EXPIRED")
@@ -124,6 +125,7 @@ def scan_trade(
     hit_tf_ms: int | None = None,
     trail_candles: pd.DataFrame | None = None,
     ltf_ms: int | None = None,
+    min_win_r: float = 0.0,
 ) -> tuple[Outcome | None, _Walk]:
     """Pure: (outcome or None if still ACTIVE, the walk with stage times and
     excursions).
@@ -162,7 +164,7 @@ def scan_trade(
             plan.trail_fractal, record.entry, abs(record.entry - record.stop_loss),
         )
     walk = _walk(record, scan, plan, closed, trail)
-    return _score(record, walk, candles, expire_after_bars), walk
+    return _score(record, walk, candles, expire_after_bars, min_win_r), walk
 
 
 def check_signal(
@@ -264,7 +266,7 @@ def _evaluate(record, cfg: AppConfig, exchange) -> Evaluation:
         hit_candles=hit_candles, window_end=window_end,
         plan=plan_for(record, ManagementConfig()),
         closed_until=pd.Timestamp(_utcnow()), hit_tf_ms=hit_tf_ms,
-        trail_candles=candles, ltf_ms=ltf_ms,
+        trail_candles=candles, ltf_ms=ltf_ms, min_win_r=cfg.signals.min_win_r,
     )
     last_price = float(hit_candles.iloc[-1].close) if len(hit_candles) else None
     tp1_at = walk.tp1_at.to_pydatetime() if walk.tp1_at is not None else None
@@ -374,6 +376,13 @@ if __name__ == "__main__":
         return send
 
     from service.telegram import format_be_message, format_close_message, format_tp1_message
+
+    # Trades closed under another signals.min_win_r, so that the win rate has one definition.
+    try:
+        if relabelled := store.relabel_closed(app_cfg.signals.min_win_r):
+            print(f"relabelled {relabelled} closed trade(s) for min_win_r={app_cfg.signals.min_win_r:g}")
+    except Exception:
+        logger.exception("relabelling closed trades failed; retried next run")
 
     risk_usd = app_cfg.risk.risk_per_trade_usd
     closed = run_tracker(

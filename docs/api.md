@@ -425,7 +425,7 @@ curl -s "localhost:8000/stats?method=trend-pullback&symbol=BTC/USDT:USDT&directi
 | Field | Ý nghĩa |
 |---|---|
 | `active` / `closed` / `expired` | Đếm theo `status`: `ACTIVE`, (`CLOSED_WIN` + `CLOSED_LOSS`), `EXPIRED` |
-| `breakeven` | Số signal `CLOSED_BE`: đạt 2R, chưa chốt gì rồi về entry, 0R — không tính là thắng hay thua |
+| `breakeven` | Số signal `CLOSED_BE`: về entry, hoặc lãi dưới `signals.min_win_r` (0.5R) — không tính là thắng hay thua, nhưng R vẫn cộng vào `total_rr` / `overall_avg_rr` |
 | `win_rate`, `expectancy_rr` | **Chỉ** tính trên WIN/LOSS (lệnh đã thật sự chạm SL/TP) — không gộp `EXPIRED`, để không đọc nhầm expectancy của một phần nhỏ signal thành expectancy của cả hệ thống |
 | `avg_win_rr` / `avg_loss_rr` / `avg_expired_rr` | RR trung bình theo từng nhóm — RR ở đây là RR **thực đạt được**, tính lại bởi `service/tracker.py` khi đóng signal, không phải RR agent khai lúc gửi |
 | `overall_avg_rr` | RR trung bình gộp cả WIN + LOSS + EXPIRED + BE — cái nhìn toàn cảnh hơn `expectancy_rr` |

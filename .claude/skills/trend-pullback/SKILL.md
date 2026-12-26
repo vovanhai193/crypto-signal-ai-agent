@@ -100,7 +100,7 @@ và **`review`** — các dữ kiện của bản rà soát chiến lược (`do
   vùng đó chưa (`blocked` = D1 ngược lệnh **và** entry ở vùng).
   Thiếu dữ liệu D1 thì `counter_trend` là `null`, không chặn.
 - `high_q` = `{..., passed}` — nhãn **High-Q**: mọi `checks` đạt, `confluence` ≥ 2 (vd OB trùng EMA50,
-  hoặc vùng nằm trong Fibo 0.5–0.618), RR1 ≥ 1.8, funding không cực đoan.
+  hoặc vùng nằm trong Fibo 0.5–0.618), RR1 ≥ 1.5, funding không cực đoan.
 
 **Dùng thẳng các số trong `setup_geometry`, không tự tính lại SL hay RR** — đây là phép tính
 tất định; tự làm lại bằng tay chỉ thêm sai số. Tên khung `htf`/`ltf`
@@ -307,17 +307,16 @@ chọn theo luật của bản rà soát:
 - **TP1** = đỉnh (LONG) / đáy (SHORT) swing LTF có **volume cao** (≥ 1.3× trung vị) nằm trong khoảng
   `risk.min_rr` tới dưới 2R (`tp1_source = "volume_swing"`); không có thì TP1 = **1.5R**
   (`"fixed_r"`).
-- **TP2** = mức swing HTF gần nhất (`targets`) cách entry ≥ **2.8R** (≤ `risk.max_rr`).
-- Không có TP2 → chỉ **1 TP ở 2R** (`one_tp = true`).
+- **TP2** = mức swing HTF gần nhất (`targets`) cách entry ≥ **3R** (≤ `risk.max_rr`).
+- Không có TP2 (hoặc TP1 gần hơn 1.1R) → chỉ **1 TP ở TP1** (`one_tp = true`).
 
 Chép nguyên `take_profits` và `rr` vào tín hiệu, đủ cả 2 TP nếu có. Không thêm, bớt hay đổi mức.
 `tp_plan` là `null` (không có SL) → không có setup.
 
 **Cách hệ thống quản lý lệnh** (tự làm, không đổi cách chọn TP — Telegram tự in các dòng này):
-- 2 TP: chạm TP1 chốt 40% và dời SL về entry; chạm 2.5R chốt thêm 40%; 20% còn lại chạy tới TP2,
-  SL kéo theo đáy/đỉnh swing LTF gần nhất đã xác nhận.
-- 1 TP: chạm TP (2R) chốt 70% và dời SL về entry; 30% còn lại không có TP, SL kéo theo swing LTF
-  tới khi chạm hoặc hết hạn.
+- 2 TP: chạm TP1 chốt đủ phần để lời ≥ 1R (tỷ lệ = 1 / R của TP1, vd 1.5R → 67%) và dời SL về entry;
+  phần còn lại chạy tới TP2, SL kéo theo đáy/đỉnh swing LTF gần nhất đã xác nhận.
+- 1 TP: chạm TP thì đóng hết.
 
 Mức trong `targets` nằm gần hơn TP1 là **chướng ngại**: nêu ngắn trong `reasons` và tính vào
 `confidence` (xem "Yếu tố phụ").

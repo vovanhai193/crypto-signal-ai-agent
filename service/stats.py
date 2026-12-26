@@ -13,7 +13,7 @@ def compute_stats(records: list, recent_limit: int = 5) -> dict:
     wins = [r for r in closed if r.status == "CLOSED_WIN"]
     losses = [r for r in closed if r.status == "CLOSED_LOSS"]
     expired = [r for r in records if r.status == "EXPIRED"]
-    # Stopped at entry after 2R with nothing banked: 0R, neither win nor loss.
+    # Back at entry, or a profit under signals.min_win_r: neither win nor loss.
     breakeven = [r for r in records if r.status == "CLOSED_BE"]
 
     win_rate = len(wins) / len(closed) if closed else None
@@ -27,6 +27,7 @@ def compute_stats(records: list, recent_limit: int = 5) -> dict:
 
     # win_rate/expectancy intentionally cover only WIN/LOSS (trades that
     # actually resolved against SL/TP) — overall_avg_rr blends in EXPIRED
+    # (small profits count there and in total_rr, not in expectancy)
     # and breakeven too, so an operator isn't reading the expectancy of a minority of
     # their signals while believing it describes the whole book.
     resolved = wins + losses + expired + breakeven

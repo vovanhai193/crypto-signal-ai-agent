@@ -11,7 +11,18 @@ from service.real_trades import (
 from shared.config import load_config
 
 NOW = datetime(2026, 12, 23, 10, 0, 30, tzinfo=timezone.utc)
-CFG = load_config()
+def _three_steps(cfg):
+    """trend-pullback with the plan it had until 2026-12-26 (40% at TP1, 40% at
+    2.5R, a trailing runner): trades opened then still follow it."""
+    cfg = cfg.model_copy(deep=True)
+    m = cfg.method.methods["trend-pullback"]
+    m.management = m.management.model_copy(update=dict(
+        partials_two_tp=[("tp1", 0.4), (2.5, 0.4)], partials_one_tp=[("tp", 0.7)], one_tp_runner=True, tp1_bank_r=None))
+    return cfg
+
+
+LIVE = load_config()
+CFG = _three_steps(LIVE)
 
 
 def signal(**over):
@@ -340,7 +351,36 @@ def test_a_new_last_target_keeps_the_rest_of_the_plan(tps):
     assert edit["final"] == 112.0 and v["take_profits"] == [104.0, 112.0]
 
 
+def test_tp1_banks_1r_at_the_real_fill():
+    plan = Plan.from_json(after(pending(), confirm_fill(pending(), 100.0, NOW, "user", LIVE, signal())).management)
+    assert [(e.label, e.fraction) for e in plan.exits] == [("TP1", 0.5)] and plan.final == 108.0
+    # A worse fill: TP1 is 0.6R away now, too near to bank 1R, so all of it closes there.
+    sig = signal(take_profits=[102.2, 108.0])
+    t = pending(sig, edit=Edit(take_profits=[102.2, 108.0]))
+    plan = Plan.from_json(confirm_fill(t, 100.6, NOW, "user", LIVE, sig)["management"])
+    assert plan.exits == () and plan.final == 102.2
+
+
+def test_new_targets_after_a_tp1_worth_under_1r_go_to_the_new_one():
+    """The new plan would end at TP1, which is taken: the rest runs on."""
+    taken = [{"price": 101.5, "fraction": 0.4, "at": NOW.isoformat(), "label": "TP1"}]
+    t = after(opened(signal(take_profits=[101.5, 108.0])), dict(exits=taken, partials_hit=1))
+    [edit] = edit_trade(t, Edit(take_profits=[110.0]), 103, LIVE, signal(), NOW)["edits"]
+    assert edit["exits"] == [] and edit["final"] == 110.0
+
+
 def test_a_target_nearer_than_the_one_taken():
     t = after(opened(), dict(exits=TP1_TAKEN, partials_hit=1))
     [edit] = edit_trade(t, Edit(take_profits=[102.0]), 101, CFG, signal(), NOW)["edits"]
     assert edit["exits"] == [[102.0, 0.7, "TP"]] and edit["final"] is None
+
+
+def test_correcting_the_fill_after_tp1_keeps_what_was_taken():
+    """The share at TP1 follows from the fill; what is already closed does not."""
+    t = pending(signal(take_profits=[103.0, 108.0]))
+    t = after(t, confirm_fill(t, 100.0, NOW, "user", LIVE, signal()))
+    taken = [{"price": 103.0, "fraction": 0.67, "at": NOW.isoformat(), "label": "TP1"}]
+    for price in (100.2, 100.6):  # 100.6: TP1 is worth under 1R, a new plan would close all of it there
+        v = confirm_fill(after(t, dict(exits=taken, partials_hit=1)), price, NOW, "user", LIVE, signal())
+        assert v["fill_price"] == price and "management" not in v
+    assert "management" in confirm_fill(t, 100.2, NOW, "user", LIVE, signal())  # nothing taken yet: a new plan

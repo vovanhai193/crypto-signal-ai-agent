@@ -184,7 +184,7 @@ def test_shadow_tracker_closes_shadow_on_tp_touch(store):
 
     assert run_shadow_tracker(cfg, store, Exchange()) == [shadow.id]
     [closed] = store.list_all_shadows()
-    assert closed.status == "CLOSED_WIN"
+    assert (closed.status, closed.close_reason) == ("CLOSED_BE", "TP")  # 0.21R: under signals.min_win_r
 
 
 # --- agent tool --------------------------------------------------------------

@@ -242,3 +242,32 @@ def test_a_stop_loosened_by_hand_is_not_pulled_back_by_the_same_swing():
 
 def test_the_walk_reports_what_each_exit_took():
     assert walk_r(RUNNER, [1.0], [0.0], [1.0]).taken == [(1.0, 0.5)]
+
+
+@pytest.mark.parametrize("r, status", [
+    (0.51, "CLOSED_WIN"), (0.5, "CLOSED_WIN"), (0.49, "CLOSED_BE"), (0.0, "CLOSED_BE"),
+    (-0.01, "CLOSED_LOSS"), (-1.0, "CLOSED_LOSS"),
+])
+def test_a_profit_under_the_minimum_is_a_breakeven(r, status):
+    assert status_of(r, min_win_r=0.5) == status
+    assert status_of(0.01) == "CLOSED_WIN"  # no minimum: any profit
+
+
+# --- at least 1R banked at TP1 (2026-12-26) ---------------------------------------
+
+@pytest.mark.parametrize("tp1_r", [1.02, 1.1, 1.139, 1.36, 1.5, 1.7, 1.99, 2.0])
+@pytest.mark.parametrize("direction", ["LONG", "SHORT"])
+def test_the_share_at_tp1_banks_at_least_1r(direction, tp1_r):
+    from shared.config import load_config
+
+    sign = 1 if direction == "LONG" else -1
+    for method in ("trend-pullback", "liquidity-sweep"):
+        cfg = load_config().resolve_method(method).management
+        plan = resolve(direction, 100.0, 100.0 - sign * 5, [100.0 + sign * 5 * tp1_r, 100.0 + sign * 20], cfg)
+        [e] = plan.exits
+        assert e.label == "TP1" and 1 - 1e-9 <= e.fraction * tp1_r < 1.03  # a whole %, rounded up
+        assert plan.final == 100.0 + sign * 20
+        near = resolve(direction, 100.0, 100.0 - sign * 5, [100.0 + sign * 5, 100.0 + sign * 20], cfg)
+        assert near.exits == () and near.final == 100.0 + sign * 5  # TP1 at 1R: all of it
+        one = resolve(direction, 100.0, 100.0 - sign * 5, [100.0 + sign * 5 * tp1_r], cfg)
+        assert one.exits == () and one.final == 100.0 + sign * 5 * tp1_r

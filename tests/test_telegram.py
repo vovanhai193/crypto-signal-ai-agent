@@ -485,17 +485,20 @@ def test_signal_message_describes_each_method_plan():
         return format_signal_message(p, 20.0, resolve("LONG", 100, 95, tps, rm.management, invalidation_level=inv))
 
     trend = message("trend-pullback", [107.5, 115.0], tier="high_q")
-    assert "⭐ High-Q" in trend and "Chạm TP1: chốt 40%, dời SL về entry" in trend
-    assert "Chạm 2.5R <code>112.5</code>: chốt 40%" in trend and "20% còn lại: kéo SL theo đáy swing 1h, tới TP cuối" in trend
-    runner = message("trend-pullback", [110.0])
-    assert "Chạm TP: chốt 70%" in runner and "30% còn lại" in runner and "tới khi hết hạn" in runner
-    rm = cfg.resolve_method("trend-pullback")
+    assert "⭐ High-Q" in trend and "Chạm TP1: chốt 67%, dời SL về entry" in trend
+    assert "33% còn lại: kéo SL theo đáy swing 1h, tới TP cuối" in trend
+    single = message("trend-pullback", [107.5])
+    assert "chốt" not in single and "còn lại" not in single  # all of it closes at the TP
+    assert "Chạm TP1: đóng hết\n" in message("trend-pullback", [104.0, 115.0])  # 0.8R: too near to bank 1R
+    # A runner past a single TP: the plan trades stored before 2026-12-26 still have.
+    old = cfg.resolve_method("trend-pullback").management.model_copy(
+        update=dict(partials_one_tp=[("tp", 0.7)], one_tp_runner=True))
     p = SignalPayload(symbol="ETH/USDT:USDT", direction="SHORT", entry=100.0, stop_loss=105.0, take_profits=[90.0],
                       rr=2.0, confidence=0.7, reasons=["a"], method="trend-pullback", htf="4h", ltf="1h", candle_ts=1)
-    short = format_signal_message(p, 20.0, resolve("SHORT", 100, 105, [90.0], rm.management), expire_hours=24)
-    assert "• 30% còn lại: kéo SL theo đỉnh swing 1h, giữ tối đa 24h\n" in short
+    short = format_signal_message(p, 20.0, resolve("SHORT", 100, 105, [90.0], old), expire_hours=24)
+    assert "Chạm TP: chốt 70%" in short and "• 30% còn lại: kéo SL theo đỉnh swing 1h, giữ tối đa 24h\n" in short
     sweep = message("liquidity-sweep", [108.5, 115.0], inv=97.0)
-    assert "dời SL về <code>100.75</code> (entry +0.15R)" in sweep and "Chạm TP1: chốt 40%\n" in sweep
+    assert "dời SL về <code>100.75</code> (entry +0.15R)" in sweep and "Chạm TP1: chốt 59%\n" in sweep
     assert "Thoát sớm nếu nến 15' đóng lại vượt <code>97</code> trong 4 nến đầu" in sweep
 
 
@@ -528,3 +531,27 @@ def test_a_message_refused_twice_is_given_up():
         return_value=httpx.Response(400, json={"ok": False}))
     assert send_telegram("hi", "token123", "chat1", reply_markup=BUTTONS) is None
     assert route.call_count == 2
+
+
+def test_close_message_of_a_small_profit_says_breakeven_and_what_it_made():
+    from service.telegram import format_close_message
+
+    locked = format_close_message(_single_tp("CLOSED_BE", 0.15), 20.0)
+    assert "⚪ <b>HÒA</b>" in locked and "+0.15R</b> (giả định +$3.00)" in locked
+    assert "dừng ở SL đã dời (+0.15R)" in locked and "về entry" not in locked
+
+
+def test_messages_name_the_target_the_plan_ends_at():
+    """Two TPs, TP1 at 1R: the plan closes everything there, TP2 is never aimed at."""
+    from service.management import resolve
+    from service.telegram import format_be_message, format_close_message
+    from shared.config import load_config
+
+    plan = resolve("LONG", 100.0, 95.0, [105.0, 115.0], load_config().resolve_method("trend-pullback").management)
+    r = _closed("CLOSED_WIN", 1.0, entry=100.0, stop_loss=95.0, take_profits=[105.0, 115.0], close_reason="TP",
+                management=plan.to_json(), partials_hit=None, tp1_hit_at=None)
+    text = format_close_message(r, 20.0)
+    assert "Chạm TP <code>105" in text and "115" not in text
+    locked = resolve("LONG", 100.0, 95.0, [105.0, 115.0], load_config().resolve_method("liquidity-sweep").management)
+    r.management = locked.to_json()
+    assert "TP cuối <code>105" in format_be_message(r)

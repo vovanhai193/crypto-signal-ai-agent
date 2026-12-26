@@ -85,6 +85,7 @@ def resolve(direction: str, entry: float, stop_loss: float, take_profits: list[f
     at the final TP. One TP: `cfg.partials_one_tp`, at "tp" (the TP itself)
     or an R multiple strictly before it; with `cfg.one_tp_runner` the rest
     does not close at the TP but runs on (trailing / expiry).
+    `cfg.tp1_bank_r`: with two TPs, the share closed at TP1 follows from its R.
     The lock (stop to entry + lock_stop_r once lock_at_r is reached) applies
     when the first target is beyond it, if `cfg.lock_only_before_first_target`."""
     risk = abs(entry - stop_loss)
@@ -95,6 +96,14 @@ def resolve(direction: str, entry: float, stop_loss: float, take_profits: list[f
     exits: list[Exit] = []
     one_tp = len(take_profits) == 1
     specs = cfg.partials_one_tp if one_tp else cfg.partials_two_tp
+    if not one_tp and cfg.tp1_bank_r is not None:
+        # Rounded up: a trader closing the whole % shown really banks tp1_bank_r.
+        first_r = _r_of(direction, entry, risk, take_profits[0])
+        share = math.ceil(100 * cfg.tp1_bank_r / first_r - 1e-6) / 100 if first_r > _EPS else 1.0
+        if share >= 1:
+            specs, final_tp, final_r = [], take_profits[0], first_r
+        else:
+            specs = [(at, share if at == "tp1" else fraction) for at, fraction in specs]
     runner_past_tp = one_tp and cfg.one_tp_runner
     for at, fraction in specs:
         if at in ("tp1", "tp"):
@@ -289,10 +298,12 @@ def mark(res: PathResult, price_r: float) -> float:
     return res.banked + res.remaining * price_r
 
 
-def status_of(r: float, expired: bool = False) -> str:
+def status_of(r: float, expired: bool = False, min_win_r: float = 0.0) -> str:
+    """`min_win_r` (config signals.min_win_r): a smaller profit is a breakeven.
+    Its R still counts in every total."""
     if expired:
         return "EXPIRED"
-    if r > _EPS:
+    if r > _EPS and r >= min_win_r - _EPS:
         return "CLOSED_WIN"
     if r < -_EPS:
         return "CLOSED_LOSS"

@@ -10,13 +10,14 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-from sqlalchemy import MetaData, create_engine, event, update
+from sqlalchemy import MetaData, create_engine, event, select, update
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.schema import CreateTable
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import set_committed_value
 
 import service.real_models  # noqa: F401 — registers its tables for create_all
+from service.management import status_of
 from service.models import AgentRunRecord, Base, ShadowSignalRecord, SignalRecord
 from shared.schemas import Direction, ShadowSetupPayload, SignalPayload
 
@@ -239,6 +240,23 @@ class SignalStore:
     def count_active(self) -> int:
         with Session(self._engine) as session:
             return session.query(SignalRecord).filter(SignalRecord.status == "ACTIVE").count()
+
+    def relabel_closed(self, min_win_r: float) -> int:
+        """Win or breakeven, for every trade already closed in profit, by the
+        current `min_win_r`. Only `status` changes, and it follows from
+        outcome_rr alone, so another threshold brings the old labels back."""
+        changed = 0
+        with Session(self._engine) as session:
+            for model in (SignalRecord, ShadowSignalRecord):
+                rows = session.scalars(select(model).where(
+                    model.status.in_(("CLOSED_WIN", "CLOSED_BE")), model.outcome_rr.is_not(None)))
+                for record in rows:
+                    status = status_of(record.outcome_rr, min_win_r=min_win_r)
+                    if status in ("CLOSED_WIN", "CLOSED_BE") and status != record.status:
+                        record.status = status
+                        changed += 1
+            session.commit()
+        return changed
 
     def close_signal(
         self, signal_id: int, status: str, outcome_rr: float, closed_at: datetime,

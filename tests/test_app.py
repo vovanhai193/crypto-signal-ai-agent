@@ -503,8 +503,8 @@ def test_accepted_signal_stores_the_method_management_plan(client):
     store = app.dependency_overrides[_gs]()
     [record] = store.list_open()
     plan = Plan.from_json(record.management)
-    # config.yaml, trend-pullback: 40% at TP1, 40% at 2.5R, the rest to TP2 with trailing
-    assert [(e.price, e.fraction) for e in plan.exits] == [(51500.0, 0.4), (52500.0, 0.4)]
+    # config.yaml, trend-pullback: 1R banked at TP1 (1.5R x 67%), the rest to TP2 with trailing
+    assert [(e.price, e.fraction) for e in plan.exits] == [(51500.0, 0.67)]
     assert plan.final == 53000.0 and plan.trail and record.quality_tier == "high_q"
     listed = client.get("/signals", headers=AUTH).json()[0]
-    assert listed["quality_tier"] == "high_q" and listed["management"]["exits"][1]["label"] == "2.5R"
+    assert listed["quality_tier"] == "high_q" and listed["management"]["exits"][0]["label"] == "TP1"

@@ -9,8 +9,8 @@ import html
 from datetime import timedelta, timezone
 from typing import Literal
 
-from service.management import Plan
-from service.real_trades import open_targets
+from service.management import Plan, status_of
+from service.real_trades import final_target, open_targets
 from service.sizing import plain_number, r_multiple
 from service.telegram import _code, _move, _signed_r
 
@@ -77,6 +77,10 @@ def _waiting(trade) -> str:
 
 def _filled(trade) -> str:
     text = f"{_head('✅ ĐÃ KHỚP', trade, f'giá khớp {_num(trade.fill_price)}')}\n{_levels(trade)}\n{_size(trade)}"
+    ahead, final = open_targets(trade), final_target(trade)
+    if final in ahead[:-1]:  # tp1_bank_r: too near to bank 1R with a part of it
+        i = trade.take_profits.index(final) + 1
+        text += f"\nChạm TP{i}: đóng hết, không chờ TP{i + 1}"
     if trade.fill_source == "candle" and not trade.edits:
         text += '\nTính theo giá chạm. Nếu lệnh trên sàn chưa khớp, bấm "Chưa khớp".'
     if trade.fill_source == "market" and not trade.edits:
@@ -96,10 +100,12 @@ def _cancelled(trade) -> str:
     return _head("⌛ ĐÃ HUỶ THEO DÕI", trade, why) + "\nNhớ huỷ lệnh chờ trên Binance."
 
 
-def _closed(trade) -> str:
+def _closed(trade, min_win_r: float) -> str:
     known = trade.net_r is not None
-    usd = _usd(trade, trade.net_r if known else trade.gross_r)
-    icon, result = (("🟢", f"LÃI ${usd:,.2f}") if usd > 0 else ("🔴", f"LỖ ${-usd:,.2f}") if usd < 0
+    r = trade.net_r if known else trade.gross_r
+    usd = _usd(trade, r)
+    small = usd > 0 and status_of(r, min_win_r=min_win_r) == "CLOSED_BE"
+    icon, result = (("⚪", f"HOÀ (lãi ${usd:,.2f})") if small else ("🟢", f"LÃI ${usd:,.2f}") if usd > 0 else ("🔴", f"LỖ ${-usd:,.2f}") if usd < 0
                     else ("⚪", "HOÀ VỐN"))
     costs = (f"phí và funding {_signed_r(trade.net_r - trade.gross_r)} · còn lại {_signed_r(trade.net_r)}"
              if known else "phí đang tính")
@@ -107,8 +113,9 @@ def _closed(trade) -> str:
             f"\nTrước phí {_signed_r(trade.gross_r)} · {costs}")
 
 
-def trade_message(trade, warnings: list[str] = ()) -> dict:
-    """Where the trade stands now, with what can be done about it."""
+def trade_message(trade, warnings: list[str] = (), min_win_r: float = 0.0) -> dict:
+    """Where the trade stands now, with what can be done about it. `min_win_r`:
+    config signals.min_win_r, a smaller profit reads as a breakeven."""
     def button(label: str, action: str) -> tuple[str, str]:
         return label, f"r:{trade.id}:{action}"
 
@@ -121,7 +128,7 @@ def trade_message(trade, warnings: list[str] = ()) -> dict:
     elif trade.status == "CANCELLED":
         text, keys = _cancelled(trade), _keyboard(button("Thực ra đã khớp", "fill"))
     elif trade.status == "CLOSED":
-        text, keys = _closed(trade), _keyboard(button("✏️ Sửa kết quả", "fix"))
+        text, keys = _closed(trade, min_win_r), _keyboard(button("✏️ Sửa kết quả", "fix"))
     else:  # SKIPPED
         text = _head("⏭ ĐÃ BỎ QUA", trade) + "\nĐổi ý thì bấm Vào lệnh, khi tín hiệu còn mở."
         keys = _keyboard(("Vào lệnh", f"s:{trade.signal_id}:enter"))

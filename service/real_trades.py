@@ -183,9 +183,10 @@ def confirm_fill(trade, price: float, at: datetime, source: str, cfg, signal) ->
     if correcting:
         if trade.fill_source == "market":
             values["fill_source"] = "market"  # still what it was, and paid for
-        if any("exits" in e for e in trade.edits):
-            # take_profits are the edited ones by now; the plan must keep the
-            # ones in force at the fill, or exits already taken would move.
+        if trade.exits or any("exits" in e for e in trade.edits):
+            # What was already taken stays as it was: a new plan could take
+            # another share at TP1 (tp1_bank_r), or all of it. And after an
+            # edit, take_profits are no longer the ones in force at the fill.
             del values["management"]
         return values
     return dict(values, status="OPEN", filled_at=at, initial_stop=stop, edits=[], exits=[], partials_hit=0,
@@ -216,6 +217,14 @@ def open_targets(trade) -> list[float]:
     return [tp for tp in trade.take_profits if not _is_one_of(tp, taken)]
 
 
+def final_target(trade) -> float | None:
+    """Where the plan in force closes what is left; None: a runner without one."""
+    for edit in reversed(trade.edits):
+        if "exits" in edit:
+            return edit["final"]
+    return plan_of(trade).final if trade.management else trade.take_profits[-1]
+
+
 def _retargeted(trade, typed: list[float], price: float) -> list[float] | None:
     """The full TP list after an edit: the ones already taken, then the new
     ones. None when nothing new was typed: the numbers offered for copying come
@@ -239,8 +248,11 @@ def _exits_from_now(trade, tps: list[float], price: float, cfg) -> dict:
     taken = [e["price"] for e in trade.exits]
     left = [e for e in plan.exits if not _is_one_of(e.price, taken)]
     still_open = 1.0 - sum(e.fraction for e in plan.exits if e not in left)
+    # A plan that ends at a target already taken (TP1 worth under tp1_bank_r):
+    # what is still open goes to the last one.
+    final = tps[-1] if plan.final is not None and _is_one_of(plan.final, taken) else plan.final
     return {"exits": [[e.price, e.fraction / still_open, e.label] for e in left
-                      if not _marketable(trade.direction, price, e.price)], "final": plan.final}
+                      if not _marketable(trade.direction, price, e.price)], "final": final}
 
 
 def edit_trade(trade, edit: Edit, price: float, cfg, signal, now: datetime) -> dict:

@@ -190,8 +190,8 @@ table.stack td:first-child{color:var(--ink)}
     <tr><td>Điều kiện bắt buộc</td><td>Xu hướng H4 đủ mạnh; hồi ≥ 3 nến và sâu ≥ Fibo 0.382; phản ứng tại một vùng (OB, đỉnh/đáy sóng trước, EMA50 H1); nến xác nhận có mẫu nến + volume ≥ 1.4× + đóng qua EMA50; entry cách vùng ≤ 1 ATR</td><td>Volume nến quét ≥ 1.7×; không nến M15 nào đóng lại vượt pool; độ tin cậy ≥ 0.40; nến quét không rơi vào thứ 7/CN (UTC); SL 0.5–3.5 ATR</td><td>Đóng vượt mốc ≥ 0.5 ATR; volume ≥ 2×; thân nến ≥ 1.5 ATR và ≥ 50% chiều dài nến; thuận H4</td></tr>
     <tr><td>Biến động (ATR H1 / giá)</td><td>0.8–2.8%</td><td>Chỉ là thông tin (bộ lọc đầu xét ATR H4: 0.8–8%)</td><td>0.8–8%</td></tr>
     <tr><td>SL</td><td>Đáy/đỉnh nhịp hồi ∓ 0.6–1.0 ATR H1 theo biến động (hoặc 0.35 × khoảng entry–đáy hồi nếu lớn hơn)</td><td>Râu xa nhất của cụm quét ± max(0.45 ATR H1, 0.3 × râu)</td><td>2 ATR H1 từ entry</td></tr>
-    <tr><td>TP</td><td>TP1 1.5R (hoặc đỉnh/đáy H1 volume cao dưới 2R), TP2 swing H4 ≥ 2.8R; không có TP2 thì 1 TP ở 2R</td><td>TP1 1.7R, TP2 pool H4 đối diện ≥ 2.4R; không có thì 1 TP</td><td>1 TP ở 2R</td></tr>
-    <tr><td>Quản lý lệnh</td><td>40% ở TP1, 40% ở 2.5R, 20% chạy theo swing H1</td><td>1.3R khoá +0.15R, 40% ở TP1, thoát sớm nếu M15 đóng lại vượt pool</td><td>Đóng hết ở TP, không dời SL</td></tr>
+    <tr><td>TP</td><td>TP1 1.5R (hoặc đỉnh/đáy H1 volume cao dưới 2R), TP2 swing H4 ≥ 3R; không có TP2 thì đóng hết ở TP1</td><td>TP1 1.7R, TP2 pool H4 đối diện ≥ 3R; không có thì đóng hết ở TP1</td><td>1 TP ở 2R</td></tr>
+    <tr><td>Quản lý lệnh</td><td>Chốt đủ lời ≥ 1R ở TP1 (1.5R → 67%), phần còn lại chạy theo swing H1 tới TP2</td><td>1.3R khoá +0.15R, 59% ở TP1 (lời ≥ 1R), thoát sớm nếu M15 đóng lại vượt pool</td><td>Đóng hết ở TP, không dời SL</td></tr>
     <tr><td>Rủi ro chính</td><td>Xu hướng gãy ngay tại vùng hồi</td><td>Cú "quét" thật ra là breakout</td><td>Phá giả, giá quay lại vùng cũ</td></tr>
     <tr><td>Nhãn ⭐ High-Q</td><td>Có</td><td>Có</td><td>Không, độ tin cậy cố định 60%</td></tr>
    </tbody>
@@ -251,7 +251,7 @@ table.stack td:first-child{color:var(--ink)}
      <li><span class="n">7</span><div><span class="ok">Thị trường phù hợp.</span> ATR H1 = 1.4% giá (0.8–2.8%); funding và OI không cho thấy phe LONG quá đông.<small><code>volatility_out_of_band</code>, <code>crowded_futures</code></small></div></li>
     </ol>
     <p class="small">SL cách entry quá 3.5 ATR thì bỏ (<code>sl_out_of_range</code>). Agent chấm độ tin cậy từ các yếu tố phụ (RSI, phiên, funding, BTC, chướng ngại trước TP1); dưới 0.5 thì không gửi.</p>
-    <p class="small"><b>⭐ High-Q</b> cần thêm: ít nhất 2 vùng trùng nhau (vùng nằm ở Fibo 0.5–0.618 tính thêm 1), RR của mục tiêu đầu ≥ 1.8, funding không cực đoan.</p>
+    <p class="small"><b>⭐ High-Q</b> cần thêm: ít nhất 2 vùng trùng nhau (vùng nằm ở Fibo 0.5–0.618 tính thêm 1), RR của mục tiêu đầu ≥ 1.5, funding không cực đoan.</p>
    </div>
    <div>
     <h3>Code tính sẵn entry, SL, TP</h3>
@@ -477,17 +477,17 @@ Volume <code>2250.45</code> WLD (~<code>$559</code>) · rủi ro $20
 <section id="quan-ly" class="band">
  <div class="wrap">
   <h2>Mỗi chiến lược một cách quản lý lệnh</h2>
+  <p class="small"><b>Từ 26/12/2026:</b> chốt ở TP1 phải lời ít nhất 1R và TP2 phải cách entry ≥ 3R, không có thì đóng hết ở TP1. Hai tin mẫu LTC và BTC ở trên dựng theo luật cũ (TP2 dưới 3R); theo luật mới chúng chỉ còn TP1.</p>
   <p class="lead">Lệnh nào cũng có hạn 24 giờ: chưa chạm SL/TP thì tracker đóng ở giá lúc đó. Kế hoạch được tính thành giá cụ thể khi lệnh được nhận và lưu cùng lệnh, nên đổi config không chấm lại lệnh cũ. Tracker kiểm mỗi 5 phút trên nến 15 phút. 1R = $20. Trong một nến, SL luôn được xét trước; SL đã dời có hiệu lực từ nến kế tiếp.</p>
   <div class="grid2">
    <div>
     <h3>trend-pullback: chốt dần, để phần cuối chạy</h3>
     <ol class="steps">
      <li><span class="n">1</span><div>Chạm SL trước TP1: <b>−1R</b> (−$20).</div></li>
-     <li><span class="n">2</span><div>Chạm TP1: chốt <b>40%</b>, dời SL về entry.<small>Ví dụ LTC: 42.73, đã chốt +0.6R.</small></div></li>
-     <li><span class="n">3</span><div>Chạm 2.5R: chốt thêm <b>40%</b>.<small>43.99, thêm +1.0R.</small></div></li>
-     <li><span class="n">4</span><div><b>20%</b> còn lại chạy tới TP2, SL kéo theo đáy swing H1 đã xác nhận.<small>Chạm TP2 44.58: tổng khoảng +2.2R.</small></div></li>
+     <li><span class="n">2</span><div>Chạm TP1: chốt đủ để lời <b>ít nhất 1R</b>, dời SL về entry.<small>Tỷ lệ = 1 / R của TP1: 1.5R chốt 67%, 1.3R chốt 77%.</small></div></li>
+     <li><span class="n">3</span><div>Phần còn lại chạy tới TP2 (≥ 3R), SL kéo theo đáy swing H1 đã xác nhận.<small>TP1 1.5R rồi chạm TP2 3R: tổng khoảng +2R.</small></div></li>
     </ol>
-    <p class="small">Lệnh chỉ có 1 TP (ở 2R): chốt 70% ở đó, 30% còn lại không có TP, chạy theo swing H1 tới khi chạm SL kéo hoặc hết hạn.</p>
+    <p class="small">Không có TP2 ≥ 3R, hoặc TP1 gần hơn 1.1R: lệnh chỉ có TP1 và đóng hết ở đó.</p>
    </div>
    <div>
     <h3>liquidity-sweep: khoá lời sớm, thoát nhanh khi sai</h3>
@@ -495,7 +495,7 @@ Volume <code>2250.45</code> WLD (~<code>$559</code>) · rủi ro $20
      <li><span class="n">1</span><div>4 nến M15 đầu: nến đóng lại vượt pool thì <b>thoát ngay</b> ở giá đóng đó.<small>Ví dụ BTC: đóng dưới 43,851.7.</small></div></li>
      <li><span class="n">2</span><div>Chạm SL trước: <b>−1R</b>.</div></li>
      <li><span class="n">3</span><div>Chạm 1.3R: SL dời về <b>entry + 0.15R</b>.<small>46,986.5 → SL 45,277.</small></div></li>
-     <li><span class="n">4</span><div>Chạm TP1 (1.7R): chốt <b>40%</b>, 60% còn lại tới TP2. Chỉ có 1 TP thì đóng hết.<small>Chạm cả TP2: tổng khoảng +2.2R.</small></div></li>
+     <li><span class="n">4</span><div>Chạm TP1 (1.7R): chốt <b>59%</b> (lời 1R), 41% còn lại tới TP2 (≥ 3R). Không có TP2 thì đóng hết ở TP1.<small>Chạm cả TP2 3R: tổng khoảng +2.2R.</small></div></li>
     </ol>
    </div>
   </div>
