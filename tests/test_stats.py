@@ -84,21 +84,26 @@ def test_total_rr_sums_every_closed_trade_and_is_none_without_any():
     assert compute_stats([_FakeRecord(status="ACTIVE", outcome_rr=None, closed_at=None)])["total_rr"] is None
 
 
-def test_expired_signals_get_their_own_average_and_overall_blended_average():
-    # Important #5 (final review): EXPIRED có outcome_rr (mark-to-market)
-    # nhưng trước đó compute_stats bỏ qua hoàn toàn nhóm này — với
-    # expire_after_bars nhỏ, EXPIRED là outcome phổ biến nhất, nên bỏ qua nó
-    # khiến người vận hành đọc nhầm expectancy của thiểu số tín hiệu thành
-    # của cả hệ thống.
+def test_trades_closed_by_time_count_as_wins_losses_and_breakevens():
+    def late(status, r):
+        record = _FakeRecord(status=status, outcome_rr=r, method="m")
+        record.close_reason = "EXPIRED"
+        return record
+
     records = [
-        _FakeRecord(status="CLOSED_WIN", outcome_rr=2.0),
-        _FakeRecord(status="CLOSED_LOSS", outcome_rr=-1.0),
-        _FakeRecord(status="EXPIRED", outcome_rr=0.5),
-        _FakeRecord(status="EXPIRED", outcome_rr=-0.3),
+        _FakeRecord(status="CLOSED_WIN", outcome_rr=2.0, method="m"),
+        _FakeRecord(status="CLOSED_LOSS", outcome_rr=-1.0, method="m"),
+        late("CLOSED_WIN", 0.9), late("CLOSED_BE", 0.2), late("CLOSED_LOSS", -0.3),
     ]
     stats = compute_stats(records)
-    assert stats["avg_expired_rr"] == pytest.approx(0.1)
-    assert stats["overall_avg_rr"] == pytest.approx((2.0 - 1.0 + 0.5 - 0.3) / 4)
+    assert (stats["wins"], stats["losses"], stats["breakeven"], stats["closed"]) == (2, 2, 1, 4)
+    assert stats["win_rate"] == 0.5 and stats["expectancy_rr"] == pytest.approx((2.9 - 1.3) / 4)
+    assert stats["expired"] == 3 and stats["avg_expired_rr"] == pytest.approx(0.8 / 3)
+    # each trade's R is counted once although it is in two groups
+    assert stats["total_rr"] == pytest.approx(1.8) and stats["overall_avg_rr"] == pytest.approx(1.8 / 5)
+    m = stats["by_method"]["m"]
+    assert (m["wins"], m["losses"], m["breakeven"], m["expired"], m["win_rate"]) == (2, 2, 1, 3, 0.5)
+    assert m["total_rr"] == pytest.approx(1.8)
 
 
 def test_expired_average_is_none_when_no_expired_signals():

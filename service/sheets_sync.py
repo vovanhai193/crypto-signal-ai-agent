@@ -316,7 +316,7 @@ def sync_to_sheet(
     # One row per week (Monday–Sunday, UTC+7) of the trades that closed in it.
     weekly = weekly_stats(records, _ICT)
     if weekly:
-        header = ["Tuần (T2–CN)", "Lệnh mới", "Đã đóng", "Thắng", "Thua", "Hoà", "Hết hạn", "Winrate",
+        header = ["Tuần (T2–CN)", "Lệnh mới", "Đã đóng", "Thắng", "Thua", "Hoà", "Trong đó hết giờ", "Winrate",
                   "Tổng R", "Lãi/lỗ USD", "R TB/lệnh"] + [f"R {m}" for m in methods]
         rows = [[f"{w['week_start']:%d/%m} – {w['week_start'] + timedelta(days=6):%d/%m/%Y}", w["opened"],
                  w["closed"], w["wins"], w["losses"], w["breakeven"], w["expired"],

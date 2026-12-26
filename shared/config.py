@@ -235,6 +235,7 @@ class RealConfig(BaseModel):
     max_edit_distance_pct: float = Field(default=15, gt=0)
     max_tp_distance_pct: float = Field(default=50, gt=0)
     trail_notify_r: float = Field(default=0.25, gt=0)  # smallest trailing-stop move worth a message
+    near_entry_r: float = Field(default=0.25, gt=0)  # /tinhieu: the price still counts as near the entry
 
 
 class SignalsConfig(BaseModel):
@@ -593,6 +594,8 @@ class ReviewerConfig(BaseModel):
     # Signals older than this when the reviewer cron sees them are skipped:
     # a late review is noise on a trade that has already moved.
     max_age_minutes: float = Field(default=90, gt=0)
+    # /review of a trade being held (service/held_review.py): reviews a day, Vietnam time.
+    held_max_per_day: int = Field(default=10, ge=0)
     cron: str | None = None
 
 

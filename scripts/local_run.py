@@ -18,6 +18,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import httpx
 from dotenv import load_dotenv
 
 from scripts.agent_tools import (
@@ -228,6 +229,17 @@ def _setup_score(snapshot: dict) -> float | None:
     return zone.get("confluence") if isinstance(zone, dict) else None
 
 
+def _chart_notes(cfg, method, snapshot: dict, out=print) -> dict | None:
+    """What the signal's picture points at; a signal goes out without it rather than not at all."""
+    from toolkit.strategies import get_strategy
+
+    try:
+        return get_strategy(method.name if method is not None else cfg.method.active).chart_notes(snapshot)
+    except Exception as exc:  # noqa: BLE001
+        out(f"CẢNH BÁO: không dựng được dữ liệu ảnh chart: {exc!r}")
+        return None
+
+
 def _completion_kwargs(cfg) -> dict:
     """`model`, plus OpenRouter's `models` fallback list when configured."""
     kwargs = {"model": cfg.agent.model}
@@ -274,6 +286,7 @@ def _analyze_symbol(
     shadow_recorded = False
     last_scorecard = None  # the latest snapshot's score line, stamped on emit_signal
     last_watch_note = None  # its watch_note, stamped on emit_signal
+    last_chart = None      # its _chart_notes, stamped on emit_signal
     last_fib_zone = None   # the latest snapshot's review.ob_fib.in_zone, stamped on emit/shadow
     last_zone_type = None  # the latest snapshot's _zone_type, likewise
     last_setup_score = None  # the latest snapshot's _setup_score, likewise
@@ -340,6 +353,7 @@ def _analyze_symbol(
                 # The Telegram score line: the latest snapshot's, set here so
                 # the LLM never types (or rewrites) those numbers.
                 arguments = _stamp_model(arguments, answered_by, scorecard=last_scorecard, watch_note=last_watch_note,
+                                         chart=last_chart,
                                          fib_zone=last_fib_zone, zone_type=last_zone_type,
                                          setup_score=last_setup_score)
             elif call.function.name in _MODEL_STAMPED_TOOLS:
@@ -349,6 +363,7 @@ def _analyze_symbol(
             if call.function.name == "get_market_snapshot" and "error" not in result:
                 last_scorecard = result.get("scorecard")
                 last_watch_note = result.get("watch_note")
+                last_chart = _chart_notes(cfg, method, result, out)
                 last_fib_zone = _fib_zone(result)
                 last_zone_type = _zone_type(result)
                 last_setup_score = _setup_score(result)
@@ -424,8 +439,13 @@ def run(symbol: str | None, dry_run: bool, method_name: str | None = None) -> No
     symbols, total_found = _resolve_symbols(
         symbol, cfg, lambda cfg: strategy.screen(cfg, method), method.max_candidates_per_run
     )
+    # Chỉ lượt quét cả thị trường mới là câu trả lời cho /scan.
+    save_scan = strategy.scan is not None and symbol is None and not dry_run
+    views: dict[str, dict] = {}
     if not symbols:
         print("Screener không tìm thấy candidate nào — kết thúc.")
+        if save_scan:
+            _save_scan(cfg.service.base_url, os.environ.get("SIGNAL_API_TOKEN", ""), method.name, 0, [])
         return
     if symbol is None:
         print(
@@ -467,6 +487,8 @@ def run(symbol: str | None, dry_run: bool, method_name: str | None = None) -> No
             snapshot: dict = {"error": "prefilter tắt"}
             if cfg.agent.prefilter:
                 snapshot = _call_tool("get_market_snapshot", json.dumps({"symbol": sym}), tool_fns)
+                if save_scan:
+                    views[sym] = _scan_view(strategy, snapshot, sym, cfg)
                 if _dropped_by_code(sym, snapshot, strategy, cfg, method, tool_fns, base_url, token, dry_run, lines.append):
                     return
             calls: list[tuple[str, dict]] = []
@@ -500,6 +522,9 @@ def run(symbol: str | None, dry_run: bool, method_name: str | None = None) -> No
 
     with ThreadPoolExecutor(max_workers=cfg.agent.max_parallel) as pool:
         list(pool.map(_worker, symbols))
+    if save_scan:
+        _save_scan(base_url, token, method.name, total_found,
+                   [views.get(s) or {"symbol": s, "direction": None} for s in symbols])
 
     if rate_limited:
         send_error_alert(
@@ -513,6 +538,24 @@ def run(symbol: str | None, dry_run: bool, method_name: str | None = None) -> No
             f"lượt này: {', '.join(transient_429)}.",
             bot_token, chat_id,
         )
+
+
+def _scan_view(strategy, snapshot: dict, symbol: str, cfg) -> dict:
+    """toolkit/scan.py; a coin that could not be read has no direction. Never
+    raises: /scan must not cost a signal."""
+    try:
+        return strategy.scan_view(snapshot, cfg)
+    except Exception as exc:  # noqa: BLE001
+        print(f"CẢNH BÁO: không tóm tắt được {symbol} cho /scan: {exc!r}")
+        return {"symbol": symbol, "direction": None}
+
+
+def _save_scan(base_url: str, token: str, method: str, found: int, coins: list[dict]) -> None:
+    try:
+        httpx.post(f"{base_url}/scans", headers={"Authorization": f"Bearer {token}"}, timeout=15,
+                   json={"method": method, "found": found, "coins": coins}).raise_for_status()
+    except Exception as exc:  # noqa: BLE001
+        print(f"CẢNH BÁO: không lưu được kết quả quét cho /scan: {type(exc).__name__}: {exc}")
 
 
 def _is_daily_rate_limit(exc: Exception, api_key: str | None = None) -> bool:

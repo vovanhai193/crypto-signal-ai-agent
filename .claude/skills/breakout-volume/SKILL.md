@@ -157,13 +157,13 @@ Cách viết, áp cho mọi ý:
   entry +1%" (không ghi "0.26" hay "0.39R").
 - Không viết tắt, không tên field kỹ thuật (`swallow50`, `ema_gap_atr`...).
 
-`reasons`: **2–3 ý**, mỗi ý một câu ngắn (dưới ~90 ký tự), tiếng Việt dễ hiểu:
+`reasons`: **tối đa 2 ý**, mỗi ý một câu ngắn (dưới ~90 ký tự), tiếng Việt dễ hiểu:
 1. **Cú phá** — phá mốc nào (`level_type`, `level`), và đó là nhịp đầu của xu hướng mới hay tiếp diễn
    (`htf_trend`). Vd "Phá đỉnh gần nhất của sóng giảm 0.2451, H4 vẫn tăng" hoặc "Phá biên trên 197.5 sau
    một ngày đi ngang".
 2. **Rủi ro chính**: cú phá thất bại, giá quay lại vùng cũ. `back_inside_range` là `true` thì ghi
    "⚠️ Giá đã quay về dưới/trên mức phá 197.5"; funding cực đoan cùng chiều phá thì nêu.
-3. Chỉ khi `move_since_close_atr` ≥ 0.5: "Giá đã chạy thêm X ATR từ lúc nến đóng".
+   Không có hai điều đó mà `move_since_close_atr` ≥ 0.5: "⚠️ Giá đã chạy thêm X ATR từ lúc nến đóng".
 
 ## Ghi lại setup bị bỏ (shadow)
 

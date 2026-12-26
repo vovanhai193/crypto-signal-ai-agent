@@ -51,9 +51,9 @@ Mỗi lượt chạy (`run()` trong `scripts/local_run.py`):
    phải có dòng `KẾT LUẬN: ...` (nhận cả dạng markdown); thiếu dòng đó và chưa emit/ghi shadow
    thì agent được nhắc tiếp tối đa `MAX_CONCLUSION_NUDGES` lần (chặn câu trả lời rỗng/cụt).
 
-**Báo đóng lệnh**: khi tracker đóng một signal thật (WIN/LOSS/HÒA/EXPIRED), nó gửi Telegram **trả
+**Báo đóng lệnh**: khi tracker đóng một signal thật (WIN/LOSS/HÒA, kể cả khi hết giờ giữ), nó gửi Telegram **trả
 lời vào tin tín hiệu gốc** (`signals.telegram_message_id`, lưu lúc `POST /signals` gửi tin): tiền
-lời/lỗ (R × `risk.risk_per_trade_usd`, chưa trừ phí/funding), R, giá chạm, MFE/MAE, thời gian giữ. Best-effort — gửi lỗi chỉ ghi log, không chặn việc đóng. Shadow
+lời/lỗ (R × `risk.risk_per_trade_usd`, chưa trừ phí/funding), R, giá chạm, mức lãi cao nhất từng có, thời gian giữ. Best-effort — gửi lỗi chỉ ghi log, không chặn việc đóng. Shadow
 không bao giờ báo. Chỉ chứa số do service tính, không có text của agent.
 
 **Quản lý lệnh = plan lưu cùng mỗi lệnh** (`service/management.py`): lúc `POST /signals` /
@@ -64,7 +64,8 @@ không bao giờ báo. Chỉ chứa số do service tính, không có text của
 đóng quay lại vượt `invalidation_level` trong `invalidation_bars` nến đầu. Lõi chấm theo R `walk_r`
 dùng chung cho tracker và replay; trong 1 nến SL được xét trước, mọi thay đổi SL có hiệu lực từ nến kế.
 Kết quả theo R (`status_of`): WIN khi ≥ `signals.min_win_r` (0.5R, 26/12/2026, trader yêu cầu) / LOSS khi âm / `CLOSED_BE` = HÒA ở giữa (ngoài
-winrate/expectancy, nhưng R và tiền vẫn cộng vào tổng); EXPIRED = giá cuối. Lệnh real cùng ngưỡng, theo `net_r`. Đổi ngưỡng thì lượt tracker kế
+winrate/expectancy, nhưng R và tiền vẫn cộng vào tổng). Hết giờ giữ = đóng ở giá cuối, xếp WIN/LOSS/HÒA theo R như
+mọi lệnh, chỉ `close_reason` = `EXPIRED` (26/12/2026; trước đó là một `status` riêng, `relabel_closed` xếp lại lệnh cũ; cột `expired` trong thống kê đếm chồng lên ba nhóm kia). Lệnh real cùng ngưỡng, theo `net_r`. Đổi ngưỡng thì lượt tracker kế
 xếp lại nhãn mọi lệnh đã đóng (`SignalStore.relabel_closed`), `outcome_rr` không đổi.
 `close_reason` = `STOP` | `TP` | `INVALIDATED` | `EXPIRED`; `partials_hit` = số phần đã chốt;
 `tp1_hit_at` / `be_hit_at` = lần chốt đầu / lần khoá (mỗi cái 1 tin Telegram trả lời tin gốc nếu lệnh
@@ -87,23 +88,42 @@ tính lúc hiển thị. Sheet chỉ hiện 3 cột này cho dòng `ACTIVE`; ch�
 
 **Lệnh real** (`real` trong config; [thiết kế](./docs/superpowers/specs/2026-12-23-real-signal-design.md)): lệnh trader **tự đặt
 trên Binance** theo một tín hiệu; hệ thống chỉ theo dõi, không đặt/huỷ gì trên sàn. Tin tín hiệu có nút Vào lệnh / Sửa rồi vào / Bỏ qua;
-sửa bằng cách trả lời tin (`entry 181.5 sl 178.5 tp 188,194 risk 40`, `khớp 181.6`, `đóng 190`). Lệnh real là **bản sao** của signal
+gõ `/lenh` để xem mọi lệnh đang mở/chờ khớp kèm giá hiện tại (`list_message`); sửa bằng cách trả lời tin (`entry 181.5 sl 178.5 tp 188,194 risk 40`, `khớp 181.6`, `đóng 190`). Lệnh real là **bản sao** của signal
 (bảng `real_trades`, nối bằng `signal_id`): không bao giờ ghi ngược vào `signals`, không chiếm trần `max_active_*`.
 - `bot/` (container `bot`, long polling, chỉ nghe `TELEGRAM_OWNER_ID` trong `TELEGRAM_CHAT_ID`) → HTTP → `service/real_api.py` →
   luật ở `service/real_trades.py` (hàm thuần, trả về giá trị cần ghi) → `service/real_store.py` (khoá `version`: ai đọc bản cũ thì ghi
   hụt và đọc lại). Bot không có luật, không mở DB. Câu chữ ở `service/real_messages.py`.
 - `service/real_tracker.py` (cron mỗi phút, chỉ nến 1m **đã đóng**, chấm lại từ lúc khớp mỗi lần): giá chạm entry = khớp; quá
   `real_pending_hours` hoặc chạm TP1 trước = huỷ theo dõi; SL/TP chạm = đóng; dời SL thì nhắc và coi như đã dời (trailing từng bước ≥
-  `trail_notify_r`); thoát sớm và hết giờ giữ **chỉ nhắc**. Bot không thấy tài khoản nên mọi ghi nhận đều sửa lại được bằng nút.
+  `trail_notify_r`); thoát sớm **chỉ nhắc**. **Không có giới hạn giờ giữ** (26/12/2026, trader yêu cầu): đã khớp thì theo dõi tới khi chạm SL/TP cuối hoặc trader đóng. Bot không thấy tài khoản nên mọi ghi nhận đều sửa lại được bằng nút.
 - Tin của tracker real đi qua bảng `real_outbox`: ghi cùng giao dịch với thay đổi của lệnh, gửi được mới xoá, hỏng thì phút sau gửi lại (đúng
   thứ tự, quá 5' thì ghi giờ sự việc, quá 24h thì bỏ). Tin trễ có thể bị trùng, không bị mất.
 - 1R = |giá khớp − SL lúc khớp|, không đổi khi dời SL. Kết quả thắng/hoà/thua theo `net_r` (hoà: lãi < `signals.min_win_r`).
 - Agent không có tool nào đọc dữ liệu real. Người đọc: `GET /stats?source=real`, tab `Real` / `Real Summary` (gồm so sánh tín hiệu
   đã vào / bỏ qua / không trả lời theo `net_r` của **tín hiệu gốc**).
 
+**`/scan`** (26/12/2026): coin nào đang chờ gì. Cuối mỗi lượt quét thật, `local_run` gửi `POST /scans` (bảng `scan_runs`, giữ 90 ngày) phần tóm tắt snapshot của từng
+coin (`Strategy.scan` → `toolkit/scan.py`; breakout-volume không có). `GET /scan` (`service/scan_api.py`, lời ở `service/scan_messages.py`) xếp theo việc đang chờ: đủ điều
+kiện / chờ nến xác nhận / chờ hồi thêm / còn xa, kèm giá hiện tại; `/scan SOL` đọc lại ngay một coin. Không gọi AI, không tạo tín hiệu, không entry/SL/TP. Thiếu đúng nến xác
+nhận chỉ ~10% thành tín hiệu trong 12h (5/48) nên không gọi là "sắp có". Lỗi lưu chỉ in cảnh báo, không ảnh hưởng tín hiệu.
+
+**`/review`** (`service/held_review.py`, `POST /held-reviews`, 26/12/2026): Reviewer đọc lại chart cho **lệnh real đang mở** (gõ `/review`, `/review SOL` hoặc nút
+trong `/lenh`): câu 1 mù như review tín hiệu, câu 2 (`## PHẦN 3` của SKILL, `chart_review.review_held`) lộ vị thế hiện tại → `HOLD`/`CAREFUL`/`EXIT`, % chạm TP kế tiếp trước SL
+(code tính mức cần để giữ lợi hơn đóng ngay), `exit_if`. Chỉ tư vấn, không sửa lệnh. Chạy nền trong container `app`, kết quả gửi bằng tin riêng; 1 lượt một lúc,
+`reviewer.held_max_per_day`/ngày (dùng chung key OpenRouter với scanner), cùng nến M15 và cùng SL/TP thì gửi lại kết quả cũ. Lưu ở bảng `held_reviews` kèm
+`r_now` (R nếu đóng lúc đó) để sau này so với `net_r`; **chưa chứng minh có ích**.
+Tín hiệu **chưa vào** cũng review lại được (nút trong `/tinhieu`, `/review <coin>`): dùng lại `review_signal` với entry = giá live và plan tính lại từ giá đó; không cho AI biết
+kết luận lần đầu; lưu ở `signal_rechecks`, không ghi đè `signals.review`, chung hạn mức ngày. `wrong_if`/`exit_if` phải là phản ứng giá đến **trước** SL: `wrong_price`/`exit_price`
+nằm trong 25% cuối quãng đường tới SL thì trả lại.
+**5 yếu tố** (`factors`, version 4 / hold 2, 27/12/2026): cả hai loại review chấm `path`/`trend`/`reaction`/`stop`/`btc` là good/bad/neutral (good/bad phải chỉ đúng nến) **trước** khi nêu %
+chạm TP; code đưa mức xuất phát theo khoảng cách TP/SL và trả lại khi đa số yếu tố ngược với con số. Tin chỉ in % chạm TP và % chạm SL (`sl_chance`, tổng ≤ 100), không kèm lời bình. % là ước lượng của AI: đối chiếu ở `review_odds` sau ~30 lệnh.
+
+**`/tinhieu`** (`service/open_signals.py`, 26/12/2026): tín hiệu còn mở mà trader chưa vào (không có lệnh real đang chờ/mở/đã đóng), xếp theo giá còn gần entry
+(`real.near_entry_r`) → đi ngược → đã chạy xa → đã chạm TP1; bấm coin thì trả lời vào tin gốc kèm nút Vào lệnh. Chỉ đọc. `/lenh` có thêm dòng tổng lỗ nếu mọi lệnh cùng chạm SL.
+
 **net_r** (`service/costs.py`, config `costs`) = R − phí − funding (lịch sử công khai của Binance), cho signal (giả định taker hai chiều; cột
 `net_r`, `total_net_r` trong `GET /stats`) và lệnh real (chờ khớp = maker). Không đổi WIN/LOSS/HÒA hay `outcome_rr` của signal. Tính sau khi
-đóng, lỗi mạng thì lượt sau tính lại. Lệnh cũ hơn 7 ngày: chạy tay `python -m service.costs [--dry-run]` trong container.
+đóng, lỗi mạng thì lượt sau tính lại. Lệnh real tự đóng tay: tính ngay khi bấm (`real_api._priced`) nên chỉ có 1 tin; lỗi mạng thì tracker tính và gửi lại. Lệnh cũ hơn 7 ngày: chạy tay `python -m service.costs [--dry-run]` trong container.
 
 **Shadow setups** (bảng `shadow_signals`, tách hẳn khỏi `signals`): setup agent tự bỏ, hoặc signal
 bị `validate.py` từ chối (service tự lưu, `skip_reason=rejected_by_service`). `service/tracker.py`
@@ -177,14 +197,16 @@ Tốt hơn nhưng còn trong `dedupe_hours`: vẫn `422 duplicate_recent_signal`
 (`confidence`). Lệnh cũ chưa có điểm: so số vùng trong `zone_type` / `confidence` đã lưu. Tin được gửi có thêm dòng 🔁 ([`docs/research/better-repeat.md`](./docs/research/better-repeat.md)).
 
 **Nhãn tin** (26/12/2026): dòng đầu luôn là `💼 LỆNH REAL` (`service/real_messages.py::_head`) hoặc `📡 SCANNER` (`service/telegram.py::_scanner_head`: tín hiệu mới,
-chạm TP1, dời SL, đóng) — không gửi tin nào về lệnh mà thiếu nhãn (tin Review và THEO DÕI có tiêu đề riêng). Mọi mức SL/TP ghi kèm R; tiền ở tin scanner ghi "giả định".
+chạm TP1, dời SL, đóng) — không gửi tin nào về lệnh mà thiếu nhãn (tin Review và THEO DÕI có tiêu đề riêng). Mọi mức SL/TP ghi kèm R, tối đa 7 chữ số; tiền ở tin scanner ghi "giả định". **🟢/🔴 chỉ nghĩa là LONG/SHORT** (`side_icon`); kết quả: 🏆 thắng, ❌ thua, 🤝 hoà; lệnh real đang chạy: 💰 đang lãi, 🩸 đang lỗ; `/scan`: ✅ đạt, ⬜ chưa đạt. **Một sự việc một tin**: tín hiệu đang có lệnh real chờ khớp/đang mở (hoặc vừa đóng vì chính sự việc đó) thì tracker không gửi tin 📡 chạm TP1 / dời SL / đóng (`service/tracker.py::told_by_real_trade`); DB và Sheet vẫn ghi đủ.
 
 Tin Telegram (`service/telegram.py::format_signal_message`), các khối cách nhau 1 dòng trống: (1) 🟢/🔴 coin +
-hướng + chiến lược + ⭐ High-Q + `confidence` (%); (2) Entry, SL, TP (mỗi mức kèm % giá và R), Volume; (3) khối
+hướng + chiến lược + ⭐ High-Q + `confidence` (%, chỉ method có `repeat_by: confidence`: ở trend-pullback số này không báo trước được kết quả, 26/12/2026); (2) Entry, SL, TP (mỗi mức kèm % giá và R), Volume; (3) khối
 điểm (field `scorecard` của snapshot cuối, do `toolkit/scorecard.py` tạo, `local_run` tự gắn vào `emit_signal` —
 LLM không gõ số này): dòng `Setup n/m` (điều kiện ⭐ đạt, tên trùng giữa `checks` và `high_q` đếm 1 lần) rồi mỗi
 fact 1 dòng ✅/⚠️/➖ bằng lời (thêm dòng ❗ khi giá ở vùng cản/hỗ trợ D1 mà D1 ngược chiều lệnh); (4) "Quản lý lệnh" (thời hạn chỉ ghi ở dòng phần còn lại, "giữ tối đa Xh");
-(5) "Nhận định của AI" = `reasons` 2–4 ý, **không lặp** số đã có ở trên, không ghi giờ nến (dữ liệu là UTC). Tab `Summary` có cột `Tất cả` + 1 cột mỗi method (kèm dòng `total_rr` và `total_pnl_usd` = tổng R × `risk_per_trade_usd`, chưa trừ phí),
+(5) "Nhận định của AI" = `reasons` tối đa 2 ý (service cắt, giữ ý ⚠️), **không lặp** số đã có ở trên, không ghi giờ nến (dữ liệu là UTC). **Ảnh chart** (26/12/2026, `toolkit/chart.py`): tin tín hiệu là ảnh + chữ trong một tin (`send_signal`). `local_run` lấy từ snapshot cuối những gì cần chỉ vào (`Strategy.chart_notes`, field `chart`, gắn như
+`scorecard`, không lưu DB); service tải nến đã đóng rồi vẽ bằng matplotlib. Chữ > 1.024 ký tự → tin chữ trước, ảnh trả lời dưới; không vẽ/gửi được ảnh → chỉ tin chữ, không bao giờ mất tín hiệu. Method không có `chart` thì
+không có ảnh. Nút `📈 Mở <coin> trên Binance` (`binance_button`) chỉ là link web tới trang Futures, có cả ở lệnh real chờ khớp/đang mở; link `app.binance.com` mở app nhưng không vào đúng coin nên không dùng. Tab `Summary` có cột `Tất cả` + 1 cột mỗi method (kèm dòng `total_rr` và `total_pnl_usd` = tổng R × `risk_per_trade_usd`, chưa trừ phí),
 `Shadow Summary` tách theo method. `mode: shadow`: tín hiệu hợp lệ thành shadow
 `method_shadow_mode` (không Telegram, không chiếm trần; `agent_runs.outcome = SHADOW`). DB cũ có
 khoá (symbol, direction, candle_ts) được `SignalStore._migrate_candle_key` dựng lại bảng một lần
@@ -278,7 +300,7 @@ Deploy lên EC2 (service + agent loop chạy chung 1 máy, qua `localhost`): `de
 - monitor `20 1 * * *` (8h20 sáng giờ VN, 1 lần/ngày) — `scripts/monitor.py` chạy trên host (không trong container): báo
   Telegram tình trạng service/container, ổ đĩa/RAM/CPU, độ mới + lỗi của các cron khác (đọc
   `agent_run.log`/`tracker.log`), số kết luận agent trong 24h (`GET /agent-runs`), hạn mức key +
-  số dư credits OpenRouter. Chỉ đọc, không tự sửa gì. Ngưỡng ở `monitor` trong config
+  số dư credits OpenRouter. Telegram chỉ nhận cảnh báo + 1 dòng tóm tắt (`format_brief`), danh sách đủ ở `monitor.log`. Chỉ đọc, không tự sửa gì. Ngưỡng ở `monitor` trong config
   (`notify: always|problems`). Thử: `uv run python -m scripts.monitor --dry-run`.
 - agent: mỗi method một dòng `deploy/run_agent.sh --method <tên>` (bọc `uv run python -m
   scripts.local_run` bằng `flock` — lượt trước chưa xong thì lượt sau tự bỏ qua), lịch lấy từ
@@ -434,7 +456,7 @@ private và không merge PR từ ngoài**.
    snapshot, agent). Cron có thể trễ, không bao giờ giả định "bây giờ là đúng lúc nến đóng".
    Ngoại lệ duy nhất: `service/tracker.py` xét chạm SL/TP trên nến `signals.tracker_timeframe`
    **kể cả nến đang chạy** (`fetch_ohlcv(..., include_open=True)`) — nó chỉ ghi nhận một lần chạm
-   đã xảy ra (high/low chỉ nới ra, không co lại), không quyết định gì. EXPIRED vẫn đếm nến LTF đã đóng.
+   đã xảy ra (high/low chỉ nới ra, không co lại), không quyết định gì. Hết hạn vẫn đếm nến LTF đã đóng.
 5. **Indicator tự implement** trong `toolkit/indicators.py`; không thêm `pandas-ta` (0.3.14b vỡ với
    numpy≥2). Mỗi hàm có test với chuỗi giá biết trước.
 6. **Không thêm code đặt order**, không thêm API key có quyền trade.

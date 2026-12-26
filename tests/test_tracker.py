@@ -89,7 +89,7 @@ def test_neither_hit_after_window_expires_with_mark_to_market_rr(store):
     record = _record(store)  # entry=100, stop_loss=95 -> risk=5
     candles = _candles([(i, 102.0, 98.0, 100.0) for i in range(1, 6)])  # 5 nến, giá đứng yên ở 100
     outcome = check_signal(record, candles, expire_after_bars=5)
-    assert outcome.status == "EXPIRED"
+    assert (outcome.status, outcome.close_reason) == ("CLOSED_BE", "EXPIRED")
     assert outcome.outcome_rr == pytest.approx(0.0)  # (100-100)/5 = 0
 
 
@@ -166,7 +166,7 @@ def test_check_signal_window_is_bounded_regardless_of_candles_passed_in():
     rows.append((9, 102.0, 98.0, 100.0))
     candles = _candles(rows)
     outcome = check_signal(record, candles, expire_after_bars=5)
-    assert outcome.status == "EXPIRED"
+    assert (outcome.status, outcome.close_reason) == ("CLOSED_BE", "EXPIRED")
     assert outcome.outcome_rr == pytest.approx(0.0)
 
 
@@ -226,12 +226,12 @@ def test_tp_hit_on_fine_candles_closes_as_win_before_ltf_candle_closes(store):
 
 def test_fine_candle_at_or_after_window_end_is_ignored(store):
     # Nến 15m nằm sau khi cửa sổ expire_after_bars nến LTF đã kết thúc không
-    # được tính — nếu không, cron chạy trễ sẽ đổi EXPIRED thành WIN/LOSS.
+    # được tính — nếu không, cron chạy trễ sẽ đổi kết quả của lệnh hết giờ.
     record = _record(store)
     ltf = _candles([(i, 102.0, 98.0, 100.0) for i in range(1, 6)])  # đủ 5 nến -> hết hạn
     fine = _candles([(10, 102.0, 98.0, 100.0), (50, 112.0, 99.0, 111.0)])
     outcome = check_signal(record, ltf, expire_after_bars=5, hit_candles=fine, window_end=50)
-    assert outcome.status == "EXPIRED"
+    assert (outcome.status, outcome.close_reason) == ("CLOSED_BE", "EXPIRED")
 
 
 def test_run_tracker_uses_forming_tracker_timeframe_candle_since_created_at(store):
@@ -463,7 +463,7 @@ def test_expiry_after_tp1_marks_only_the_remaining_half(store):
     record = _two_tp(store)
     rows = [(1, 106.0, 100.5, 105.5)] + [(i, 108.0, 102.0, 107.5) for i in range(2, 6)]
     outcome = check_signal(record, _candles(rows), expire_after_bars=5)
-    assert outcome.status == "EXPIRED"
+    assert (outcome.status, outcome.close_reason) == ("CLOSED_WIN", "EXPIRED")
     assert outcome.outcome_rr == pytest.approx(0.5 * 1 + 0.5 * (7.5 / 5))
 
 
@@ -587,7 +587,7 @@ def test_two_tps_with_a_far_tp1_move_the_stop_at_2r_and_still_take_half_at_tp1(s
 def test_expiry_after_2r_without_a_partial_marks_the_whole_position(store):
     rows = [(1, 111.0, 101.0, 108.0)] + [(i, 109.0, 102.0, 107.5) for i in range(2, 6)]
     outcome = check_signal(_one_tp(store), _candles(rows), expire_after_bars=5)
-    assert outcome.status == "EXPIRED" and outcome.outcome_rr == pytest.approx(1.5)
+    assert (outcome.status, outcome.close_reason) == ("CLOSED_WIN", "EXPIRED") and outcome.outcome_rr == pytest.approx(1.5)
     assert outcome.tp1_hit_at is None
 
 
@@ -720,7 +720,7 @@ def test_closed_trades_are_relabelled_when_the_minimum_changes(store):
     at = datetime(2026, 12, 20, tzinfo=timezone.utc)
     ids = {}
     for i, (status, r) in enumerate([("CLOSED_WIN", 0.4), ("CLOSED_WIN", 0.5), ("CLOSED_BE", 0.0),
-                                     ("CLOSED_LOSS", -0.2), ("EXPIRED", 0.3)]):
+                                     ("CLOSED_LOSS", -0.2)]):
         rec = _record(store, candle_ts=1_700_000_000 + i * 3600)
         store.close_signal(rec.id, status, r, at)
         ids[rec.id] = r
@@ -732,3 +732,50 @@ def test_closed_trades_are_relabelled_when_the_minimum_changes(store):
     assert store.relabel_closed(0.5) == 1 and store.relabel_closed(0.5) == 0
     assert labels() == [("CLOSED_BE", 0.4), *before[1:]]
     assert store.relabel_closed(0.0) == 1 and labels() == before
+
+
+def test_trades_stored_as_expired_get_their_result_once(store):
+    from datetime import datetime, timezone
+
+    at = datetime(2026, 12, 20, tzinfo=timezone.utc)
+    for i, r in enumerate([1.2, 0.3, -0.4]):
+        rec = _record(store, candle_ts=1_700_000_000 + i * 3600)
+        store.close_signal(rec.id, "EXPIRED", r, at)  # no close_reason, like the oldest rows
+    assert store.relabel_closed(0.5) == 3 and store.relabel_closed(0.5) == 0
+    rows = sorted(store.list_all(), key=lambda r: r.id)
+    assert [(r.status, r.outcome_rr, r.close_reason) for r in rows] == [
+        ("CLOSED_WIN", 1.2, "EXPIRED"), ("CLOSED_BE", 0.3, "EXPIRED"), ("CLOSED_LOSS", -0.4, "EXPIRED")]
+    # a later change of the minimum still moves them, the reason stays
+    assert store.relabel_closed(0.0) == 1
+    assert sorted(store.list_all(), key=lambda r: r.id)[1].close_reason == "EXPIRED"
+
+
+@pytest.mark.parametrize("close, status", [(105.0, "CLOSED_WIN"), (102.5, "CLOSED_WIN"), (102.0, "CLOSED_BE"),
+                                           (100.0, "CLOSED_BE"), (99.0, "CLOSED_LOSS")])
+def test_a_trade_closed_by_time_is_judged_by_its_r(store, close, status):
+    candles = _candles([(i, 106.0, 98.0, close) for i in range(1, 6)])  # 1R = 5
+    outcome = check_signal(_record(store), candles, 5, min_win_r=0.5)
+    assert (outcome.status, outcome.close_reason) == (status, "EXPIRED")
+    assert outcome.outcome_rr == pytest.approx((close - 100) / 5)
+
+
+# --- one event, one message: the trader's own trade tells it ------------------
+
+@pytest.mark.parametrize("status, closed_minute, told", [
+    ("PENDING", None, True), ("OPEN", None, True),
+    ("CLOSED", 7, True),       # by the same event: the real tracker runs every minute, so it got there first
+    ("CLOSED", -30, False),    # the trader was out before: how the signal went on is news
+    ("CANCELLED", -30, False), ("SKIPPED", None, False),
+])
+def test_scanner_message_is_dropped_only_while_a_real_trade_tells_it(status, closed_minute, told):
+    from datetime import timedelta
+    from types import SimpleNamespace
+
+    from service.tracker import told_by_real_trade
+
+    event = datetime(2026, 12, 26, 10, 15, tzinfo=timezone.utc)
+    closed = event + timedelta(minutes=closed_minute) if closed_minute is not None else None
+    trade = SimpleNamespace(signal_id=7, status=status, closed_at=closed)
+    assert told_by_real_trade([trade], 7, event) is told
+    assert told_by_real_trade([trade], 7, event.replace(tzinfo=None)) is told  # as SQLite gives it back
+    assert not told_by_real_trade([trade], 8, event) and not told_by_real_trade([], 7, event)

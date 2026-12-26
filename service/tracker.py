@@ -32,7 +32,7 @@ def _utcnow() -> datetime:
 
 @dataclass(frozen=True)
 class Outcome:
-    status: str  # "CLOSED_WIN" | "CLOSED_LOSS" | "CLOSED_BE" | "EXPIRED"
+    status: str  # "CLOSED_WIN" | "CLOSED_LOSS" | "CLOSED_BE"
     outcome_rr: float
     closed_at: datetime
     # When the first partial exit was taken; None if never, or if there is none.
@@ -110,7 +110,8 @@ def _score(record, walk: _Walk, candles: pd.DataFrame, expire_after_bars: int,
         return Outcome(status_of(path.r, min_win_r=min_win_r), float(path.r), walk.at, walk.tp1_at, path.event)
     if len(candles) >= expire_after_bars:
         mtm = r_multiple(record.direction, record.entry, record.stop_loss, candles.iloc[-1].close)
-        return Outcome("EXPIRED", float(mark(path, mtm)), candles.iloc[-1].timestamp, walk.tp1_at, "EXPIRED")
+        r = float(mark(path, mtm))
+        return Outcome(status_of(r, min_win_r=min_win_r), r, candles.iloc[-1].timestamp, walk.tp1_at, "EXPIRED")
     return None
 
 
@@ -139,7 +140,7 @@ def scan_trade(
 
     `hit_candles` (finer timeframe, may include the still-forming candle) is
     what SL/TP touches are scanned on when given; `candles` (closed LTF bars)
-    then only drives EXPIRED. `window_end` (same type as the timestamps) bounds
+    then only drives expiry. `window_end` (same type as the timestamps) bounds
     the hit scan to the expire_after_bars window, for the same reason.
     `plan`: the management plan (default: the record's stored one, else legacy).
     `closed_until` + `hit_tf_ms`: hit candles closing after it are still
@@ -274,6 +275,19 @@ def _evaluate(record, cfg: AppConfig, exchange) -> Evaluation:
     return Evaluation(outcome, walk.mfe, walk.mae, last_price, tp1_at, be_at, walk.partials)
 
 
+def told_by_real_trade(trades, signal_id: int, event_at) -> bool:
+    """Whether the trader's own trade on this signal was being followed when
+    the event happened: its messages (service/real_tracker.py) tell it, with the
+    real prices. A trade that ended with the same event counts: its tracker
+    runs every minute, so it is usually already closed here. `event_at` is a
+    candle's open time, never later than the real event."""
+    at = pd.Timestamp(event_at)
+    at = at.tz_localize("UTC") if at.tzinfo is None else at
+    return any(t.signal_id == signal_id
+               and (t.status in ("PENDING", "OPEN") or (t.closed_at is not None and t.closed_at >= at))
+               for t in trades)
+
+
 def _safe(fn, record, what: str) -> None:
     if fn is None:
         return
@@ -352,16 +366,29 @@ def run_shadow_tracker(cfg: AppConfig, store: SignalStore, exchange) -> list[int
 
 if __name__ == "__main__":
     from shared.config import load_config
+    from service.real_store import RealTradeStore
     from toolkit.binance_client import make_exchange
 
     app_cfg = load_config()
     store = SignalStore(os.environ["DATABASE_URL"])
     exchange = make_exchange()
 
-    def _sender(formatter, what: str):
+    def _has_real_trade(record, event_at) -> bool:
+        if not app_cfg.real.enabled:
+            return False
+        try:
+            return told_by_real_trade(RealTradeStore(store.engine).list(), record.id, event_at)
+        except Exception:  # a doubled message beats a missing one
+            logger.exception("real trades not read; signal id={} notified as usual", record.id)
+            return False
+
+    def _sender(formatter, what: str, happened):
         def send(record) -> None:
             from service.telegram import send_telegram
 
+            if _has_real_trade(record, happened(record)):
+                logger.info("{} of signal id={} not sent: the real trade's messages tell it", what, record.id)
+                return
             token, chat = os.environ.get("TELEGRAM_BOT_TOKEN"), os.environ.get("TELEGRAM_CHAT_ID")
             if not token or not chat:
                 logger.warning("TELEGRAM_* missing — {} of signal id={} not notified", what, record.id)
@@ -377,7 +404,7 @@ if __name__ == "__main__":
 
     from service.telegram import format_be_message, format_close_message, format_tp1_message
 
-    # Trades closed under another signals.min_win_r, so that the win rate has one definition.
+    # Trades closed under another signals.min_win_r, or while EXPIRED was a status, so that the win rate has one definition.
     try:
         if relabelled := store.relabel_closed(app_cfg.signals.min_win_r):
             print(f"relabelled {relabelled} closed trade(s) for min_win_r={app_cfg.signals.min_win_r:g}")
@@ -387,9 +414,9 @@ if __name__ == "__main__":
     risk_usd = app_cfg.risk.risk_per_trade_usd
     closed = run_tracker(
         app_cfg, store, exchange,
-        notify=_sender(lambda r: format_close_message(r, risk_usd), "close"),
-        notify_tp1=_sender(lambda r: format_tp1_message(r, risk_usd), "TP1"),
-        notify_be=_sender(format_be_message, "2R"),
+        notify=_sender(lambda r: format_close_message(r, risk_usd), "close", lambda r: r.closed_at),
+        notify_tp1=_sender(lambda r: format_tp1_message(r, risk_usd), "TP1", lambda r: r.tp1_hit_at),
+        notify_be=_sender(format_be_message, "2R", lambda r: r.be_hit_at),
     )
     print(f"closed {len(closed)} signal(s): {closed}")
     closed_shadows = run_shadow_tracker(app_cfg, store, exchange)

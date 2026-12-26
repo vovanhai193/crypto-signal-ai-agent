@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import html
+import json
 import re
 import time
 
@@ -24,6 +25,9 @@ def _code(value: object) -> str:
     return f"<code>{value}</code>"
 
 
+_MAX_REASONS = 2
+
+
 def _pct(entry: float, level: float) -> str:
     """Move from entry to a level, in % of price."""
     x = (level - entry) / entry * 100 if entry else 0.0
@@ -42,28 +46,36 @@ def _scanner_head(title: str, signal_id: int | None = None) -> str:
     return f"📡 <b>SCANNER</b> · {title}{f' #{signal_id}' if signal_id is not None else ''}\n"
 
 
+def side_icon(direction: str) -> str:
+    """🟢/🔴 mean LONG/SHORT and nothing else: results have 🏆 ❌ 🤝."""
+    return "🟢" if direction == "LONG" else "🔴"
+
+
 def _name(record) -> str:
-    return f"<b>{html.escape(record.symbol.split('/')[0])} {record.direction}</b>"
+    return f"{side_icon(record.direction)} <b>{html.escape(record.symbol.split('/')[0])} {record.direction}</b>"
 
 
 def format_signal_message(payload: SignalPayload, risk_per_trade_usd: float, plan: Plan | None = None,
                           expire_hours: float | None = None, signal_id: int | None = None,
-                          repeat: Repeat | None = None) -> str:
+                          repeat: Repeat | None = None, show_confidence: bool = True) -> str:
     """`plan`: the management plan stored with the signal (service/app.py
     resolves it from the method's config); None = the legacy rules.
     `expire_hours`: when the tracker closes it at market if still open
     (shown on the runner's line only). `repeat`: the open signals of the same
-    coin + direction it was found better than (service/repeat.py)."""
+    coin + direction it was found better than (service/repeat.py).
+    `show_confidence`: only where the grade says something about the outcome."""
     many = len(payload.take_profits) > 1
     entry = payload.entry
     tp_lines = "\n".join(
-        f"TP{i + 1 if many else ''} {_code(tp)} {_move(payload.direction.value, entry, payload.stop_loss, tp)}"
+        f"TP{i + 1 if many else ''} {_price(tp)} {_move(payload.direction.value, entry, payload.stop_loss, tp)}"
         for i, tp in enumerate(payload.take_profits)
     )
     # Reasons (and, in principle, method/symbol) are free text the agent
     # writes from SKILL.md — must be HTML-escaped now that parse_mode=HTML
     # is in use, or a stray "<"/"&" breaks Telegram's HTML parsing entirely.
-    reasons_lines = "\n".join(f"• {html.escape(reason)}" for reason in payload.reasons)
+    # A risk is never the one that gets cut.
+    said = sorted(payload.reasons, key=lambda reason: not reason.lstrip().startswith("⚠️"))[:_MAX_REASONS]
+    reasons_lines = "\n".join(f"• {html.escape(r)}" for r in payload.reasons if r in said)
     management = "".join(f"• {line}\n" for line in
                          _management_lines(payload, plan, payload.ltf, expire_hours).splitlines())
     # The snapshot's code-built score block (toolkit/scorecard.py), stamped by local_run.
@@ -72,17 +84,17 @@ def format_signal_message(payload: SignalPayload, risk_per_trade_usd: float, pla
     notional_usdt = suggested_notional_usdt(entry, payload.stop_loss, risk_per_trade_usd)
     coin = html.escape(payload.symbol.split("/")[0])
     direction = payload.direction.value
-    stop = _round_price(payload.stop_loss)
     # Coin and direction first, then the strategy: several run side by side
-    # and the trader decides per strategy. Confidence is the agent's own grade.
+    # and the trader decides per strategy.
     return (
         _scanner_head("TÍN HIỆU MỚI", signal_id) +
-        f"{'🟢' if direction == 'LONG' else '🔴'} <b>{coin} {direction}</b> · {html.escape(payload.method)}"
-        f"{' · ⭐ High-Q' if payload.quality_tier == 'high_q' else ''} · tin cậy {payload.confidence:.0%}\n"
+        f"{side_icon(direction)} <b>{coin} {direction}</b> · {html.escape(payload.method)}"
+        f"{' · ⭐ High-Q' if payload.quality_tier == 'high_q' else ''}"
+        f"{f' · tin cậy {payload.confidence:.0%}' if show_confidence else ''}\n"
         f"{_repeat_lines(coin, direction, repeat) if repeat else ''}"
         "\n"
-        f"Entry {_code(entry)}\n"
-        f"SL {_code(stop)} {_move(direction, entry, payload.stop_loss, payload.stop_loss)}\n"
+        f"Entry {_price(entry)}\n"
+        f"SL {_price(payload.stop_loss)} {_move(direction, entry, payload.stop_loss, payload.stop_loss)}\n"
         f"{tp_lines}\n"
         f"Volume {_code(f'{volume:.6g}')} {coin} (~{_code(f'${notional_usdt:.0f}')}) · rủi ro ${risk_per_trade_usd:g}\n"
         f"{scores}"
@@ -203,6 +215,61 @@ def send_telegram(
     return None
 
 
+CAPTION_MAX = 1024  # Telegram's limit on the text under a photo
+
+
+def visible_length(text: str) -> int:
+    """Characters as Telegram counts them: without tags, in UTF-16 units."""
+    return len(html.unescape(re.sub(r"<[^>]+>", "", text)).encode("utf-16-le")) // 2
+
+
+def _send_photo(photo: bytes, caption: str | None, bot_token: str, chat_id: str, client: httpx.Client,
+                reply_to: int | None = None, reply_markup: dict | None = None) -> tuple[bool, int | None]:
+    """(settled, message_id). Not settled = Telegram surely has not taken it,
+    so the text may be sent instead. An unknown outcome is settled: the photo
+    may well be in the chat, and a second message would double the signal."""
+    data = {"chat_id": chat_id}
+    if caption is not None:
+        data |= {"caption": caption, "parse_mode": "HTML"}
+    if reply_to is not None:
+        data["reply_parameters"] = json.dumps({"message_id": reply_to, "allow_sending_without_reply": True})
+    if reply_markup is not None:
+        data["reply_markup"] = json.dumps(reply_markup)
+    try:
+        response = client.post(f"https://api.telegram.org/bot{bot_token}/sendPhoto", data=data,
+                               files={"photo": ("chart.png", photo, "image/png")})
+    except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
+        logger.warning("Telegram photo not sent: {}", exc)
+        return False, None
+    except httpx.HTTPError as exc:
+        logger.error("Telegram photo outcome unknown, not retried to avoid a duplicate: {!r}", exc)
+        return True, None
+    if response.status_code != 200:
+        logger.warning("Telegram refused the photo: status={} body={}", response.status_code, response.text)
+        return False, None
+    try:
+        return True, int(response.json()["result"]["message_id"])
+    except Exception:  # noqa: BLE001 — sent fine, id just unreadable
+        return True, 0
+
+
+def send_signal(text: str, photo: bytes | None, bot_token: str, chat_id: str, client: httpx.Client,
+                reply_markup: dict | None = None) -> int | None:
+    """The signal as one message, its picture above the text. Without a
+    picture, or when Telegram will not take it: the text alone. Too long for a
+    caption: the text, then the picture under it. The id returned is that of the
+    message with the text and the buttons."""
+    if photo is not None and visible_length(text) <= CAPTION_MAX:
+        settled, message_id = _send_photo(photo, text, bot_token, chat_id, client, reply_markup=reply_markup)
+        if settled:
+            return message_id
+        photo = None
+    message_id = send_telegram(text, bot_token, chat_id, client=client, reply_markup=reply_markup)
+    if photo is not None and message_id:
+        _send_photo(photo, None, bot_token, chat_id, client, reply_to=message_id)
+    return message_id
+
+
 def send_telegram_message(
     text: str,
     bot_token: str,
@@ -213,8 +280,8 @@ def send_telegram_message(
 
 
 _CLOSE_HEAD = {
-    "CLOSED_WIN": ("🟢", "WIN"), "CLOSED_LOSS": ("🔴", "LOSS"),
-    "CLOSED_BE": ("⚪", "HÒA"), "EXPIRED": ("⌛", "HẾT HẠN"),
+    "CLOSED_WIN": ("🏆", "THẮNG"), "CLOSED_LOSS": ("❌", "THUA"),
+    "CLOSED_BE": ("🤝", "HOÀ"), "EXPIRED": ("⌛", "HẾT HẠN"),
 }
 
 
@@ -238,8 +305,13 @@ def _round_price(value: float) -> float:
 
 
 def _price(value: float) -> str:
-    """A computed price level (2R/3R), without float noise."""
-    return _code(f"{value:.7g}")
+    """A price as shown: 7 significant digits, never written as a power."""
+    return _code(plain_number(_round_price(value)))
+
+
+def _held(start, end) -> str:
+    minutes = max(0, int((end - start).total_seconds() // 60))
+    return f"giữ {minutes // 60}h{minutes % 60:02d}'"
 
 
 def _levels(signal) -> tuple[str, float, float, list[float]]:
@@ -298,6 +370,9 @@ def _management_lines(payload, plan: Plan | None = None, ltf: str | None = None,
         lines += f"Chạm {_exit_text(e)}: chốt {e.fraction:.0%}{move}\n"
     if not plan.exits and len(payload.take_profits) > 1 and plan.final == payload.take_profits[0]:
         lines += "Chạm TP1: đóng hết\n"
+    if not plan.exits and len(payload.take_profits) == 1 and plan.final is not None:
+        lines += "Chạm TP: đóng hết." + (f" Sau {expire_hours:g}h chưa chạm thì scanner đóng theo giá lúc đó"
+                                         if expire_hours else "") + "\n"
     rest = 1 - sum(e.fraction for e in plan.exits)
     if plan.exits and rest > 1e-9 and plan.trail:
         swing = "đáy" if str(getattr(payload.direction, "value", payload.direction)) == "LONG" else "đỉnh"
@@ -336,8 +411,8 @@ def format_tp1_message(record, risk_per_trade_usd: float) -> str:
     # With a lock stage before it the stop should already be moved, but its
     # message is skipped when both levels are crossed between two tracker runs.
     move_stop = ("" if not plan.stop_to_entry_after_exit
-                 else f"SL dời về entry {_code(record.entry)}" if not lock_first
-                 else f"Dời SL về entry {_code(record.entry)} nếu chưa dời")
+                 else f"SL dời về entry {_price(record.entry)}" if not lock_first
+                 else f"Dời SL về entry {_price(record.entry)} nếu chưa dời")
     rest = 1 - first.fraction
     if plan.final is not None:
         tail = f"{rest:.0%} còn lại chạy tới TP {_at(record, _final(record, plan))}"
@@ -370,7 +445,8 @@ def format_close_message(record, risk_per_trade_usd: float) -> str:
     (escaped) go in — no agent free text."""
     icon, outcome = _CLOSE_HEAD[record.status]
     # The money is what the configured risk would have made: nobody may have taken this signal.
-    head = (_scanner_head(f"{icon} <b>{outcome}</b>", record.id) + f"{_name(record)} · <b>{_signed_r(record.outcome_rr)}</b> "
+    late = " · hết giờ giữ" if getattr(record, "close_reason", None) == "EXPIRED" and record.status != "EXPIRED" else ""
+    head = (_scanner_head(f"{icon} <b>{outcome}</b>{late}", record.id) + f"{_name(record)} · <b>{_signed_r(record.outcome_rr)}</b> "
             f"(giả định {_signed_usd(record.outcome_rr, risk_per_trade_usd)})")
     plan = _plan(record)
     taken = _taken(record, plan)
@@ -389,7 +465,7 @@ def format_close_message(record, risk_per_trade_usd: float) -> str:
     elif taken:
         part = ", ".join(f"chốt {e.fraction:.0%} ở {_exit_at(record, e)}" for e in taken)
         if record.status == "EXPIRED" or reason == "EXPIRED":
-            how = f"{part}, {rest:.0%} còn lại đóng theo giá cuối cửa sổ"
+            how = f"{part}, {rest:.0%} còn lại đóng theo giá lúc hết giờ"
         elif rest <= 1e-9 or (reason in (None, "TP") and hit_final):
             how = "chạm " + " + ".join(_exit_at(record, e) for e in taken) + (
                 f" + TP cuối {_at(record, final)}" if rest > 1e-9 else "")
@@ -397,23 +473,25 @@ def format_close_message(record, risk_per_trade_usd: float) -> str:
             how = f"{part}, {rest:.0%} còn lại về entry"
         else:
             how = f"{part}, {rest:.0%} còn lại dừng ở SL đã dời ({_signed_r(left_at)})"
+    elif record.status == "EXPIRED" or reason == "EXPIRED":
+        how = "không chạm SL/TP, đóng theo giá lúc hết giờ"
     elif record.status == "CLOSED_WIN" and (reason == "TP" or hit_final):
         how = f"chạm TP {_at(record, final)}"
     elif record.status == "CLOSED_WIN" or (record.status == "CLOSED_BE" and record.outcome_rr > 1e-9):
         how = f"đạt {plan.lock_label} rồi dừng ở SL đã dời ({_signed_r(record.outcome_rr)})"
     elif record.status == "CLOSED_BE":
         how = f"đạt {plan.lock_label or '2R'} rồi về entry"
-    elif record.status == "CLOSED_LOSS":
-        how = f"chạm SL {_at(record, record.stop_loss)}"
     else:
-        how = "không chạm SL/TP, đóng theo giá cuối cửa sổ"
-    lines = [head, how[0].upper() + how[1:], f"Entry {_code(record.entry)} · SL {_at(record, record.stop_loss)}"]
+        how = f"chạm SL {_at(record, record.stop_loss)}"
+    entry = f"Entry {_price(record.entry)}"
+    if not how.startswith("chạm SL"):  # else the line above already has the stop
+        entry += f" · SL {_at(record, record.stop_loss)}"
+    lines = [head, how[0].upper() + how[1:], entry]
     extra = []
-    if record.mfe_r is not None and record.mae_r is not None:
-        extra.append(f"MFE {_signed_r(record.mfe_r)} / MAE −{record.mae_r:.2f}R")
+    if record.mfe_r is not None:
+        extra.append(f"Có lúc lãi tới {_signed_r(record.mfe_r)}" if record.mfe_r >= 0.005 else "Chưa lúc nào có lãi")
     if record.created_at and record.closed_at:
-        minutes = max(0, int((record.closed_at - record.created_at).total_seconds() // 60))
-        extra.append(f"giữ {minutes // 60}h{minutes % 60:02d}'")
+        extra.append(_held(record.created_at, record.closed_at))
     if extra:
         lines.append(" · ".join(extra))
     return "\n".join(lines)
@@ -445,6 +523,17 @@ def _said(value, opening: str = "") -> str:
 _REGIME = {"trend_up": "đang tăng", "trend_down": "đang giảm", "range": "đi ngang", "turning": "đang chuyển hướng"}
 
 
+def _side_reasons(read: dict) -> list[str]:
+    """Why the reviewer took the side it leans to: its own observations for
+    that side, never the ones against it."""
+    return [f"• {_said(o['text'])}" for o in read["observations"] if o["side"] == f"for_{read['lean'].lower()}"][:2]
+
+
+def _compared(value) -> str:
+    """The reviewer's comparison; it sometimes writes the field's name in it."""
+    return re.sub(r"\blean\b", "hướng", _said(value), flags=re.IGNORECASE)
+
+
 def _own_read(read: dict, entry: float) -> list[str]:
     """What the reviewer would do, decided before it saw the signal."""
     def price(value) -> str:
@@ -457,16 +546,25 @@ def _own_read(read: dict, entry: float) -> list[str]:
              f"TP {', '.join(price(tp) for tp in read['take_profits'])}")
     market = f"Tự đọc chart: thị trường {_REGIME[read['regime']]}"
     if read["decision"] != "NONE":
-        return [f"{market}, chọn {side}", f"Lệnh của AI: {trade}"]
+        return [f"{market}, chọn {side}", *_side_reasons(read), f"Lệnh của AI: {trade}"]
     condition = _said(read.get("would_act_if"))
-    return [f"{market}, chưa vào lệnh, nghiêng {side}", f"Nếu vào {side}: {trade}",
+    return [f"{market}, chưa vào lệnh, nghiêng {side}", *_side_reasons(read), f"Nếu vào {side}: {trade}",
             *([f"Điều kiện để vào: {condition}"] if condition else [])]
 
 
+_FACTOR_NAMES = {"path": "Đường tới TP", "trend": "Xu hướng", "reaction": "Phản ứng", "stop": "SL", "btc": "BTC"}
+_FACTOR_ICONS = {"good": "✅", "bad": "⚠️", "neutral": "➖"}
+
+
+def _factor_lines(factors: list[dict]) -> list[str]:
+    """One line per factor behind the chance, helping, hurting or neither."""
+    return [f"{_FACTOR_ICONS[f['effect']]} {_FACTOR_NAMES[f['factor']]}: {_said(f['text'])}" for f in factors]
+
+
 def _odds(record, payload) -> list[str]:
-    """TP1's chance against what the trade needs, and the room before the first level."""
-    lines = [f"Khả năng chạm TP1: {payload.review['tp1_chance']:.0f}%"
-             + (f" (hoà vốn cần khoảng {payload.breakeven_pct:.0f}%)" if payload.breakeven_pct is not None else "")]
+    """The chances of TP1 and of the stop, and the room before the first level."""
+    chance = payload.review["tp1_chance"]
+    lines = [f"<b>Khả năng chạm TP{'1' if len(record.take_profits) > 1 else ''}: {chance:.0f}%</b> · chạm SL: <b>{payload.review['sl_chance']:.0f}%</b>"]
     long = str(getattr(record.direction, "value", record.direction)) == "LONG"
     level = payload.read.get("resistance" if long else "support")
     if payload.barrier_r is not None and level is not None:
@@ -475,21 +573,24 @@ def _odds(record, payload) -> list[str]:
     return lines
 
 
-def format_review_message(record, payload) -> str:
+def format_review_message(record, payload, now: list[str] | None = None) -> str:
     """The Trade Reviewer's opinion, sent as a reply to the signal message.
+    `now`: lines about the price, when it judged entering later than the signal
+    (`record.entry` is then that price).
     Everything but the labels was written by an LLM: trimmed and escaped."""
     review = payload.review
     head, action = _VERDICT_HEAD[payload.verdict]
     direction = str(getattr(record.direction, "value", record.direction))
-    comparison = _said(review.get("comparison"))
+    comparison = _compared(review.get("comparison"))
     wait, wrong = _said(review.get("wait_for"), "chờ|đợi"), _said(review.get("wrong_if"), "nếu")
     blocks = [
-        [f"🧐 <b>REVIEW #{record.id}</b> · {html.escape(record.symbol.split('/')[0])} {direction}",
+        [f"🧐 <b>REVIEW #{record.id}</b> · {html.escape(record.symbol.split('/')[0])} {direction}{' · theo giá hiện tại' if now else ''}",
          f"<b>{head}</b>: {action}"],
+        now or [],
         _own_read(payload.read, record.entry) + ([f"So với lệnh: {comparison}"] if comparison else []),
         _odds(record, payload),
-        [f"✅ {_said(i['text'])}" for i in review["strengths"][:2]] + [f"⚠️ {_said(i['text'])}" for i in review["risks"][:2]],
-        ([f"Chờ: {wait}"] if wait and payload.verdict == "CAUTION" else []) + ([f"Sẽ sai nếu: {wrong}"] if wrong else []),
+        _factor_lines(review["factors"]),
+        ([f"Chờ: {wait}"] if wait and payload.verdict == "CAUTION" else []) + ([f"Dấu hiệu xấu: {wrong}"] if wrong else []),
         ["<i>Ý kiến tham khảo của AI, bạn quyết định.</i>"],
     ]
     return "\n\n".join("\n".join(block) for block in blocks if block)

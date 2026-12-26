@@ -13,7 +13,7 @@ from shared.submission import validate_submission
 
 SIGNAL = {"id": 7, "symbol": "ETH/USDT:USDT", "direction": "LONG", "entry": 100.0, "stop_loss": 98.0,
           "take_profits": [104.0], "method": "trend-pullback", "created_at": "2026-12-19T10:00:00+00:00"}
-DONE = {"version": 3, "verdict": "CONFIRM"}
+DONE = {"version": 4, "verdict": "CONFIRM"}
 
 
 def outcomes(monkeypatch, *results):
@@ -42,7 +42,7 @@ def test_a_passing_hiccup_is_tried_once_more(monkeypatch):
 
 def test_a_lasting_failure_is_stored_so_it_is_not_paid_for_again(monkeypatch):
     outcomes(monkeypatch, TimeoutError("slow"), TimeoutError("slow"))
-    assert attempt() == {"version": 3, "verdict": "FAILED", "error": "TimeoutError: slow"}
+    assert attempt() == {"version": 4, "verdict": "FAILED", "error": "TimeoutError: slow"}
 
 
 def test_models_that_could_not_answer_are_not_asked_again(monkeypatch):

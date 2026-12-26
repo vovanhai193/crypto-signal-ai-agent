@@ -11,7 +11,7 @@ from bot.handlers import handle_update
 
 OWNER, CHAT = 42, "-100"
 TRADE = {"trade": {"id": 3, "signal_id": 57}, "message": {"text": "ok", "reply_markup": None}}
-PROMPT = {"message": {"text": "sửa", "reply_markup": {"force_reply": True}}}
+PROMPT = {"message": {"text": "sửa", "reply_markup": None}}
 
 
 class Api:
@@ -286,3 +286,71 @@ def test_every_answer_can_itself_be_answered(start, answers, about):
     """The trader corrects a typo by replying to the message that refused it."""
     api, tg = go(start, answers)
     assert len(tg.sent) == 1 and api.calls[-1] == ("POST", "/telegram-messages", {"message_id": 900, **about})
+
+
+# --- /lenh ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("typed", ["/lenh", "/lenh@some_bot", " /LENH "])
+@pytest.mark.parametrize("to", [None, 11])
+def test_the_list_command(typed, to):
+    listing = {("GET", "/real-trades/overview"): (200, {"message": {"text": "2 đang mở", "reply_markup": None}})}
+    api, tg = go(reply(typed, to=to), listing)
+    assert api.calls == [("GET", "/real-trades/overview", None)] and tg.sent == [("2 đang mở", 12)]
+
+
+@pytest.mark.parametrize("update", [reply("/lenh", to=None, user=7), reply("/lenh", to=None, chat=-5),
+                                    reply("/khac", to=None), reply("xem /lenh", to=None)])
+def test_nobody_else_and_nothing_else_gets_the_list(update):
+    api, tg = go(update)
+    assert api.calls == [] and tg.sent == []
+
+
+def test_a_coin_button_shows_its_trade_and_links_it():
+    api, tg = go(tap("r:3:show"))
+    assert api.work() == [("GET", "/real-trades/3/message", None)] and tg.sent == [("ok", 11)]
+    assert ("POST", "/telegram-messages", {"message_id": 900, "real_trade_id": 3}) in api.calls
+
+
+@respx.mock
+def test_the_command_menu_is_best_effort():
+    from bot.handlers import COMMANDS
+
+    route = respx.post("https://api.telegram.org/bott/setMyCommands").mock(return_value=httpx.Response(400))
+    Telegram("t", CHAT, httpx.Client()).set_commands(COMMANDS)
+    body = json.loads(route.calls[0].request.content)
+    assert body["commands"][0]["command"] == "lenh" and body["scope"] == {"type": "chat", "chat_id": CHAT}
+
+
+@pytest.mark.parametrize("update, path", [
+    (reply("/scan", to=None), "/scan"), (reply("/scan@some_bot SOL", to=None), "/scan?coin=sol"),
+    (reply("/scan sol/usdt", to=11), "/scan?coin=sol%2Fusdt"), (tap("c:1000PEPE:scan"), "/scan?coin=1000PEPE")])
+def test_scan_commands_and_buttons(update, path):
+    answer = {("GET", path): (200, {"message": {"text": "SCAN", "reply_markup": None}})}
+    api, tg = go(update, answer)
+    assert api.calls == [("GET", path, None)] and [t for t, _ in tg.sent] == ["SCAN"]
+
+
+def test_scan_is_for_the_owner_only():
+    for update in (reply("/scan", to=None, user=7), tap("c:SOL:scan", user=7)):
+        api, tg = go(update)
+        assert api.calls == [] and tg.sent == []
+
+
+@pytest.mark.parametrize("update, body", [
+    (reply("/review", to=None), {"coin": None, "reply_to": 12}), (reply("/review SOL", to=None), {"coin": "sol", "reply_to": 12}),
+    (tap("r:3:review"), {"trade_id": 3, "reply_to": 11})])
+def test_review_commands_and_buttons(update, body):
+    api, tg = go(update, {("POST", "/held-reviews"): (200, {"message": {"text": "ĐANG ĐỌC", "reply_markup": None}})})
+    assert api.calls == [("POST", "/held-reviews", body)] and [t for t, _ in tg.sent] == ["ĐANG ĐỌC"]
+
+
+def test_review_is_for_the_owner_only():
+    for update in (reply("/review", to=None, user=7), tap("r:3:review", user=7)):
+        api, tg = go(update)
+        assert api.calls == [] and tg.sent == []
+
+
+def test_reviewing_a_signal_links_the_answer_to_it():
+    api, tg = go(tap("s:7:review"), {("POST", "/held-reviews"): (200, {"message": {"text": "ĐANG ĐỌC", "reply_markup": None}})})
+    assert api.calls[0] == ("POST", "/held-reviews", {"signal_id": 7, "reply_to": 11})
+    assert ("POST", "/telegram-messages", {"message_id": 900, "signal_id": 7}) in api.calls

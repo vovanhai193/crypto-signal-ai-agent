@@ -103,6 +103,7 @@ def test_a_better_repeat_is_sent_with_the_note(client, store):
     assert r.json()["notified"] is True and len(store.list_open()) == 2
     text = json.loads(client.telegram.calls.last.request.content)["text"]
     assert "\n\n🔁 Lệnh thứ 2 trên A: #1 SHORT đang mở\nTốt hơn lệnh trước: 3 vùng trùng nhau, lệnh trước 1\n\nEntry" in text
+    assert "tin cậy" not in text  # ranked by zones: its own grade is not shown
 
 
 def test_a_repeat_that_is_not_better_is_a_silent_shadow_scored_once(client, store):

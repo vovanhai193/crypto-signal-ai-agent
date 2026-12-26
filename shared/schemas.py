@@ -46,6 +46,9 @@ class SignalPayload(BaseModel):
     # The latest snapshot's `watch_note`, stamped like `scorecard`: the body of
     # the THEO DÕI message a shadow-mode method with `shadow_watch` sends.
     watch_note: str | None = None
+    # What the picture of the signal points at (toolkit/chart.py), stamped like
+    # `scorecard`. Not stored; None or unusable = the message goes without one.
+    chart: dict | None = None
     # trend-pullback: the touched block overlaps fib 0.5-0.618 of the impulse
     # (snapshot review.ob_fib.in_zone), stamped by scripts/local_run.py like
     # `scorecard`. Stored for per-label stats; never a bar.
@@ -90,8 +93,9 @@ class ReviewPayload(BaseModel):
     completed (stored so the cron does not retry forever; no Telegram)."""
 
     # Stored rows also hold 1 (or none) = the scorecard reviewer until 2026-12-23,
-    # and 2 = this reviewer before it had to price its lean and TP1's odds.
-    version: Literal[3] = 3
+    # 2 = this reviewer before it had to price its lean and TP1's odds,
+    # and 3 = before it judged the factors behind those odds one by one.
+    version: Literal[4] = 4
     verdict: Literal["CONFIRM", "CAUTION", "REJECT", "FAILED"]
     # The signal against the reviewer's own blind read: what it decided, and
     # the side it leaned to even when it would not enter.
@@ -122,6 +126,24 @@ class AgentRunPayload(BaseModel):
     method: str
     summary: str
     model: str | None = None
+
+
+class HeldReviewPayload(BaseModel):
+    """/review: an open real trade or a signal not entered, by id, by coin, or
+    neither (choose)."""
+
+    trade_id: int | None = None
+    signal_id: int | None = None
+    coin: str | None = Field(default=None, max_length=40)
+    reply_to: int | None = None
+
+
+class ScanPayload(BaseModel):
+    """What one scan of a method saw (toolkit/scan.py), kept for /scan."""
+
+    method: str
+    found: int = Field(ge=0)  # coins the screener kept, before max_candidates_per_run
+    coins: list[dict] = Field(max_length=100)
 
 
 class SkipReason(str, Enum):

@@ -298,11 +298,10 @@ def mark(res: PathResult, price_r: float) -> float:
     return res.banked + res.remaining * price_r
 
 
-def status_of(r: float, expired: bool = False, min_win_r: float = 0.0) -> str:
+def status_of(r: float, min_win_r: float = 0.0) -> str:
     """`min_win_r` (config signals.min_win_r): a smaller profit is a breakeven.
-    Its R still counts in every total."""
-    if expired:
-        return "EXPIRED"
+    Its R still counts in every total. A trade closed by time is judged the
+    same way; only its close_reason says EXPIRED."""
     if r > _EPS and r >= min_win_r - _EPS:
         return "CLOSED_WIN"
     if r < -_EPS:

@@ -37,9 +37,11 @@ ASIDE = {"timeframes": [], "decision": "NONE", "lean": "SHORT", "regime": "turni
          "resistance": None, "support": 48900.0, "entry_low": 50500.0, "entry_high": 51000.0, "stop_loss": 52000.0, "take_profits": [47000.0],
          "would_act_if": "H1 đóng dưới 49000."}
 OPINION = {"verdict": "CAUTION", "comparison": "Cùng hướng <nhưng> entry đang đuổi giá.",
-           "strengths": [ev("H4 tăng, nhịp hồi khối lượng giảm dần.")], "risks": [ev("Nến H1 râu trên dài & khối lượng cao")],
-           "main_risk": "chasing", "tp1_chance": 45, "wrong_if": "Nếu nến H1 đóng dưới 48900.", "wait_for": "Chờ nến H1 đóng trên 50500"}
-REVIEW = {"version": 3, "breakeven_pct": 40.0, "barrier_r": 0.4, "verdict": "CAUTION", "relation": "same", "lean_relation": "same", "read": READ, "review": OPINION,
+           "factors": [dict(ev("H4 tăng, nhịp hồi khối lượng giảm dần."), factor="trend", effect="good"),
+                       dict(ev("Nến H1 râu trên dài & khối lượng cao"), factor="reaction", effect="bad"),
+                       {"factor": "btc", "effect": "neutral", "text": "đi ngang"}],
+           "main_risk": "chasing", "tp1_chance": 45, "sl_chance": 40, "wrong_if": "Nếu nến H1 đóng dưới 48900.", "wait_for": "Chờ nến H1 đóng trên 50500"}
+REVIEW = {"version": 4, "breakeven_pct": 40.0, "barrier_r": 0.4, "verdict": "CAUTION", "relation": "same", "lean_relation": "same", "read": READ, "review": OPINION,
           "model": "a/m", "cost_usd": 0.005, "resubmits": 0}
 
 
@@ -75,7 +77,7 @@ def test_review_is_stored_and_sent_as_reply(ctx):
     assert body["reply_parameters"]["message_id"] == 77
     assert "THẬN TRỌNG" in body["text"] and "&lt;nhưng&gt;" in body["text"]
     rec = store.get(sid)
-    assert rec.review_verdict == "CAUTION" and rec.review["version"] == 3
+    assert rec.review_verdict == "CAUTION" and rec.review["version"] == 4
     assert rec.review["read"]["entry_low"] == 49000.0 and rec.review["model"] == "a/m"
     listed = client.get("/signals", headers=AUTH).json()
     assert listed[0]["review_verdict"] == "CAUTION"
@@ -126,7 +128,7 @@ def test_a_verdict_without_the_answers_behind_it_is_refused(ctx):
 
 
 class _Rec:
-    id, symbol, direction, entry = 61, "SOL/USDT:USDT", "LONG", 50000.0
+    id, symbol, direction, entry, take_profits = 61, "SOL/USDT:USDT", "LONG", 50000.0, [51500.0]
 
 
 def message(**change):
@@ -139,17 +141,19 @@ def test_the_message():
         "<b>⚠️ THẬN TRỌNG</b>: chờ thêm rồi hãy vào",
         "",
         "Tự đọc chart: thị trường đang tăng, chọn LONG",
+        "• a",
         "Lệnh của AI: chờ mua 49000–49500, SL 48000, TP 52000, 53000",
         "So với lệnh: Cùng hướng &lt;nhưng&gt; entry đang đuổi giá",
         "",
-        "Khả năng chạm TP1: 45% (hoà vốn cần khoảng 40%)",
+        "<b>Khả năng chạm TP: 45%</b> · chạm SL: <b>40%</b>",
         "Cản gần nhất: 50400, cách entry 0.4R",
         "",
-        "✅ H4 tăng, nhịp hồi khối lượng giảm dần",
-        "⚠️ Nến H1 râu trên dài &amp; khối lượng cao",
+        "✅ Xu hướng: H4 tăng, nhịp hồi khối lượng giảm dần",
+        "⚠️ Phản ứng: Nến H1 râu trên dài &amp; khối lượng cao",
+        "➖ BTC: đi ngang",
         "",
         "Chờ: nến H1 đóng trên 50500",
-        "Sẽ sai nếu: nến H1 đóng dưới 48900",
+        "Dấu hiệu xấu: nến H1 đóng dưới 48900",
         "",
         "<i>Ý kiến tham khảo của AI, bạn quyết định.</i>",
     ]
@@ -165,8 +169,8 @@ def test_the_message_of_a_reviewer_who_would_stand_aside():
 
 
 def test_empty_parts_leave_no_blank_blocks():
-    text = message(verdict="CONFIRM", review=dict(OPINION, verdict="CONFIRM", strengths=[], risks=[], wait_for="", wrong_if=""))
-    assert "<b>✅ ỦNG HỘ</b>: có thể vào" in text and "\n\n\n" not in text and "Sẽ sai" not in text
+    text = message(verdict="CONFIRM", review=dict(OPINION, verdict="CONFIRM", factors=[], wait_for="", wrong_if=""))
+    assert "<b>✅ ỦNG HỘ</b>: có thể vào" in text and "\n\n\n" not in text and "Dấu hiệu xấu" not in text
 
 
 def test_an_entry_inside_the_own_zone_is_not_something_to_wait_for():
@@ -177,13 +181,8 @@ def test_an_entry_inside_the_own_zone_is_not_something_to_wait_for():
 
 
 def test_long_text_is_trimmed_and_escaped():
-    text = message(review=dict(OPINION, strengths=[ev("<b>" + "x" * 1000)]))
+    text = message(review=dict(OPINION, factors=[dict(ev("<b>" + "x" * 1000), factor="path", effect="good")]))
     assert "<b>xxx" not in text and "&lt;b&gt;" in text and "…" in text and len(text) < 900
-
-
-def test_only_the_two_most_important_points_of_each_side_are_sent():
-    text = message(review=dict(OPINION, strengths=[ev(f"s{i}") for i in range(6)], risks=[ev(f"r{i}") for i in range(6)]))
-    assert [l for l in text.splitlines() if l[:1] in "✅⚠" and l] == ["✅ s0", "✅ s1", "⚠️ r0", "⚠️ r1"]
 
 
 def _record(status="CLOSED_WIN", rr=2.0, review=REVIEW, verdict="CAUTION"):
@@ -199,7 +198,7 @@ OLD = {"verdict": "CONFIRM", "criteria": {}, "analyst": {}}
 
 def test_reviews_of_the_old_reviewer_are_kept_apart():
     by = compute_stats([_record(), _record(review=OLD, verdict="CONFIRM"), _record(review=None, verdict=None),
-                        _record(review={"version": 3, "verdict": "FAILED"}, verdict="FAILED")])
+                        _record(review={"version": 4, "verdict": "FAILED"}, verdict="FAILED")])
     assert {k: v["total"] for k, v in by["by_review_verdict"].items()} == {
         "CAUTION": 1, "old": 1, "unreviewed": 1, "FAILED": 1}
     assert "by_review_criterion" not in by
@@ -217,7 +216,7 @@ def test_the_reviewers_odds_are_checked_against_what_happened():
     said = lambda pct: dict(REVIEW, review=dict(OPINION, tp1_chance=pct))
     odds = compute_stats([_record(review=said(45)), _record("CLOSED_LOSS", -1.0, said(41)), _record("ACTIVE", 0, said(48)),
                           _record("CLOSED_LOSS", -1.0, said(12)), _record(review=said(85)), _record(review=OLD),
-                          _record(review=dict(REVIEW, version=2))])["review_odds"]
+                          _record(review=dict(REVIEW, version=3))])["review_odds"]
     assert odds == {"40-49%": {"total": 2, "predicted_pct": 43.0, "reached_pct": 50.0},
                     "70%+": {"total": 1, "predicted_pct": 85.0, "reached_pct": 100.0},
                     "<30%": {"total": 1, "predicted_pct": 12.0, "reached_pct": 0.0}}
@@ -264,3 +263,12 @@ def test_reviewer_never_sees_shadows(ctx):
     listed = client.get("/signals", headers=AUTH).json()
     assert listed == []
     assert pending(listed, 90, datetime.now(timezone.utc)) == []
+
+
+def test_the_message_gives_only_the_reasons_for_the_side_the_reviewer_took():
+    said = [{"timeframe": "1h", "bars": [-1], "price": 1.0, "side": side, "text": text} for side, text in (
+        ("for_long", "mua 1"), ("for_short", "bán 1"), ("for_short", "bán 2"), ("for_short", "bán 3"))]
+    lines = message(read=dict(ASIDE, observations=said),
+                    review=dict(OPINION, comparison="ngược với lean SHORT của tôi")).splitlines()
+    assert [l for l in lines if l.startswith("•")] == ["• bán 1", "• bán 2"]
+    assert "So với lệnh: ngược với hướng SHORT của tôi" in lines

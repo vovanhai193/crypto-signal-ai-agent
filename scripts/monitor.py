@@ -47,6 +47,7 @@ class Check:
     name: str
     level: str  # ok | warn | fail
     detail: str
+    brief: str = ""  # Telegram's wording: replaces a problem's detail; for a check that is ok, added to the summary line
 
 
 def _worst(levels) -> str:
@@ -228,7 +229,8 @@ def evaluate_agent_runs(runs: list[dict] | None, now: datetime, window: timedelt
     detail = ", ".join(parts)
     if any(m != "?" for m in models):
         detail += " · model: " + ", ".join(f"{m.split('/')[-1]}×{n}" for m, n in models.most_common())
-    return Check("Kết luận agent", "ok", detail)
+    return Check("Kết luận agent", "ok", detail,
+                 f"{window.total_seconds() / 3600:g}h qua: {counts.get('ACCEPTED', 0)} tín hiệu")
 
 
 def evaluate_openrouter(key: dict | None, credits: dict | None, cfg, error: str | None = None) -> list[Check]:
@@ -242,7 +244,9 @@ def evaluate_openrouter(key: dict | None, credits: dict | None, cfg, error: str 
         used_pct = (limit - (remaining or 0)) / limit * 100
         level = "fail" if (remaining or 0) <= 0 else "warn" if used_pct >= cfg.key_limit_warn_pct else "ok"
         checks.append(Check("OpenRouter key", level,
-                            f"còn ${remaining:.2f}/${limit:g} ({used_pct:.0f}% đã dùng) — {usage_txt}"))
+                            f"còn ${remaining or 0:.2f}/${limit:g} ({used_pct:.0f}% đã dùng) — {usage_txt}",
+                            "" if level == "ok" else f"còn ${remaining or 0:.2f}/${limit:g}"
+                            + (", sang tháng mới nạp lại" if key.get("limit_reset") == "monthly" else "")))
     else:
         checks.append(Check("OpenRouter key", "ok", f"không đặt hạn mức — {usage_txt}"))
     if credits is not None:
@@ -263,6 +267,23 @@ def format_report(checks: list[Check], now: datetime, host: str) -> str:
              f"{now:%Y-%m-%d %H:%M} UTC", ""]
     ordered = sorted(checks, key=lambda c: -_LEVELS[c.level])
     lines += [f"{_ICON[c.level]} {html.escape(c.name, quote=False)}: {html.escape(c.detail, quote=False)}" for c in ordered]
+    return "\n".join(lines)
+
+
+def format_brief(checks: list[Check]) -> str:
+    """The Telegram message: problems, then one line for all the rest. The
+    whole list (format_report) goes to monitor.log."""
+    def esc(text: str) -> str:
+        return html.escape(text, quote=False)
+
+    bad = sorted((c for c in checks if c.level != "ok"), key=lambda c: -_LEVELS[c.level])
+    fine = [c for c in checks if c.level == "ok"]
+    fails, warns = (sum(c.level == level for c in bad) for level in ("fail", "warn"))
+    count = ", ".join(f"{n} {word}" for n, word in ((fails, "lỗi"), (warns, "cảnh báo")) if n)
+    lines = [f"{_ICON[_worst(c.level for c in checks)]} <b>Hệ thống</b>: {count or 'mọi thứ ổn'}"]
+    lines += [f"{_ICON[c.level]} {esc(c.name)}: {esc(c.brief or c.detail)}" for c in bad]
+    if fine:
+        lines.append(" · ".join([f"✅ {len(fine)} mục {'khác ' if bad else ''}bình thường", *(esc(c.brief) for c in fine if c.brief)]))
     return "\n".join(lines)
 
 
@@ -394,7 +415,7 @@ def main(argv: list[str]) -> int:
     if not token or not chat:
         print("thiếu TELEGRAM_BOT_TOKEN/TELEGRAM_CHAT_ID — không gửi", file=sys.stderr)
         return 1
-    return 0 if send_telegram_message(report, token, chat) else 1
+    return 0 if send_telegram_message(format_brief(checks), token, chat) else 1
 
 
 if __name__ == "__main__":

@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from bot.api import ServiceApi, Telegram
 from bot.handlers import handle_update
 from service.app import app, get_atr_fetcher, get_price_fetcher, get_store
+from service.deps import get_funding_fetcher
 from service.real_store import RealTradeStore
 from service.real_tracker import run_real_tracker
 from service.store import SignalStore
@@ -28,6 +29,7 @@ def test_from_the_signal_to_a_corrected_result(tmp_path, monkeypatch):
     store = SignalStore(f"sqlite:///{tmp_path}/t.db")
     real, cfg = RealTradeStore(store.engine), load_config()
     app.dependency_overrides |= {get_store: lambda: store, get_price_fetcher: lambda: (lambda s: 101.0),
+                                 get_funding_fetcher: lambda: (lambda s, start, end: []),
                                  get_atr_fetcher: lambda: (lambda s, tf=None: 10.0)}
     chat = []  # every message in the chat; its id is its position
 
@@ -81,7 +83,7 @@ def test_from_the_signal_to_a_corrected_result(tmp_path, monkeypatch):
             say("entry 100 sl 101")  # answers the bot's "I did not understand"
             assert "SL phải thấp hơn" in text() and real.list() == []
             say("entry 100 sl 98")  # and answers the refusal
-            assert "⏳ CHỜ KHỚP\nSOL LONG\nEntry 100\nSL 98 (−2.0% · −1.00R)" in text()
+            assert "⏳ CHỜ KHỚP\n🟢 SOL LONG\nEntry 100\nSL 98 (−2.0% · −1.00R)" in text()
 
             exchange = Exchange({5: (101, 100, 101), 9: (105, 101, 104), 20: (101, 99.9, 100)})
             track(8)
@@ -93,15 +95,16 @@ def test_from_the_signal_to_a_corrected_result(tmp_path, monkeypatch):
             track(16)
             assert len(chat) == sent  # nothing new, nothing said
             track(30)
-            assert "sau phí" in text()
+            assert "đã trừ phí" in text()
             closed = real.list()[0]
             assert closed.status == "CLOSED" and closed.net_r is not None
 
             tap("✏️ Sửa kết quả")
             say("đóng 101")
-            assert "phí đang tính" in text()
+            sent = len(chat)
             track(31)
-            assert "sau phí" in text() and real.list()[0].gross_r > closed.gross_r
+            assert len(chat) == sent  # the answer was already the final result
+            assert "đã trừ phí" in text() and real.list()[0].gross_r > closed.gross_r
             assert before == {c.name: getattr(store.get(1), c.name) for c in store.get(1).__table__.columns}
     finally:
         app.dependency_overrides.clear()

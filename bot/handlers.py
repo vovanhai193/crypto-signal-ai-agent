@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import html
 import re
+from urllib.parse import quote
 
 import httpx
 from loguru import logger
@@ -13,6 +14,11 @@ from bot.api import ServiceApi, Telegram
 from bot.parse import HELP, ParseError, parse_edit
 
 _DOWN = "Hệ thống chưa phản hồi, thử lại sau ít phút."
+COMMANDS = {"lenh": "Các lệnh real đang mở", "tinhieu": "Tín hiệu còn mở mà bạn chưa vào",
+            "scan": "Coin đang chờ gì, hoặc /scan SOL",
+            "review": "AI đọc lại lệnh hoặc tín hiệu đang mở, hoặc /review SOL"}  # shown in Telegram's "/" menu
+_COMMAND = re.compile(r"/([a-z]+)(?:@[a-z0-9_]+)?(?:\s+(\S{1,40}))?")  # a group's menu adds @<bot name>
+_COIN = re.compile(r"c:(\w{1,30}):scan")  # some coins have non-Latin names
 _BUTTON = re.compile(r"([sr]):(\d+):([a-z]+)", re.ASCII)
 
 
@@ -33,12 +39,29 @@ def handle_update(update: dict, api: ServiceApi, tg: Telegram, owner_id: int, ch
     elif "message" in update:
         message = update["message"]
         replied = message.get("reply_to_message")
-        if replied and message.get("text") and _allowed(message.get("from") or {}, message.get("chat") or {},
+        command = _COMMAND.fullmatch((message.get("text") or "").strip().lower())
+        if command and command[1] in COMMANDS:
+            if _allowed(message.get("from") or {}, message.get("chat") or {}, owner_id, chat_id):
+                if command[1] == "review":
+                    _request(api, tg, message["message_id"], "POST", "/held-reviews",
+                             {"coin": command[2], "reply_to": message["message_id"]})
+                    return
+                path = {"lenh": "/real-trades/overview", "tinhieu": "/open-signals/message"}.get(
+                    command[1]) or _scan_path(command[2])
+                _request(api, tg, message["message_id"], "GET", path)
+        elif replied and message.get("text") and _allowed(message.get("from") or {}, message.get("chat") or {},
                                                         owner_id, chat_id):
             _reply(message["text"], message["message_id"], replied["message_id"], api, tg)
 
 
+def _scan_path(coin: str | None) -> str:
+    return f"/scan?coin={quote(coin, safe='')}" if coin else "/scan"
+
+
 def _button(data: str, message_id: int | None, api: ServiceApi, tg: Telegram) -> None:
+    if coin := _COIN.fullmatch(data):
+        _request(api, tg, message_id, "GET", _scan_path(coin[1]))
+        return
     match = _BUTTON.fullmatch(data)
     if match is None:
         logger.warning("unknown button {!r}", data)
@@ -47,12 +70,21 @@ def _button(data: str, message_id: int | None, api: ServiceApi, tg: Telegram) ->
     if kind == "s" and action in ("enter", "skip"):
         _request(api, tg, message_id, "POST", f"/signals/{target}/real", {"action": action},
                  {"signal_id": int(target)})
+    elif kind == "s" and action == "show":
+        _request(api, tg, message_id, "GET", f"/signals/{target}/message", link={"signal_id": int(target)})
+    elif kind == "s" and action == "review":
+        _request(api, tg, message_id, "POST", "/held-reviews", {"signal_id": int(target), "reply_to": message_id},
+                 {"signal_id": int(target)})
     elif kind == "s" and action == "edit":
         _request(api, tg, message_id, "GET", f"/signals/{target}/edit-prompt", link={"signal_id": int(target)})
     elif kind == "r" and action in ("fill", "unfill", "cancel", "close"):
         _request(api, tg, message_id, "POST", f"/real-trades/{target}/{action}", link={"real_trade_id": int(target)})
     elif kind == "r" and action in ("edit", "fix"):
         _request(api, tg, message_id, "GET", f"/real-trades/{target}/edit-prompt", link={"real_trade_id": int(target)})
+    elif kind == "r" and action == "show":
+        _request(api, tg, message_id, "GET", f"/real-trades/{target}/message", link={"real_trade_id": int(target)})
+    elif kind == "r" and action == "review":
+        _request(api, tg, message_id, "POST", "/held-reviews", {"trade_id": int(target), "reply_to": message_id})
     elif kind == "r" and action == "keep":
         tg.clear_buttons(message_id)
     else:
@@ -102,6 +134,7 @@ def _request(api: ServiceApi, tg: Telegram, reply_to: int | None, method: str, p
         status, answer = 0, {}
     if status in (200, 201):
         message = answer["message"]
+        reply_to = answer.get("reply_to") or reply_to  # the service knows a better message to thread it under
         link = {"real_trade_id": answer["trade"]["id"]} if "trade" in answer else link
     else:
         message = {"text": html.escape(answer.get("message") or (HELP if status == 422 else _DOWN))}

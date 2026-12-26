@@ -23,14 +23,14 @@ import numpy as np
 from loguru import logger
 
 from service import real_trades as rules
-from service.costs import Leg, costs, fetch_funding
+from service.costs import fetch_funding, real_costs
 from service.management import Override, PathResult, to_r, trail_levels, walk_r
 from service.real_messages import late, progress_message, reminder_message, trade_message
 from service.real_models import ACTIVE_STATUSES
 from service.real_store import RealTradeStore
 from service.sizing import r_multiple
 from service.store import SignalStore
-from shared.config import AppConfig, ConfigError
+from shared.config import AppConfig
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -275,7 +275,7 @@ class _Run:
             new = exits[len(trade.exits):]
             if new or stop is not None:
                 messages.append(lambda t: progress_message(t, stop, new))
-            for kind in self.reminders(trade, plan, ltf_step):
+            for kind in self.reminders(trade, plan):
                 values["notified"] = {**values.get("notified", trade.notified), kind: self.now.isoformat()}
                 messages.append(lambda t, kind=kind: reminder_message(t, kind))
         if all(getattr(trade, k) == v for k, v in values.items()):
@@ -298,7 +298,9 @@ class _Run:
         stop = _price_at(trade, path.stop)
         return stop if abs(stop - trade.stop_loss) > 1e-7 * stop else None
 
-    def reminders(self, trade, plan, ltf_step: timedelta) -> list[str]:
+    def reminders(self, trade, plan) -> list[str]:
+        """No holding limit here: a real trade is followed until its stop or
+        target is touched or the trader closes it, however long that takes."""
         from toolkit.binance_client import _timeframe_to_ms
 
         out = []
@@ -311,15 +313,7 @@ class _Run:
             if start + step <= self.now < end + timedelta(hours=1):
                 if invalidated(trade, self.candles(trade.symbol, timeframe, start, end), plan.invalidation_bars):
                     out.append("invalidation")
-        if "expiry" not in trade.notified and self.now >= trade.filled_at + self.holding_bars(trade) * ltf_step:
-            out.append("expiry")
         return out
-
-    def holding_bars(self, trade) -> int:
-        try:
-            return self.cfg.resolve_method(trade.method).expire_after_bars
-        except ConfigError:
-            return self.cfg.signals.expire_after_bars
 
     def costs(self, trade) -> dict | None:
         """fee_r, funding_r, net_r of a closed trade; None when funding could
@@ -329,12 +323,7 @@ class _Run:
         except Exception as exc:
             logger.warning("funding for real trade id={} failed, net_r comes later: {!r}", trade.id, exc)
             return None
-        legs = [Leg(e["price"], e["fraction"], datetime.fromisoformat(e["at"])) for e in trade.exits]
-        legs.append(Leg(trade.exit_price, 1.0 - sum(leg.fraction for leg in legs), trade.closed_at))
-        fees = self.cfg.costs
-        c = costs(trade.direction, trade.fill_price, trade.initial_stop, trade.filled_at, legs, trade.gross_r, points,
-                  fees.taker_pct if trade.fill_source == "market" else fees.maker_pct, fees.taker_pct)
-        return dict(fee_r=c.fee_r, funding_r=c.funding_r, net_r=c.net_r)
+        return real_costs(trade, points, self.cfg.costs)
 
     def price_closed(self, trade) -> None:
         """Net result of a trade closed without one (closed or corrected by

@@ -553,7 +553,7 @@ def test_fib_label_gets_a_column_and_its_own_summary_groups():
 def test_review_verdict_gets_a_column_and_summary_groups():
     a, b, c = _FakeRecord(id=1), _FakeRecord(id=2), _FakeRecord(id=3)
     a.review_verdict, b.review_verdict = "CONFIRM", "REJECT"
-    a.review = b.review = {"version": 3}
+    a.review = b.review = {"version": 4}
     b.status, b.outcome_rr = "CLOSED_LOSS", -1.0
     client = _FakeClient()
     client.opened.worksheets["Review Read"] = _FakeWorksheet()
@@ -578,7 +578,7 @@ def test_weekly_tab_one_row_per_week_with_r_and_usd_per_method():
     ]
     sync_to_sheet("sheet-123", records, compute_stats(records), risk_per_trade_usd=20.0, client=client)
     rows = client.opened.worksheets["Weekly"].updated_rows
-    assert rows[0] == ["Tuần (T2–CN)", "Lệnh mới", "Đã đóng", "Thắng", "Thua", "Hoà", "Hết hạn", "Winrate",
+    assert rows[0] == ["Tuần (T2–CN)", "Lệnh mới", "Đã đóng", "Thắng", "Thua", "Hoà", "Trong đó hết giờ", "Winrate",
                        "Tổng R", "Lãi/lỗ USD", "R TB/lệnh", "R a", "R b"]
     assert rows[1] == ["21/12 – 27/12/2026", 0, 1, 0, 1, 0, 0, 0.0, -1.0, -20.0, -1.0, "", -1.0]
     assert rows[2] == ["14/12 – 20/12/2026", 2, 1, 1, 0, 0, 0, 1.0, 2.0, 40.0, 2.0, 2.0, ""]

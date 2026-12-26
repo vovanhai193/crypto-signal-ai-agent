@@ -49,6 +49,8 @@ class Strategy:
     # (check, skip_reason) in the SKILL's order: scripts/prefilter.py drops a coin
     # failing one without asking the model. Empty = the model is always asked.
     skip_reasons: tuple[tuple[str, str], ...] = ()
+    chart: str | None = None  # "module:function": what a signal's picture points at (toolkit/chart.py); None = no picture
+    scan: str | None = None   # "module:function": what a scan saw, for /scan (toolkit/scan.py); None = not listed there
 
     def screen(self, cfg: AppConfig, method: ResolvedMethod) -> list:
         return _load(self.screener)(cfg, method)
@@ -56,6 +58,12 @@ class Strategy:
     def build_snapshot(self, exchange, symbol: str, cfg: AppConfig, method: ResolvedMethod,
                        now: datetime | None = None) -> dict:
         return _load(self.snapshot)(exchange, symbol, cfg, method, now=now)
+
+    def chart_notes(self, snapshot: dict) -> dict | None:
+        return _load(self.chart)(snapshot) if self.chart else None
+
+    def scan_view(self, snapshot: dict, cfg: AppConfig) -> dict | None:
+        return _load(self.scan)(snapshot, cfg) if self.scan else None
 
     def computed_setup(self, snapshot: dict, cfg: AppConfig) -> dict | None:
         """{direction, entry, stop_loss, take_profits, candle_ts, sl_in_range,
@@ -72,12 +80,14 @@ STRATEGIES: dict[str, Strategy] = {
                                ("setup_zone", "no_setup_zone"), ("pullback_depth", "shallow_pullback"),
                                ("confirmation", "no_confirmation"), ("near_zone", "far_from_zone"),
                                ("volatility", "volatility_out_of_band"), ("not_crowded", "crowded_futures"),
-                               ("clear_of_d1_zone", "d1_zone"))),
+                               ("clear_of_d1_zone", "d1_zone")),
+                 chart="toolkit.chart:trend_notes", scan="toolkit.scan:trend_view"),
         Strategy("liquidity-sweep", "toolkit.sweep:run_screener", "toolkit.sweep:build_snapshot",
                  "đảo chiều sau khi giá quét qua một đỉnh/đáy cũ (vốn hay đi ngược khung lớn)",
                  "toolkit.sweep:computed_setup",
                  skip_reasons=(("no_close_back", "closed_back_beyond_pool"), ("sweep_volume", "weak_sweep"),
-                               ("confidence", "low_confidence"), ("weekday", "weekend"))),
+                               ("confidence", "low_confidence"), ("weekday", "weekend")),
+                 chart="toolkit.chart:sweep_notes", scan="toolkit.scan:sweep_view"),
         Strategy("breakout-volume", "toolkit.breakout:run_screener", "toolkit.breakout:build_snapshot",
                  "theo đà ngay sau khi phá một đỉnh/đáy (vốn vào sau một nến mạnh)",
                  "toolkit.breakout:computed_setup", facts="breakout"),  # its screener already applies the checks

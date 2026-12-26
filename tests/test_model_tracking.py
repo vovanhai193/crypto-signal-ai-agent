@@ -254,7 +254,7 @@ def test_analyze_symbol_stamps_the_snapshot_scorecard_on_emit_signal(monkeypatch
     }
     lr._analyze_symbol("X", False, cfg, client, tool_fns, "http://x", "t", out=lambda *_: None)
 
-    assert emitted == [{"symbol": "X", "scorecard": "phá 1.3 ATR · volume 2.4×", "watch_note": "✅ Phá", "model": "m",
+    assert emitted == [{"symbol": "X", "scorecard": "phá 1.3 ATR · volume 2.4×", "watch_note": "✅ Phá", "chart": None, "model": "m",
                         "fib_zone": None, "zone_type": None, "setup_score": None}]
 
 

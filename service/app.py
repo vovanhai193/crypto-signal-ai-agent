@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import os
 import threading
+import time
 from datetime import datetime, timedelta, timezone
 from typing import Callable, Literal
 
@@ -22,8 +23,11 @@ from loguru import logger
 
 from service.deps import cfg, get_price_fetcher, get_store, require_api_token
 from service.desk import blocked_by, week_start
+from service.held_review import router as held_review_router
 from service.management import Plan, open_r, resolve
+from service.open_signals import router as open_signals_router
 from service.real_api import router as real_router
+from service.scan_api import router as scan_router
 from service.real_messages import signal_keyboard
 from service.real_stats import choice_stats, compute_real_stats
 from service.real_store import RealTradeStore
@@ -33,7 +37,7 @@ from service.stats import compute_shadow_stats, compute_stats
 from service.store import SignalStore
 from service.telegram import (
     TELEGRAM_TIMEOUT, format_review_message, format_signal_message, format_watch_note, send_error_alert,
-    send_telegram,
+    send_signal, send_telegram,
 )
 from service.validate import geometry_errors, geometry_rr, validate_signal
 from toolkit.binance_client import _timeframe_to_ms
@@ -42,6 +46,9 @@ from shared.schemas import AgentRunPayload, ReviewPayload, ShadowSetupPayload, S
 
 app = FastAPI()
 app.include_router(real_router)
+app.include_router(scan_router)
+app.include_router(held_review_router)
+app.include_router(open_signals_router)
 
 # Count-then-save must be atomic: the agent emits from parallel threads, and
 # uvicorn runs these sync endpoints in a threadpool — two requests that both
@@ -93,6 +100,32 @@ def get_ltf_atr(symbol: str, timeframe: str | None = None) -> float:
 def get_atr_fetcher() -> Callable[[str], float]:
     """Same indirection as get_price_fetcher, for the same reason."""
     return get_ltf_atr
+
+
+def draw_signal_chart(payload: SignalPayload, signal_id: int) -> bytes:
+    from toolkit.binance_client import make_exchange
+    from toolkit.chart import signal_chart
+
+    return signal_chart(make_exchange(), payload, signal_id)
+
+
+def get_chart_drawer() -> Callable[[SignalPayload, int], bytes]:
+    """Same indirection as get_price_fetcher, for the same reason."""
+    return draw_signal_chart
+
+
+def _draw(draw, payload: SignalPayload, signal_id: int) -> bytes | None:
+    """The signal's picture; None (never an error) when there is none to draw."""
+    if not payload.chart:
+        return None
+    started = time.monotonic()
+    try:
+        photo = draw(payload, signal_id)
+    except Exception:
+        logger.exception("chart of signal id={} not drawn, sent without it", signal_id)
+        return None
+    logger.info("chart of signal id={} drawn in {:.1f}s", signal_id, time.monotonic() - started)
+    return photo
 
 
 def _usable(value: float) -> bool:
@@ -150,6 +183,7 @@ def create_signal(
     store: SignalStore = Depends(get_store),
     price_fetcher: Callable[[str], float] = Depends(get_price_fetcher),
     atr_fetcher: Callable[[str], float] = Depends(get_atr_fetcher),
+    draw_chart: Callable[[SignalPayload, int], bytes] = Depends(get_chart_drawer),
 ):
     try:
         method = cfg.resolve_method(payload.method)
@@ -257,15 +291,19 @@ def create_signal(
     telegram_client = get_telegram_client()
     bot_token = os.environ["TELEGRAM_BOT_TOKEN"]
     chat_id = os.environ["TELEGRAM_CHAT_ID"]
-    message_id = send_telegram(
+    message_id = send_signal(
         format_signal_message(payload, cfg.risk.risk_per_trade_usd, Plan.from_json(record.management),
-                              expire_hours=_expire_hours(cfg, payload), signal_id=record.id, repeat=repeat),
+                              expire_hours=_expire_hours(cfg, payload), signal_id=record.id, repeat=repeat,
+                              # Shown only where it ranks setups; trend-pullback's own grade does not.
+                              show_confidence=method.repeat_by == "confidence"),
+        _draw(draw_chart, payload, record.id),
         bot_token,
         chat_id,
         client=telegram_client,
-        # Buttons only where someone can press them: the bot answers nobody
-        # but TELEGRAM_OWNER_ID.
-        reply_markup=signal_keyboard(record.id) if cfg.real.enabled and os.environ.get("TELEGRAM_OWNER_ID") else None,
+        # Own buttons only where someone can press them: the bot answers
+        # nobody but TELEGRAM_OWNER_ID.
+        reply_markup=signal_keyboard(record.id, payload.symbol,
+                                     can_enter=cfg.real.enabled and bool(os.environ.get("TELEGRAM_OWNER_ID"))),
     )
     notified = message_id is not None
     if not notified:

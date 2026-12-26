@@ -6,6 +6,7 @@ import respx
 from fastapi.testclient import TestClient
 
 from service.app import app, get_atr_fetcher, get_price_fetcher, get_store
+from service.deps import get_funding_fetcher
 from service.real_store import RealTradeStore
 from service.store import SignalStore
 from shared.schemas import Direction, SignalPayload
@@ -28,12 +29,20 @@ def env(tmp_path, monkeypatch):
 
     app.dependency_overrides[get_store] = lambda: store
     app.dependency_overrides[get_price_fetcher] = lambda: fetch
+    funding = {"points": []}  # None: it cannot be read
+
+    def fetch_funding(symbol, start, end):
+        if funding["points"] is None:
+            raise RuntimeError("funding down")
+        return funding["points"]
+
+    app.dependency_overrides[get_funding_fetcher] = lambda: fetch_funding
     app.dependency_overrides[get_atr_fetcher] = lambda: (lambda symbol, timeframe=None: 1000.0)
     sig = store.save(SignalPayload(
         symbol="SOL/USDT:USDT", direction=Direction.LONG, entry=100, stop_loss=98, take_profits=[104, 108], rr=4,
         confidence=0.6, reasons=["x"], method="trend-pullback", htf="4h", ltf="1h", candle_ts=1_700_000_000))
     with TestClient(app, headers=AUTH) as c:
-        c.store, c.real, c.price, c.sid = store, RealTradeStore(store.engine), price, sig.id
+        c.store, c.real, c.price, c.sid, c.funding = store, RealTradeStore(store.engine), price, sig.id, funding
         yield c
     app.dependency_overrides.clear()
 
@@ -186,7 +195,7 @@ def test_list_filters_by_status(env):
 def test_prompts_and_message_links(env):
     assert "entry 100 sl 98 tp 104,108 risk 20" in env.get(f"/signals/{env.sid}/edit-prompt").json()["message"]["text"]
     tid = enter(env).json()["trade"]["id"]
-    assert env.get(f"/real-trades/{tid}/edit-prompt").json()["message"]["reply_markup"]["force_reply"]
+    assert env.get(f"/real-trades/{tid}/edit-prompt").json()["message"]["reply_markup"] is None
     assert env.post("/telegram-messages", json={"message_id": 70, "real_trade_id": tid}).status_code == 201
     assert env.get("/telegram-messages/70").json() == {"signal_id": None, "real_trade_id": tid}
     assert env.get("/telegram-messages/71").status_code == 404
@@ -209,9 +218,10 @@ def test_signals_carry_buttons_only_when_someone_can_press_them(env, monkeypatch
     r = env.post("/signals", json=SIGNAL)
     assert r.status_code == 201
     body = json.loads(route.calls[0].request.content)
-    assert ("reply_markup" in body) is buttons
+    rows = body["reply_markup"]["inline_keyboard"]
+    assert len(rows) == (2 if buttons else 1) and "binance.com" in rows[-1][0]["url"]  # the link needs no bot
     if buttons:
-        assert body["reply_markup"]["inline_keyboard"][0][0]["callback_data"] == f"s:{r.json()['id']}:enter"
+        assert rows[0][0]["callback_data"] == f"s:{r.json()['id']}:enter"
 
 
 def test_switched_off_no_trade_can_start(env, monkeypatch):
@@ -234,3 +244,57 @@ def test_the_agent_has_no_way_to_read_real_trades():
 
     text = json.dumps(TOOL_SCHEMAS)
     assert "real-trades" not in text and "source" not in text and "real_" not in text
+
+
+def test_overview_and_one_trade_change_nothing(env):
+    assert "Không có lệnh real" in env.get("/real-trades/overview").json()["message"]["text"]
+    enter(env, fill_price=100)
+    [before] = map(dump, env.real.list())
+    m = env.get("/real-trades/overview").json()["message"]
+    assert "1 đang mở" in m["text"] and "+0.50R" in m["text"] and f"r:{before['id']}:show" in json.dumps(m)
+    one = env.get(f"/real-trades/{before['id']}/message").json()
+    assert "ĐANG MỞ" in one["message"]["text"] and "+0.50R" in one["message"]["text"] and one["trade"]["id"] == before["id"]
+    env.price["now"] = None
+    down = env.get("/real-trades/overview")
+    assert down.status_code == 200 and "chưa lấy được" in down.json()["message"]["text"]
+    assert "chưa lấy được" in env.get(f"/real-trades/{before['id']}/message").json()["message"]["text"]
+    assert list(map(dump, env.real.list())) == [before] and env.get("/real-trades/99/message").status_code == 404
+    env.post(f"/real-trades/{before['id']}/close", json={"price": 103})
+    assert "THẮNG" in env.get(f"/real-trades/{before['id']}/message").json()["message"]["text"]
+
+
+def _track(env):
+    """One tracker run right now; what it sent."""
+    from datetime import datetime, timezone
+
+    from service.deps import cfg
+    from service.real_tracker import run_real_tracker
+    from tests.test_real_tracker import Exchange
+
+    sent = []
+    run_real_tracker(cfg, env.store, env.real, Exchange(), lambda m, to: sent.append(m["text"]) or len(sent),
+                     now=datetime.now(timezone.utc))
+    return sent
+
+
+@pytest.mark.parametrize("typed", [None, {"price": 103}])
+def test_closing_by_hand_gives_the_final_result_in_one_message(env, typed):
+    tid = enter(env, fill_price=100).json()["trade"]["id"]
+    env.price["now"] = 103.0
+    body = env.post(f"/real-trades/{tid}/close", json=typed).json()
+    t = body["trade"]
+    assert t["net_r"] == pytest.approx(1.5 - t["fee_r"]) and t["fee_r"] > 0
+    assert "đã trừ phí" in body["message"]["text"] and _track(env) == []
+    again = env.post(f"/real-trades/{tid}/close", json={"price": 104}).json()  # corrected: priced again
+    assert again["trade"]["net_r"] == pytest.approx(2.0 - again["trade"]["fee_r"])
+    assert "đã trừ phí" in again["message"]["text"] and _track(env) == []
+
+
+def test_a_close_without_funding_is_recorded_and_the_tracker_completes_it(env):
+    tid = enter(env, fill_price=100).json()["trade"]["id"]
+    env.funding["points"] = None
+    body = env.post(f"/real-trades/{tid}/close").json()
+    assert body["trade"]["status"] == "CLOSED" and body["trade"]["net_r"] is None
+    assert "chưa trừ phí" in body["message"]["text"]
+    [text] = _track(env)
+    assert "đã trừ phí" in text and _track(env) == []

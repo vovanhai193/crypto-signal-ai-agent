@@ -374,7 +374,7 @@ Cả hai chỉ là **tham khảo**, không theo lot-size/step-size của sàn, k
 (luôn tính lại tại thời điểm hiển thị từ `entry`/`stop_loss`), hệ thống **không vào lệnh**.
 
 `status` luôn là `ACTIVE` ở endpoint này — xem `GET /stats` để biết phân phối trạng thái khác
-(`CLOSED_WIN`/`CLOSED_LOSS`/`CLOSED_BE`/`EXPIRED`).
+(`CLOSED_WIN`/`CLOSED_LOSS`/`CLOSED_BE`).
 
 ## `GET /stats`
 
@@ -433,19 +433,20 @@ curl -s "localhost:8000/stats?method=trend-pullback&symbol=BTC/USDT:USDT&directi
 
 | Field | Ý nghĩa |
 |---|---|
-| `active` / `closed` / `expired` | Đếm theo `status`: `ACTIVE`, (`CLOSED_WIN` + `CLOSED_LOSS`), `EXPIRED` |
+| `active` / `closed` | Đếm theo `status`: `ACTIVE`, (`CLOSED_WIN` + `CLOSED_LOSS`) |
+| `expired` | Lệnh đóng vì hết giờ giữ (`close_reason` = `EXPIRED`). **Đếm chồng** lên `wins`/`losses`/`breakeven`: kết quả của nó xếp theo R như mọi lệnh |
 | `breakeven` | Số signal `CLOSED_BE`: về entry, hoặc lãi dưới `signals.min_win_r` (0.5R) — không tính là thắng hay thua, nhưng R vẫn cộng vào `total_rr` / `overall_avg_rr` |
-| `win_rate`, `expectancy_rr` | **Chỉ** tính trên WIN/LOSS (lệnh đã thật sự chạm SL/TP) — không gộp `EXPIRED`, để không đọc nhầm expectancy của một phần nhỏ signal thành expectancy của cả hệ thống |
+| `win_rate`, `expectancy_rr` | **Chỉ** tính trên WIN/LOSS, gồm cả lệnh hết giờ giữ (từ 26/12/2026); không gồm `CLOSED_BE` |
 | `avg_win_rr` / `avg_loss_rr` / `avg_expired_rr` | RR trung bình theo từng nhóm — RR ở đây là RR **thực đạt được**, tính lại bởi `service/tracker.py` khi đóng signal, không phải RR agent khai lúc gửi |
-| `overall_avg_rr` | RR trung bình gộp cả WIN + LOSS + EXPIRED + BE — cái nhìn toàn cảnh hơn `expectancy_rr` |
-| `total_rr` | Tổng R của mọi lệnh đã đóng (WIN + LOSS + EXPIRED + BE). × `risk.risk_per_trade_usd` = lời/lỗ USD, chưa trừ phí/funding (tab `Summary` có dòng `total_pnl_usd`) |
+| `overall_avg_rr` | RR trung bình gộp cả WIN + LOSS + BE — cái nhìn toàn cảnh hơn `expectancy_rr` |
+| `total_rr` | Tổng R của mọi lệnh đã đóng (WIN + LOSS + BE). × `risk.risk_per_trade_usd` = lời/lỗ USD, chưa trừ phí/funding (tab `Summary` có dòng `total_pnl_usd`) |
 | `by_method` | Theo từng `method` (cùng định nghĩa với field tổng): `total`, `active`, `wins`, `losses`, `expired`, `breakeven`, `win_rate`, `overall_avg_rr`, `total_rr`. `by_model` cùng dạng |
 | `by_review_read` | Cách reviewer đọc chart **khi chưa biết lệnh** so với signal: `enter_same`/`enter_opposite` (nó cũng vào lệnh), `aside_same`/`aside_opposite` (đứng ngoài, chỉ nghiêng về). Cùng dạng với `by_review_verdict` |
 | `by_review_risk` | Theo rủi ro chính reviewer nêu (`chasing`, `target_blocked`...). Sheet: tab `Review Read` có đủ các bảng |
 | `by_review_regime` | Theo kiểu thị trường reviewer đọc được: `trend_up`, `trend_down`, `range`, `turning` |
 | `review_odds` | Lệnh đã đóng, gom theo % khả năng chạm TP1 reviewer đoán: `total`, `predicted_pct` (đoán trung bình), `reached_pct` (thực tế, theo `mfe_r`) |
 | `by_review_verdict` | Theo verdict của Trade Reviewer (`CONFIRM`/`CAUTION`/`REJECT`/`FAILED`/`unreviewed`; `old` = review của các bản trước, `version` < 3): `total`, `wins`, `losses`, `win_rate`, `overall_avg_rr` — để đo reviewer có đúng không trước khi tính tới việc dùng nó để chặn |
-| `recent_outcomes` | Tối đa 5 signal **đã resolved** gần nhất trong tập đã lọc (gồm cả `EXPIRED`, khác với `win_rate`), mới nhất trước — cho thấy pattern gần đây mà một con số trung bình dài hạn có thể che mất |
+| `recent_outcomes` | Tối đa 5 signal **đã resolved** gần nhất trong tập đã lọc (gồm cả `CLOSED_BE`, khác với `win_rate`), mới nhất trước — cho thấy pattern gần đây mà một con số trung bình dài hạn có thể che mất |
 
 Mọi field RR/win_rate có thể là `null` nếu chưa có dữ liệu thuộc nhóm đó (ví dụ chưa có signal nào
 đóng → `win_rate: null`), không phải `0` — tránh đọc nhầm "chưa có dữ liệu" thành "thắng 0%".
@@ -478,6 +479,13 @@ field lạ → `422`.
 | `POST /real-trades/{id}/cancel` | | Thôi theo dõi lệnh đang chờ |
 | `POST /real-trades/{id}/close` | `{"price"?}` | Đóng phần còn lại (mặc định giá hiện tại); trên lệnh đã đóng là sửa giá thoát |
 | `GET /real-trades?status=` | | Danh sách |
+| `GET /real-trades/overview` | | `{"message"}`: mọi lệnh đang mở / chờ khớp kèm giá hiện tại (lệnh `/lenh`) |
+| `GET /real-trades/{id}/message` | | Chi tiết một lệnh kèm giá hiện tại; lệnh đã đóng thì là kết quả |
+| `POST /held-reviews` | `{"trade_id"?, "signal_id"?, "coin"?, "reply_to"?}` | `/review`: AI đọc lại chart cho một lệnh real đang mở, hoặc một tín hiệu chưa vào **ở giá hiện tại**; trả lời ngay, kết quả gửi bằng tin riêng sau khoảng 1 phút, trả lời vào tin tín hiệu gốc (`reply_to` chỉ dùng khi không có tin gốc). Không rõ lệnh nào → `{"message"}` để chọn. `409 wrong_state`/`busy`/`no_target`/`setup_over`, `404 trade_not_found`, `429 daily_limit`, `503 live_price_unavailable` |
+| `GET /open-signals/message` | | `{"message"}`: tín hiệu còn mở mà trader chưa vào, kèm giá hiện tại (lệnh `/tinhieu`) |
+| `GET /signals/{id}/message` | | `{"message", "reply_to"}`: một tín hiệu lúc này, kèm nút Vào lệnh; `reply_to` = tin tín hiệu gốc |
+| `POST /scans` | `{"method", "found", "coins"}` | Agent lưu những gì lượt quét thấy (`toolkit/scan.py`), giữ 90 ngày |
+| `GET /scan`, `GET /scan?coin=SOL` | | `{"message"}`: lượt quét gần nhất, hoặc một coin đọc ngay lúc này. `404 unknown_coin`, `503 market_data_unavailable` |
 | `GET /signals/{id}/edit-prompt`, `GET /real-trades/{id}/edit-prompt` | | `{"message"}` hỏi số mới |
 | `POST /telegram-messages` | `{"message_id", "signal_id"?, "real_trade_id"?}` | `201`: nhớ tin này nói về lệnh nào |
 | `GET /telegram-messages/{message_id}` | | `{"signal_id", "real_trade_id"}`, `404` nếu không biết |
