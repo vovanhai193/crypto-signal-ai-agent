@@ -245,15 +245,20 @@ class SignalStore:
     def relabel_closed(self, min_win_r: float) -> int:
         """Win or breakeven, for every trade already closed in profit, by the
         current `min_win_r`. Only `status` changes, and it follows from
-        outcome_rr alone, so another threshold brings the old labels back."""
+        outcome_rr alone, so another threshold brings the old labels back.
+        Until 2026-12-26 a trade closed by time had the status EXPIRED: it gets
+        its result here, and the reason moves to close_reason."""
         changed = 0
         with Session(self._engine) as session:
             for model in (SignalRecord, ShadowSignalRecord):
                 rows = session.scalars(select(model).where(
-                    model.status.in_(("CLOSED_WIN", "CLOSED_BE")), model.outcome_rr.is_not(None)))
+                    model.status.in_(("CLOSED_WIN", "CLOSED_BE", "EXPIRED")), model.outcome_rr.is_not(None)))
                 for record in rows:
                     status = status_of(record.outcome_rr, min_win_r=min_win_r)
-                    if status in ("CLOSED_WIN", "CLOSED_BE") and status != record.status:
+                    timed_out = record.status == "EXPIRED"
+                    if timed_out:
+                        record.close_reason = "EXPIRED"
+                    if (timed_out or status != "CLOSED_LOSS") and status != record.status:
                         record.status = status
                         changed += 1
             session.commit()

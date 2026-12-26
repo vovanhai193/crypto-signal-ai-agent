@@ -32,7 +32,7 @@ def _utcnow() -> datetime:
 
 @dataclass(frozen=True)
 class Outcome:
-    status: str  # "CLOSED_WIN" | "CLOSED_LOSS" | "CLOSED_BE" | "EXPIRED"
+    status: str  # "CLOSED_WIN" | "CLOSED_LOSS" | "CLOSED_BE"
     outcome_rr: float
     closed_at: datetime
     # When the first partial exit was taken; None if never, or if there is none.
@@ -110,7 +110,8 @@ def _score(record, walk: _Walk, candles: pd.DataFrame, expire_after_bars: int,
         return Outcome(status_of(path.r, min_win_r=min_win_r), float(path.r), walk.at, walk.tp1_at, path.event)
     if len(candles) >= expire_after_bars:
         mtm = r_multiple(record.direction, record.entry, record.stop_loss, candles.iloc[-1].close)
-        return Outcome("EXPIRED", float(mark(path, mtm)), candles.iloc[-1].timestamp, walk.tp1_at, "EXPIRED")
+        r = float(mark(path, mtm))
+        return Outcome(status_of(r, min_win_r=min_win_r), r, candles.iloc[-1].timestamp, walk.tp1_at, "EXPIRED")
     return None
 
 
@@ -139,7 +140,7 @@ def scan_trade(
 
     `hit_candles` (finer timeframe, may include the still-forming candle) is
     what SL/TP touches are scanned on when given; `candles` (closed LTF bars)
-    then only drives EXPIRED. `window_end` (same type as the timestamps) bounds
+    then only drives expiry. `window_end` (same type as the timestamps) bounds
     the hit scan to the expire_after_bars window, for the same reason.
     `plan`: the management plan (default: the record's stored one, else legacy).
     `closed_until` + `hit_tf_ms`: hit candles closing after it are still
@@ -377,7 +378,7 @@ if __name__ == "__main__":
 
     from service.telegram import format_be_message, format_close_message, format_tp1_message
 
-    # Trades closed under another signals.min_win_r, so that the win rate has one definition.
+    # Trades closed under another signals.min_win_r, or while EXPIRED was a status, so that the win rate has one definition.
     try:
         if relabelled := store.relabel_closed(app_cfg.signals.min_win_r):
             print(f"relabelled {relabelled} closed trade(s) for min_win_r={app_cfg.signals.min_win_r:g}")

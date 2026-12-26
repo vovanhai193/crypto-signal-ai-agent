@@ -370,7 +370,8 @@ def format_close_message(record, risk_per_trade_usd: float) -> str:
     (escaped) go in — no agent free text."""
     icon, outcome = _CLOSE_HEAD[record.status]
     # The money is what the configured risk would have made: nobody may have taken this signal.
-    head = (_scanner_head(f"{icon} <b>{outcome}</b>", record.id) + f"{_name(record)} · <b>{_signed_r(record.outcome_rr)}</b> "
+    late = " · hết giờ giữ" if getattr(record, "close_reason", None) == "EXPIRED" and record.status != "EXPIRED" else ""
+    head = (_scanner_head(f"{icon} <b>{outcome}</b>{late}", record.id) + f"{_name(record)} · <b>{_signed_r(record.outcome_rr)}</b> "
             f"(giả định {_signed_usd(record.outcome_rr, risk_per_trade_usd)})")
     plan = _plan(record)
     taken = _taken(record, plan)
@@ -397,16 +398,16 @@ def format_close_message(record, risk_per_trade_usd: float) -> str:
             how = f"{part}, {rest:.0%} còn lại về entry"
         else:
             how = f"{part}, {rest:.0%} còn lại dừng ở SL đã dời ({_signed_r(left_at)})"
+    elif record.status == "EXPIRED" or reason == "EXPIRED":
+        how = "không chạm SL/TP, đóng theo giá cuối cửa sổ"
     elif record.status == "CLOSED_WIN" and (reason == "TP" or hit_final):
         how = f"chạm TP {_at(record, final)}"
     elif record.status == "CLOSED_WIN" or (record.status == "CLOSED_BE" and record.outcome_rr > 1e-9):
         how = f"đạt {plan.lock_label} rồi dừng ở SL đã dời ({_signed_r(record.outcome_rr)})"
     elif record.status == "CLOSED_BE":
         how = f"đạt {plan.lock_label or '2R'} rồi về entry"
-    elif record.status == "CLOSED_LOSS":
-        how = f"chạm SL {_at(record, record.stop_loss)}"
     else:
-        how = "không chạm SL/TP, đóng theo giá cuối cửa sổ"
+        how = f"chạm SL {_at(record, record.stop_loss)}"
     lines = [head, how[0].upper() + how[1:], f"Entry {_code(record.entry)} · SL {_at(record, record.stop_loss)}"]
     extra = []
     if record.mfe_r is not None and record.mae_r is not None:

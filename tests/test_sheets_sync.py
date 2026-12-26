@@ -578,7 +578,7 @@ def test_weekly_tab_one_row_per_week_with_r_and_usd_per_method():
     ]
     sync_to_sheet("sheet-123", records, compute_stats(records), risk_per_trade_usd=20.0, client=client)
     rows = client.opened.worksheets["Weekly"].updated_rows
-    assert rows[0] == ["Tuần (T2–CN)", "Lệnh mới", "Đã đóng", "Thắng", "Thua", "Hoà", "Hết hạn", "Winrate",
+    assert rows[0] == ["Tuần (T2–CN)", "Lệnh mới", "Đã đóng", "Thắng", "Thua", "Hoà", "Trong đó hết giờ", "Winrate",
                        "Tổng R", "Lãi/lỗ USD", "R TB/lệnh", "R a", "R b"]
     assert rows[1] == ["21/12 – 27/12/2026", 0, 1, 0, 1, 0, 0, 0.0, -1.0, -20.0, -1.0, "", -1.0]
     assert rows[2] == ["14/12 – 20/12/2026", 2, 1, 1, 0, 0, 0, 1.0, 2.0, 40.0, 2.0, 2.0, ""]

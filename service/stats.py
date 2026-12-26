@@ -7,12 +7,19 @@ Summary tab mirrors.
 from __future__ import annotations
 
 
+def timed_out(record) -> bool:
+    """Closed by its holding limit. It is also a win, loss or breakeven by its
+    R; the EXPIRED status is how such a trade was stored until 2026-12-26."""
+    return record.status == "EXPIRED" or (record.status != "ACTIVE" and getattr(record, "close_reason", None) == "EXPIRED")
+
+
 def compute_stats(records: list, recent_limit: int = 5) -> dict:
     active = [r for r in records if r.status == "ACTIVE"]
     closed = [r for r in records if r.status in ("CLOSED_WIN", "CLOSED_LOSS")]
     wins = [r for r in closed if r.status == "CLOSED_WIN"]
     losses = [r for r in closed if r.status == "CLOSED_LOSS"]
-    expired = [r for r in records if r.status == "EXPIRED"]
+    # Overlaps the three groups around it: how it ended, not how well.
+    expired = [r for r in records if timed_out(r) and r.outcome_rr is not None]
     # Back at entry, or a profit under signals.min_win_r: neither win nor loss.
     breakeven = [r for r in records if r.status == "CLOSED_BE"]
 
@@ -25,12 +32,9 @@ def compute_stats(records: list, recent_limit: int = 5) -> dict:
     if win_rate is not None and avg_win_rr is not None and avg_loss_rr is not None:
         expectancy_rr = win_rate * avg_win_rr + (1 - win_rate) * avg_loss_rr
 
-    # win_rate/expectancy intentionally cover only WIN/LOSS (trades that
-    # actually resolved against SL/TP) — overall_avg_rr blends in EXPIRED
-    # (small profits count there and in total_rr, not in expectancy)
-    # and breakeven too, so an operator isn't reading the expectancy of a minority of
-    # their signals while believing it describes the whole book.
-    resolved = wins + losses + expired + breakeven
+    # win_rate/expectancy cover only WIN/LOSS; overall_avg_rr and total_rr also
+    # count breakevens, so they describe the whole book.
+    resolved = [r for r in records if r.status in _RESOLVED and r.outcome_rr is not None]
     overall_avg_rr = sum(r.outcome_rr for r in resolved) / len(resolved) if resolved else None
     # Sum of R over every closed trade: × risk_per_trade_usd = P&L before fees/funding.
     total_rr = sum(r.outcome_rr for r in resolved) if resolved else None
@@ -41,7 +45,7 @@ def compute_stats(records: list, recent_limit: int = 5) -> dict:
 
     # Shows the agent a recent pattern (e.g. "last 2 SHORTs on this exact
     # coin both lost") that a long-run win_rate average would smooth away —
-    # includes EXPIRED like overall_avg_rr does, unlike win_rate/expectancy.
+    # includes breakevens like overall_avg_rr does, unlike win_rate/expectancy.
     recent = sorted(
         (r for r in resolved if r.closed_at is not None),
         key=lambda r: r.closed_at,
@@ -111,7 +115,8 @@ def compute_stats(records: list, recent_limit: int = 5) -> dict:
 
 
 def _breakdown(records: list, key) -> dict[str, dict]:
-    """total / active / wins / losses / expired / breakeven / win_rate /
+    """total / active / wins / losses / breakeven / expired (overlaps those
+    three, see timed_out) / win_rate /
     overall_avg_rr / total_rr per key(record) — the same definitions as the
     top-level fields."""
     out: dict[str, dict] = {}
@@ -122,6 +127,7 @@ def _breakdown(records: list, key) -> dict[str, dict]:
         field = _STATUS_FIELD.get(record.status)
         if field:
             b[field] += 1
+        b["expired"] += timed_out(record)
         if record.status in _RESOLVED and record.outcome_rr is not None:
             b["_rr"].append(record.outcome_rr)
     for b in out.values():
@@ -134,7 +140,7 @@ def _breakdown(records: list, key) -> dict[str, dict]:
 
 
 _STATUS_FIELD = {"ACTIVE": "active", "CLOSED_WIN": "wins", "CLOSED_LOSS": "losses",
-                 "EXPIRED": "expired", "CLOSED_BE": "breakeven"}
+                 "CLOSED_BE": "breakeven"}
 _RESOLVED = ("CLOSED_WIN", "CLOSED_LOSS", "CLOSED_BE", "EXPIRED")
 
 
@@ -192,7 +198,7 @@ def _counts(records: list, key) -> dict[str, dict]:
         b["total"] += 1
         b["wins"] += record.status == "CLOSED_WIN"
         b["losses"] += record.status == "CLOSED_LOSS"
-        if record.status in ("CLOSED_WIN", "CLOSED_LOSS", "CLOSED_BE", "EXPIRED") and record.outcome_rr is not None:
+        if record.status in _RESOLVED and record.outcome_rr is not None:
             b["_rr"].append(record.outcome_rr)
     for b in out.values():
         decided = b["wins"] + b["losses"]
@@ -224,7 +230,7 @@ def weekly_stats(records: list, tz) -> list[dict]:
     """Closed trades grouped by the week (Monday–Sunday in `tz`) they closed
     in: the R banked that week. Newest week first. Each row: week_start
     (date), opened (signals created that week), closed, wins, losses,
-    breakeven, expired, win_rate (WIN/LOSS only, like compute_stats),
+    breakeven, expired (closed by time, also in one of the three), win_rate (WIN/LOSS only, like compute_stats),
     total_rr, avg_rr, by_method {method: total_rr}. A naive timestamp is
     read as UTC (how the DB stores it)."""
     from datetime import timedelta, timezone
@@ -254,7 +260,9 @@ def weekly_stats(records: list, tz) -> list[dict]:
             continue
         b = row(start)
         b["closed"] += 1
-        b[_STATUS_FIELD[r.status]] += 1
+        if r.status in _STATUS_FIELD:
+            b[_STATUS_FIELD[r.status]] += 1
+        b["expired"] += timed_out(r)
         b["_rr"].append(r.outcome_rr)
         b["by_method"][r.method] = b["by_method"].get(r.method, 0.0) + r.outcome_rr
     for b in out.values():

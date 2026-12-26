@@ -51,7 +51,7 @@ Mỗi lượt chạy (`run()` trong `scripts/local_run.py`):
    phải có dòng `KẾT LUẬN: ...` (nhận cả dạng markdown); thiếu dòng đó và chưa emit/ghi shadow
    thì agent được nhắc tiếp tối đa `MAX_CONCLUSION_NUDGES` lần (chặn câu trả lời rỗng/cụt).
 
-**Báo đóng lệnh**: khi tracker đóng một signal thật (WIN/LOSS/HÒA/EXPIRED), nó gửi Telegram **trả
+**Báo đóng lệnh**: khi tracker đóng một signal thật (WIN/LOSS/HÒA, kể cả khi hết giờ giữ), nó gửi Telegram **trả
 lời vào tin tín hiệu gốc** (`signals.telegram_message_id`, lưu lúc `POST /signals` gửi tin): tiền
 lời/lỗ (R × `risk.risk_per_trade_usd`, chưa trừ phí/funding), R, giá chạm, MFE/MAE, thời gian giữ. Best-effort — gửi lỗi chỉ ghi log, không chặn việc đóng. Shadow
 không bao giờ báo. Chỉ chứa số do service tính, không có text của agent.
@@ -64,7 +64,8 @@ không bao giờ báo. Chỉ chứa số do service tính, không có text của
 đóng quay lại vượt `invalidation_level` trong `invalidation_bars` nến đầu. Lõi chấm theo R `walk_r`
 dùng chung cho tracker và replay; trong 1 nến SL được xét trước, mọi thay đổi SL có hiệu lực từ nến kế.
 Kết quả theo R (`status_of`): WIN khi ≥ `signals.min_win_r` (0.5R, 26/12/2026, trader yêu cầu) / LOSS khi âm / `CLOSED_BE` = HÒA ở giữa (ngoài
-winrate/expectancy, nhưng R và tiền vẫn cộng vào tổng); EXPIRED = giá cuối. Lệnh real cùng ngưỡng, theo `net_r`. Đổi ngưỡng thì lượt tracker kế
+winrate/expectancy, nhưng R và tiền vẫn cộng vào tổng). Hết giờ giữ = đóng ở giá cuối, xếp WIN/LOSS/HÒA theo R như
+mọi lệnh, chỉ `close_reason` = `EXPIRED` (26/12/2026; trước đó là một `status` riêng, `relabel_closed` xếp lại lệnh cũ; cột `expired` trong thống kê đếm chồng lên ba nhóm kia). Lệnh real cùng ngưỡng, theo `net_r`. Đổi ngưỡng thì lượt tracker kế
 xếp lại nhãn mọi lệnh đã đóng (`SignalStore.relabel_closed`), `outcome_rr` không đổi.
 `close_reason` = `STOP` | `TP` | `INVALIDATED` | `EXPIRED`; `partials_hit` = số phần đã chốt;
 `tp1_hit_at` / `be_hit_at` = lần chốt đầu / lần khoá (mỗi cái 1 tin Telegram trả lời tin gốc nếu lệnh
@@ -434,7 +435,7 @@ private và không merge PR từ ngoài**.
    snapshot, agent). Cron có thể trễ, không bao giờ giả định "bây giờ là đúng lúc nến đóng".
    Ngoại lệ duy nhất: `service/tracker.py` xét chạm SL/TP trên nến `signals.tracker_timeframe`
    **kể cả nến đang chạy** (`fetch_ohlcv(..., include_open=True)`) — nó chỉ ghi nhận một lần chạm
-   đã xảy ra (high/low chỉ nới ra, không co lại), không quyết định gì. EXPIRED vẫn đếm nến LTF đã đóng.
+   đã xảy ra (high/low chỉ nới ra, không co lại), không quyết định gì. Hết hạn vẫn đếm nến LTF đã đóng.
 5. **Indicator tự implement** trong `toolkit/indicators.py`; không thêm `pandas-ta` (0.3.14b vỡ với
    numpy≥2). Mỗi hàm có test với chuỗi giá biết trước.
 6. **Không thêm code đặt order**, không thêm API key có quyền trade.

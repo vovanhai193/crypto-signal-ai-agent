@@ -231,6 +231,19 @@ def test_close_message_for_a_loss_and_an_expiry():
     assert "đóng theo giá" in exp
 
 
+@pytest.mark.parametrize("status, r, head", [("CLOSED_WIN", 0.8, "🟢 <b>WIN</b>"), ("CLOSED_BE", 0.3, "⚪ <b>HÒA</b>"),
+                                             ("CLOSED_LOSS", -0.4, "🔴 <b>LOSS</b>")])
+def test_close_message_of_a_trade_out_of_time_names_its_result_and_why(status, r, head):
+    from service.telegram import format_close_message
+
+    text = format_close_message(_closed(status, r, close_reason="EXPIRED"), 20.0)
+    assert text.startswith(f"📡 <b>SCANNER</b> · {head} · hết giờ giữ #3\n")
+    assert "Không chạm SL/TP, đóng theo giá cuối cửa sổ" in text
+    assert "hạm SL <code>" not in text and "dừng ở SL" not in text
+    half = format_close_message(_two_tp_record("CLOSED_WIN", 0.8, close_reason="EXPIRED"), 20.0)
+    assert "· hết giờ giữ" in half and "50% còn lại đóng theo giá cuối cửa sổ" in half
+
+
 def test_close_message_money_follows_the_configured_risk_and_sign():
     from service.telegram import format_close_message
 
