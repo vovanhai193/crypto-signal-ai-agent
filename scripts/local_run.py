@@ -216,6 +216,18 @@ def _zone_type(snapshot: dict) -> str | None:
     return zone.get("zone_type") if isinstance(zone, dict) else None
 
 
+def _setup_score(snapshot: dict) -> float | None:
+    """The number service/repeat.py compares two setups of one method by:
+    trend-pullback's setup_zone.confluence, liquidity-sweep's
+    review.confidence.score; None for any other snapshot."""
+    review, geometry = snapshot.get("review"), snapshot.get("setup_geometry")
+    confidence = review.get("confidence") if isinstance(review, dict) else None
+    if isinstance(confidence, dict):
+        return confidence.get("score")
+    zone = geometry.get("setup_zone") if isinstance(geometry, dict) else None
+    return zone.get("confluence") if isinstance(zone, dict) else None
+
+
 def _completion_kwargs(cfg) -> dict:
     """`model`, plus OpenRouter's `models` fallback list when configured."""
     kwargs = {"model": cfg.agent.model}
@@ -264,6 +276,7 @@ def _analyze_symbol(
     last_watch_note = None  # its watch_note, stamped on emit_signal
     last_fib_zone = None   # the latest snapshot's review.ob_fib.in_zone, stamped on emit/shadow
     last_zone_type = None  # the latest snapshot's _zone_type, likewise
+    last_setup_score = None  # the latest snapshot's _setup_score, likewise
     answered_by = cfg.agent.model
     nudges = 0
 
@@ -327,15 +340,18 @@ def _analyze_symbol(
                 # The Telegram score line: the latest snapshot's, set here so
                 # the LLM never types (or rewrites) those numbers.
                 arguments = _stamp_model(arguments, answered_by, scorecard=last_scorecard, watch_note=last_watch_note,
-                                         fib_zone=last_fib_zone, zone_type=last_zone_type)
+                                         fib_zone=last_fib_zone, zone_type=last_zone_type,
+                                         setup_score=last_setup_score)
             elif call.function.name in _MODEL_STAMPED_TOOLS:
-                arguments = _stamp_model(arguments, answered_by, fib_zone=last_fib_zone, zone_type=last_zone_type)
+                arguments = _stamp_model(arguments, answered_by, fib_zone=last_fib_zone, zone_type=last_zone_type,
+                                         setup_score=last_setup_score)
             result = _call_tool(call.function.name, arguments, tool_fns)
             if call.function.name == "get_market_snapshot" and "error" not in result:
                 last_scorecard = result.get("scorecard")
                 last_watch_note = result.get("watch_note")
                 last_fib_zone = _fib_zone(result)
                 last_zone_type = _zone_type(result)
+                last_setup_score = _setup_score(result)
             out(f"tool_result: {json.dumps(result, ensure_ascii=False, default=str)[:800]}")
             # True only once the POST actually reached the service — a
             # locally-rejected payload or an unreachable service both come
@@ -538,7 +554,8 @@ def _dropped_by_code(symbol: str, snapshot: dict, strategy, cfg, method, tool_fn
     out(summary)
     payload = shadow_payload(snapshot, strategy, cfg, method, check, reason)
     if payload is not None:
-        result = tool_fns["record_shadow_setup"](**payload, fib_zone=_fib_zone(snapshot), zone_type=_zone_type(snapshot))
+        result = tool_fns["record_shadow_setup"](**payload, fib_zone=_fib_zone(snapshot), zone_type=_zone_type(snapshot),
+                                                 setup_score=_setup_score(snapshot))
         out(f"shadow: {json.dumps(result, ensure_ascii=False, default=str)[:300]}")
     _log_no_setup(symbol, cfg, summary, base_url, token, dry_run, out=out, method=method.name)
     return True

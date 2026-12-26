@@ -131,6 +131,10 @@ class MethodSettings(BaseModel):
     real_pending_hours: float | None = Field(default=None, gt=0)
     # D1 zone check (toolkit/htf_zones.py): off = facts still returned, check always true.
     d1_zone_check: bool = True
+    # A coin + direction this method already has open, after signals.dedupe_hours:
+    # send it only if it beats every open one by this score (service/repeat.py).
+    # None = no comparison, always sent.
+    repeat_by: Literal["zones", "confidence"] | None = None
 
     @field_validator("cron")
     @classmethod
@@ -170,6 +174,7 @@ class ResolvedMethod:
     d1_zone_check: bool = True
     real_pending_hours: float = 4
     shadow_watch: bool = False
+    repeat_by: str | None = None
 
     @property
     def log_file(self) -> str:
@@ -627,6 +632,7 @@ class AppConfig(BaseModel):
             name=name,
             mode=o.mode,
             shadow_watch=o.shadow_watch,
+            repeat_by=o.repeat_by,
             preset_name=preset_name,
             preset=self.timeframes.presets[preset_name],
             max_candidates_per_run=o.max_candidates_per_run or self.method.max_candidates_per_run,

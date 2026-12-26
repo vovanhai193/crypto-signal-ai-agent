@@ -27,6 +27,7 @@ from service.real_api import router as real_router
 from service.real_messages import signal_keyboard
 from service.real_stats import choice_stats, compute_real_stats
 from service.real_store import RealTradeStore
+from service.repeat import compare_repeat
 from service.sizing import suggested_notional_usdt, suggested_volume
 from service.stats import compute_shadow_stats, compute_stats
 from service.store import SignalStore
@@ -222,6 +223,10 @@ def create_signal(
                 status_code=422, content={"accepted": False, "errors": result.errors}
             )
 
+        repeat = compare_repeat(payload, store.list_open(), method.repeat_by)
+        if repeat is not None and not repeat.better:
+            return _hold_back(store, payload, SkipReason.REPEAT_NOT_BETTER)
+
         held_back = _desk(store, payload)
         if held_back is not None:
             return held_back
@@ -249,7 +254,7 @@ def create_signal(
     chat_id = os.environ["TELEGRAM_CHAT_ID"]
     message_id = send_telegram(
         format_signal_message(payload, cfg.risk.risk_per_trade_usd, Plan.from_json(record.management),
-                              expire_hours=_expire_hours(cfg, payload), signal_id=record.id),
+                              expire_hours=_expire_hours(cfg, payload), signal_id=record.id, repeat=repeat),
         bot_token,
         chat_id,
         client=telegram_client,
@@ -323,12 +328,16 @@ def _desk(store: SignalStore, payload: SignalPayload):
     open_shadows = store.list_open_shadows()
     reason = blocked_by(payload.symbol, payload.direction.value, payload.method, store.list_created_since(since),
                         open_shadows, cfg.desk, cfg.signals.dedupe_hours, now)
-    if reason is None:
-        return None
+    return None if reason is None else _hold_back(store, payload, reason)
+
+
+def _hold_back(store: SignalStore, payload: SignalPayload, reason: SkipReason) -> JSONResponse:
+    """Store a valid signal as a shadow of `reason` and tell nobody."""
     # A shadow an earlier candle left on this coin (`no_confirmation`...) is
-    # another setup; only one the Desk already holds is this one again.
+    # another setup; only one already held back for the same reason is this one again.
     known = any((s.symbol, s.direction, s.method, s.skip_reason)
-                == (payload.symbol, payload.direction.value, payload.method, reason.value) for s in open_shadows)
+                == (payload.symbol, payload.direction.value, payload.method, reason.value)
+                for s in store.list_open_shadows())
     _, body = _record_shadow(store, ShadowSetupPayload.from_signal(payload, reason), again=not known)
     _journal(store, payload, "SHADOW", summary=f"{reason.value}, shadow={body}")
     return JSONResponse(status_code=201, content={"accepted": True, "mode": "shadow", "held_back": reason.value,

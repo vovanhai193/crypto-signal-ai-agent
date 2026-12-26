@@ -170,6 +170,11 @@ tín hiệu trong tuần tính từ thứ Hai 0h giờ VN (`desk_week_full`). B�
 method không được gửi lại ở lượt sau trong `dedupe_hours`. Đếm gộp mọi method: **ngoại lệ có chủ đích** của luật "không method nào chặn method
 khác". Mục đích là giảm thua dồn, chưa chứng minh tăng lãi: so ở `Shadow Summary`.
 
+**Tín hiệu lặp lại** (`service/repeat.py`, `method.methods.<tên>.repeat_by`, 26/12/2026, trader yêu cầu): method còn lệnh mở cùng coin + hướng (đã quá
+`dedupe_hours`) thì tín hiệu mới chỉ được gửi khi **hơn mọi lệnh đang mở**, không thì shadow `repeat_not_better`. Xét sau `validate.py`, trước Desk, cùng khoá ghi.
+Điểm so = `setup_score` do code chấm, `local_run` tự gắn như `zone_type`: trend-pullback = `setup_zone.confluence` (`zones`), liquidity-sweep = `review.confidence.score`
+(`confidence`). Lệnh cũ chưa có điểm: so số vùng trong `zone_type` / `confidence` đã lưu. Tin được gửi có thêm dòng 🔁 ([`docs/research/better-repeat.md`](./docs/research/better-repeat.md)).
+
 **Nhãn tin** (26/12/2026): dòng đầu luôn là `💼 LỆNH REAL` (`service/real_messages.py::_head`) hoặc `📡 SCANNER` (`service/telegram.py::_scanner_head`: tín hiệu mới,
 chạm TP1, dời SL, đóng) — không gửi tin nào về lệnh mà thiếu nhãn (tin Review và THEO DÕI có tiêu đề riêng). Mọi mức SL/TP ghi kèm R; tiền ở tin scanner ghi "giả định".
 

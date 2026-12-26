@@ -9,7 +9,8 @@ import time
 import httpx
 from loguru import logger
 
-from service.management import Exit, Plan, plan_for
+from service.management import Exit, Plan, open_r, plan_for
+from service.repeat import Repeat
 from service.sizing import plain_number, r_multiple, suggested_notional_usdt, suggested_volume
 from shared.config import ManagementConfig
 from shared.schemas import SignalPayload
@@ -46,11 +47,13 @@ def _name(record) -> str:
 
 
 def format_signal_message(payload: SignalPayload, risk_per_trade_usd: float, plan: Plan | None = None,
-                          expire_hours: float | None = None, signal_id: int | None = None) -> str:
+                          expire_hours: float | None = None, signal_id: int | None = None,
+                          repeat: Repeat | None = None) -> str:
     """`plan`: the management plan stored with the signal (service/app.py
     resolves it from the method's config); None = the legacy rules.
     `expire_hours`: when the tracker closes it at market if still open
-    (shown on the runner's line only)."""
+    (shown on the runner's line only). `repeat`: the open signals of the same
+    coin + direction it was found better than (service/repeat.py)."""
     many = len(payload.take_profits) > 1
     entry = payload.entry
     tp_lines = "\n".join(
@@ -76,6 +79,7 @@ def format_signal_message(payload: SignalPayload, risk_per_trade_usd: float, pla
         _scanner_head("TÍN HIỆU MỚI", signal_id) +
         f"{'🟢' if direction == 'LONG' else '🔴'} <b>{coin} {direction}</b> · {html.escape(payload.method)}"
         f"{' · ⭐ High-Q' if payload.quality_tier == 'high_q' else ''} · tin cậy {payload.confidence:.0%}\n"
+        f"{_repeat_lines(coin, direction, repeat) if repeat else ''}"
         "\n"
         f"Entry {_code(entry)}\n"
         f"SL {_code(stop)} {_move(direction, entry, payload.stop_loss, payload.stop_loss)}\n"
@@ -85,6 +89,19 @@ def format_signal_message(payload: SignalPayload, risk_per_trade_usd: float, pla
         f"{'\n<b>Quản lý lệnh</b>\n' + management if management else ''}"
         f"\n<b>Nhận định của AI</b>\n{reasons_lines}"
     )
+
+
+def _repeat_lines(coin: str, direction: str, repeat: Repeat) -> str:
+    opens = []
+    for trade in repeat.opens:
+        r = open_r(trade, trade.last_price, ManagementConfig())
+        opens.append(f"#{trade.id} {direction} đang mở{f' ({_signed_r(r)})' if r is not None else ''}")
+    if repeat.by == "confidence":
+        why = f"tin cậy {repeat.score:.0%}, lệnh trước {repeat.best:.0%}"
+    else:
+        why = f"{repeat.score:g} vùng trùng nhau, lệnh trước {repeat.best:g}"
+    return (f"\n🔁 Lệnh thứ {len(opens) + 1} trên {coin}: {', '.join(opens)}\n"
+            f"Tốt hơn lệnh trước: {why}\n")
 
 
 def format_watch_note(payload: SignalPayload) -> str:

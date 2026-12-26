@@ -54,6 +54,10 @@ class SignalPayload(BaseModel):
     # (review setup_zone.zone_type: order_block / prior_high / ema50), stamped
     # by scripts/local_run.py like `fib_zone`. Stored for per-zone stats.
     zone_type: str | None = Field(default=None, max_length=64)
+    # How good the setup is by the method's own code-computed number, stamped
+    # like `zone_type`: trend-pullback setup_zone.confluence, liquidity-sweep
+    # review.confidence.score. Only compared within one method (service/repeat.py).
+    setup_score: float | None = Field(default=None, ge=0, allow_inf_nan=False)
 
     @field_validator("candle_ts")
     @classmethod
@@ -179,6 +183,9 @@ class SkipReason(str, Enum):
     # The Desk (service/desk.py): a valid signal held back.
     DESK_SAME_TIME = "desk_same_time"            # too many of its direction at the same moment
     DESK_WEEK_FULL = "desk_week_full"
+    # service/repeat.py: the method already has this coin + direction open and
+    # the new setup is not better than it.
+    REPEAT_NOT_BETTER = "repeat_not_better"
     OTHER = "other"
 
 
@@ -204,6 +211,7 @@ class ShadowSetupPayload(BaseModel):
     invalidation_level: float | None = None
     fib_zone: bool | None = None  # as SignalPayload.fib_zone
     zone_type: str | None = Field(default=None, max_length=64)  # as SignalPayload.zone_type
+    setup_score: float | None = Field(default=None, ge=0, allow_inf_nan=False)  # as SignalPayload.setup_score
 
     _non_empty_tps = field_validator("take_profits")(SignalPayload.take_profits_non_empty.__func__)
     _candle_ts_seconds = field_validator("candle_ts")(SignalPayload.candle_ts_in_seconds.__func__)

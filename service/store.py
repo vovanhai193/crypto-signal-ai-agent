@@ -186,6 +186,7 @@ class SignalStore:
             invalidation_level=payload.invalidation_level,
             fib_zone=payload.fib_zone,
             zone_type=payload.zone_type,
+            setup_score=payload.setup_score,
         )
         with Session(self._engine) as session:
             session.add(record)
@@ -421,6 +422,7 @@ class SignalStore:
             invalidation_level=payload.invalidation_level,
             fib_zone=payload.fib_zone,
             zone_type=payload.zone_type,
+            setup_score=payload.setup_score,
         )
         with Session(self._engine) as session:
             session.add(record)

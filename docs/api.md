@@ -60,6 +60,7 @@ Telegram, không chiếm chỗ. Response `201` (`200` nếu đã có shadow ACTI
 
 Tín hiệu hợp lệ nhưng bị **Desk** giữ lại (`service/desk.py`): `201 {"accepted": true, "mode": "shadow", "held_back": "desk_same_time" |
 "desk_week_full", "shadow": {...}, "notified": false}` — lưu shadow với đúng `skip_reason` đó, không Telegram, không chiếm trần.
+Cùng dạng trả lời với `"held_back": "repeat_not_better"`: method còn lệnh mở cùng coin + hướng và tín hiệu mới không hơn (`service/repeat.py`).
 
 Server tự ghi 1 dòng vào bảng `agent_runs` (`outcome = "ACCEPTED"`, `"SHADOW"` hoặc `"REJECTED"`) mỗi lần gọi
 endpoint này — trừ trường hợp trùng (`200 duplicate`). Agent không cần biết hay làm gì thêm cho
@@ -85,6 +86,7 @@ việc này; xem mục `POST /agent-runs` bên dưới để biết nhánh kết
 | `watch_note` | string | | Thân tin THEO DÕI (snapshot của breakout-volume tạo, `scripts/local_run.py` tự gắn). Chỉ dùng khi method ở `mode: shadow` + `shadow_watch: true`; không lưu DB |
 | `fib_zone` | bool | | trend-pullback: vùng đã chạm chồng lên Fibo 0.5–0.618 của sóng đẩy (`review.ob_fib.in_zone`). `scripts/local_run.py` tự gắn từ snapshot cuối, cả ở `POST /shadow-setups`; LLM không điền. Lưu DB, có ở `GET /signals`, cột `fib_zone` (✓/✗) trên Sheet, `GET /stats` có `by_fib_zone` (`in_zone`/`outside`/`unlabelled`). Chỉ là nhãn để forward test, không phải điều kiện |
 | `zone_type` | string | | liquidity-sweep: loại pool bị quét (`pool_day`, `pool_week`, `pool_swing`), kèm `+at_d1` / `+off_d1` = cú quét đã tới / chưa tới đỉnh (đáy) cũ D1. trend-pullback: các vùng nến xác nhận đã phản ứng, nối bằng "+" (`order_block`, `prior_high`, `ema50`; `setup_geometry.setup_zone.zone_type`). `scripts/local_run.py` tự gắn từ snapshot cuối như `fib_zone`; LLM không điền. Lưu DB, có ở `GET /signals`, cột `zone_type` trên Sheet (Signals, Shadow, nhóm ở Shadow Summary), `GET /stats` có `by_zone_type` |
+| `setup_score` | float | | Điểm setup do code chấm, chỉ so trong cùng method: trend-pullback = số vùng trùng nhau (`setup_zone.confluence`), liquidity-sweep = `review.confidence.score`. `scripts/local_run.py` tự gắn từ snapshot cuối; LLM không điền. Lưu DB |
 | `invalidation_level` | float | | Mức mà một nến **đã đóng** quay lại vượt qua trong vài nến đầu thì lệnh hỏng (liquidity-sweep: chính pool bị quét). Phải nằm **giữa** `entry` và `stop_loss` (`invalid_invalidation_level`). Chỉ có tác dụng khi plan quản lý lệnh của method có `invalidation_bars` |
 
 Body sai kiểu/thiếu field (lỗi schema pydantic) trả **422** theo format chuẩn của FastAPI

@@ -85,6 +85,8 @@ class SignalRecord(Base):
     fib_zone: Mapped[bool | None] = mapped_column(Boolean, nullable=True, default=None)
     # trend-pullback: zones the confirmation candle reacted at (SignalPayload.zone_type).
     zone_type: Mapped[str | None] = mapped_column(String(64), nullable=True, default=None)
+    # The method's own setup score (SignalPayload.setup_score).
+    setup_score: Mapped[float | None] = mapped_column(Float, nullable=True, default=None)
     # Whether send_telegram_message actually succeeded — previously computed
     # in service/app.py and returned to the caller as `notified`, but never
     # persisted, so a failed notification left no trace to audit later.
@@ -190,3 +192,5 @@ class ShadowSignalRecord(Base):
     fib_zone: Mapped[bool | None] = mapped_column(Boolean, nullable=True, default=None)
     # trend-pullback: zones the confirmation candle reacted at (SignalPayload.zone_type).
     zone_type: Mapped[str | None] = mapped_column(String(64), nullable=True, default=None)
+    # The method's own setup score (SignalPayload.setup_score).
+    setup_score: Mapped[float | None] = mapped_column(Float, nullable=True, default=None)
