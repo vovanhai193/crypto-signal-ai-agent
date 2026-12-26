@@ -131,7 +131,10 @@ class MethodSettings(BaseModel):
     real_pending_hours: float | None = Field(default=None, gt=0)
     # D1 zone check (toolkit/htf_zones.py): off = facts still returned, check always true.
     d1_zone_check: bool = True
-    # A coin + direction this method already has open, after signals.dedupe_hours:
+    # Hours a coin + direction this method has open is refused outright; None =
+    # signals.dedupe_hours. The Desk keeps the global one.
+    dedupe_hours: float | None = Field(default=None, gt=0)
+    # A coin + direction this method already has open, after dedupe_hours:
     # send it only if it beats every open one by this score (service/repeat.py).
     # None = no comparison, always sent.
     repeat_by: Literal["zones", "confidence"] | None = None
@@ -175,6 +178,7 @@ class ResolvedMethod:
     real_pending_hours: float = 4
     shadow_watch: bool = False
     repeat_by: str | None = None
+    dedupe_hours: float = 12
 
     @property
     def log_file(self) -> str:
@@ -633,6 +637,7 @@ class AppConfig(BaseModel):
             mode=o.mode,
             shadow_watch=o.shadow_watch,
             repeat_by=o.repeat_by,
+            dedupe_hours=o.dedupe_hours or self.signals.dedupe_hours,
             preset_name=preset_name,
             preset=self.timeframes.presets[preset_name],
             max_candidates_per_run=o.max_candidates_per_run or self.method.max_candidates_per_run,

@@ -186,6 +186,8 @@ class SkipReason(str, Enum):
     # service/repeat.py: the method already has this coin + direction open and
     # the new setup is not better than it.
     REPEAT_NOT_BETTER = "repeat_not_better"
+    # Better, but within dedupe_hours of the open one: refused, scored to judge that rule.
+    REPEAT_TOO_SOON = "repeat_too_soon"
     OTHER = "other"
 
 

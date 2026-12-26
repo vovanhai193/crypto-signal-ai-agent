@@ -63,6 +63,7 @@ def validate_signal(
     method_max_active: int | None = None,
     min_rr: float | None = None,
     min_rr_tp2: float | None = None,
+    dedupe_hours: float | None = None,
 ) -> ValidationResult:
     """`ltf_atr` must be computed server-side from exchange candles — never
     taken from the payload, or the agent could talk its way past check 7.
@@ -73,7 +74,8 @@ def validate_signal(
     idea, not a repeat. The per-symbol and total caps count every method:
     they bound the trader's exposure, whichever strategy found the trade.
     `min_rr` / `min_rr_tp2`: the method's floors (config only lets a method
-    tighten them); default the global risk ones."""
+    tighten them); default the global risk ones. `dedupe_hours`: the
+    method's own window; default signals.dedupe_hours."""
     reference_now = now or datetime.now(timezone.utc)
     errors: list[str] = []
 
@@ -122,7 +124,7 @@ def validate_signal(
 
     # 8. Dedupe recent signals of the same method on the same symbol + direction.
     same_method = [s for s in open_signals if s.method == payload.method]
-    dedupe_window = timedelta(hours=signals_cfg.dedupe_hours)
+    dedupe_window = timedelta(hours=signals_cfg.dedupe_hours if dedupe_hours is None else dedupe_hours)
     for open_signal in same_method:
         if (
             open_signal.symbol == payload.symbol

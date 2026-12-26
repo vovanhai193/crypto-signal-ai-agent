@@ -72,6 +72,8 @@ def test_config():
     cfg = load_config()
     assert {m.name: m.repeat_by for m in cfg.resolved_methods()} == {
         "trend-pullback": "zones", "liquidity-sweep": "confidence", "breakout-volume": None}
+    assert {m.name: m.dedupe_hours for m in cfg.resolved_methods()} == {
+        "trend-pullback": 6, "liquidity-sweep": 12, "breakout-volume": 12}
     with pytest.raises(ValidationError):
         MethodSettings(repeat_by="price")
 
@@ -119,10 +121,37 @@ def test_a_repeat_that_is_not_better_is_a_silent_shadow_scored_once(client, stor
     assert post(client, n=15, setup_score=3).json()["notified"] is True
 
 
-def test_the_first_hours_are_still_refused_however_good(client, store):
+def test_a_better_repeat_in_the_first_hours_is_refused_but_scored_once(client, store):
     post(client, setup_score=1)
-    r = post(client, n=1, setup_score=4)
-    assert r.status_code == 422 and r.json()["errors"] == ["duplicate_recent_signal"]
+    age(store, 5.9)
+    sent = client.telegram.call_count
+    for n in (5, 6):
+        r = post(client, n=n, setup_score=4)
+        assert r.status_code == 422 and r.json() == {"accepted": False, "errors": ["duplicate_recent_signal"]}
+    [shadow] = store.list_open_shadows()
+    assert (shadow.skip_reason, shadow.errors) == ("repeat_too_soon", ["duplicate_recent_signal"])
+    assert client.telegram.call_count == sent and len(store.list_open()) == 1
+    assert [r.outcome for r in store.list_agent_runs()].count("REJECTED") == 2
+
+
+def test_in_the_first_hours_one_that_is_not_better_or_wrong_otherwise_is_not_scored_as_too_soon(client, store):
+    post(client, setup_score=2)
+    post(client, n=1, setup_score=2)
+    bad = post(client, n=2, setup_score=4, entry=2900.0, stop_loss=2930.0, take_profits=[2850.0])
+    assert "price_drift_exceeded" in bad.json()["errors"]
+    assert store.list_open_shadows() == []
+
+
+def test_trend_pullback_opens_up_after_six_hours_and_sweep_after_twelve(client, store):
+    post(client, setup_score=1)
+    age(store, 6.1)
+    assert post(client, n=6, setup_score=2).json()["notified"] is True
+    sweep = dict(method="liquidity-sweep", htf="4h", ltf="15m")
+    post(client, "B", setup_score=0.4, **sweep)
+    age(store, 6.1)
+    assert post(client, "B", n=6, setup_score=0.9, **sweep).json()["errors"] == ["duplicate_recent_signal"]
+    age(store, 12.1)
+    assert post(client, "B", n=12, setup_score=0.9, **sweep).json()["notified"] is True
 
 
 def test_once_the_first_trade_closed_nothing_is_compared(client, store):
@@ -172,7 +201,7 @@ def test_an_old_database_gets_the_column(tmp_path):
 def test_the_agent_cannot_claim_the_reason():
     from scripts.agent_tools import TOOL_SCHEMAS
     tool = next(t for t in TOOL_SCHEMAS if t["function"]["name"] == "record_shadow_setup")
-    assert "repeat_not_better" not in tool["function"]["parameters"]["properties"]["skip_reason"]["enum"]
+    assert not [r for r in tool["function"]["parameters"]["properties"]["skip_reason"]["enum"] if r.startswith("repeat")]
 
 
 def test_local_run_reads_the_score_from_each_snapshot():

@@ -171,7 +171,8 @@ method không được gửi lại ở lượt sau trong `dedupe_hours`. Đếm 
 khác". Mục đích là giảm thua dồn, chưa chứng minh tăng lãi: so ở `Shadow Summary`.
 
 **Tín hiệu lặp lại** (`service/repeat.py`, `method.methods.<tên>.repeat_by`, 26/12/2026, trader yêu cầu): method còn lệnh mở cùng coin + hướng (đã quá
-`dedupe_hours`) thì tín hiệu mới chỉ được gửi khi **hơn mọi lệnh đang mở**, không thì shadow `repeat_not_better`. Xét sau `validate.py`, trước Desk, cùng khoá ghi.
+`dedupe_hours`: trend-pullback 6h, liquidity-sweep 12h = `signals.dedupe_hours`) thì tín hiệu mới chỉ được gửi khi **hơn mọi lệnh đang mở**, không thì shadow `repeat_not_better`. Xét sau `validate.py`, trước Desk, cùng khoá ghi.
+Tốt hơn nhưng còn trong `dedupe_hours`: vẫn `422 duplicate_recent_signal`, kèm shadow `repeat_too_soon` để chấm luật này.
 Điểm so = `setup_score` do code chấm, `local_run` tự gắn như `zone_type`: trend-pullback = `setup_zone.confluence` (`zones`), liquidity-sweep = `review.confidence.score`
 (`confidence`). Lệnh cũ chưa có điểm: so số vùng trong `zone_type` / `confidence` đã lưu. Tin được gửi có thêm dòng 🔁 ([`docs/research/better-repeat.md`](./docs/research/better-repeat.md)).
 

@@ -21,3 +21,17 @@ Chỉ số vùng trùng nhau xếp đúng thứ tự ở cả hai giai đoạn. 
 **Luật:** hơn hẳn (không tính bằng) mọi lệnh đang mở cùng method + coin + hướng. liquidity-sweep so bằng độ tin cậy do code chấm, **chưa kiểm được** vì replay không lưu điểm đó.
 
 **Đọc lại sau:** shadow `repeat_not_better` trên `Shadow Summary`. Nếu nhóm này lãi hơn các lệnh lặp được gửi thì bỏ `repeat_by`.
+
+## Chặn bao nhiêu giờ đầu (26/12/2026)
+
+Trader hỏi 12h có chặt không, vì vùng hồi chính xác có thể tới sau vài giờ. Lệnh trước đã đóng thì không bị chặn; luật chỉ tính khi nó còn mở. trend-pullback, cùng replay:
+
+| Ra sau lệnh trước | Nhiều vùng hơn | Giá vào tốt hơn (hồi sâu thêm) |
+|---|---|---|
+| 1–3h | 2 lệnh | −0.52 ± 0.18 (34) |
+| 3–6h | −1.04 (11, thua cả 11) | −0.27 ± 0.22 (24) |
+| 6–12h | +0.44 ± 0.30 (13) | −0.42 ± 0.23 (19) |
+| 12–48h | +0.23 ± 0.18 (37) | −0.06 ± 0.20 (34) |
+
+Lệnh đầu tiên: −0.04. **trend-pullback 12h → 6h** (thêm ~13 lệnh / 2 năm, mẫu rất nhỏ). liquidity-sweep giữ 12h: lặp lại sau 6–12h −0.02 ± 0.14 (58 lệnh, không xét độ tin cậy).
+Trong giờ bị chặn, tín hiệu tốt hơn được lưu shadow `repeat_too_soon`: nhóm này lãi thì rút ngắn tiếp, lỗ thì giữ.

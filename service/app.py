@@ -199,7 +199,9 @@ def create_signal(
         result = validate_signal(
             payload, cfg.risk, cfg.signals, live_price, store.list_open_info(), ltf_atr=ltf_atr,
             method_max_active=method.max_active, min_rr=method.min_rr, min_rr_tp2=method.min_rr_tp2,
+            dedupe_hours=method.dedupe_hours,
         )
+        repeat = compare_repeat(payload, store.list_open(), method.repeat_by)
 
         if not result.accepted:
             try:
@@ -209,6 +211,10 @@ def create_signal(
             except Exception:
                 logger.exception("record_agent_run (REJECTED) thất bại cho symbol={}", payload.symbol)
             try:
+                if repeat is not None and repeat.better and result.errors == ["duplicate_recent_signal"]:
+                    # Only its timing is wrong: scored, to judge dedupe_hours.
+                    _record_held(store, payload, SkipReason.REPEAT_TOO_SOON, errors=result.errors)
+                    return JSONResponse(status_code=422, content={"accepted": False, "errors": result.errors})
                 shadow = ShadowSetupPayload.from_signal(payload, SkipReason.REJECTED_BY_SERVICE)
                 if "price_drift_exceeded" in result.errors:
                     # The agent's entry was unreachable when sent — score the
@@ -223,7 +229,6 @@ def create_signal(
                 status_code=422, content={"accepted": False, "errors": result.errors}
             )
 
-        repeat = compare_repeat(payload, store.list_open(), method.repeat_by)
         if repeat is not None and not repeat.better:
             return _hold_back(store, payload, SkipReason.REPEAT_NOT_BETTER)
 
@@ -331,14 +336,21 @@ def _desk(store: SignalStore, payload: SignalPayload):
     return None if reason is None else _hold_back(store, payload, reason)
 
 
-def _hold_back(store: SignalStore, payload: SignalPayload, reason: SkipReason) -> JSONResponse:
-    """Store a valid signal as a shadow of `reason` and tell nobody."""
+def _record_held(store: SignalStore, payload: SignalPayload, reason: SkipReason, errors: list | None = None) -> dict:
+    """The shadow of a signal held back for `reason`, stored even next to an
+    open signal or another shadow of the coin, but once per reason."""
     # A shadow an earlier candle left on this coin (`no_confirmation`...) is
     # another setup; only one already held back for the same reason is this one again.
     known = any((s.symbol, s.direction, s.method, s.skip_reason)
                 == (payload.symbol, payload.direction.value, payload.method, reason.value)
                 for s in store.list_open_shadows())
-    _, body = _record_shadow(store, ShadowSetupPayload.from_signal(payload, reason), again=not known)
+    _, body = _record_shadow(store, ShadowSetupPayload.from_signal(payload, reason), errors=errors, again=not known)
+    return body
+
+
+def _hold_back(store: SignalStore, payload: SignalPayload, reason: SkipReason) -> JSONResponse:
+    """Store a valid signal as a shadow of `reason` and tell nobody."""
+    body = _record_held(store, payload, reason)
     _journal(store, payload, "SHADOW", summary=f"{reason.value}, shadow={body}")
     return JSONResponse(status_code=201, content={"accepted": True, "mode": "shadow", "held_back": reason.value,
                                                   "shadow": body, "notified": False})

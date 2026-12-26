@@ -36,6 +36,7 @@ method:                        # ===== phương pháp trade =====
       d1_zone_check: false     # docs/research/d1-zone.md: replay 21/12 — luật làm mất R ở cả hai method; chỉ còn fact + dòng ❗ trên Telegram
       max_active: 10           # trần riêng: 10 + 5 (sweep) + 5 (breakout) = trần chung 20 — không method nào chiếm hết chỗ của method khác        # lượt agent: mỗi giờ phút :02 (sau khi nến 1h đóng) — provision.sh sinh dòng cron từ đây
       expire_after_bars: 48    # 48 × 1h = 48h (26/12/2026, trader yêu cầu; docs/research/hold-hours.md). Đọc lúc chấm: đổi ở đây áp cho cả lệnh đang mở
+      dedupe_hours: 6          # thay signals.dedupe_hours cho method này (26/12/2026, docs/research/better-repeat.md)
       repeat_by: zones         # còn lệnh mở cùng coin + hướng (quá dedupe_hours): chỉ gửi khi hơn số vùng trùng nhau, không thì shadow repeat_not_better; bỏ dòng = luôn gửi
       min_rr_tp2: 3.0          # TP2 = swing H4 cách entry ≥ 3R (26/12/2026); chỉ được chặt hơn risk.*
       management:              # quản lý lệnh (service/management.py) — lưu cùng mỗi lệnh lúc tạo, đổi ở đây không chấm lại lệnh cũ

@@ -61,6 +61,7 @@ Telegram, không chiếm chỗ. Response `201` (`200` nếu đã có shadow ACTI
 Tín hiệu hợp lệ nhưng bị **Desk** giữ lại (`service/desk.py`): `201 {"accepted": true, "mode": "shadow", "held_back": "desk_same_time" |
 "desk_week_full", "shadow": {...}, "notified": false}` — lưu shadow với đúng `skip_reason` đó, không Telegram, không chiếm trần.
 Cùng dạng trả lời với `"held_back": "repeat_not_better"`: method còn lệnh mở cùng coin + hướng và tín hiệu mới không hơn (`service/repeat.py`).
+Tốt hơn nhưng còn trong `dedupe_hours` của method: `422` `duplicate_recent_signal` như thường, và lưu thêm shadow `repeat_too_soon`.
 
 Server tự ghi 1 dòng vào bảng `agent_runs` (`outcome = "ACCEPTED"`, `"SHADOW"` hoặc `"REJECTED"`) mỗi lần gọi
 endpoint này — trừ trường hợp trùng (`200 duplicate`). Agent không cần biết hay làm gì thêm cho
@@ -164,7 +165,7 @@ Không phải lỗi của signal — agent nên thử lại ở run sau, không 
 | `tp2_rr_below_min` | Có TP từ TP2 trở đi với RR < `risk.min_rr_tp2` | |
 | `rr_above_max` | RR tính lại > `risk.max_rr` — RR đẹp bất thường thường là agent tính sai | |
 | `price_drift_exceeded` | `|entry − giá live|` vượt `risk.max_price_drift_atr` lần ATR LTF (**service tự tính** từ nến Binance, không lấy từ payload) **hoặc** vượt trần cứng `risk.max_price_drift_pct` (% giá live) | |
-| `duplicate_recent_signal` | Đã có signal **cùng method** + `symbol` + `direction` mở trong vòng `signals.dedupe_hours` giờ qua (method khác cùng coin không tính là trùng) | |
+| `duplicate_recent_signal` | Đã có signal **cùng method** + `symbol` + `direction` mở trong vòng `method.methods.<tên>.dedupe_hours` giờ qua (không khai thì `signals.dedupe_hours`) (method khác cùng coin không tính là trùng) | |
 | `max_active_per_symbol_exceeded` | Symbol này đã có ≥ `signals.max_active_per_symbol` signal đang mở, **mọi method** | |
 | `max_active_total_exceeded` | Toàn hệ thống đã có ≥ `signals.max_active_total` signal đang mở, **mọi method** | |
 | `max_active_method_exceeded` | Method này đã có ≥ `method.methods.<tên>.max_active` signal đang mở (chỉ khi có cấu hình) | |
