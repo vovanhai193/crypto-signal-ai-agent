@@ -50,7 +50,7 @@ def where(signal, price: float | None, near_r: float) -> tuple[int, str]:
 
 
 def payoff(signal, price: float | None) -> str:
-    """What entering at the price now would stand to make against its risk."""
+    """The risk-reward of entering at the price now."""
     if price is None:
         return ""
     sign = 1 if signal.direction == "LONG" else -1
@@ -58,7 +58,7 @@ def payoff(signal, price: float | None) -> str:
     if ahead <= 0 or behind <= 0:
         return ""
     name = "TP1" if len(signal.take_profits) > 1 else "TP"
-    return f"Vào ở giá này: lời tới {name} gấp {ahead / behind:.1f} lần lỗ"
+    return f"RR mới (tới {name}): 1:{ahead / behind:.1f}"
 
 
 def _age(signal, now: datetime) -> str:

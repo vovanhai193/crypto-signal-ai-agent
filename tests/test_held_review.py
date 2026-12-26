@@ -20,7 +20,7 @@ from tests.test_review_rules import FRAMES, NONE, READ, factors, obs
 
 HELD = {"symbol": "ETH/USDT:USDT", "method": "trend-pullback", "direction": "LONG", "entry": 99.0, "stop": 98.0,
         "risk": 2.0, "target": 104.0, "target_name": "TP1", "taken": 0.0, "trail": False}
-HOLD = {"verdict": "HOLD", "comparison": "cùng hướng", "factors": factors(trend="bad", btc="bad"), "target_chance": 50,
+HOLD = {"verdict": "HOLD", "comparison": "cùng hướng", "factors": factors(trend="bad", btc="bad"), "target_chance": 50, "sl_chance": 45,
         "exit_if": "nến H1 đóng dưới 98", "exit_price": 99.5}
 SHORT_READ = {**READ, "decision": "SHORT", "lean": "SHORT"}
 
@@ -36,7 +36,7 @@ def test_what_holding_needs_to_beat_closing_now():
     ({"target_chance": 0}, READ, 1, 0),
     ({"exit_if": " "}, READ, 1, 0),
     ({"target_chance": 20}, READ, 0, 1),                       # HOLD, yet worse than closing now
-    ({"verdict": "EXIT", "target_chance": 60}, READ, 0, 1),    # EXIT, yet better than closing now
+    ({"verdict": "EXIT", "target_chance": 60, "sl_chance": 30}, READ, 0, 1),    # EXIT, yet better than closing now
     ({"verdict": "CAREFUL", "target_chance": 20}, READ, 0, 0),
     ({}, SHORT_READ, 0, 1),                                    # HOLD a LONG after choosing SHORT
     ({"exit_price": 98.2}, READ, 0, 1), ({"exit_price": 97}, READ, 0, 1),  # says no more than the stop
@@ -48,7 +48,7 @@ def test_checks_of_the_answer(change, read, hard, soft):
 
 def test_repair_drops_what_is_not_on_the_chart_and_a_contradicting_hold():
     for verdict, chance in (("EXIT", 60), ("HOLD", 20)):  # against its own odds (33% needed)
-        assert R.repair_hold({**HOLD, "verdict": verdict, "target_chance": chance}, READ, HELD, FRAMES)["verdict"] == "CAREFUL"
+        assert R.repair_hold({**HOLD, "verdict": verdict, "target_chance": chance, "sl_chance": 30}, READ, HELD, FRAMES)["verdict"] == "CAREFUL"
     out = R.repair_hold({**HOLD, "factors": [{**factors()[0], "price": 150.0}, *factors()[1:]]}, SHORT_READ, HELD, FRAMES)
     assert (out["verdict"], [f["factor"] for f in out["factors"]]) == ("CAREFUL", ["trend", "reaction", "stop", "btc"])
 
@@ -242,7 +242,7 @@ def test_a_signal_is_judged_at_the_price_now(waiting, how):
     assert "Setup được tìm thấy 0 phút trước, khi giá ở 100." in shown and "Entry 101 " in shown
     assert (facts["entry"], facts["stop_loss"], facts["take_profits"]) == (101.0, 98, [104, 108])
     m = told(waiting)
-    for part in ("theo giá hiện tại", "✅ ỦNG HỘ", "101</code>", "entry gốc", "gấp 1.0 lần lỗ", "Dấu hiệu xấu"):
+    for part in ("theo giá hiện tại", "✅ ỦNG HỘ", "101</code>", "entry gốc", "RR mới (tới TP1): 1:1.0", "chạm SL: <b>40%</b>", "Dấu hiệu xấu"):
         assert part in m["text"], part
     assert m["reply_parameters"]["message_id"] == 321 and rechecks(waiting) == [("DONE", "CONFIRM", 101.0)]
     assert waiting.store.get(waiting.sid).review is None            # the first review is another matter

@@ -14,7 +14,6 @@ from service.management import Plan, status_of
 from service.real_trades import final_target, open_targets
 from service.sizing import plain_number, r_multiple
 from service.telegram import _REGIME, _code, _compared, _factor_lines, _held, _move, _pct, _said, _side_reasons, _signed_r, _signed_usd, side_icon
-from shared.review import edge
 
 _VIETNAM = timezone(timedelta(hours=7))
 
@@ -314,10 +313,8 @@ def held_review_message(trade, result: dict, price: float | None) -> dict:
     """The reviewer's opinion on a trade being held. `price`: now, not the
     candle close the reviewer read. Everything but the labels
     and numbers was written by an LLM: trimmed and escaped by _said."""
-    read, hold, needed = result["read"], result["hold"], result["needs_pct"]
-    chance = f"Khả năng tới {result['target_name']} {_num(float(f'{result["target"]:.7g}'))} trước khi chạm SL: <b>{hold['target_chance']:.0f}%</b>"
-    if needed is not None:
-        chance += {1: ", nghiêng về giữ", 0: ", giữ hay đóng ngang nhau", -1: ", nghiêng về đóng"}[edge(hold["target_chance"], needed)]
+    read, hold = result["read"], result["hold"]
+    chance = f"Khả năng tới {result['target_name']} {_num(float(f'{result["target"]:.7g}'))}: <b>{hold['target_chance']:.0f}%</b> · chạm SL: <b>{hold['sl_chance']:.0f}%</b>"
     blocks = [f"🧐 <b>REVIEW LỆNH ĐANG MỞ</b>\n{_result_now(trade, price)}",
               f"<b>{_HOLD_HEAD[hold['verdict']]}</b>",
               _own_side(read), f"So với lệnh của bạn: {_compared(hold['comparison'])}",

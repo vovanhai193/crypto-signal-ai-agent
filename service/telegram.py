@@ -13,7 +13,6 @@ from loguru import logger
 from service.management import Exit, Plan, open_r, plan_for
 from service.repeat import Repeat
 from service.sizing import plain_number, r_multiple, suggested_notional_usdt, suggested_volume
-from shared.review import edge
 from shared.config import ManagementConfig
 from shared.schemas import SignalPayload
 
@@ -563,10 +562,9 @@ def _factor_lines(factors: list[dict]) -> list[str]:
 
 
 def _odds(record, payload) -> list[str]:
-    """TP1's chance against what the trade needs, and the room before the first level."""
+    """The chances of TP1 and of the stop, and the room before the first level."""
     chance = payload.review["tp1_chance"]
-    worth = {1: "đáng so với rủi ro", 0: "ngang rủi ro, không có lợi thế", -1: "chưa đáng so với rủi ro"}[edge(chance, payload.breakeven_pct)]
-    lines = [f"<b>Khả năng chạm TP{'1' if len(record.take_profits) > 1 else ''}: {chance:.0f}%</b>, {worth}"]
+    lines = [f"<b>Khả năng chạm TP{'1' if len(record.take_profits) > 1 else ''}: {chance:.0f}%</b> · chạm SL: <b>{payload.review['sl_chance']:.0f}%</b>"]
     long = str(getattr(record.direction, "value", record.direction)) == "LONG"
     level = payload.read.get("resistance" if long else "support")
     if payload.barrier_r is not None and level is not None:

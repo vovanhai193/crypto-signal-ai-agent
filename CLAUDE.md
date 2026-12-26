@@ -116,8 +116,7 @@ Tín hiệu **chưa vào** cũng review lại được (nút trong `/tinhieu`, `
 kết luận lần đầu; lưu ở `signal_rechecks`, không ghi đè `signals.review`, chung hạn mức ngày. `wrong_if`/`exit_if` phải là phản ứng giá đến **trước** SL: `wrong_price`/`exit_price`
 nằm trong 25% cuối quãng đường tới SL thì trả lại.
 **5 yếu tố** (`factors`, version 4 / hold 2, 27/12/2026): cả hai loại review chấm `path`/`trend`/`reaction`/`stop`/`btc` là good/bad/neutral (good/bad phải chỉ đúng nến) **trước** khi nêu %
-chạm TP; code đưa mức xuất phát theo khoảng cách TP/SL và trả lại khi đa số yếu tố ngược với con số. Tin không in mức xuất phát, chỉ ghi "đáng / ngang / chưa đáng so với rủi ro"
-(`edge`, lệch ≤ 5 điểm = ngang). % là ước lượng của AI: đối chiếu ở `review_odds` sau ~30 lệnh.
+chạm TP; code đưa mức xuất phát theo khoảng cách TP/SL và trả lại khi đa số yếu tố ngược với con số. Tin chỉ in % chạm TP và % chạm SL (`sl_chance`, tổng ≤ 100), không kèm lời bình. % là ước lượng của AI: đối chiếu ở `review_odds` sau ~30 lệnh.
 
 **`/tinhieu`** (`service/open_signals.py`, 26/12/2026): tín hiệu còn mở mà trader chưa vào (không có lệnh real đang chờ/mở/đã đóng), xếp theo giá còn gần entry
 (`real.near_entry_r`) → đi ngược → đã chạy xa → đã chạm TP1; bấm coin thì trả lời vào tin gốc kèm nút Vào lệnh. Chỉ đọc. `/lenh` có thêm dòng tổng lỗ nếu mọi lệnh cùng chạm SL.

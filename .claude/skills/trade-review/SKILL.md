@@ -88,6 +88,8 @@ Nộp bằng `submit_review`:
 - `tp1_chance`: bắt đầu từ mức xuất phát đã tính ở dưới (tỉ lệ khi không phe nào có lợi thế, chỉ do khoảng cách), rồi **kéo lên hay xuống theo
   các yếu tố vừa chấm**, yếu tố nặng thì kéo nhiều. Nhiều yếu tố xấu thì phải thấp hơn mức xuất phát, nhiều yếu tố tốt thì phải cao hơn; chỉ
   đứng gần mức xuất phát khi tốt xấu thật sự ngang nhau. Từ 1 đến 99. Con số này sẽ được đối chiếu với kết quả thật.
+- `sl_chance`: khả năng chạm SL trước TP1, cũng suy ra từ các yếu tố trên. Hai con số cộng lại không quá 100; phần còn lại là khả
+  năng không chạm mức nào (SL đã dời, hoặc hết giờ giữ).
 - `main_risk`: `against_htf` ngược khung lớn · `chasing` đuổi giá · `weak_reaction` phản ứng yếu · `weak_volume` khối lượng yếu ·
   `stop_in_noise` SL quá sát · `stop_sweepable` SL ở chỗ dễ bị quét · `target_blocked` đường tới TP bị cản · `btc` BTC cản · `none`.
 - `wrong_if`: **phản ứng giá** nào sẽ cho thấy lệnh đang sai, **trước khi** chạm SL. Trader đã biết chạm SL là sai, nên đừng viết một mức ở
@@ -129,6 +131,8 @@ Nộp bằng `submit_hold`:
 - `target_chance`: bắt đầu từ mức xuất phát đã tính ở dưới (tỉ lệ khi không phe nào có lợi thế, chỉ do khoảng cách), rồi **kéo lên hay xuống theo
   các yếu tố vừa chấm**, yếu tố nặng thì kéo nhiều. Nhiều yếu tố xấu thì phải thấp hơn mức xuất phát, nhiều yếu tố tốt thì phải cao hơn; chỉ
   đứng gần mức xuất phát khi tốt xấu thật sự ngang nhau. Từ 1 đến 99. Con số này sẽ được đối chiếu với kết quả thật.
+- `sl_chance`: khả năng chạm SL hiện tại trước mức đích, cũng suy ra từ các yếu tố trên. Hai con số cộng lại không quá 100; phần còn lại là khả
+  năng không chạm mức nào (giá đi ngang rất lâu).
 - `exit_if`: **phản ứng giá** nào xảy ra thì nên thoát sớm, **trước khi** chạm SL; một mức sát SL thì vô ích vì SL đã lo. Nói rõ ở đâu, khung
   nào, phe nào làm gì, khối lượng ra sao, vd "giá lên lại 0.548 mà nến M15 đóng trên đó với khối lượng tăng". Viết thẳng, không mở đầu
   bằng "thoát nếu".

@@ -76,6 +76,7 @@ REVIEW_SCHEMA = _tool("submit_review", "Nộp nhận xét về lệnh được �
     "factors": _FACTORS,
     "main_risk": {"type": "string", "enum": RISKS},
     "tp1_chance": {**_PRICE, "description": "bao nhiêu % khả năng lệnh chạm TP1 trước khi bị đóng, 1 đến 99"},
+    "sl_chance": {**_PRICE, "description": "bao nhiêu % khả năng chạm SL trước đó; cộng với số trên không quá 100"},
     "wrong_if": {**_TEXT, "description": "phản ứng giá nào cho thấy lệnh đang sai, trước khi chạm SL"},
     "wrong_price": {**_PRICE, "description": "mức giá của phản ứng đó, không sát SL"},
     "wait_for": {**_TEXT, "description": "bắt buộc khi CAUTION: đúng một điều cần chờ"},
@@ -88,6 +89,7 @@ HOLD_SCHEMA = _tool("submit_hold", "Nộp ý kiến về lệnh đang giữ.", {
     "comparison": {**_TEXT, "description": "một câu: lệnh đang giữ so với cách đọc của bạn"},
     "factors": _FACTORS,
     "target_chance": {**_PRICE, "description": "bao nhiêu % khả năng giá chạm mức đích trước khi chạm SL, 1 đến 99"},
+    "sl_chance": {**_PRICE, "description": "bao nhiêu % khả năng chạm SL trước đó; cộng với số trên không quá 100"},
     "exit_if": {**_TEXT, "description": "phản ứng giá nào thì nên thoát sớm, trước khi chạm SL"},
     "exit_price": {**_PRICE, "description": "mức giá của phản ứng đó, không sát SL"},
     "verdict": {"type": "string", "enum": HOLD_VERDICTS},
@@ -236,12 +238,12 @@ def _repair_factors(answer: dict, frames: dict) -> list[dict]:
     return [kept[name] for name in FACTORS if name in kept]
 
 
-_EDGE_PCT = 5  # the chance is a guess: closer than this to what is needed says nothing
-
-
-def edge(chance: float, needed: float | None) -> int:
-    """+1 / -1: the chance is clearly above / below what the trade needs; 0: no telling."""
-    return 0 if needed is None or abs(chance - needed) <= _EDGE_PCT else 1 if chance > needed else -1
+def _check_chances(answer: dict, name: str) -> list[str]:
+    """The two outcomes, as whole percentages that can both be true."""
+    chance, stopped = answer[name], answer["sl_chance"]
+    if not (1 <= chance <= 99 and 1 <= stopped <= 99):
+        return [f"{name} và sl_chance là số % từ 1 đến 99, vd 45"]
+    return [f"{name} + sl_chance = {chance + stopped:.0f}, không được quá 100"] if chance + stopped > 100 else []
 
 
 def _late_warning(level: float, price: float, stop: float) -> list[str]:
@@ -259,8 +261,8 @@ def check_review(review: dict, read: dict, trade: dict, frames: dict) -> Problem
         problems.soft.append(f"bạn vừa tự chọn {read['decision']} mà lại CONFIRM một lệnh {direction}")
     problems.soft += _late_warning(review["wrong_price"], trade["entry"], trade["stop_loss"])
     chance, needed = review["tp1_chance"], breakeven_pct(trade)
-    if not 1 <= chance <= 99:
-        problems.hard.append("tp1_chance là số % từ 1 đến 99, vd 45")
+    if wrong := _check_chances(review, "tp1_chance"):
+        problems.hard += wrong
     elif review["verdict"] == "CONFIRM" and chance < needed:
         problems.soft.append(f"bạn CONFIRM nhưng chỉ cho {chance:.0f}% chạm TP1, trong khi cần khoảng {needed:.0f}% mới hoà vốn: "
                              "xem lại con số hoặc kết luận")
@@ -381,8 +383,8 @@ def check_hold(answer: dict, read: dict, held: dict, frames: dict) -> Problems:
     problems.soft += _late_warning(answer["exit_price"], price_now(frames), held["stop"])
     if not str(answer["exit_if"]).strip():
         problems.hard.append("phải ghi exit_if")
-    if not 1 <= chance <= 99:
-        problems.hard.append("target_chance là số % từ 1 đến 99, vd 45")
+    if wrong := _check_chances(answer, "target_chance"):
+        problems.hard += wrong
     elif _odds_disagree(answer, needed):
         problems.soft.append(f"bạn chọn {verdict} nhưng cho {chance:.0f}% chạm đích, trong khi giữ chỉ lợi hơn đóng ngay khi trên "
                              f"{needed:.0f}%: xem lại con số hoặc kết luận")

@@ -31,7 +31,7 @@ def factors(**effects):
             for name in ("path", "trend", "reaction", "stop", "btc")]
 
 
-REVIEW = {"verdict": "CONFIRM", "comparison": "c", "factors": factors(), "main_risk": "none", "tp1_chance": 45,
+REVIEW = {"verdict": "CONFIRM", "comparison": "c", "factors": factors(), "main_risk": "none", "tp1_chance": 45, "sl_chance": 40,
           "wrong_if": "w", "wrong_price": 100.0, "wait_for": ""}
 TRADE = {"direction": "LONG", "entry": 101.0, "stop_loss": 99.0, "take_profits": [105.0, 107.0]}
 
@@ -222,8 +222,9 @@ def test_every_factor_is_judged_once_and_on_evidence():
     assert [f["factor"] for f in R.repair_review(answer, READ, "LONG", FRAMES)["factors"]] == ["path", "reaction", "stop", "btc"]
 
 
-def test_a_chance_close_to_what_is_needed_says_nothing():
-    assert [R.edge(c, 21.0) for c in (14, 19, 26, 27)] == [-1, 0, 0, 1] and R.edge(50, None) == 0
+def test_both_chances_can_be_true_at_once():
+    assert not judged(60) and "không được quá 100" in judged(61).hard[0]
+    assert R.check_review({**REVIEW, "sl_chance": 0}, READ, TRADE, FRAMES).hard
 
 
 def test_the_reviewer_is_given_where_to_start_from():

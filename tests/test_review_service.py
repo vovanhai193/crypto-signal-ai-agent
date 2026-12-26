@@ -40,7 +40,7 @@ OPINION = {"verdict": "CAUTION", "comparison": "Cùng hướng <nhưng> entry đ
            "factors": [dict(ev("H4 tăng, nhịp hồi khối lượng giảm dần."), factor="trend", effect="good"),
                        dict(ev("Nến H1 râu trên dài & khối lượng cao"), factor="reaction", effect="bad"),
                        {"factor": "btc", "effect": "neutral", "text": "đi ngang"}],
-           "main_risk": "chasing", "tp1_chance": 45, "wrong_if": "Nếu nến H1 đóng dưới 48900.", "wait_for": "Chờ nến H1 đóng trên 50500"}
+           "main_risk": "chasing", "tp1_chance": 45, "sl_chance": 40, "wrong_if": "Nếu nến H1 đóng dưới 48900.", "wait_for": "Chờ nến H1 đóng trên 50500"}
 REVIEW = {"version": 4, "breakeven_pct": 40.0, "barrier_r": 0.4, "verdict": "CAUTION", "relation": "same", "lean_relation": "same", "read": READ, "review": OPINION,
           "model": "a/m", "cost_usd": 0.005, "resubmits": 0}
 
@@ -145,7 +145,7 @@ def test_the_message():
         "Lệnh của AI: chờ mua 49000–49500, SL 48000, TP 52000, 53000",
         "So với lệnh: Cùng hướng &lt;nhưng&gt; entry đang đuổi giá",
         "",
-        "<b>Khả năng chạm TP: 45%</b>, ngang rủi ro, không có lợi thế",
+        "<b>Khả năng chạm TP: 45%</b> · chạm SL: <b>40%</b>",
         "Cản gần nhất: 50400, cách entry 0.4R",
         "",
         "✅ Xu hướng: H4 tăng, nhịp hồi khối lượng giảm dần",

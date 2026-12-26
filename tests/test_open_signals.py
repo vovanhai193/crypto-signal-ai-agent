@@ -34,8 +34,8 @@ def test_where_the_price_is(price, change, order, words):
 
 
 def test_what_entering_now_would_pay():
-    assert O.payoff(sig(), 100.0).endswith("lời tới TP1 gấp 2.0 lần lỗ") and O.payoff(sig(), 102.0).endswith("gấp 0.5 lần lỗ")
-    assert O.payoff(sig(direction="SHORT", stop_loss=102.0, take_profits=[96.0]), 101.0).endswith("lời tới TP gấp 5.0 lần lỗ")
+    assert O.payoff(sig(), 100.0) == "RR mới (tới TP1): 1:2.0" and O.payoff(sig(), 102.0).endswith("1:0.5")
+    assert O.payoff(sig(direction="SHORT", stop_loss=102.0, take_profits=[96.0]), 101.0) == "RR mới (tới TP): 1:5.0"
     assert O.payoff(sig(), None) == O.payoff(sig(), 105.0) == O.payoff(sig(), 97.0) == ""
 
 
