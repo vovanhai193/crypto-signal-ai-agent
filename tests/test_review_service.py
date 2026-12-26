@@ -139,6 +139,7 @@ def test_the_message():
         "<b>⚠️ THẬN TRỌNG</b>: chờ thêm rồi hãy vào",
         "",
         "Tự đọc chart: thị trường đang tăng, chọn LONG",
+        "• a",
         "Lệnh của AI: chờ mua 49000–49500, SL 48000, TP 52000, 53000",
         "So với lệnh: Cùng hướng &lt;nhưng&gt; entry đang đuổi giá",
         "",
@@ -264,3 +265,12 @@ def test_reviewer_never_sees_shadows(ctx):
     listed = client.get("/signals", headers=AUTH).json()
     assert listed == []
     assert pending(listed, 90, datetime.now(timezone.utc)) == []
+
+
+def test_the_message_gives_only_the_reasons_for_the_side_the_reviewer_took():
+    said = [{"timeframe": "1h", "bars": [-1], "price": 1.0, "side": side, "text": text} for side, text in (
+        ("for_long", "mua 1"), ("for_short", "bán 1"), ("for_short", "bán 2"), ("for_short", "bán 3"))]
+    lines = message(read=dict(ASIDE, observations=said),
+                    review=dict(OPINION, comparison="ngược với lean SHORT của tôi")).splitlines()
+    assert [l for l in lines if l.startswith("•")] == ["• bán 1", "• bán 2"]
+    assert "So với lệnh: ngược với hướng SHORT của tôi" in lines

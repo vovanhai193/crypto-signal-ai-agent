@@ -523,6 +523,17 @@ def _said(value, opening: str = "") -> str:
 _REGIME = {"trend_up": "đang tăng", "trend_down": "đang giảm", "range": "đi ngang", "turning": "đang chuyển hướng"}
 
 
+def _side_reasons(read: dict) -> list[str]:
+    """Why the reviewer took the side it leans to: its own observations for
+    that side, never the ones against it."""
+    return [f"• {_said(o['text'])}" for o in read["observations"] if o["side"] == f"for_{read['lean'].lower()}"][:2]
+
+
+def _compared(value) -> str:
+    """The reviewer's comparison; it sometimes writes the field's name in it."""
+    return re.sub(r"\blean\b", "hướng", _said(value), flags=re.IGNORECASE)
+
+
 def _own_read(read: dict, entry: float) -> list[str]:
     """What the reviewer would do, decided before it saw the signal."""
     def price(value) -> str:
@@ -535,9 +546,9 @@ def _own_read(read: dict, entry: float) -> list[str]:
              f"TP {', '.join(price(tp) for tp in read['take_profits'])}")
     market = f"Tự đọc chart: thị trường {_REGIME[read['regime']]}"
     if read["decision"] != "NONE":
-        return [f"{market}, chọn {side}", f"Lệnh của AI: {trade}"]
+        return [f"{market}, chọn {side}", *_side_reasons(read), f"Lệnh của AI: {trade}"]
     condition = _said(read.get("would_act_if"))
-    return [f"{market}, chưa vào lệnh, nghiêng {side}", f"Nếu vào {side}: {trade}",
+    return [f"{market}, chưa vào lệnh, nghiêng {side}", *_side_reasons(read), f"Nếu vào {side}: {trade}",
             *([f"Điều kiện để vào: {condition}"] if condition else [])]
 
 
@@ -559,7 +570,7 @@ def format_review_message(record, payload) -> str:
     review = payload.review
     head, action = _VERDICT_HEAD[payload.verdict]
     direction = str(getattr(record.direction, "value", record.direction))
-    comparison = _said(review.get("comparison"))
+    comparison = _compared(review.get("comparison"))
     wait, wrong = _said(review.get("wait_for"), "chờ|đợi"), _said(review.get("wrong_if"), "nếu")
     blocks = [
         [f"🧐 <b>REVIEW #{record.id}</b> · {html.escape(record.symbol.split('/')[0])} {direction}",

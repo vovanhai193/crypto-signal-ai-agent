@@ -13,7 +13,7 @@ from typing import Literal
 from service.management import Plan, status_of
 from service.real_trades import final_target, open_targets
 from service.sizing import plain_number, r_multiple
-from service.telegram import _REGIME, _code, _held, _move, _pct, _said, _signed_r, _signed_usd, side_icon
+from service.telegram import _REGIME, _code, _compared, _held, _move, _pct, _said, _side_reasons, _signed_r, _signed_usd, side_icon
 
 _VIETNAM = timezone(timedelta(hours=7))
 
@@ -299,11 +299,10 @@ _HOLD_HEAD = {"HOLD": "✅ GIỮ", "CAREFUL": "⚠️ CẨN THẬN, vẫn giữ 
 
 
 def _own_side(read: dict) -> str:
-    """Which side the reviewer took before it knew of the trade, and why: its
-    own observations for that side, never the ones against it."""
+    """Which side the reviewer took before it knew of the trade, and why."""
     side, chosen = read["lean"], read["decision"] != "NONE"
     lines = [f"Tự đọc chart: thị trường {_REGIME[read['regime']]}, {'chọn' if chosen else 'chưa muốn vào lệnh, nghiêng'} {side}"]
-    lines += [f"• {_said(o['text'])}" for o in read["observations"] if o["side"] == f"for_{side.lower()}"][:2]
+    lines += _side_reasons(read)
     lines.append(f"AI nhắm giá {'lên' if side == 'LONG' else 'xuống'} "
                  + ", ".join(_num(float(f"{tp:.7g}")) for tp in read["take_profits"]))
     return "\n".join(lines)
@@ -314,15 +313,13 @@ def held_review_message(trade, result: dict, price: float | None) -> dict:
     candle close the reviewer read. Everything but the labels
     and numbers was written by an LLM: trimmed and escaped by _said."""
     read, hold, needed = result["read"], result["hold"], result["needs_pct"]
-    # The model sometimes writes the field's name in its sentence.
-    compared = re.sub(r"\blean\b", "hướng", _said(hold["comparison"]), flags=re.IGNORECASE)
     chance = f"Khả năng tới {result['target_name']} {_num(float(f'{result["target"]:.7g}'))} trước khi chạm SL: {hold['target_chance']:.0f}%"
     if needed is not None:
         chance += f"\n(giữ lợi hơn đóng ngay khi trên {needed:.0f}%)"
     points = [f"✅ {_said(i['text'])}" for i in hold["keep"][:2]] + [f"⚠️ {_said(i['text'])}" for i in hold["leave"][:2]]
     blocks = [f"🧐 <b>REVIEW LỆNH ĐANG MỞ</b>\n{_result_now(trade, price)}",
               f"<b>{_HOLD_HEAD[hold['verdict']]}</b>",
-              _own_side(read), f"So với lệnh của bạn: {compared}",
+              _own_side(read), f"So với lệnh của bạn: {_compared(hold['comparison'])}",
               chance, "\n".join(points), f"Nên thoát nếu: {_said(hold['exit_if'], _EXIT_OPENING)}",
               "<i>Ý kiến tham khảo của AI, chưa đo được đúng bao nhiêu. Bạn quyết định.</i>"]
     return {"text": "\n\n".join(b for b in blocks if b),
