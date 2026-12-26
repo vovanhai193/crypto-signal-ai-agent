@@ -147,7 +147,7 @@ _RESOLVED = ("CLOSED_WIN", "CLOSED_LOSS", "CLOSED_BE", "EXPIRED")
 def _reviewed_now(record) -> dict | None:
     """The record's review by the current reviewer (`version` 3)."""
     review = getattr(record, "review", None)
-    return review if isinstance(review, dict) and review.get("version") == 3 else None
+    return review if isinstance(review, dict) and review.get("version") == 4 else None
 
 
 def review_label(record) -> str:

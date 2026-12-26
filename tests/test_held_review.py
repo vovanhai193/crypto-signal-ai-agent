@@ -16,11 +16,11 @@ from shared import review as R
 from shared.config import load_config
 from tests.test_chart_review import LLM, fetched, reply  # noqa: F401
 from tests.test_real_api import enter, env  # noqa: F401
-from tests.test_review_rules import FRAMES, NONE, READ, obs
+from tests.test_review_rules import FRAMES, NONE, READ, factors, obs
 
 HELD = {"symbol": "ETH/USDT:USDT", "method": "trend-pullback", "direction": "LONG", "entry": 99.0, "stop": 98.0,
         "risk": 2.0, "target": 104.0, "target_name": "TP1", "taken": 0.0, "trail": False}
-HOLD = {"verdict": "HOLD", "comparison": "cùng hướng", "keep": [obs()], "leave": [obs()], "target_chance": 50,
+HOLD = {"verdict": "HOLD", "comparison": "cùng hướng", "factors": factors(trend="bad", btc="bad"), "target_chance": 50,
         "exit_if": "nến H1 đóng dưới 98", "exit_price": 99.5}
 SHORT_READ = {**READ, "decision": "SHORT", "lean": "SHORT"}
 
@@ -40,7 +40,7 @@ def test_what_holding_needs_to_beat_closing_now():
     ({"verdict": "CAREFUL", "target_chance": 20}, READ, 0, 0),
     ({}, SHORT_READ, 0, 1),                                    # HOLD a LONG after choosing SHORT
     ({"exit_price": 98.2}, READ, 0, 1), ({"exit_price": 97}, READ, 0, 1),  # says no more than the stop
-    ({"keep": [obs(price=150)]}, READ, 0, 1)])
+    ({"factors": [{**f, "price": 150.0} if f["factor"] == "path" else f for f in factors()]}, READ, 0, 1)])
 def test_checks_of_the_answer(change, read, hard, soft):
     p = R.check_hold({**HOLD, **change}, read, HELD, FRAMES)
     assert (len(p.hard), len(p.soft)) == (hard, soft), (p.hard, p.soft)
@@ -49,8 +49,8 @@ def test_checks_of_the_answer(change, read, hard, soft):
 def test_repair_drops_what_is_not_on_the_chart_and_a_contradicting_hold():
     for verdict, chance in (("EXIT", 60), ("HOLD", 20)):  # against its own odds (33% needed)
         assert R.repair_hold({**HOLD, "verdict": verdict, "target_chance": chance}, READ, HELD, FRAMES)["verdict"] == "CAREFUL"
-    out = R.repair_hold({**HOLD, "keep": [obs(price=150)]}, SHORT_READ, HELD, FRAMES)
-    assert (out["verdict"], out["keep"], len(out["leave"])) == ("CAREFUL", [], 1)
+    out = R.repair_hold({**HOLD, "factors": [{**factors()[0], "price": 150.0}, *factors()[1:]]}, SHORT_READ, HELD, FRAMES)
+    assert (out["verdict"], [f["factor"] for f in out["factors"]]) == ("CAREFUL", ["trend", "reaction", "stop", "btc"])
 
 
 def test_the_numbers_shown():
@@ -78,7 +78,7 @@ def test_a_proposed_trade_never_gets_the_held_question():
 # --- the endpoint ---------------------------------------------------------------------
 
 RESULT = {"read": NONE, "hold": HOLD, "price": 100.2, "needs_pct": 40.0, "target": 104.0, "target_name": "TP1",
-          "stop": 98.0, "version": 1, "model": "m", "cost_usd": 0.005, "resubmits": 0}
+          "stop": 98.0, "version": 2, "model": "m", "cost_usd": 0.005, "resubmits": 0}
 
 
 @pytest.fixture
@@ -208,7 +208,7 @@ def waiting(env):  # noqa: F811
     from tests.test_review_rules import REVIEW
 
     env.asked = []
-    env.answer = {"version": 3, "verdict": "CONFIRM", "read": NONE, "review": REVIEW, "breakeven_pct": 43.0, "barrier_r": 0.4}
+    env.answer = {"version": 4, "verdict": "CONFIRM", "read": NONE, "review": REVIEW, "breakeven_pct": 43.0, "barrier_r": 0.4}
     env.store.mark_notified(env.sid, True, 321)
 
     def read(facts):

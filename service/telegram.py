@@ -13,6 +13,7 @@ from loguru import logger
 from service.management import Exit, Plan, open_r, plan_for
 from service.repeat import Repeat
 from service.sizing import plain_number, r_multiple, suggested_notional_usdt, suggested_volume
+from shared.review import edge
 from shared.config import ManagementConfig
 from shared.schemas import SignalPayload
 
@@ -552,10 +553,20 @@ def _own_read(read: dict, entry: float) -> list[str]:
             *([f"Điều kiện để vào: {condition}"] if condition else [])]
 
 
+_FACTOR_NAMES = {"path": "Đường tới TP", "trend": "Xu hướng", "reaction": "Phản ứng", "stop": "SL", "btc": "BTC"}
+_FACTOR_ICONS = {"good": "✅", "bad": "⚠️", "neutral": "➖"}
+
+
+def _factor_lines(factors: list[dict]) -> list[str]:
+    """One line per factor behind the chance, helping, hurting or neither."""
+    return [f"{_FACTOR_ICONS[f['effect']]} {_FACTOR_NAMES[f['factor']]}: {_said(f['text'])}" for f in factors]
+
+
 def _odds(record, payload) -> list[str]:
     """TP1's chance against what the trade needs, and the room before the first level."""
-    lines = [f"Khả năng chạm TP1: {payload.review['tp1_chance']:.0f}%"
-             + (f" (hoà vốn cần khoảng {payload.breakeven_pct:.0f}%)" if payload.breakeven_pct is not None else "")]
+    chance = payload.review["tp1_chance"]
+    worth = {1: "đáng so với rủi ro", 0: "ngang rủi ro, không có lợi thế", -1: "chưa đáng so với rủi ro"}[edge(chance, payload.breakeven_pct)]
+    lines = [f"<b>Khả năng chạm TP{'1' if len(record.take_profits) > 1 else ''}: {chance:.0f}%</b>, {worth}"]
     long = str(getattr(record.direction, "value", record.direction)) == "LONG"
     level = payload.read.get("resistance" if long else "support")
     if payload.barrier_r is not None and level is not None:
@@ -580,7 +591,7 @@ def format_review_message(record, payload, now: list[str] | None = None) -> str:
         now or [],
         _own_read(payload.read, record.entry) + ([f"So với lệnh: {comparison}"] if comparison else []),
         _odds(record, payload),
-        [f"✅ {_said(i['text'])}" for i in review["strengths"][:2]] + [f"⚠️ {_said(i['text'])}" for i in review["risks"][:2]],
+        _factor_lines(review["factors"]),
         ([f"Chờ: {wait}"] if wait and payload.verdict == "CAUTION" else []) + ([f"Dấu hiệu xấu: {wrong}"] if wrong else []),
         ["<i>Ý kiến tham khảo của AI, bạn quyết định.</i>"],
     ]

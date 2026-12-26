@@ -93,8 +93,9 @@ class ReviewPayload(BaseModel):
     completed (stored so the cron does not retry forever; no Telegram)."""
 
     # Stored rows also hold 1 (or none) = the scorecard reviewer until 2026-12-23,
-    # and 2 = this reviewer before it had to price its lean and TP1's odds.
-    version: Literal[3] = 3
+    # 2 = this reviewer before it had to price its lean and TP1's odds,
+    # and 3 = before it judged the factors behind those odds one by one.
+    version: Literal[4] = 4
     verdict: Literal["CONFIRM", "CAUTION", "REJECT", "FAILED"]
     # The signal against the reviewer's own blind read: what it decided, and
     # the side it leaned to even when it would not enter.

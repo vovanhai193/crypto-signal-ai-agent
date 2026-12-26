@@ -60,7 +60,7 @@ def go(llm, signal=SIGNAL):
 def test_a_review(fetched):
     llm = LLM(reply("submit_read", READ), reply("submit_review", REVIEW))
     out = go(llm)
-    assert out["verdict"] == "CONFIRM" and out["version"] == 3 and out["relation"] == "same"
+    assert out["verdict"] == "CONFIRM" and out["version"] == 4 and out["relation"] == "same"
     assert out["read"]["decision"] == "LONG" and out["model"] == "fake/model"
     assert out["cost_usd"] == pytest.approx(0.002)
     assert {at for *_, at in fetched} == {"2026-12-19T10:00:00+00:00"}

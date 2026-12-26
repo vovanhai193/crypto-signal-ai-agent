@@ -23,8 +23,8 @@ from toolkit.strategies import STRATEGIES
 _SKILL = Path(__file__).resolve().parent.parent / ".claude" / "skills" / "trade-review" / "SKILL.md"
 _BTC = "BTC/USDT:USDT"
 _NAMES = {"1d": "D1", "4h": "H4", "1h": "H1", "15m": "M15"}
-VERSION = 3  # of the two questions; results of different versions are never counted together
-HOLD_VERSION = 1  # of the question about a trade being held
+VERSION = 4  # of the two questions; results of different versions are never counted together
+HOLD_VERSION = 2  # of the question about a trade being held
 
 
 class ReviewFailed(Exception):

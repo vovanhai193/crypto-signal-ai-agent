@@ -553,7 +553,7 @@ def test_fib_label_gets_a_column_and_its_own_summary_groups():
 def test_review_verdict_gets_a_column_and_summary_groups():
     a, b, c = _FakeRecord(id=1), _FakeRecord(id=2), _FakeRecord(id=3)
     a.review_verdict, b.review_verdict = "CONFIRM", "REJECT"
-    a.review = b.review = {"version": 3}
+    a.review = b.review = {"version": 4}
     b.status, b.outcome_rr = "CLOSED_LOSS", -1.0
     client = _FakeClient()
     client.opened.worksheets["Review Read"] = _FakeWorksheet()

@@ -62,8 +62,8 @@ gì về nó. Phần so sánh bằng số đã được tính sẵn ở dưới,
   chốt phần lớn thì ít quan trọng hơn một mức nằm trước TP1. Hướng đúng mà vào sai chỗ vẫn là lệnh không tốt.
 - Xét theo kiểu lệnh. Lệnh đảo chiều vốn đi ngược khung lớn, lệnh theo đà vốn vào sau một nến mạnh: đừng phản đối chỉ vì điều đó.
 - Tự hỏi: nếu lệnh này thua, nó thua theo cách nào? Khả năng đó lớn tới đâu?
-- Ước lượng khả năng lệnh chạm TP1 **trước khi** bị đóng (chạm SL, kể cả SL đã dời, hoặc hết giờ giữ). TP1 càng xa so với SL thì càng khó
-  chạm. Nghĩ như đặt cược: nếu gặp 100 lệnh giống hệt thế này, bao nhiêu lệnh tới được TP1?
+- Ước lượng khả năng lệnh chạm TP1 **trước khi** bị đóng (chạm SL, kể cả SL đã dời, hoặc hết giờ giữ). Khoảng cách tới TP1 và SL chỉ là
+  điểm xuất phát; chart mới quyết định cao hay thấp hơn. Nếu gặp 100 lệnh giống hệt thế này, bao nhiêu lệnh tới được TP1?
 - Lệnh nào cũng có rủi ro và lệnh nào chờ thêm cũng chắc hơn, nhưng chờ thì mất giá tốt. Có rủi ro chưa phải là lý do để `CAUTION`.
 - Bạn đã chọn đứng ngoài không có nghĩa là phải chê lệnh này: hãy xem nó có cùng phía bạn nghiêng về không, và chỗ vào, SL có hợp lý không.
 - Điểm yếu thật thì nói thẳng. Không bịa điểm yếu cho đủ, cũng không khen cho có.
@@ -77,10 +77,19 @@ Trader phải quyết định ngay: vào hay bỏ. Hãy chọn một phía.
 
 Nộp bằng `submit_review`:
 - `comparison`: một câu so lệnh với cách đọc của bạn.
-- `strengths`, `risks`: mỗi bên 0–2 ý, quan trọng nhất trước, cũng phải chỉ đúng nến và mức giá trong bảng.
+- `factors`: chấm **từng yếu tố trước**, rồi mới nghĩ tới con số %. Đủ mỗi yếu tố một dòng, `effect` nhìn từ phía lệnh này: `good` giúp chạm đích,
+  `bad` cản, `neutral` không rõ:
+  - `path` đường từ giá lúc này tới TP1 có vùng cản nào từng làm giá quay đầu không
+  - `trend` xu hướng H4 và D1 đang giúp hay chống
+  - `reaction` phản ứng ở các nến gần nhất: phe nào thắng, khối lượng có ủng hộ không
+  - `stop` SL nằm sau một mức thật sự được giữ, hay ở chỗ dễ bị quét
+  - `btc` BTC đang giúp hay cản (bỏ yếu tố này nếu không có bảng BTC)
+  Mỗi dòng một câu ngắn nêu bằng chứng; `good` và `bad` phải chỉ đúng nến và mức giá trong bảng. Đừng chấm `good` cho đẹp lòng ai.
+- `tp1_chance`: bắt đầu từ mức xuất phát đã tính ở dưới (tỉ lệ khi không phe nào có lợi thế, chỉ do khoảng cách), rồi **kéo lên hay xuống theo
+  các yếu tố vừa chấm**, yếu tố nặng thì kéo nhiều. Nhiều yếu tố xấu thì phải thấp hơn mức xuất phát, nhiều yếu tố tốt thì phải cao hơn; chỉ
+  đứng gần mức xuất phát khi tốt xấu thật sự ngang nhau. Từ 1 đến 99. Con số này sẽ được đối chiếu với kết quả thật.
 - `main_risk`: `against_htf` ngược khung lớn · `chasing` đuổi giá · `weak_reaction` phản ứng yếu · `weak_volume` khối lượng yếu ·
   `stop_in_noise` SL quá sát · `stop_sweepable` SL ở chỗ dễ bị quét · `target_blocked` đường tới TP bị cản · `btc` BTC cản · `none`.
-- `tp1_chance`: con số % ở trên, 1 đến 99. Con số này sẽ được đối chiếu với kết quả thật, nên ghi đúng điều bạn nghĩ, đừng làm tròn về 50.
 - `wrong_if`: **phản ứng giá** nào sẽ cho thấy lệnh đang sai, **trước khi** chạm SL. Trader đã biết chạm SL là sai, nên đừng viết một mức ở
   sát SL. Nói rõ ở đâu, khung nào, phe nào làm gì, khối lượng ra sao, vd "giá hồi lên 181 rồi nến M15 bị bán mạnh, đóng sát đáy" hoặc
   "nến H1 đóng dưới 179 với khối lượng tăng, không ai đỡ". Viết thẳng, không mở đầu bằng "nếu".
@@ -109,8 +118,17 @@ Kết luận (`verdict`):
 
 Nộp bằng `submit_hold`:
 - `comparison`: một câu so lệnh đang giữ với cách đọc của bạn.
-- `keep`, `leave`: lý do để giữ và lý do để thoát, mỗi bên 0–2 ý, quan trọng nhất trước, chỉ đúng nến và mức giá trong bảng.
-- `target_chance`: con số % ở trên, 1 đến 99, ghi đúng điều bạn nghĩ. Con số này sẽ được đối chiếu với kết quả thật.
+- `factors`: chấm **từng yếu tố trước**, rồi mới nghĩ tới con số %. Đủ mỗi yếu tố một dòng, `effect` nhìn từ phía lệnh đang giữ: `good` giúp chạm đích,
+  `bad` cản, `neutral` không rõ:
+  - `path` đường từ giá lúc này tới mức đích có vùng cản nào từng làm giá quay đầu không
+  - `trend` xu hướng H4 và D1 đang giúp hay chống
+  - `reaction` phản ứng ở các nến gần nhất: phe nào thắng, khối lượng có ủng hộ không
+  - `stop` SL nằm sau một mức thật sự được giữ, hay ở chỗ dễ bị quét
+  - `btc` BTC đang giúp hay cản (bỏ yếu tố này nếu không có bảng BTC)
+  Mỗi dòng một câu ngắn nêu bằng chứng; `good` và `bad` phải chỉ đúng nến và mức giá trong bảng. Đừng chấm `good` cho đẹp lòng ai.
+- `target_chance`: bắt đầu từ mức xuất phát đã tính ở dưới (tỉ lệ khi không phe nào có lợi thế, chỉ do khoảng cách), rồi **kéo lên hay xuống theo
+  các yếu tố vừa chấm**, yếu tố nặng thì kéo nhiều. Nhiều yếu tố xấu thì phải thấp hơn mức xuất phát, nhiều yếu tố tốt thì phải cao hơn; chỉ
+  đứng gần mức xuất phát khi tốt xấu thật sự ngang nhau. Từ 1 đến 99. Con số này sẽ được đối chiếu với kết quả thật.
 - `exit_if`: **phản ứng giá** nào xảy ra thì nên thoát sớm, **trước khi** chạm SL; một mức sát SL thì vô ích vì SL đã lo. Nói rõ ở đâu, khung
   nào, phe nào làm gì, khối lượng ra sao, vd "giá lên lại 0.548 mà nến M15 đóng trên đó với khối lượng tăng". Viết thẳng, không mở đầu
   bằng "thoát nếu".

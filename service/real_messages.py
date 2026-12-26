@@ -13,7 +13,8 @@ from typing import Literal
 from service.management import Plan, status_of
 from service.real_trades import final_target, open_targets
 from service.sizing import plain_number, r_multiple
-from service.telegram import _REGIME, _code, _compared, _held, _move, _pct, _said, _side_reasons, _signed_r, _signed_usd, side_icon
+from service.telegram import _REGIME, _code, _compared, _factor_lines, _held, _move, _pct, _said, _side_reasons, _signed_r, _signed_usd, side_icon
+from shared.review import edge
 
 _VIETNAM = timezone(timedelta(hours=7))
 
@@ -314,14 +315,13 @@ def held_review_message(trade, result: dict, price: float | None) -> dict:
     candle close the reviewer read. Everything but the labels
     and numbers was written by an LLM: trimmed and escaped by _said."""
     read, hold, needed = result["read"], result["hold"], result["needs_pct"]
-    chance = f"Khả năng tới {result['target_name']} {_num(float(f'{result["target"]:.7g}'))} trước khi chạm SL: {hold['target_chance']:.0f}%"
+    chance = f"Khả năng tới {result['target_name']} {_num(float(f'{result["target"]:.7g}'))} trước khi chạm SL: <b>{hold['target_chance']:.0f}%</b>"
     if needed is not None:
-        chance += f"\n(giữ lợi hơn đóng ngay khi trên {needed:.0f}%)"
-    points = [f"✅ {_said(i['text'])}" for i in hold["keep"][:2]] + [f"⚠️ {_said(i['text'])}" for i in hold["leave"][:2]]
+        chance += {1: ", nghiêng về giữ", 0: ", giữ hay đóng ngang nhau", -1: ", nghiêng về đóng"}[edge(hold["target_chance"], needed)]
     blocks = [f"🧐 <b>REVIEW LỆNH ĐANG MỞ</b>\n{_result_now(trade, price)}",
               f"<b>{_HOLD_HEAD[hold['verdict']]}</b>",
               _own_side(read), f"So với lệnh của bạn: {_compared(hold['comparison'])}",
-              chance, "\n".join(points), f"Nên thoát nếu: {_said(hold['exit_if'], _EXIT_OPENING)}",
+              chance, "\n".join(_factor_lines(hold["factors"])), f"Nên thoát nếu: {_said(hold['exit_if'], _EXIT_OPENING)}",
               "<i>Ý kiến tham khảo của AI, chưa đo được đúng bao nhiêu. Bạn quyết định.</i>"]
     return {"text": "\n\n".join(b for b in blocks if b),
             "reply_markup": _keyboard(("✏️ Sửa SL/TP", f"r:{trade.id}:edit"), ("Đóng lệnh", f"r:{trade.id}:close"),

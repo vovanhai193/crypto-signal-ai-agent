@@ -42,6 +42,15 @@ def _evidence(with_side: bool) -> dict:
     return {"type": "object", "properties": props, "required": list(props)}
 
 
+# What decides whether the target comes before the stop; judged one by one
+# before the chance is named, so that it is more than the distances.
+FACTORS = ["path", "trend", "reaction", "stop", "btc"]
+_FACTOR = {**_evidence(with_side=False), "required": ["factor", "effect", "text"]}
+_FACTOR["properties"] = {"factor": {"type": "string", "enum": FACTORS}, "effect": {"type": "string", "enum": ["good", "bad", "neutral"]},
+                         **_FACTOR["properties"]}
+_FACTORS = {"type": "array", "minItems": 4, "items": _FACTOR, "description": "mỗi yếu tố một dòng, chấm trước khi nghĩ tới con số %"}
+
+
 def _tool(name: str, description: str, properties: dict, optional: tuple = ()) -> dict:
     return {"type": "function", "function": {"name": name, "description": description, "parameters": {
         "type": "object", "properties": properties, "required": [k for k in properties if k not in optional]}}}
@@ -64,8 +73,7 @@ READ_SCHEMA = _tool("submit_read", "Nộp cách đọc chart của bạn. Nộp 
 
 REVIEW_SCHEMA = _tool("submit_review", "Nộp nhận xét về lệnh được đề xuất.", {
     "comparison": {**_TEXT, "description": "một câu: lệnh này so với cách đọc của bạn"},
-    "strengths": {"type": "array", "items": _evidence(with_side=False)},
-    "risks": {"type": "array", "items": _evidence(with_side=False)},
+    "factors": _FACTORS,
     "main_risk": {"type": "string", "enum": RISKS},
     "tp1_chance": {**_PRICE, "description": "bao nhiêu % khả năng lệnh chạm TP1 trước khi bị đóng, 1 đến 99"},
     "wrong_if": {**_TEXT, "description": "phản ứng giá nào cho thấy lệnh đang sai, trước khi chạm SL"},
@@ -78,8 +86,7 @@ REVIEW_SCHEMA = _tool("submit_review", "Nộp nhận xét về lệnh được �
 HOLD_VERDICTS = ["HOLD", "CAREFUL", "EXIT"]
 HOLD_SCHEMA = _tool("submit_hold", "Nộp ý kiến về lệnh đang giữ.", {
     "comparison": {**_TEXT, "description": "một câu: lệnh đang giữ so với cách đọc của bạn"},
-    "keep": {"type": "array", "items": _evidence(with_side=False), "description": "lý do để giữ"},
-    "leave": {"type": "array", "items": _evidence(with_side=False), "description": "lý do để thoát"},
+    "factors": _FACTORS,
     "target_chance": {**_PRICE, "description": "bao nhiêu % khả năng giá chạm mức đích trước khi chạm SL, 1 đến 99"},
     "exit_if": {**_TEXT, "description": "phản ứng giá nào thì nên thoát sớm, trước khi chạm SL"},
     "exit_price": {**_PRICE, "description": "mức giá của phản ứng đó, không sát SL"},
@@ -202,6 +209,41 @@ def barrier_r(trade: dict, read: dict) -> float | None:
     return max(0.0, ahead / abs(trade["entry"] - trade["stop_loss"]))
 
 
+def _backed(factor: dict, frames: dict) -> bool:
+    """A factor that helps or hurts points at candles; a neutral one need not."""
+    return factor["effect"] == "neutral" or ({"timeframe", "bars", "price"} <= factor.keys() and points_at_candle(factor, frames))
+
+
+def _check_factors(answer: dict, chance: float, base: float | None, frames: dict) -> Problems:
+    """Every factor judged once, on evidence, and the chance on the side of
+    `base` (the distances alone) that most of them point to."""
+    factors, problems = answer["factors"], Problems()
+    expected = [f for f in FACTORS if f != "btc" or any(key.startswith("btc_") for key in frames)]
+    named = [f["factor"] for f in factors if f["factor"] in expected]
+    if sorted(named) != sorted(expected):
+        problems.hard.append(f"factors phải có đúng một dòng cho mỗi yếu tố: {', '.join(expected)}")
+    problems.soft += [f"factors.{f['factor']}: giá và nến nêu ra không khớp bảng, hoặc còn thiếu" for f in factors if not _backed(f, frames)]
+    good, bad = (sum(f["effect"] == effect for f in factors) for effect in ("good", "bad"))
+    if base is not None and ((good - bad >= 2 and chance < base) or (bad - good >= 2 and chance > base)):
+        problems.soft.append(f"bạn chấm {good} yếu tố tốt, {bad} xấu mà lại cho {chance:.0f}%, trong khi mức xuất phát là {base:.0f}%: "
+                             "xem lại con số hoặc cách chấm")
+    return problems
+
+
+def _repair_factors(answer: dict, frames: dict) -> list[dict]:
+    """Without the ones that point at nothing, in the order the trader reads them."""
+    kept = {f["factor"]: f for f in answer["factors"] if _backed(f, frames)}
+    return [kept[name] for name in FACTORS if name in kept]
+
+
+_EDGE_PCT = 5  # the chance is a guess: closer than this to what is needed says nothing
+
+
+def edge(chance: float, needed: float | None) -> int:
+    """+1 / -1: the chance is clearly above / below what the trade needs; 0: no telling."""
+    return 0 if needed is None or abs(chance - needed) <= _EDGE_PCT else 1 if chance > needed else -1
+
+
 def _late_warning(level: float, price: float, stop: float) -> list[str]:
     """What is wrong with a warning sign at `level`: at, near or past the stop."""
     if price == stop or (level - stop) / (price - stop) >= _NEAR_STOP:
@@ -212,7 +254,7 @@ def _late_warning(level: float, price: float, stop: float) -> list[str]:
 
 def check_review(review: dict, read: dict, trade: dict, frames: dict) -> Problems:
     direction = trade["direction"]
-    problems = Problems(soft=_misplaced([*review["strengths"], *review["risks"]], frames))
+    problems = _check_factors(review, review["tp1_chance"], breakeven_pct(trade), frames)
     if _contradicts(review, read, direction):
         problems.soft.append(f"bạn vừa tự chọn {read['decision']} mà lại CONFIRM một lệnh {direction}")
     problems.soft += _late_warning(review["wrong_price"], trade["entry"], trade["stop_loss"])
@@ -228,9 +270,7 @@ def check_review(review: dict, read: dict, trade: dict, frames: dict) -> Problem
 
 
 def repair_review(review: dict, read: dict, direction: str, frames: dict) -> dict:
-    out = {**review, "wait_for": review.get("wait_for") or ""}
-    for side in ("strengths", "risks"):
-        out[side] = [i for i in review[side] if points_at_candle(i, frames)]
+    out = {**review, "wait_for": review.get("wait_for") or "", "factors": _repair_factors(review, frames)}
     if _contradicts(review, read, direction):
         out["verdict"] = "CAUTION"
     return out
@@ -242,7 +282,8 @@ def compare(trade: dict, read: dict, price: float) -> str:
     risk = abs(entry - stop)
     targets = ", ".join(f"{plain_number(tp)} = {abs(tp - entry) / risk:.2f}R" for tp in trade["take_profits"])
     lines = [f"- SL cách entry {risk / entry:.2%} (1R); TP: {targets}",
-             f"- Giá lúc này {plain_number(price)}, cách entry {abs(price - entry) / risk:.2f}R"]
+             f"- Giá lúc này {plain_number(price)}, cách entry {abs(price - entry) / risk:.2f}R",
+             f"- Mức xuất phát của tp1_chance: {breakeven_pct(trade):.0f}%"]
     room = barrier_r(trade, read)
     if room is not None:
         level = plain_number(read["resistance" if trade["direction"] == "LONG" else "support"])
@@ -334,9 +375,9 @@ def _odds_disagree(answer: dict, needed: float | None) -> bool:
 
 
 def check_hold(answer: dict, read: dict, held: dict, frames: dict) -> Problems:
-    problems = Problems(soft=_misplaced([*answer["keep"], *answer["leave"]], frames))
     verdict, chance = answer["verdict"], answer["target_chance"]
     needed = hold_needs_pct(held, price_now(frames))
+    problems = _check_factors(answer, chance, needed, frames)
     problems.soft += _late_warning(answer["exit_price"], price_now(frames), held["stop"])
     if not str(answer["exit_if"]).strip():
         problems.hard.append("phải ghi exit_if")
@@ -351,7 +392,7 @@ def check_hold(answer: dict, read: dict, held: dict, frames: dict) -> Problems:
 
 
 def repair_hold(answer: dict, read: dict, held: dict, frames: dict) -> dict:
-    out = {**answer, **{side: [i for i in answer[side] if points_at_candle(i, frames)] for side in ("keep", "leave")}}
+    out = {**answer, "factors": _repair_factors(answer, frames)}
     if ((out["verdict"] == "HOLD" and relation(held["direction"], read) == "opposite")
             or _odds_disagree(out, hold_needs_pct(held, price_now(frames)))):
         out["verdict"] = "CAREFUL"
@@ -370,6 +411,8 @@ def held_text(held: dict, read: dict, price: float) -> str:
              f"- SL hiện tại {plain_number(held['stop'])} ({r(held['stop']):+.2f}R), cách giá {abs(price - held['stop']) / price:.2%}",
              f"- Đích: {held['target_name']} {plain_number(held['target'])} ({r(held['target']):+.2f}R), "
              f"cách giá {abs(held['target'] - price) / price:.2%}"]
+    if (base := hold_needs_pct(held, price)) is not None:
+        lines.append(f"- Mức xuất phát của target_chance: {base:.0f}%")
     if held["taken"] > 0:
         lines.append(f"- Đã chốt {held['taken']:.0%}, còn giữ {1 - held['taken']:.0%}")
     if held["trail"]:

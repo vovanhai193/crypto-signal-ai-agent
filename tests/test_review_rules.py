@@ -25,7 +25,13 @@ READ = {"timeframes": [{"timeframe": t, "note": "n"} for t in ("1d", "4h", "1h",
         "observations": [obs(), obs("for_short")]}
 NONE = {"timeframes": READ["timeframes"], "decision": "NONE", "lean": "SHORT", "regime": "range", "would_act_if": "H1 đóng trên 101",
         "resistance": 100.8, "support": 99.2, "entry_low": 100.5, "entry_high": 101.0, "stop_loss": 102.0, "take_profits": [97.0], "observations": READ["observations"]}
-REVIEW = {"verdict": "CONFIRM", "comparison": "c", "strengths": [obs()], "risks": [obs()], "main_risk": "none", "tp1_chance": 45,
+def factors(**effects):
+    """The five factors, helping unless said otherwise."""
+    return [{**{k: v for k, v in obs().items() if k != "side"}, "factor": name, "effect": effects.get(name, "good")}
+            for name in ("path", "trend", "reaction", "stop", "btc")]
+
+
+REVIEW = {"verdict": "CONFIRM", "comparison": "c", "factors": factors(), "main_risk": "none", "tp1_chance": 45,
           "wrong_if": "w", "wrong_price": 100.0, "wait_for": ""}
 TRADE = {"direction": "LONG", "entry": 101.0, "stop_loss": 99.0, "take_profits": [105.0, 107.0]}
 
@@ -144,7 +150,7 @@ def test_the_odds_a_trade_needs():
 
 
 def test_confirming_below_breakeven_is_sent_back_but_never_overruled():
-    low = {**REVIEW, "tp1_chance": 25}
+    low = {**REVIEW, "tp1_chance": 25, "factors": factors(path="bad", trend="bad")}
     problems = R.check_review(low, READ, TRADE, FRAMES)
     assert problems.soft and not problems.hard and "33%" in problems.soft[0]
     assert R.repair_review(low, READ, "LONG", FRAMES)["verdict"] == "CONFIRM"
@@ -185,3 +191,40 @@ def test_the_plan_of_a_pullback_and_of_a_bare_trade():
     assert "giá hồi về đỉnh sóng trước, EMA50 H1" in text and "3.0R, SL kéo theo swing H1" in text
     assert "Đóng hết ở 2.0R" in R.plan_text({**TRADE, "management": {"exits": [], "final": 105.0}}, "H1", 24)
     assert R.plan_text(TRADE, "", None) == ""
+
+
+# --- the factors behind the chance -----------------------------------------------------
+
+def judged(chance=45, frames=FRAMES, drop=(), **effects):
+    return R.check_review({**REVIEW, "tp1_chance": chance, "verdict": "REJECT",
+                           "factors": [f for f in factors(**effects) if f["factor"] not in drop]}, READ, TRADE, frames)
+
+
+def test_the_chance_must_follow_the_factors():  # 33% by the distances alone
+    bad = dict(path="bad", trend="bad", reaction="bad", stop="bad")
+    assert not judged(20, **bad) and not judged(45)
+    assert "mức xuất phát là 33%" in judged(45, **bad).soft[0] and judged(20).soft
+    split = dict(path="bad", trend="bad", btc="neutral")
+    assert not judged(20, **split) and not judged(45, **split)
+
+
+def test_every_factor_is_judged_once_and_on_evidence():
+    assert "đúng một dòng" in judged(drop=("path",)).hard[0]
+    twice = {**REVIEW, "factors": [*factors(), factors()[0]]}
+    assert R.check_review(twice, READ, TRADE, FRAMES).hard
+    without_btc = {k: v for k, v in FRAMES.items() if not k.startswith("btc_")}
+    assert not judged(drop=("btc",), frames=without_btc)          # BTC itself has no BTC table
+    bare = [{"factor": f["factor"], "effect": f["effect"], "text": "t"} if f["factor"] in ("trend", "btc") else f
+            for f in factors(btc="neutral")]
+    answer = {**REVIEW, "factors": bare[::-1]}
+    problems = R.check_review(answer, READ, TRADE, FRAMES)
+    assert not problems.hard and [p.split(":")[0] for p in problems.soft] == ["factors.trend"]
+    assert [f["factor"] for f in R.repair_review(answer, READ, "LONG", FRAMES)["factors"]] == ["path", "reaction", "stop", "btc"]
+
+
+def test_a_chance_close_to_what_is_needed_says_nothing():
+    assert [R.edge(c, 21.0) for c in (14, 19, 26, 27)] == [-1, 0, 0, 1] and R.edge(50, None) == 0
+
+
+def test_the_reviewer_is_given_where_to_start_from():
+    assert "Mức xuất phát của tp1_chance: 33%" in R.compare(TRADE, READ, 100.8)

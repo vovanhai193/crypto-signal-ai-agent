@@ -20,6 +20,7 @@ from fastapi.responses import JSONResponse
 from loguru import logger
 from sqlalchemy.orm import Session
 
+from scripts.chart_review import HOLD_VERSION, VERSION
 from service.deps import cfg, get_price_fetcher, get_store, require_api_token
 from service.management import Plan, resolve
 from service.open_signals import _age, not_entered, payoff, where
@@ -164,7 +165,7 @@ def _trade_review(trade, reply_to: int | None, tasks: BackgroundTasks, store: Si
     if held["target"] is None:  # only after its last target was taken off by hand
         return _refuse(409, "no_target", "Lệnh này không còn mức TP nào, bạn đặt TP rồi thử lại.")
     begun = _begin(store, HeldReviewRecord(real_trade_id=trade.id),
-                   lambda r: (r["stop"], r["target"]) == (held["stop"], held["target"]))
+                   lambda r: (r["version"], r["stop"], r["target"]) == (HOLD_VERSION, held["stop"], held["target"]))
     if isinstance(begun, JSONResponse):
         return begun
     if isinstance(begun, dict):
@@ -186,7 +187,8 @@ def recheck_message(signal, result: dict) -> dict:
     price = result["entry"]
     lines = [f"Giá lúc đọc chart {_price(price)} ({_pct(signal.entry, price)} so với entry gốc {_price(signal.entry)})",
              payoff(signal, price)]
-    at_price = SimpleNamespace(id=signal.id, symbol=signal.symbol, direction=signal.direction, entry=price)
+    at_price = SimpleNamespace(id=signal.id, symbol=signal.symbol, direction=signal.direction, entry=price,
+                               take_profits=signal.take_profits)
     can_enter = cfg.real.enabled and bool(os.environ.get("TELEGRAM_OWNER_ID"))
     return {"text": format_review_message(at_price, SimpleNamespace(**result), now=[line for line in lines if line]),
             "reply_markup": signal_keyboard(signal.id, signal.symbol, can_enter=can_enter)}
@@ -199,7 +201,7 @@ def _signal_review(signal, tasks: BackgroundTasks, store: SignalStore, real: Rea
     order, words = where(signal, price, cfg.real.near_entry_r)
     if order > 2:
         return _refuse(409, "setup_over", f"{_coin(signal)}: {words}. Setup này không còn để review.")
-    begun = _begin(store, SignalRecheckRecord(signal_id=signal.id, price=price), lambda r: True)
+    begun = _begin(store, SignalRecheckRecord(signal_id=signal.id, price=price), lambda r: r["version"] == VERSION)
     if isinstance(begun, JSONResponse):
         return begun
     if isinstance(begun, dict):
