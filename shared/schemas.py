@@ -43,6 +43,9 @@ class SignalPayload(BaseModel):
     # scripts/local_run.py (not a tool-schema field the LLM fills): one line
     # of scores for the Telegram message. Display only, not stored.
     scorecard: str | None = None
+    # The latest snapshot's `watch_note`, stamped like `scorecard`: the body of
+    # the THEO DÕI message a shadow-mode method with `shadow_watch` sends.
+    watch_note: str | None = None
     # trend-pullback: the touched block overlaps fib 0.5-0.618 of the impulse
     # (snapshot review.ob_fib.in_zone), stamped by scripts/local_run.py like
     # `scorecard`. Stored for per-label stats; never a bar.

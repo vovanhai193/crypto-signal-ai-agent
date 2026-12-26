@@ -234,6 +234,10 @@ dưới EMA20 H4 (`allow_htf_pullback`). Mỗi coin + hướng 1 tin / `dedupe_h
 nhiều coin gộp 1 tin. ~2 tin/ngày; vào lệnh ngay theo mọi tin này lỗ ~0.08R/lệnh khi replay
 ([`docs/research/trend-ema50.md`](./docs/research/trend-ema50.md)). Thử: `uv run python -m scripts.watch --dry-run`.
 
+**Tin THEO DÕI của breakout-volume** (`method.methods.<tên>.shadow_watch`, 26/12/2026): method ở `mode: shadow` mà bật cờ này thì mỗi shadow
+`method_shadow_mode` **mới được lưu** gửi 1 tin (`service/telegram.py::format_watch_note`), không entry/SL/TP, không nút, không lời của agent. Thân tin
+= `watch_note` của snapshot cuối (`toolkit/scorecard.py::breakout_watch`), `local_run` tự gắn như `scorecard`. Gửi lỗi chỉ ghi log; không báo khi đóng.
+
 **Thêm một chiến lược**: (1) `.claude/skills/<tên>/SKILL.md`; (2) module toolkit có 2 hàm trên và `computed_setup`;
 (3) 1 dòng `Strategy(...)` trong `toolkit/strategies.py`; (4) `method.methods.<tên>` trong config
 (có `cron`); (5) trên VPS chạy lại `deploy/provision.sh` để sinh cron. Test

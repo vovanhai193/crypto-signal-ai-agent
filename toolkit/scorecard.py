@@ -9,6 +9,8 @@ liquidity-sweep start with a header line counting the ⭐ conditions."""
 
 from __future__ import annotations
 
+from decimal import Decimal
+
 OK, WEAK, INFO = "✅", "⚠️", "➖"
 
 _HTF_TREND = {"with": (OK, "H4 cùng chiều"), "against": (WEAK, "H4 ngược chiều"),
@@ -31,6 +33,11 @@ _SWEEP_NAMES = {
 
 def _line(mark: str, text: str) -> str:
     return f"{mark} {text}"
+
+
+def _num(price: float) -> str:
+    """6 significant digits, never as a power of ten (PEPE-sized prices)."""
+    return format(Decimal(f"{price:.6g}"), "f")
 
 
 def _conditions(review: dict) -> dict[str, bool]:
@@ -254,6 +261,33 @@ _BREAK_LEVEL = {
     ("sideway", "LONG"): "Phá biên trên vùng đi ngang",
     ("sideway", "SHORT"): "Phá biên dưới vùng đi ngang",
 }
+
+
+_WATCH_LEVEL = {
+    ("wave", "LONG"): "Phá đỉnh sóng giảm", ("wave", "SHORT"): "Phá đáy sóng tăng",
+    ("sideway", "LONG"): "Phá biên trên vùng đi ngang", ("sideway", "SHORT"): "Phá biên dưới vùng đi ngang",
+}
+
+
+def breakout_watch(facts: dict | None) -> str | None:
+    """The body of the THEO DÕI note sent for a breakout-volume shadow
+    (service/telegram.py::format_watch_note): what broke and the close that
+    ends the idea. No entry, stop or target. None unless every check holds."""
+    if not facts or not all(facts["checks"].values()):
+        return None
+    long, level = facts["direction"] == "LONG", _num(facts["level"])
+    lines = [
+        _line(OK, f"{_WATCH_LEVEL[facts['level_type'], facts['direction']]} {level}, vượt {facts['break_atr']:.1f} ATR"),
+        _line(OK, f"Volume {facts['rel_volume']:.1f}× trung bình"),
+        _line(OK, f"Nến phá mạnh, thân {facts['body_atr']:.1f} ATR"),
+    ]
+    if facts.get("htf_trend") == "with":
+        lines.append(_line(OK, f"H4 đang {'tăng' if long else 'giảm'}"))
+    lines += [
+        _line(INFO, f"Đã cách EMA20 {facts['ema_fast_distance_atr']:.1f} ATR"),
+        _line(WEAK, f"Cú phá hỏng nếu nến H1 đóng lại {'dưới' if long else 'trên'} {level}"),
+    ]
+    return "\n".join(lines)
 
 
 def breakout_volume(facts: dict | None) -> str | None:

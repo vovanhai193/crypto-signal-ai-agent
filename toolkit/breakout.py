@@ -334,6 +334,7 @@ def build_snapshot(exchange, symbol: str, cfg: AppConfig, method: ResolvedMethod
         "breakout": facts,
         "geometry": geometry,
         "scorecard": scorecard.breakout_volume(facts),
+        "watch_note": scorecard.breakout_watch(facts),
         "confidence": {"score": cfg.breakout.confidence,
                        "note": "cố định: replay không tìm được yếu tố xếp hạng bên trong luật"},
         "recent_bars": _bars(h1, 12),

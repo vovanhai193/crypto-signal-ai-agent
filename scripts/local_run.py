@@ -261,6 +261,7 @@ def _analyze_symbol(
     emitted = False
     shadow_recorded = False
     last_scorecard = None  # the latest snapshot's score line, stamped on emit_signal
+    last_watch_note = None  # its watch_note, stamped on emit_signal
     last_fib_zone = None   # the latest snapshot's review.ob_fib.in_zone, stamped on emit/shadow
     last_zone_type = None  # the latest snapshot's _zone_type, likewise
     answered_by = cfg.agent.model
@@ -325,13 +326,14 @@ def _analyze_symbol(
             if call.function.name == "emit_signal":
                 # The Telegram score line: the latest snapshot's, set here so
                 # the LLM never types (or rewrites) those numbers.
-                arguments = _stamp_model(arguments, answered_by, scorecard=last_scorecard,
+                arguments = _stamp_model(arguments, answered_by, scorecard=last_scorecard, watch_note=last_watch_note,
                                          fib_zone=last_fib_zone, zone_type=last_zone_type)
             elif call.function.name in _MODEL_STAMPED_TOOLS:
                 arguments = _stamp_model(arguments, answered_by, fib_zone=last_fib_zone, zone_type=last_zone_type)
             result = _call_tool(call.function.name, arguments, tool_fns)
             if call.function.name == "get_market_snapshot" and "error" not in result:
                 last_scorecard = result.get("scorecard")
+                last_watch_note = result.get("watch_note")
                 last_fib_zone = _fib_zone(result)
                 last_zone_type = _zone_type(result)
             out(f"tool_result: {json.dumps(result, ensure_ascii=False, default=str)[:800]}")

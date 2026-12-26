@@ -31,7 +31,8 @@ from service.sizing import suggested_notional_usdt, suggested_volume
 from service.stats import compute_shadow_stats, compute_stats
 from service.store import SignalStore
 from service.telegram import (
-    TELEGRAM_TIMEOUT, format_review_message, format_signal_message, send_error_alert, send_telegram,
+    TELEGRAM_TIMEOUT, format_review_message, format_signal_message, format_watch_note, send_error_alert,
+    send_telegram,
 )
 from service.validate import geometry_errors, geometry_rr, validate_signal
 from toolkit.binance_client import _timeframe_to_ms
@@ -288,7 +289,8 @@ def _journal(store: SignalStore, payload: SignalPayload, outcome: str, **kw) -> 
 def _shadow_mode_signal(store: SignalStore, payload: SignalPayload, live_price: float, ltf_atr: float):
     """A method in `mode: shadow`: the same guardrail checks as a live signal,
     minus the live caps/dedupe (it takes no slot), then stored as a shadow
-    setup — scored by the tracker, never sent to Telegram."""
+    setup — scored by the tracker, never sent as a signal. With
+    `shadow_watch`, a newly stored one sends a THEO DÕI note (best effort)."""
     method = cfg.resolve_method(payload.method)
     result = validate_signal(payload, cfg.risk, cfg.signals, live_price, [], ltf_atr=ltf_atr,
                              min_rr=method.min_rr, min_rr_tp2=method.min_rr_tp2)
@@ -299,10 +301,17 @@ def _shadow_mode_signal(store: SignalStore, payload: SignalPayload, live_price: 
     status, body = _record_shadow(store, shadow, errors=result.errors or None)
     _journal(store, payload, "SHADOW" if result.accepted else "REJECTED", errors=result.errors or None,
              summary=f"mode=shadow, shadow={body}")
+    notified = False
+    if result.accepted and status == 201 and method.shadow_watch and payload.watch_note:
+        try:
+            notified = send_telegram(format_watch_note(payload), os.environ["TELEGRAM_BOT_TOKEN"],
+                                     os.environ["TELEGRAM_CHAT_ID"], client=get_telegram_client()) is not None
+        except Exception:
+            logger.exception("tin THEO DÕI thất bại cho symbol={}", payload.symbol)
     if not result.accepted:
         return JSONResponse(status_code=422, content={"accepted": False, "errors": result.errors, "shadow": body})
     return JSONResponse(status_code=201 if status == 201 else 200,
-                        content={"accepted": True, "mode": "shadow", "shadow": body, "notified": False})
+                        content={"accepted": True, "mode": "shadow", "shadow": body, "notified": notified})
 
 
 def _desk(store: SignalStore, payload: SignalPayload):

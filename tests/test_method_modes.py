@@ -106,6 +106,48 @@ def test_shadow_mode_takes_no_live_slot_and_does_not_block_other_methods(client,
     assert len(store.list_open_shadows()) == 1
 
 
+BREAKOUT = dict(
+    symbol="1000PEPE/USDT:USDT", direction="LONG", entry=3000.0, stop_loss=2960.0,
+    take_profits=[3080.0], rr=2.0, confidence=0.6, reasons=["lời của AI"], scorecard="điểm",
+    watch_note="✅ Phá đỉnh sóng giảm 2990 <b>", method="breakout-volume", htf="4h", ltf="1h", candle_ts=1_700_000_000,
+)
+
+
+@respx.mock
+def test_shadow_watch_sends_one_note_without_levels_or_agent_text(client, store):
+    import json
+
+    telegram = respx.post(url__regex=r"https://api\.telegram\.org/.*").respond(200, json={"ok": True, "result": {"message_id": 1}})
+    r = client.post("/signals", json=BREAKOUT, headers=AUTH)
+    assert r.status_code == 201 and r.json()["mode"] == "shadow" and r.json()["notified"] is True
+    body = json.loads(telegram.calls[0].request.content)
+    assert body["text"] == ("👀 <b>THEO DÕI · 1000PEPE LONG</b> · breakout-volume\nĐang chạy thử, chưa phải tín hiệu vào lệnh\n\n"
+                            "Giá <code>3000</code>\n✅ Phá đỉnh sóng giảm 2990 &lt;b&gt;")
+    assert "reply_markup" not in body  # no enter/skip buttons
+    assert store.list_open() == [] and len(store.list_open_shadows()) == 1
+    # the same trade found again an hour later: no second shadow, no second note
+    again = client.post("/signals", json={**BREAKOUT, "candle_ts": BREAKOUT["candle_ts"] + 3600}, headers=AUTH)
+    assert again.json()["notified"] is False and telegram.call_count == 1
+
+
+@respx.mock
+def test_shadow_watch_is_silent_when_rejected_off_or_telegram_fails(client, store, monkeypatch):
+    import service.app as service_app
+
+    telegram = respx.post(url__regex=r"https://api\.telegram\.org/.*").respond(400, json={"ok": False})
+    assert client.post("/signals", json={**BREAKOUT, "stop_loss": 3010.0}, headers=AUTH).status_code == 422
+    assert not telegram.called
+    failed = client.post("/signals", json=BREAKOUT, headers=AUTH)
+    assert failed.status_code == 201 and failed.json()["notified"] is False
+    assert telegram.called and len(store.list_open_shadows()) == 1  # the shadow stays
+    calls = telegram.call_count
+    quiet = service_app.cfg.model_copy(deep=True)
+    quiet.method.methods["breakout-volume"].shadow_watch = False
+    monkeypatch.setattr(service_app, "cfg", quiet)
+    assert client.post("/signals", json={**BREAKOUT, "symbol": "ETH/USDT:USDT"}, headers=AUTH).status_code == 201
+    assert telegram.call_count == calls
+
+
 def test_shadow_mode_still_runs_the_guardrail(client, store, sweep_in_shadow):
     bad = {**SWEEP, "stop_loss": 2990.0}  # SL on the wrong side
     r = client.post("/signals", json=bad, headers=AUTH)
