@@ -88,7 +88,7 @@ tính lúc hiển thị. Sheet chỉ hiện 3 cột này cho dòng `ACTIVE`; ch�
 
 **Lệnh real** (`real` trong config; [thiết kế](./docs/superpowers/specs/2026-12-23-real-signal-design.md)): lệnh trader **tự đặt
 trên Binance** theo một tín hiệu; hệ thống chỉ theo dõi, không đặt/huỷ gì trên sàn. Tin tín hiệu có nút Vào lệnh / Sửa rồi vào / Bỏ qua;
-sửa bằng cách trả lời tin (`entry 181.5 sl 178.5 tp 188,194 risk 40`, `khớp 181.6`, `đóng 190`). Lệnh real là **bản sao** của signal
+gõ `/lenh` để xem mọi lệnh đang mở/chờ khớp kèm giá hiện tại (`list_message`); sửa bằng cách trả lời tin (`entry 181.5 sl 178.5 tp 188,194 risk 40`, `khớp 181.6`, `đóng 190`). Lệnh real là **bản sao** của signal
 (bảng `real_trades`, nối bằng `signal_id`): không bao giờ ghi ngược vào `signals`, không chiếm trần `max_active_*`.
 - `bot/` (container `bot`, long polling, chỉ nghe `TELEGRAM_OWNER_ID` trong `TELEGRAM_CHAT_ID`) → HTTP → `service/real_api.py` →
   luật ở `service/real_trades.py` (hàm thuần, trả về giá trị cần ghi) → `service/real_store.py` (khoá `version`: ai đọc bản cũ thì ghi

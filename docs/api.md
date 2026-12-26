@@ -479,6 +479,8 @@ field lạ → `422`.
 | `POST /real-trades/{id}/cancel` | | Thôi theo dõi lệnh đang chờ |
 | `POST /real-trades/{id}/close` | `{"price"?}` | Đóng phần còn lại (mặc định giá hiện tại); trên lệnh đã đóng là sửa giá thoát |
 | `GET /real-trades?status=` | | Danh sách |
+| `GET /real-trades/overview` | | `{"message"}`: mọi lệnh đang mở / chờ khớp kèm giá hiện tại (lệnh `/lenh`) |
+| `GET /real-trades/{id}/message` | | Tin của một lệnh như nó đang là |
 | `GET /signals/{id}/edit-prompt`, `GET /real-trades/{id}/edit-prompt` | | `{"message"}` hỏi số mới |
 | `POST /telegram-messages` | `{"message_id", "signal_id"?, "real_trade_id"?}` | `201`: nhớ tin này nói về lệnh nào |
 | `GET /telegram-messages/{message_id}` | | `{"signal_id", "real_trade_id"}`, `404` nếu không biết |

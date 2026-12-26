@@ -8,6 +8,7 @@ trade is already in just returns it."""
 from __future__ import annotations
 
 import os
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from typing import Callable
 
@@ -16,7 +17,7 @@ from fastapi.responses import JSONResponse
 
 from service import real_trades as rules
 from service.deps import cfg, get_price_fetcher, get_store, require_api_token
-from service.real_messages import edit_prompt, trade_message
+from service.real_messages import edit_prompt, list_message, trade_message
 from service.real_store import ActiveTradeExists, RealTradeStore
 from service.real_trades import Edit, RealTradeError
 from service.store import SignalStore
@@ -192,6 +193,28 @@ def close_trade(trade_id: int, payload: PricePayload | None = None, real: RealTr
 @router.get("/real-trades")
 def list_trades(status: str | None = None, real: RealTradeStore = Depends(get_real_store)):
     return [_json(t) for t in real.list((status,) if status else None)]
+
+
+@router.get("/real-trades/overview")
+def trades_overview(real: RealTradeStore = Depends(get_real_store),
+                    fetch: Callable[[str], float] = Depends(get_price_fetcher)):
+    """The answer to /lenh. A price that cannot be read costs only its own line."""
+    def price(symbol: str) -> float | None:
+        try:
+            return _price(fetch, symbol)
+        except _Refused:
+            return None
+
+    trades = real.list(("PENDING", "OPEN"))
+    symbols = sorted({t.symbol for t in trades})
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        prices = dict(zip(symbols, pool.map(price, symbols)))
+    return {"message": list_message(trades, prices, _now())}
+
+
+@router.get("/real-trades/{trade_id}/message")
+def show_trade(trade_id: int, real: RealTradeStore = Depends(get_real_store)):
+    return _handled(lambda: _answer(_trade(real, trade_id)))
 
 
 @router.get("/signals/{signal_id}/edit-prompt")

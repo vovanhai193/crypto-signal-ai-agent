@@ -19,7 +19,7 @@ import httpx
 from loguru import logger
 
 from bot.api import ServiceApi, Telegram
-from bot.handlers import handle_update
+from bot.handlers import COMMANDS, handle_update
 
 _POLL_SECONDS = 50
 _MAX_WAIT = 30
@@ -77,6 +77,7 @@ def main() -> int:
     with httpx.Client(timeout=timeout) as telegram, httpx.Client(timeout=30) as service:
         api = ServiceApi(os.environ.get("SERVICE_URL", "http://app:8000"), os.environ["SIGNAL_API_TOKEN"], service)
         tg = Telegram(token, chat_id, telegram)
+        tg.set_commands(COMMANDS)
         logger.info("bot started")
         poll_forever(telegram, token, lambda update: handle_update(update, api, tg, int(owner), chat_id))
     return 0

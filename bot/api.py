@@ -36,6 +36,12 @@ class Telegram:
         not stop what the tap asked for."""
         self._best_effort("answerCallbackQuery", {"callback_query_id": callback_id, "text": text})
 
+    def set_commands(self, commands: dict[str, str]) -> None:
+        """The "/" menu of the chat."""
+        self._best_effort("setMyCommands", {
+            "commands": [{"command": name, "description": text} for name, text in commands.items()],
+            "scope": {"type": "chat", "chat_id": self._chat_id}})
+
     def clear_buttons(self, message_id: int) -> None:
         self._best_effort("editMessageReplyMarkup", {"chat_id": self._chat_id, "message_id": message_id})
 

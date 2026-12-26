@@ -286,3 +286,36 @@ def test_every_answer_can_itself_be_answered(start, answers, about):
     """The trader corrects a typo by replying to the message that refused it."""
     api, tg = go(start, answers)
     assert len(tg.sent) == 1 and api.calls[-1] == ("POST", "/telegram-messages", {"message_id": 900, **about})
+
+
+# --- /lenh ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("typed", ["/lenh", "/lenh@some_bot", " /LENH "])
+@pytest.mark.parametrize("to", [None, 11])
+def test_the_list_command(typed, to):
+    listing = {("GET", "/real-trades/overview"): (200, {"message": {"text": "2 đang mở", "reply_markup": None}})}
+    api, tg = go(reply(typed, to=to), listing)
+    assert api.calls == [("GET", "/real-trades/overview", None)] and tg.sent == [("2 đang mở", 12)]
+
+
+@pytest.mark.parametrize("update", [reply("/lenh", to=None, user=7), reply("/lenh", to=None, chat=-5),
+                                    reply("/khac", to=None), reply("xem /lenh", to=None)])
+def test_nobody_else_and_nothing_else_gets_the_list(update):
+    api, tg = go(update)
+    assert api.calls == [] and tg.sent == []
+
+
+def test_a_coin_button_shows_its_trade_and_links_it():
+    api, tg = go(tap("r:3:show"))
+    assert api.work() == [("GET", "/real-trades/3/message", None)] and tg.sent == [("ok", 11)]
+    assert ("POST", "/telegram-messages", {"message_id": 900, "real_trade_id": 3}) in api.calls
+
+
+@respx.mock
+def test_the_command_menu_is_best_effort():
+    from bot.handlers import COMMANDS
+
+    route = respx.post("https://api.telegram.org/bott/setMyCommands").mock(return_value=httpx.Response(400))
+    Telegram("t", CHAT, httpx.Client()).set_commands(COMMANDS)
+    body = json.loads(route.calls[0].request.content)
+    assert body["commands"][0]["command"] == "lenh" and body["scope"] == {"type": "chat", "chat_id": CHAT}

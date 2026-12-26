@@ -13,6 +13,8 @@ from bot.api import ServiceApi, Telegram
 from bot.parse import HELP, ParseError, parse_edit
 
 _DOWN = "Hệ thống chưa phản hồi, thử lại sau ít phút."
+COMMANDS = {"lenh": "Các lệnh real đang mở"}  # shown in Telegram's "/" menu
+_COMMAND = re.compile(r"/([a-z]+)(?:@\w+)?", re.ASCII)  # a group's menu adds @<bot name>
 _BUTTON = re.compile(r"([sr]):(\d+):([a-z]+)", re.ASCII)
 
 
@@ -33,7 +35,11 @@ def handle_update(update: dict, api: ServiceApi, tg: Telegram, owner_id: int, ch
     elif "message" in update:
         message = update["message"]
         replied = message.get("reply_to_message")
-        if replied and message.get("text") and _allowed(message.get("from") or {}, message.get("chat") or {},
+        command = _COMMAND.fullmatch((message.get("text") or "").strip().lower())
+        if command and command[1] in COMMANDS:
+            if _allowed(message.get("from") or {}, message.get("chat") or {}, owner_id, chat_id):
+                _request(api, tg, message["message_id"], "GET", "/real-trades/overview")
+        elif replied and message.get("text") and _allowed(message.get("from") or {}, message.get("chat") or {},
                                                         owner_id, chat_id):
             _reply(message["text"], message["message_id"], replied["message_id"], api, tg)
 
@@ -53,6 +59,8 @@ def _button(data: str, message_id: int | None, api: ServiceApi, tg: Telegram) ->
         _request(api, tg, message_id, "POST", f"/real-trades/{target}/{action}", link={"real_trade_id": int(target)})
     elif kind == "r" and action in ("edit", "fix"):
         _request(api, tg, message_id, "GET", f"/real-trades/{target}/edit-prompt", link={"real_trade_id": int(target)})
+    elif kind == "r" and action == "show":
+        _request(api, tg, message_id, "GET", f"/real-trades/{target}/message", link={"real_trade_id": int(target)})
     elif kind == "r" and action == "keep":
         tg.clear_buttons(message_id)
     else:

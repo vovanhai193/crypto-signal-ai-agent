@@ -219,3 +219,50 @@ def test_a_plan_that_ends_before_the_last_target_says_so():
     assert "đóng hết" not in text(trade_message(trade(**{**OPEN, "edits": edits}, management=all_at_tp1)))
     edits = [{"at": "x", "exits": [], "final": 188.0}]
     assert line in text(trade_message(trade(**{**OPEN, "edits": edits}, management=Plan(final=194.0).to_json())))
+
+
+# --- /lenh ---------------------------------------------------------------------------
+
+def listed(*trades, prices, now=CREATED + timedelta(hours=3, minutes=5)):
+    from service.real_messages import list_message
+
+    return list_message(trades, prices, now)
+
+
+def test_the_list_shows_each_trade_with_the_price_now_best_first():
+    tp1 = [dict(price=188.0, fraction=0.4, label="TP1", at="x")]
+    a = trade(**dict(OPEN, id=1, filled_at=CREATED))
+    b = trade(**dict(OPEN, id=2, symbol="ETH/USDT:USDT", filled_at=CREATED, exits=tp1, stop_loss=181.5))
+    w = trade(id=5, symbol="XRP/USDT:USDT")
+    m = listed(a, w, b, prices={"SOL/USDT:USDT": 180.0, "ETH/USDT:USDT": 187.5, "XRP/USDT:USDT": 183.315})
+    assert text(m) == (
+        "💼 LỆNH REAL · 2 đang mở, 1 chờ khớp\nTạm tính: +$31.33 (chưa trừ phí)\n\n"
+        "🟢 ETH LONG · +2.07R (+$41.33)\nGiá hiện tại 187.5 (+3.3%)\nVào 181.5 · đã chốt 40% ở TP1\n"
+        "SL 181.5 (+0.00R) · TP2 194 (+4.17R)\nGiữ 3h05'\n\n"
+        "🔴 SOL LONG · −0.50R (−$10.00)\nGiá hiện tại 180 (−0.8%)\nVào 181.5\n"
+        "SL 178.5 (−1.00R) · TP1 188 (+2.17R)\nGiữ 3h05'\n\n"
+        "⏳ XRP LONG · chờ khớp\nGiá hiện tại 183.315\nEntry chờ 181.5 (−1.0% so với giá hiện tại)\n"
+        "Tự huỷ lúc 18:30 nếu chưa khớp")
+    assert buttons(m) == [("ETH", "r:2:show"), ("SOL", "r:1:show"), ("XRP", "r:5:show")]
+
+
+def test_a_missing_price_is_said_and_left_out_of_the_total():
+    a = trade(**dict(OPEN, id=1, filled_at=CREATED))
+    b = trade(**dict(OPEN, id=2, symbol="ETH/USDT:USDT", filled_at=CREATED))
+    t = text(listed(b, a, prices={"SOL/USDT:USDT": 184.5, "ETH/USDT:USDT": None}))
+    assert "Tạm tính: +$20.00 (chưa trừ phí, thiếu 1 lệnh chưa có giá)" in t
+    assert "➖ ETH LONG\nGiá hiện tại: chưa lấy được\nVào 181.5" in t
+    assert "Tạm tính" not in text(listed(b, prices={"ETH/USDT:USDT": None}))
+
+
+def test_an_empty_and_a_very_long_list():
+    assert text(listed(prices={})) == "💼 LỆNH REAL\nKhông có lệnh real nào đang mở."
+    m = listed(*(trade(**dict(OPEN, id=i, filled_at=CREATED)) for i in range(20)), prices={"SOL/USDT:USDT": 184.5})
+    assert "20 đang mở" in text(m) and "Còn 5 lệnh nữa" in text(m) and len(text(m)) < 4096
+    assert [len(row) for row in m["reply_markup"]["inline_keyboard"]] == [4, 4, 4, 3]
+
+
+def test_a_short_and_a_single_target():
+    s = trade(**dict(OPEN, direction="SHORT", initial_stop=184.5, stop_loss=184.5, take_profits=[175.5], filled_at=CREATED))
+    t = text(listed(s, prices={"SOL/USDT:USDT": 178.5}))
+    assert "🟢 SOL SHORT · +1.00R (+$20.00)" in t and "(−1.7%)" in t and "· TP 175.5 (+2.00R)" in t

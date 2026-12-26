@@ -12,7 +12,7 @@ from typing import Literal
 from service.management import Plan, status_of
 from service.real_trades import final_target, open_targets
 from service.sizing import plain_number, r_multiple
-from service.telegram import _code, _held, _move, _signed_r
+from service.telegram import _code, _held, _move, _pct, _signed_r, _signed_usd
 
 _VIETNAM = timezone(timedelta(hours=7))
 
@@ -166,6 +166,78 @@ def trade_message(trade, warnings: list[str] = (), min_win_r: float = 0.0) -> di
         text = _head("⏭ ĐÃ BỎ QUA", trade) + "\nĐổi ý thì bấm Vào lệnh, khi tín hiệu còn mở."
         keys = _keyboard(("Vào lệnh", f"s:{trade.signal_id}:enter"))
     return {"text": text + "".join(f"\n⚠️ {html.escape(w)}" for w in warnings), "reply_markup": keys}
+
+
+_LISTED = 15  # a message holds 4,096 characters
+
+
+def list_message(trades, prices: dict[str, float | None], now) -> dict:
+    """Every trade being followed, for the /lenh command: the best result
+    first, then the ones waiting for their fill. `prices`: the price now of each
+    symbol, None where it could not be read. Each button shows that trade."""
+    running, unpriced = [], []
+    for t in (t for t in trades if t.status == "OPEN"):
+        price = prices.get(t.symbol)
+        (running if price is not None else unpriced).append((t, price))
+    running.sort(key=lambda x: -_r_now(*x))
+    waiting = [t for t in trades if t.status == "PENDING"]
+    opened = running + unpriced
+    if not opened and not waiting:
+        return {"text": "💼 <b>LỆNH REAL</b>\nKhông có lệnh real nào đang mở.", "reply_markup": None}
+    count = [f"{len(opened)} đang mở"] if opened else []
+    count += [f"{len(waiting)} chờ khớp"] if waiting else []
+    head = f"💼 <b>LỆNH REAL</b> · {', '.join(count)}"
+    if running:
+        total = sum(_usd(t, _r_now(t, price)) for t, price in running)
+        head += (f"\nTạm tính: <b>{_signed_usd(total, 1)}</b> (chưa trừ phí"
+                 + (f", thiếu {len(unpriced)} lệnh chưa có giá)" if unpriced else ")"))
+    blocks = [(t, _running(t, price, now)) for t, price in opened] + [
+        (t, _waiting_short(t, prices.get(t.symbol))) for t in waiting]
+    shown = blocks[:_LISTED]
+    text = "\n\n".join([head, *(block for _, block in shown)])
+    if len(blocks) > _LISTED:
+        text += f"\n\nCòn {len(blocks) - _LISTED} lệnh nữa, xem ở tab Real trên Google Sheet."
+    keys = [{"text": t.symbol.split("/")[0], "callback_data": f"r:{t.id}:show"} for t, _ in shown]
+    return {"text": text, "reply_markup": {"inline_keyboard": [keys[i:i + 4] for i in range(0, len(keys), 4)]}}
+
+
+def _r_now(trade, price: float) -> float:
+    """What the trade would make if the rest closed at `price`, parts already banked included."""
+    def r(level: float) -> float:
+        return r_multiple(trade.direction, trade.fill_price, trade.initial_stop, level)
+
+    rest = 1.0 - sum(e["fraction"] for e in trade.exits)
+    return sum(e["fraction"] * r(e["price"]) for e in trade.exits) + rest * r(price)
+
+
+def _running(trade, price: float | None, now) -> str:
+    name, taken = f"<b>{_coin(trade)} {trade.direction}</b>", ""
+    if trade.exits:
+        taken = f" · đã chốt {sum(e['fraction'] for e in trade.exits):.0%} ở {', '.join(e['label'] for e in trade.exits)}"
+    if price is None:
+        head, at = f"➖ {name}", "Giá hiện tại: chưa lấy được"
+    else:
+        r = _r_now(trade, price)
+        usd = _usd(trade, r)
+        icon = "🟢" if usd > 0 else "🔴" if usd < 0 else "⚪"
+        head = f"{icon} {name} · <b>{_signed_r(r)}</b> ({_signed_usd(usd, 1)})"
+        at = f"Giá hiện tại <b>{_num(price)}</b> ({_pct(trade.fill_price, price)})"
+    levels = f"SL {_num(trade.stop_loss)} {_r_text(trade, trade.stop_loss)}"
+    ahead = open_targets(trade)
+    if ahead:
+        label = f"TP{trade.take_profits.index(ahead[0]) + 1}" if len(trade.take_profits) > 1 else "TP"
+        levels += f" · {label} {_num(ahead[0])} {_r_text(trade, ahead[0])}"
+    held = _held(trade.filled_at, now)
+    return f"{head}\n{at}\nVào {_num(trade.fill_price)}{taken}\n{levels}\n{held[0].upper()}{held[1:]}"
+
+
+def _waiting_short(trade, price: float | None) -> str:
+    text = f"⏳ <b>{_coin(trade)} {trade.direction}</b> · chờ khớp\n"
+    text += "Giá hiện tại: chưa lấy được" if price is None else f"Giá hiện tại <b>{_num(price)}</b>"
+    text += f"\nEntry chờ {_num(trade.entry)}" + (f" ({_pct(price, trade.entry)} so với giá hiện tại)" if price else "")
+    if trade.expires_at is not None:
+        text += f"\nTự huỷ lúc {trade.expires_at.astimezone(_VIETNAM):%H:%M} nếu chưa khớp"
+    return text
 
 
 def edit_prompt(target, risk_usd: float) -> dict:

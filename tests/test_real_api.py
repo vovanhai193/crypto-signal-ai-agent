@@ -235,3 +235,17 @@ def test_the_agent_has_no_way_to_read_real_trades():
 
     text = json.dumps(TOOL_SCHEMAS)
     assert "real-trades" not in text and "source" not in text and "real_" not in text
+
+
+def test_overview_and_one_trade_change_nothing(env):
+    assert "Không có lệnh real" in env.get("/real-trades/overview").json()["message"]["text"]
+    enter(env, fill_price=100)
+    [before] = map(dump, env.real.list())
+    m = env.get("/real-trades/overview").json()["message"]
+    assert "1 đang mở" in m["text"] and "+0.50R" in m["text"] and f"r:{before['id']}:show" in json.dumps(m)
+    one = env.get(f"/real-trades/{before['id']}/message").json()
+    assert "ĐÃ KHỚP" in one["message"]["text"] and one["trade"]["id"] == before["id"]
+    env.price["now"] = None
+    down = env.get("/real-trades/overview")
+    assert down.status_code == 200 and "chưa lấy được" in down.json()["message"]["text"]
+    assert list(map(dump, env.real.list())) == [before] and env.get("/real-trades/99/message").status_code == 404
