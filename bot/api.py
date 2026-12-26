@@ -25,7 +25,7 @@ class ServiceApi:
         return response.status_code, body if isinstance(body, dict) else {}
 
 
-PROMPT_SECONDS = 600
+PROMPT_SECONDS = 600  # an unanswered question is deleted after this long
 
 
 class Telegram:
@@ -48,9 +48,9 @@ class Telegram:
         """Delete the questions nobody answered: until then Telegram keeps the
         reply box open with their hint in it, every time the chat is opened."""
         for message_id, asked in list(self._prompts.items()):
-            if time.monotonic() - asked > PROMPT_SECONDS:
+            if time.monotonic() - asked > PROMPT_SECONDS and self._best_effort(
+                    "deleteMessage", {"chat_id": self._chat_id, "message_id": message_id}):
                 del self._prompts[message_id]
-                self._best_effort("deleteMessage", {"chat_id": self._chat_id, "message_id": message_id})
 
     def answer(self, callback_id: str, text: str = "") -> None:
         """Stops the spinner on the button. Refused for an old tap, which must
@@ -66,10 +66,13 @@ class Telegram:
     def clear_buttons(self, message_id: int) -> None:
         self._best_effort("editMessageReplyMarkup", {"chat_id": self._chat_id, "message_id": message_id})
 
-    def _best_effort(self, method: str, body: dict) -> None:
+    def _best_effort(self, method: str, body: dict) -> bool:
+        """Whether Telegram answered, be it a refusal: asking again would not help then."""
         try:
             response = self._client.post(f"https://api.telegram.org/bot{self._token}/{method}", json=body)
             if response.status_code != 200:
                 logger.info("Telegram {} answered {}", method, response.status_code)
         except httpx.HTTPError as exc:
             logger.warning("Telegram {} failed: {}", method, type(exc).__name__)
+            return False
+        return True

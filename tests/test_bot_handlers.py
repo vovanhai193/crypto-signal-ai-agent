@@ -214,7 +214,7 @@ class Stop(Exception):
     pass
 
 
-def poll(client_answers, handle, tmp_path):
+def poll(client_answers, handle, tmp_path, **options):
     """Run the loop over a script of getUpdates answers; returns the request bodies and the waits."""
     bodies, waits = [], []
 
@@ -228,7 +228,7 @@ def poll(client_answers, handle, tmp_path):
         return answer
 
     with httpx.Client(transport=httpx.MockTransport(respond)) as client, pytest.raises(Stop):
-        bot_main.poll_forever(client, "tok", handle, alive=str(tmp_path / "alive"), sleep=waits.append)
+        bot_main.poll_forever(client, "tok", handle, alive=str(tmp_path / "alive"), sleep=waits.append, **options)
     return bodies, waits
 
 
@@ -404,7 +404,8 @@ def test_an_unanswered_prompt_is_deleted_and_an_answered_one_stays(monkeypatch):
     ids = iter((901, 902, 903))
     respx.post("https://api.telegram.org/bott/sendMessage").mock(
         side_effect=lambda r: httpx.Response(200, json={"ok": True, "result": {"message_id": next(ids)}}))
-    gone = respx.post("https://api.telegram.org/bott/deleteMessage").mock(return_value=httpx.Response(200, json={"ok": True}))
+    gone = respx.post("https://api.telegram.org/bott/deleteMessage").mock(
+        side_effect=[httpx.ConnectError("x"), httpx.Response(400, json={"ok": False})])
     tg = Telegram("t", CHAT, httpx.Client())
     ask = {"text": "sửa", "reply_markup": {"force_reply": True}}
     tg.send(ask), tg.send(ask), tg.send({"text": "tin thường", "reply_markup": None})
@@ -413,5 +414,13 @@ def test_an_unanswered_prompt_is_deleted_and_an_answered_one_stays(monkeypatch):
     tg.drop_unanswered()
     assert not gone.called
     clock["now"] += 1
-    tg.drop_unanswered(), tg.drop_unanswered()
-    assert [json.loads(c.request.content)["message_id"] for c in gone.calls] == [902]
+    for _ in range(3):  # the network fails once, then Telegram refuses: not asked a third time
+        tg.drop_unanswered()
+    assert [json.loads(c.request.content)["message_id"] for c in gone.calls] == [902, 902]
+
+
+def test_the_loop_looks_for_unanswered_prompts_after_each_good_poll(tmp_path):
+    done = []
+    poll([updates(7), httpx.ConnectError("x"), updates()], lambda u: done.append("update"), tmp_path,
+         after_poll=lambda: done.append("tidy"))
+    assert done == ["update", "tidy", "tidy"]
