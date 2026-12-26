@@ -87,6 +87,19 @@ def format_signal_message(payload: SignalPayload, risk_per_trade_usd: float, pla
     )
 
 
+def format_watch_note(payload: SignalPayload) -> str:
+    """A shadow-mode method's setup as a "open the chart" note, same head as
+    scripts/watch.py: not a signal, so no entry, stop, target or agent text."""
+    coin = html.escape(payload.symbol.split("/")[0])
+    return (
+        f"👀 <b>THEO DÕI · {coin} {payload.direction.value}</b> · {html.escape(payload.method)}\n"
+        "Đang chạy thử, chưa phải tín hiệu vào lệnh\n"
+        "\n"
+        f"Giá {_code(plain_number(_round_price(payload.entry)))}\n"
+        f"{html.escape((payload.watch_note or '')[:800])}"
+    )
+
+
 # Retry only when the message was (almost certainly) not delivered: the
 # connection never opened (ConnectError / ConnectTimeout), 429, or a 5xx
 # (Telegram's error answer; a gateway 502/504 after processing is possible

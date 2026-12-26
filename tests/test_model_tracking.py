@@ -242,10 +242,10 @@ def test_analyze_symbol_stamps_the_snapshot_scorecard_on_emit_signal(monkeypatch
     turns = iter([
         turn([call(1, "get_market_snapshot", {"symbol": "X"})]),
         turn([call(2, "get_market_snapshot", {"symbol": "X"})]),
-        turn([call(3, "emit_signal", {"symbol": "X", "scorecard": "OB 5.5/5.5 (made up)"})]),
+        turn([call(3, "emit_signal", {"symbol": "X", "scorecard": "OB 5.5/5.5 (made up)", "watch_note": "made up"})]),
         turn(None, "KẾT LUẬN: gửi"),
     ])
-    snaps = iter([{"scorecard": "old"}, {"scorecard": "phá 1.3 ATR · volume 2.4×"}])
+    snaps = iter([{"scorecard": "old"}, {"scorecard": "phá 1.3 ATR · volume 2.4×", "watch_note": "✅ Phá"}])
     client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=lambda **k: next(turns))))
     emitted = []
     tool_fns = {
@@ -254,8 +254,8 @@ def test_analyze_symbol_stamps_the_snapshot_scorecard_on_emit_signal(monkeypatch
     }
     lr._analyze_symbol("X", False, cfg, client, tool_fns, "http://x", "t", out=lambda *_: None)
 
-    assert emitted == [{"symbol": "X", "scorecard": "phá 1.3 ATR · volume 2.4×", "model": "m", "fib_zone": None,
-                        "zone_type": None}]
+    assert emitted == [{"symbol": "X", "scorecard": "phá 1.3 ATR · volume 2.4×", "watch_note": "✅ Phá", "model": "m",
+                        "fib_zone": None, "zone_type": None}]
 
 
 def test_analyze_symbol_stamps_the_snapshot_fib_label_on_emit_and_shadow():

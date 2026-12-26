@@ -177,6 +177,7 @@ def test_snapshot_contract_is_plain_json():
     assert snap["breakout"]["direction"] == "LONG"
     assert snap["geometry"]["entry_source"] == "orderbook_mid"
     assert snap["scorecard"].startswith("✅ Phá biên trên vùng đi ngang, vượt ") and "Volume " in snap["scorecard"]
+    assert "watch_note" in snap
     assert snap["geometry"]["entry_reference"] == pytest.approx(106.3)
     assert snap["confidence"]["score"] == CFG.breakout.confidence
     text = json.dumps(snap)  # no numpy / datetime left
@@ -390,6 +391,21 @@ def test_scorecards_are_plain_lines_per_method():
                                      "ema_fast_distance_atr": 3.06, "htf_trend": "with"})
     assert brk.splitlines() == ["✅ Phá đỉnh gần nhất của sóng giảm, vượt 1.3 ATR", "✅ Volume 2.4× trung bình",
                                 "➖ Cách EMA20 3.1 ATR", "✅ H4 cùng chiều", "➖ Không đủ dữ liệu D1"]
+
+
+def test_watch_note_names_the_level_and_what_ends_the_idea():
+    from toolkit import scorecard
+
+    facts = {"direction": "LONG", "level_type": "wave", "level": 0.002745, "break_atr": 0.6, "rel_volume": 3.1, "body_atr": 1.9,
+             "htf_trend": "with", "ema_fast_distance_atr": 4.1, "checks": {"range_break": True, "volume": True}}
+    assert scorecard.breakout_watch(facts).splitlines() == [
+        "✅ Phá đỉnh sóng giảm 0.002745, vượt 0.6 ATR", "✅ Volume 3.1× trung bình", "✅ Nến phá mạnh, thân 1.9 ATR",
+        "✅ H4 đang tăng", "➖ Đã cách EMA20 4.1 ATR", "⚠️ Cú phá hỏng nếu nến H1 đóng lại dưới 0.002745"]
+    short = scorecard.breakout_watch({**facts, "direction": "SHORT", "level_type": "sideway", "level": 0.0000412}).splitlines()
+    assert short[0].startswith("✅ Phá biên dưới vùng đi ngang 0.0000412,")
+    assert short[3] == "✅ H4 đang giảm" and short[-1].endswith("đóng lại trên 0.0000412")
+    assert scorecard.breakout_watch({**facts, "checks": {"range_break": True, "volume": False}}) is None
+    assert scorecard.breakout_watch(None) is None
 
 
 def test_breakout_scorecard_shows_the_quality_facts():

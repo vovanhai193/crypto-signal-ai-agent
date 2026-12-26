@@ -107,6 +107,9 @@ class MethodSettings(BaseModel):
     # (skip_reason=method_shadow_mode) — scored, never sent to Telegram, never
     # counted against the live caps/dedupe.
     mode: Literal["live", "shadow"] = "live"
+    # mode: shadow only — one THEO DÕI message (no entry/SL/TP) per shadow
+    # stored. Needs a `watch_note` in the method's snapshot (breakout-volume).
+    shadow_watch: bool = False
     timeframes: str | None = None  # a preset name in timeframes.presets
     max_candidates_per_run: int | None = Field(default=None, gt=0)
     expire_after_bars: int | None = Field(default=None, gt=0)  # in this method's LTF bars
@@ -166,6 +169,7 @@ class ResolvedMethod:
     min_rr_tp2: float = 2.0
     d1_zone_check: bool = True
     real_pending_hours: float = 4
+    shadow_watch: bool = False
 
     @property
     def log_file(self) -> str:
@@ -622,6 +626,7 @@ class AppConfig(BaseModel):
         return ResolvedMethod(
             name=name,
             mode=o.mode,
+            shadow_watch=o.shadow_watch,
             preset_name=preset_name,
             preset=self.timeframes.presets[preset_name],
             max_candidates_per_run=o.max_candidates_per_run or self.method.max_candidates_per_run,
