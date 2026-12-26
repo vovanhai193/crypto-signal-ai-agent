@@ -173,14 +173,11 @@ def progress_message(trade, stop: float | None, new_exits: list[dict]) -> dict:
     return {"text": f"{_head(f'🎯 CHẠM {labels}', trade, f'giá {prices}')}\n{done}", "reply_markup": None}
 
 
-def reminder_message(trade, kind: Literal["invalidation", "expiry"]) -> dict:
-    if kind == "invalidation":
-        level = Plan.from_json(trade.management).invalidation_level if trade.management else None
-        text = (_head("⚠️ NÊN THOÁT SỚM", trade) +
-                f"\nNến 15' đã đóng lại vượt vùng quét{f' {_num(level)}' if level is not None else ''}, "
-                "lý do vào lệnh không còn.")
-    else:
-        text = _head("⏰ HẾT GIỜ GIỮ", trade) + "\nĐã hết thời gian giữ của chiến lược. Giá chưa chạm SL hay TP cuối."
+def reminder_message(trade, kind: Literal["invalidation"]) -> dict:
+    level = Plan.from_json(trade.management).invalidation_level if trade.management else None
+    text = (_head("⚠️ NÊN THOÁT SỚM", trade) +
+            f"\nNến 15' đã đóng lại vượt vùng quét{f' {_num(level)}' if level is not None else ''}, "
+            "lý do vào lệnh không còn.")
     return {"text": text + "\nBot vẫn theo dõi tới khi lệnh đóng.",
             "reply_markup": _keyboard(("Đóng lệnh", f"r:{trade.id}:close"), ("Giữ tiếp", f"r:{trade.id}:keep"))}
 

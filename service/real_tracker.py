@@ -30,7 +30,7 @@ from service.real_models import ACTIVE_STATUSES
 from service.real_store import RealTradeStore
 from service.sizing import r_multiple
 from service.store import SignalStore
-from shared.config import AppConfig, ConfigError
+from shared.config import AppConfig
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -275,7 +275,7 @@ class _Run:
             new = exits[len(trade.exits):]
             if new or stop is not None:
                 messages.append(lambda t: progress_message(t, stop, new))
-            for kind in self.reminders(trade, plan, ltf_step):
+            for kind in self.reminders(trade, plan):
                 values["notified"] = {**values.get("notified", trade.notified), kind: self.now.isoformat()}
                 messages.append(lambda t, kind=kind: reminder_message(t, kind))
         if all(getattr(trade, k) == v for k, v in values.items()):
@@ -298,7 +298,9 @@ class _Run:
         stop = _price_at(trade, path.stop)
         return stop if abs(stop - trade.stop_loss) > 1e-7 * stop else None
 
-    def reminders(self, trade, plan, ltf_step: timedelta) -> list[str]:
+    def reminders(self, trade, plan) -> list[str]:
+        """No holding limit here: a real trade is followed until its stop or
+        target is touched or the trader closes it, however long that takes."""
         from toolkit.binance_client import _timeframe_to_ms
 
         out = []
@@ -311,15 +313,7 @@ class _Run:
             if start + step <= self.now < end + timedelta(hours=1):
                 if invalidated(trade, self.candles(trade.symbol, timeframe, start, end), plan.invalidation_bars):
                     out.append("invalidation")
-        if "expiry" not in trade.notified and self.now >= trade.filled_at + self.holding_bars(trade) * ltf_step:
-            out.append("expiry")
         return out
-
-    def holding_bars(self, trade) -> int:
-        try:
-            return self.cfg.resolve_method(trade.method).expire_after_bars
-        except ConfigError:
-            return self.cfg.signals.expire_after_bars
 
     def costs(self, trade) -> dict | None:
         """fee_r, funding_r, net_r of a closed trade; None when funding could

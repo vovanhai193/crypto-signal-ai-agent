@@ -280,15 +280,17 @@ def test_a_minute_beyond_the_pool_right_after_the_fill_closes_nothing(store, rea
     assert real.list()[0].status == "OPEN" and chat.sent == []
 
 
-def test_the_holding_time_is_only_a_reminder(store, real):
-    add(store, real, edit=Edit(fill_price=100))
-    hours = CFG.resolve_method("trend-pullback").expire_after_bars
-    ex = Exchange()
-    _, chat = run(store, real, ex, m(hours * 60 - 5))
-    assert chat.sent == []
-    run(store, real, ex, m(hours * 60 + 2), chat)
-    run(store, real, ex, m(hours * 60 + 3), chat)
-    assert len(chat.sent) == 1 and "hết thời gian giữ" in chat.sent[0] and real.list()[0].status == "OPEN"
+def test_a_real_trade_is_followed_past_the_holding_time_until_its_target(store, real):
+    add(store, real, edit=Edit(fill_price=100), tps=(104.0,))
+    days = 5 * 24 * 60  # the method holds its signals two days
+    assert days > 2 * CFG.resolve_method("trend-pullback").expire_after_bars * 60
+    chat = None
+    for minute in (49 * 60, days):
+        _, chat = run(store, real, Exchange(), m(minute), *([chat] if chat else []))
+        assert chat.sent == [] and real.list()[0].status == "OPEN" and real.list()[0].notified == {}
+    hit = Exchange({days + 5: (104.5, 101, 104)})
+    run(store, real, hit, m(days + 10), chat)
+    assert real.list()[0].status == "CLOSED" and len(chat.sent) == 1 and "HẾT GIỜ" not in chat.sent[0]
 
 
 def test_trail_note_only_after_a_quarter_r(store, real):

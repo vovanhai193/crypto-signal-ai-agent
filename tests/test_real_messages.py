@@ -120,7 +120,7 @@ def test_every_real_message_opens_with_its_label():
     messages = [trade_message(trade(**s)) for s in (dict(), OPEN, CLOSED, dict(status="CANCELLED", cancel_reason="USER"),
                                                     dict(status="SKIPPED"))]
     messages += [edit_prompt(t, 20), progress_message(t, 181.5, [tp1]), progress_message(t, 185.0, []),
-                 reminder_message(t, "invalidation"), reminder_message(t, "expiry")]
+                 reminder_message(t, "invalidation")]
     assert all(m["text"].startswith("💼 <b>LỆNH REAL</b> · ") and "SCANNER" not in m["text"] for m in messages)
 
 
@@ -153,9 +153,8 @@ def test_progress_says_what_was_taken_and_where_the_stop_goes():
     assert "dời SL xuống 180" in text(progress_message(short, 180.0, []))
 
 
-@pytest.mark.parametrize("kind", ["invalidation", "expiry"])
-def test_reminders_offer_to_close_or_keep(kind):
-    m = reminder_message(trade(**OPEN), kind)
+def test_the_early_exit_reminder_offers_to_close_or_keep():
+    m = reminder_message(trade(**OPEN), "invalidation")
     assert buttons(m) == [("Đóng lệnh", "r:3:close"), ("Giữ tiếp", "r:3:keep")]
 
 
