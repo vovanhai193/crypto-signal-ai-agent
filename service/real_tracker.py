@@ -23,7 +23,7 @@ import numpy as np
 from loguru import logger
 
 from service import real_trades as rules
-from service.costs import Leg, costs, fetch_funding
+from service.costs import fetch_funding, real_costs
 from service.management import Override, PathResult, to_r, trail_levels, walk_r
 from service.real_messages import late, progress_message, reminder_message, trade_message
 from service.real_models import ACTIVE_STATUSES
@@ -323,12 +323,7 @@ class _Run:
         except Exception as exc:
             logger.warning("funding for real trade id={} failed, net_r comes later: {!r}", trade.id, exc)
             return None
-        legs = [Leg(e["price"], e["fraction"], datetime.fromisoformat(e["at"])) for e in trade.exits]
-        legs.append(Leg(trade.exit_price, 1.0 - sum(leg.fraction for leg in legs), trade.closed_at))
-        fees = self.cfg.costs
-        c = costs(trade.direction, trade.fill_price, trade.initial_stop, trade.filled_at, legs, trade.gross_r, points,
-                  fees.taker_pct if trade.fill_source == "market" else fees.maker_pct, fees.taker_pct)
-        return dict(fee_r=c.fee_r, funding_r=c.funding_r, net_r=c.net_r)
+        return real_costs(trade, points, self.cfg.costs)
 
     def price_closed(self, trade) -> None:
         """Net result of a trade closed without one (closed or corrected by

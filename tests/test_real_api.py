@@ -6,6 +6,7 @@ import respx
 from fastapi.testclient import TestClient
 
 from service.app import app, get_atr_fetcher, get_price_fetcher, get_store
+from service.deps import get_funding_fetcher
 from service.real_store import RealTradeStore
 from service.store import SignalStore
 from shared.schemas import Direction, SignalPayload
@@ -28,12 +29,20 @@ def env(tmp_path, monkeypatch):
 
     app.dependency_overrides[get_store] = lambda: store
     app.dependency_overrides[get_price_fetcher] = lambda: fetch
+    funding = {"points": []}  # None: it cannot be read
+
+    def fetch_funding(symbol, start, end):
+        if funding["points"] is None:
+            raise RuntimeError("funding down")
+        return funding["points"]
+
+    app.dependency_overrides[get_funding_fetcher] = lambda: fetch_funding
     app.dependency_overrides[get_atr_fetcher] = lambda: (lambda symbol, timeframe=None: 1000.0)
     sig = store.save(SignalPayload(
         symbol="SOL/USDT:USDT", direction=Direction.LONG, entry=100, stop_loss=98, take_profits=[104, 108], rr=4,
         confidence=0.6, reasons=["x"], method="trend-pullback", htf="4h", ltf="1h", candle_ts=1_700_000_000))
     with TestClient(app, headers=AUTH) as c:
-        c.store, c.real, c.price, c.sid = store, RealTradeStore(store.engine), price, sig.id
+        c.store, c.real, c.price, c.sid, c.funding = store, RealTradeStore(store.engine), price, sig.id, funding
         yield c
     app.dependency_overrides.clear()
 
@@ -252,3 +261,40 @@ def test_overview_and_one_trade_change_nothing(env):
     assert list(map(dump, env.real.list())) == [before] and env.get("/real-trades/99/message").status_code == 404
     env.post(f"/real-trades/{before['id']}/close", json={"price": 103})
     assert "LÃI" in env.get(f"/real-trades/{before['id']}/message").json()["message"]["text"]
+
+
+def _track(env):
+    """One tracker run right now; what it sent."""
+    from datetime import datetime, timezone
+
+    from service.deps import cfg
+    from service.real_tracker import run_real_tracker
+    from tests.test_real_tracker import Exchange
+
+    sent = []
+    run_real_tracker(cfg, env.store, env.real, Exchange(), lambda m, to: sent.append(m["text"]) or len(sent),
+                     now=datetime.now(timezone.utc))
+    return sent
+
+
+@pytest.mark.parametrize("typed", [None, {"price": 103}])
+def test_closing_by_hand_gives_the_final_result_in_one_message(env, typed):
+    tid = enter(env, fill_price=100).json()["trade"]["id"]
+    env.price["now"] = 103.0
+    body = env.post(f"/real-trades/{tid}/close", json=typed).json()
+    t = body["trade"]
+    assert t["net_r"] == pytest.approx(1.5 - t["fee_r"]) and t["fee_r"] > 0
+    assert "đã trừ phí" in body["message"]["text"] and _track(env) == []
+    again = env.post(f"/real-trades/{tid}/close", json={"price": 104}).json()  # corrected: priced again
+    assert again["trade"]["net_r"] == pytest.approx(2.0 - again["trade"]["fee_r"])
+    assert "đã trừ phí" in again["message"]["text"] and _track(env) == []
+
+
+def test_a_close_without_funding_is_recorded_and_the_tracker_completes_it(env):
+    tid = enter(env, fill_price=100).json()["trade"]["id"]
+    env.funding["points"] = None
+    body = env.post(f"/real-trades/{tid}/close").json()
+    assert body["trade"]["status"] == "CLOSED" and body["trade"]["net_r"] is None
+    assert "chưa trừ phí" in body["message"]["text"]
+    [text] = _track(env)
+    assert "đã trừ phí" in text and _track(env) == []

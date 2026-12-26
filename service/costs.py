@@ -110,6 +110,15 @@ def fetch_funding(exchange, symbol: str, start: datetime, end: datetime) -> list
     return out
 
 
+def real_costs(trade, points: list[FundingPoint], fees) -> dict:
+    """fee_r, funding_r, net_r of a closed real trade. `fees`: config `costs`."""
+    legs = [Leg(e["price"], e["fraction"], datetime.fromisoformat(e["at"])) for e in trade.exits]
+    legs.append(Leg(trade.exit_price, 1.0 - sum(leg.fraction for leg in legs), trade.closed_at))
+    c = costs(trade.direction, trade.fill_price, trade.initial_stop, trade.filled_at, legs, trade.gross_r, points,
+              fees.taker_pct if trade.fill_source == "market" else fees.maker_pct, fees.taker_pct)
+    return dict(fee_r=c.fee_r, funding_r=c.funding_r, net_r=c.net_r)
+
+
 def _signal_legs(record) -> list[Leg]:
     """Exits of a closed signal. Only the first partial exit's time is stored;
     later ones count as open until the close (slightly more funding)."""

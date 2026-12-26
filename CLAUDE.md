@@ -104,7 +104,7 @@ gõ `/lenh` để xem mọi lệnh đang mở/chờ khớp kèm giá hiện tạ
 
 **net_r** (`service/costs.py`, config `costs`) = R − phí − funding (lịch sử công khai của Binance), cho signal (giả định taker hai chiều; cột
 `net_r`, `total_net_r` trong `GET /stats`) và lệnh real (chờ khớp = maker). Không đổi WIN/LOSS/HÒA hay `outcome_rr` của signal. Tính sau khi
-đóng, lỗi mạng thì lượt sau tính lại. Lệnh cũ hơn 7 ngày: chạy tay `python -m service.costs [--dry-run]` trong container.
+đóng, lỗi mạng thì lượt sau tính lại. Lệnh real tự đóng tay: tính ngay khi bấm (`real_api._priced`) nên chỉ có 1 tin; lỗi mạng thì tracker tính và gửi lại. Lệnh cũ hơn 7 ngày: chạy tay `python -m service.costs [--dry-run]` trong container.
 
 **Shadow setups** (bảng `shadow_signals`, tách hẳn khỏi `signals`): setup agent tự bỏ, hoặc signal
 bị `validate.py` từ chối (service tự lưu, `skip_reason=rejected_by_service`). `service/tracker.py`

@@ -4,6 +4,7 @@ Tests override these functions, wherever they import them from."""
 from __future__ import annotations
 
 import os
+from datetime import datetime
 from typing import Callable
 
 from fastapi import Header, HTTPException
@@ -36,6 +37,21 @@ def get_price_fetcher() -> Callable[[str], float]:
     place behavior is ever swapped — production code never reads it.
     """
     return get_live_price
+
+
+def get_live_funding(symbol: str, start: datetime, end: datetime) -> list:
+    """Real implementation: the funding history of a trade, Binance public API."""
+    from service.costs import fetch_funding
+    from toolkit.binance_client import make_exchange
+
+    exchange = make_exchange()
+    exchange.timeout = 5000  # ms: a button press is waiting, and the tracker tries again anyway
+    return fetch_funding(exchange, symbol, start, end)
+
+
+def get_funding_fetcher() -> Callable[[str, datetime, datetime], list]:
+    """Same indirection as get_price_fetcher."""
+    return get_live_funding
 
 
 def require_api_token(authorization: str = Header(None)) -> None:

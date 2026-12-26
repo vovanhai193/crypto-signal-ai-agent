@@ -14,9 +14,11 @@ from typing import Callable
 
 from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
+from loguru import logger
 
 from service import real_trades as rules
-from service.deps import cfg, get_price_fetcher, get_store, require_api_token
+from service.costs import real_costs
+from service.deps import cfg, get_funding_fetcher, get_price_fetcher, get_store, require_api_token
 from service.real_messages import detail_message, edit_prompt, list_message, trade_message
 from service.real_store import ActiveTradeExists, RealTradeStore
 from service.real_trades import Edit, RealTradeError
@@ -180,19 +182,33 @@ def cancel_trade(trade_id: int, real: RealTradeStore = Depends(get_real_store)):
                                     lambda t: None if t.status == "CANCELLED" else rules.cancel(t, "USER", _now())))
 
 
+def _priced(trade, values: dict, funding: Callable) -> dict:
+    """`values` of a close with its fees and funding, so that the answer is
+    the final one. When funding cannot be read the tracker adds them later and
+    sends the result again."""
+    closed = rules.with_values(trade, values)
+    try:
+        points = funding(closed.symbol, closed.filled_at, closed.closed_at)
+        return {**values, **real_costs(closed, points, cfg.costs)}
+    except Exception as exc:
+        logger.warning("funding for real trade id={} failed, net_r comes later: {!r}", trade.id, exc)
+        return values
+
+
 @router.post("/real-trades/{trade_id}/close")
 def close_trade(trade_id: int, payload: PricePayload | None = None, real: RealTradeStore = Depends(get_real_store),
-                fetch: Callable[[str], float] = Depends(get_price_fetcher)):
+                fetch: Callable[[str], float] = Depends(get_price_fetcher),
+                funding: Callable = Depends(get_funding_fetcher)):
     typed = payload.price if payload else None
 
     def compute(t):
         if typed is not None:
-            return rules.close(t, typed, "USER", _now(), cfg)
+            return _priced(t, rules.close(t, typed, "USER", _now(), cfg), funding)
         if t.status == "CLOSED":
             return None
         if t.status != "OPEN":
             return rules.close(t, t.entry, "USER", _now())  # refuses, with its message
-        return rules.close(t, _price(fetch, t.symbol), "USER", _now())
+        return _priced(t, rules.close(t, _price(fetch, t.symbol), "USER", _now()), funding)
 
     return _handled(lambda: _change(real, trade_id, compute))
 

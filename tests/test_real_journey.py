@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from bot.api import ServiceApi, Telegram
 from bot.handlers import handle_update
 from service.app import app, get_atr_fetcher, get_price_fetcher, get_store
+from service.deps import get_funding_fetcher
 from service.real_store import RealTradeStore
 from service.real_tracker import run_real_tracker
 from service.store import SignalStore
@@ -28,6 +29,7 @@ def test_from_the_signal_to_a_corrected_result(tmp_path, monkeypatch):
     store = SignalStore(f"sqlite:///{tmp_path}/t.db")
     real, cfg = RealTradeStore(store.engine), load_config()
     app.dependency_overrides |= {get_store: lambda: store, get_price_fetcher: lambda: (lambda s: 101.0),
+                                 get_funding_fetcher: lambda: (lambda s, start, end: []),
                                  get_atr_fetcher: lambda: (lambda s, tf=None: 10.0)}
     chat = []  # every message in the chat; its id is its position
 
@@ -99,8 +101,9 @@ def test_from_the_signal_to_a_corrected_result(tmp_path, monkeypatch):
 
             tap("✏️ Sửa kết quả")
             say("đóng 101")
-            assert "chưa trừ phí" in text()
+            sent = len(chat)
             track(31)
+            assert len(chat) == sent  # the answer was already the final result
             assert "đã trừ phí" in text() and real.list()[0].gross_r > closed.gross_r
             assert before == {c.name: getattr(store.get(1), c.name) for c in store.get(1).__table__.columns}
     finally:
