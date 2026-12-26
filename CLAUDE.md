@@ -207,7 +207,7 @@ không bị `price_drift_exceeded`. Replay +0.04 / +0.14R (dev / validation, tro
 `structure_break`: [`docs/research/breakout-structure.md`](./docs/research/breakout-structure.md); luật cũ:
 [`docs/research/breakout-volume.md`](./docs/research/breakout-volume.md).
 
-**Bản rà soát chiến lược** ([`docs/strategies-review.md`](./docs/strategies-review.md), áp 19/12/2026):
+**Bản rà soát chiến lược** (áp 19/12/2026; file gốc `docs/strategies-review.md` đã xoá có chủ đích, code và SKILL còn nhắc tên nó):
 mỗi snapshot có khối `review` — fact + `checks` (điều kiện bắt buộc của review) + `high_q` (nhãn
 High-Q). trend-pullback: điểm OB (`toolkit/order_blocks.py::score_order_block`, chỉ là fact), breaker block,
 độ mạnh xu hướng; từ 20/12 vùng setup + nến xác nhận (xem bảng config, `setup_geometry`). liquidity-sweep: điểm pool,
@@ -473,9 +473,9 @@ Tab trên Sheet: `Signals` + `Summary` (signal thật), `Real` + `Real Summary` 
 
 ## Về backtest
 
-Chưa có công cụ replay. Nếu có làm, nhớ rằng **replay không chứng minh được phương pháp có lãi**:
-model đã đọc lịch sử crypto tới cutoff của nó, nên nó có thể đã biết giá chạy đi đâu — replay chỉ
-dùng để kiểm tra agent có chạy đúng quy trình. Thước đo thật là **forward paper test** —
+Có replay **cơ học** ở `scripts/research/` (chỉ code, không gọi model; cần `data/research/`, không có trong git), kết quả ở `docs/research/`: dùng để so
+hai cách đặt luật với nhau. Chưa có replay của **agent**, và nếu làm thì nó không chứng minh được phương pháp có lãi: model đã đọc lịch sử crypto
+tới cutoff của nó, nên có thể đã biết giá chạy đi đâu. Thước đo thật là **forward paper test** —
 cho chạy live, ghi tín hiệu, không bỏ tiền, đọc winrate sau vài tuần. Khi số liệu xấu, sửa `SKILL.md`,
 đừng nới `risk` guardrail.
 

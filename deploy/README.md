@@ -63,7 +63,7 @@ sudo /tmp/provision.sh
 Lần này sẽ clone được, chạy tiếp các bước còn lại: cài `uv`, `uv sync`,
 tạo khung `.env`, `docker compose up -d --build`, cài cron (`tracker.py`
 mỗi 5 phút, Google Sheet mỗi 30 phút, `deploy/run_agent.sh --method <tên>` (agent, có `flock`) — mỗi method một dòng, lịch lấy từ `method.methods.<tên>.cron` qua `scripts/deploy_cron.py` (trend-pullback `:02` mỗi giờ, liquidity-sweep `1,16,31,46`, breakout-volume `:04` mỗi giờ), `deploy/run_review.sh` (Trade Reviewer, khoá riêng, lịch `reviewer.cron`, log `review.log`), `deploy/run_watch.sh` (tin "theo dõi", khoá riêng, lịch `trend_watch.cron`, log `watch.log`), `scripts.monitor`
-(báo Telegram tình trạng hệ thống + credits OpenRouter) mỗi 4 giờ phút `:40`), cài logrotate.
+(báo Telegram tình trạng hệ thống + credits OpenRouter) mỗi ngày một lần lúc 8h20 sáng giờ VN (`20 1 * * *` UTC)), cài logrotate.
 
 ## 5. Điền secret thật
 
@@ -131,10 +131,9 @@ Container `bot` nhận nút bấm và tin trả lời của trader. Chỉ theo d
 
 - **Đổi code:** `cd /opt/crypto-futures-signal && sudo -u ubuntu git pull && sudo docker compose -f service/docker-compose.yml up -d --build`
   (hoặc chạy lại `provision.sh` — idempotent).
-- **Đổi `timeframes.active`** trong `config.yaml`: dòng cron của agent trong
-  `/etc/cron.d/crypto-futures-signal` cố định theo `ltf=1h` (preset
-  `swing` hiện tại) — đổi preset thì phải **sửa tay** dòng cron đó (chưa
-  có tự động render lại cron từ config).
+- **Đổi lịch hoặc khung giờ của một method:** sửa `cron` / `timeframes` (và cân nhắc `expire_after_bars`, tính theo số nến LTF) trong
+  `method.methods.<tên>` của `config/config.yaml`, rồi chạy lại `provision.sh`: script sinh lại `/etc/cron.d/crypto-futures-signal` từ config. Không sửa tay file cron,
+  lần chạy sau sẽ ghi đè.
 - **Tắt tạm agent/tracker:** `sudo rm /etc/cron.d/crypto-futures-signal`
   (service vẫn chạy bình thường, chỉ dừng các cron job).
 - **Xem log đã xoay vòng:** `/etc/logrotate.d/crypto-futures-signal`, giữ

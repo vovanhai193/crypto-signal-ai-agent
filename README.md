@@ -1,136 +1,147 @@
 # crypto-futures-signal
 
-Hệ thống **phát hiện tín hiệu** trading crypto futures (entry / SL / TP kèm lý do). Bộ não
-là một AI agent, phần còn lại là code deterministic kiểm chứng mọi đề xuất của agent trước
-khi nó tới tay người dùng.
+Hệ thống **phát hiện tín hiệu** trading crypto futures (entry / SL / TP kèm lý do), gửi qua Telegram. Một AI agent
+đọc thị trường và đề xuất; code kiểm chứng mọi đề xuất trước khi nó tới tay trader. Trader tự quyết định và tự đặt lệnh.
 
-**KHÔNG phải trading bot — không bao giờ đặt lệnh.** Chỉ dùng public market data của Binance,
-không có API key sàn, không có code đặt order. Chi tiết đầy đủ về kiến trúc, quy tắc, và quy
-ước code nằm ở [`CLAUDE.md`](./CLAUDE.md) — đọc file đó trước khi sửa code.
+**KHÔNG phải trading bot — không bao giờ đặt lệnh.** Chỉ dùng public market data của Binance, không có API key sàn,
+không có code đặt order.
 
-## Kiến trúc tóm tắt
+Đang ở giai đoạn **forward paper test** trên EC2: chạy live và ghi tín hiệu để đo. Chạy lại dữ liệu cũ cho thấy hai chiến lược
+đang live **chưa có lãi sau phí** (khoảng −0.05R mỗi lệnh), nên coi tín hiệu là gợi ý để xem chart, không phải lệnh nên vào.
+
+Quy tắc, chi tiết từng phần và cách thêm chiến lược nằm ở [`CLAUDE.md`](./CLAUDE.md) — đọc trước khi sửa code.
+
+## Kiến trúc
 
 | | Chạy ở đâu | Việc của nó |
 |---|---|---|
-| **Agent** | `scripts/local_run.py` qua OpenRouter, cron mỗi giờ trên VPS | Đọc thị trường, suy luận theo phương pháp, đề xuất tín hiệu |
-| **Service** | Docker trên cùng VPS (`localhost:8000`) | Validate, lưu DB, gửi Telegram, theo dõi TP/SL, đồng bộ Google Sheet |
+| **Agent** | `scripts/local_run.py`, cron trên VPS, model qua OpenRouter | Quét coin, đọc fact, đề xuất tín hiệu theo `SKILL.md` |
+| **Service** | Container `app` (`localhost:8000`) | Kiểm tra, lưu SQLite, gửi Telegram, theo dõi SL/TP, thống kê, Google Sheet |
+| **Bot** | Container `bot` | Nút bấm và tin trả lời trên Telegram cho lệnh real |
+| **Reviewer** | `scripts/trade_review.py`, cron | Một model khác đọc nến độc lập rồi nhận xét tín hiệu; chỉ tư vấn |
 
-Agent đề xuất — service phán quyết. Mọi ràng buộc kiểm chứng được (RR, phía SL, độ trôi
-giá, dedupe, trần số lệnh) được enforce ở `service/validate.py`, không nằm trong prompt.
+Đường đi của một tín hiệu:
+
+1. **Screener** (code) chọn coin, **bộ lọc** (code) bỏ coin thiếu điều kiện bắt buộc mà không tốn tiền gọi model.
+2. **Agent** đọc snapshot do code tính sẵn rồi đề xuất. Mọi con số SL/TP/RR đều do code tính.
+3. **Service** kiểm tra: `service/validate.py` (RR, phía SL, độ lệch giá, trùng lặp, trần số lệnh), `service/repeat.py` (còn lệnh mở
+   cùng coin + hướng thì phải tốt hơn), `service/desk.py` (chặn lệnh ra dồn, trần 40 tín hiệu/tuần).
+4. Đạt thì gửi Telegram. Setup có đủ entry/SL/TP mà bị bỏ thì phần lớn lưu thành **shadow**: vẫn chấm điểm, không gửi tin tín hiệu.
+5. **Tracker** theo dõi tới khi chạm SL/TP hoặc hết giờ, báo kết quả bằng cách trả lời tin gốc.
+
+## Chiến lược
+
+| Chiến lược | Trạng thái | Khung giờ | Lịch quét | Giữ tối đa |
+|---|---|---|---|---|
+| [`trend-pullback`](./.claude/skills/trend-pullback/SKILL.md): thuận xu hướng, vào khi nhịp hồi phản ứng tại vùng | live | H4 / H1 | mỗi giờ | 48h |
+| [`liquidity-sweep`](./.claude/skills/liquidity-sweep/SKILL.md): đảo chiều sau khi giá quét thanh khoản | live | H4 / H1 / M15 | mỗi 15 phút | 24h |
+| [`breakout-volume`](./.claude/skills/breakout-volume/SKILL.md): nến mạnh phá mốc cấu trúc, volume lớn | shadow, chỉ gửi tin THEO DÕI | H4 / H1 | mỗi giờ | 24h |
+
+Trạng thái, lịch và các ngưỡng nằm ở `method.methods` trong [`config/config.yaml`](./config/config.yaml); bảng trên chỉ để đọc nhanh.
+
+## Các loại tin Telegram
+
+| Tin | Ý nghĩa |
+|---|---|
+| 📡 SCANNER | Tín hiệu mới, chạm TP1, dời SL, đóng lệnh. Tín hiệu mới có nút **Vào lệnh / Sửa rồi vào / Bỏ qua** |
+| 💼 LỆNH REAL | Lệnh trader tự đặt trên Binance và báo cho bot theo dõi; hệ thống không đặt hay huỷ gì trên sàn |
+| REVIEW | Nhận xét của Reviewer về một tín hiệu |
+| 👀 THEO DÕI | Nhắc mở chart, chưa phải tín hiệu, không có entry/SL/TP |
+
+Ngoài ra có báo cáo tình trạng hệ thống mỗi sáng 8h20 (giờ VN) và cảnh báo khi có lỗi.
 
 ## Cài đặt
+
+Cần Python ≥ 3.12, [`uv`](https://docs.astral.sh/uv/) và Docker.
 
 ```bash
 uv sync
 cp .env.example .env
 ```
 
-Điền tối thiểu vào `.env` để chạy local:
+| Biến trong `.env` | Dùng cho |
+|---|---|
+| `SIGNAL_API_TOKEN` | Bắt buộc. Chuỗi tự đặt, agent và bot dùng để gọi service |
+| `DATABASE_URL` | Giữ nguyên; docker compose tự trỏ vào volume |
+| `OPENROUTER_API_KEY` | Agent và Reviewer |
+| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | Gửi tin. Để trống thì service vẫn chạy, chỉ không gửi được |
+| `TELEGRAM_OWNER_ID` | User id của trader. Để trống thì tin không có nút và container `bot` không chạy |
+| `GOOGLE_SERVICE_ACCOUNT_JSON` | Chỉ khi bật Google Sheet |
 
-```
-SIGNAL_API_TOKEN=bất-kỳ-chuỗi-nào-bạn-tự-đặt
-TELEGRAM_BOT_TOKEN=            # để trống vẫn chạy được, chỉ không gửi được tin thật
-TELEGRAM_CHAT_ID=
-DATABASE_URL=sqlite:///signals.db
-OPENROUTER_API_KEY=            # cần cho scripts/local_run.py (agent)
-GOOGLE_SERVICE_ACCOUNT_JSON=   # để trống nếu chưa dùng Google Sheet
-```
+Secret chỉ nằm trong `.env`, không đưa vào YAML hay prompt.
 
-## Chạy & test
+## Chạy ở máy cá nhân
 
-**Test (không tốn tiền, không cần mạng):**
-
-```bash
-uv run pytest           # chạy toàn bộ suite
-uv run pytest -v        # xem tên từng test
-uv run pytest tests/test_validate.py -v   # chỉ 1 file — hữu ích khi debug guardrail
-```
-
-**Thử phần deterministic riêng lẻ** (gọi Binance public API thật, không cần key):
+**Test** (không cần mạng, không tốn tiền):
 
 ```bash
-uv run python -m toolkit.screener                        # quét top-30 coin, in candidate
-uv run python -m toolkit.market snapshot BTC/USDT:USDT   # xem fact JSON của 1 coin
+uv run pytest
+uv run pytest tests/test_validate.py -v
 ```
 
-**Chạy service thật** (API nhận/validate/lưu signal + Telegram):
+**Xem fact thị trường** (Binance public API, không cần key, không gọi AI):
 
 ```bash
-docker compose -f service/docker-compose.yml up -d --build
+uv run python -m toolkit.screener                         # candidate của trend-pullback
+uv run python -m toolkit.market snapshot BTC/USDT:USDT
+uv run python -m toolkit.sweep screen                     # liquidity-sweep; có cả `snapshot <symbol>`
+uv run python -m toolkit.breakout screen                  # breakout-volume; có cả `snapshot <symbol>`
+uv run python -m scripts.watch --dry-run                  # tin THEO DÕI của trend-pullback
+```
+
+**Service**:
+
+```bash
+docker compose -f service/docker-compose.yml up -d --build app
 curl localhost:8000/health
-
-curl -XPOST localhost:8000/signals \
-  -H "Authorization: Bearer $SIGNAL_API_TOKEN" -H "Content-Type: application/json" \
-  -d @tests/fixtures/good_signal.json
-
-curl localhost:8000/signals -H "Authorization: Bearer $SIGNAL_API_TOKEN"
-curl localhost:8000/stats   -H "Authorization: Bearer $SIGNAL_API_TOKEN"
-
-docker compose -f service/docker-compose.yml down   # thêm -v để xoá luôn dữ liệu
+curl localhost:8000/signals -H "Authorization: Bearer <SIGNAL_API_TOKEN>"
+curl localhost:8000/stats   -H "Authorization: Bearer <SIGNAL_API_TOKEN>"
+docker compose -f service/docker-compose.yml down         # thêm -v là XOÁ luôn database
 ```
 
-Chi tiết đầy đủ request/response của từng endpoint, mã lỗi guardrail, và status code: xem
-[`docs/api.md`](./docs/api.md).
+Chỉ bật `app`, **không bật `bot` ở máy cá nhân bằng token của server**: mỗi token Telegram chỉ một tiến trình được đọc, hai bên sẽ giành nhau.
+Endpoint, mã lỗi và dữ liệu mẫu: [`docs/api.md`](./docs/api.md).
 
-**Chạy agent** (gọi LLM thật qua OpenRouter, tốn credit):
+**Agent** (gọi model thật, tốn credit):
 
 ```bash
-uv run python -m scripts.local_run BTC/USDT:USDT --dry-run   # 1 symbol, không POST lên service
-uv run python -m scripts.local_run --dry-run                 # tự chạy screener
-uv run python -m scripts.local_run                           # POST thật — đúng lệnh cron trên VPS
+uv run python -m scripts.local_run BTC/USDT:USDT --dry-run              # 1 coin, không gửi gì lên service
+uv run python -m scripts.local_run --method liquidity-sweep --dry-run   # quét bằng chiến lược khác
+uv run python -m scripts.local_run                                      # gửi thật, như cron trên VPS
 ```
 
-**Chạy tracker** (đóng signal đã chạm SL/TP/hết hạn) — phải chạy **bên trong container**, vì
-container dùng DB trong volume riêng, không phải file mà `.env` ở host trỏ tới:
+**Tracker** phải chạy trong container, vì database nằm trong volume của nó:
 
 ```bash
 docker compose -f service/docker-compose.yml exec -T app uv run python -m service.tracker
 ```
 
-Trên VPS thật, lệnh này chạy bằng cron mỗi 5' (chi tiết + lý do không chạy trần ngoài container:
-xem mục "Commands" trong `CLAUDE.md`).
+## Triển khai
 
-**Deploy lên EC2** (service + agent loop chạy chung 1 máy, cron thay cho chạy tay): xem
-[`deploy/README.md`](./deploy/README.md) — có sẵn `deploy/provision.sh` tự cài Docker/`uv`,
-clone repo qua deploy key, dựng service, cài cron cho tracker + agent loop.
-
-**Bật đồng bộ Google Sheet** (tuỳ chọn): xem mục "Setup Google Sheet" trong `CLAUDE.md` —
-cần tạo service account, share Sheet, điền `GOOGLE_SERVICE_ACCOUNT_JSON` và
-`config/config.yaml`'s `sheets.spreadsheet_id` + `sheets.enabled: true`.
+Service, bot và các cron chạy chung một EC2: [`deploy/README.md`](./deploy/README.md). `deploy/provision.sh` cài Docker, `uv`, dựng container và sinh
+cron từ config; chạy lại được nhiều lần, và phải chạy lại khi đổi lịch hoặc khung giờ. Google Sheet: mục "Setup Google Sheet" trong `CLAUDE.md`.
 
 ## Cấu trúc thư mục
 
 ```
-config/config.yaml      # nguồn sự thật cho mọi tham số — không hardcode số trong code
-shared/                 # config schema + wire-format signal, dùng chung toolkit/ và service/
-toolkit/                # chạy trong sandbox của agent — chỉ trả fact, không ra quyết định
-service/                # chạy trên VPS — validate, lưu DB, Telegram, tracker, Google Sheet
-.claude/skills/         # phương pháp trading, viết dạng playbook (không phải code)
-scripts/                # agent loop (local_run.py qua OpenRouter) + tool wrappers + check quota — chạy cron trên EC2
-deploy/                 # provision.sh + runbook để dựng lại service/agent trên 1 EC2 instance mới
-tests/                  # pytest, 1 file test cho mỗi module tương ứng
-docs/superpowers/plans/ # plan triển khai từng phase, có ledger quyết định đi kèm
+config/config.yaml   # nguồn sự thật cho mọi tham số
+.claude/skills/      # phương pháp của từng chiến lược và của Reviewer, viết bằng lời
+toolkit/             # fact thị trường: chỉ báo, vùng, pool, snapshot, screener; không quyết định vào lệnh
+scripts/             # agent, bộ lọc, Reviewer, tin THEO DÕI, monitor, sinh cron
+scripts/research/    # script chạy lại dữ liệu cũ để thử ý tưởng (cần data/research/, không có trong git)
+service/             # API, kiểm tra tín hiệu, database, tracker, lệnh real, Telegram, thống kê, Google Sheet
+bot/                 # bot Telegram nhận nút bấm và tin trả lời, chỉ gọi service
+shared/              # schema config và dữ liệu dùng chung
+deploy/              # cài đặt VPS và script cho cron
+tests/               # pytest
+docs/api.md          # tài liệu API
+docs/research/       # kết quả đo đứng sau từng luật, kể cả những ý tưởng không đạt
+docs/superpowers/    # bản thiết kế và kế hoạch từng tính năng
 ```
 
-## Trạng thái dự án
+## Chưa làm
 
-- ✅ Nền deterministic (toolkit, service, guardrail, Docker)
-- ✅ Phương pháp `trend-pullback` (`.claude/skills/trend-pullback/SKILL.md`)
-- ✅ Theo dõi outcome signal (`service/tracker.py`) + thống kê (`GET /stats`) + Google Sheet
-- ✅ Agent loop local qua OpenRouter (`scripts/local_run.py`) — đa provider (kể cả Claude), verify thật với model free
-- ✅ Error handler toàn cục + alert Telegram khi service lỗi hoặc tự nó gửi Telegram thất bại
-- ✅ Deploy thật lên EC2 (`t3.small`, Ubuntu) — service + cron chạy production, verify end-to-end
-- ✅ Agent chạy theo lịch (cron, mỗi giờ phút `:02`) + tracker (cron, mỗi 5') — qua OpenRouter +
-  cron thường trên VPS tự host (hướng Claude Managed Agents trong spec gốc đã bỏ, chưa từng xây)
-- 🚫 Agent đọc tin tức — đã bỏ khỏi phạm vi; phương pháp chỉ dựa trên fact thị trường
-- ✅ Memory feedback loop (giai đoạn 1): `GET /agent-runs` + tool `get_agent_run_history` — agent
-  đọc lại lịch sử kết luận gần đây (kể cả lý do bị từ chối) cho đúng symbol+method trước khi
-  quyết định, không chỉ ghi một chiều như trước. Còn thiếu: nhật ký định tính ("bài học rút ra"
-  dạng text) — mới có lịch sử có cấu trúc (outcome/errors/summary)
-- 🔄 Đang forward paper test — đọc winrate sau vài tuần, chỉnh `SKILL.md` chứ không nới guardrail
-- ⬜ Backup định kỳ cho `signals.db` (hiện chỉ nằm trong 1 Docker volume, 1 EBS duy nhất)
-- ⬜ Thêm phương pháp trading thứ hai (ví dụ breakout-retest)
-- ⬜ Dashboard public (cần domain + Caddy + TLS, chưa xây)
+- Sao lưu định kỳ `signals.db` (hiện chỉ nằm trong một Docker volume).
+- Dashboard public (cần domain + TLS).
 
-Xem [`CLAUDE.md`](./CLAUDE.md) để biết đầy đủ quy tắc không được vi phạm, cách thêm phương
-pháp mới, và các giới hạn đã biết hiện tại.
+Agent chủ động **không đọc tin tức**: phương pháp chỉ dựa trên dữ liệu thị trường.
