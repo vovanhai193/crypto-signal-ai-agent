@@ -82,9 +82,12 @@ và **`review`** — các dữ kiện của bản rà soát chiến lược (`do
   Telegram, đừng chép lại vào `reasons`.
 - `confirmation` = `{pattern, volume_ratio, volume_ok, close_beyond_ema_slow, ok}` — nến LTF vừa đóng
   có phải nến xác nhận không, **cần đủ cả 3**: (a) `pattern` = `"engulfing"` (nến cùng chiều lệnh, thân
-  bao trọn thân nến ngược chiều ngay trước nó; nến đó nhỏ thì tính cả nến ngược chiều liền trước nữa, tối đa 2 nến — `engulfed_bars` = số nến bị nhấn chìm — cả chuỗi phải có thân thật), `"morning_star"` (LONG) / `"evening_star"` (SHORT) (3 nến: nến ngược chiều thân thật, nến thân nhỏ nằm ở nửa dưới thân nến đầu (LONG), rồi nến cùng chiều lệnh thân thật đóng vượt điểm giữa thân nến đầu) hoặc `"pinbar"` (râu ngược
+  bao trọn thân nến ngược chiều ngay trước nó; nến đó nhỏ thì tính cả nến ngược chiều liền trước nữa, tối đa 2 nến — `engulfed_bars` = số nến bị nhấn chìm — cả chuỗi phải có thân thật), `"morning_star"` (LONG) / `"evening_star"` (SHORT) (3 nến: nến ngược chiều thân thật, nến thân nhỏ nằm ở nửa dưới thân nến đầu (LONG), rồi nến cùng chiều lệnh thân thật đóng vượt điểm giữa thân nến đầu), `"engulfing_after_pause"` (nhấn chìm nhưng giữa nến ngược chiều và nến xác nhận có 1–2 nến nghỉ thân nhỏ, `pause_bars` = số nến nghỉ; có giá trị như các mẫu khác) hoặc `"pinbar"` (râu ngược
   nhịp hồi ≥ 2× thân và ≥ 50% cả nến, đóng ở 1/3 phía lệnh); (b) volume ≥ `params.reaction_volume` ×
   trung vị 12 nến trước; (c) đóng qua EMA50 LTF (trên với LONG). `ok` = đủ cả 3.
+- `pullback_break` (nến xác nhận có đóng vượt đỉnh/đáy hồi gần nhất không) và `wait_zone` (vùng giá hồi lại 38–50%
+  nến xác nhận) — **chỉ là fact**, không phải điều kiện, không cộng/trừ `confidence`, không đổi `entry`. Telegram đã có
+  dòng riêng cho cả hai, đừng chép vào `reasons`.
 - `filters` = `{volatility, session, crowding, open_interest_change}`:
   - `volatility.ok` — ATR H1 / giá trong `band` (%): ngoài khoảng là quá yên hoặc quá loạn.
   - `session.label` — `prime` (14–21h UTC+7), `thin` (0–7h UTC+7, thanh khoản mỏng), `normal`.
@@ -176,7 +179,7 @@ thứ tự này, thiếu điều nào thì dừng ở điều đó):
    bằng mắt.
 3. **Hồi đủ sâu** (`pullback_depth`): `setup_zone.pullback_fib.pullback_depth` ≥ `params.min_pullback_fib`
    (0.382). Hồi nông hơn thì dù xu hướng mạnh tới đâu cũng **không** phải vùng vào hợp lý.
-4. **Nến xác nhận** (`confirmation`): `review.confirmation.ok` — đủ cả mẫu nến (nhấn chìm, sao mai/sao hôm hoặc pinbar),
+4. **Nến xác nhận** (`confirmation`): `review.confirmation.ok` — đủ cả mẫu nến (nhấn chìm, nhấn chìm cách nến nghỉ, sao mai/sao hôm hoặc pinbar),
    volume và đóng qua EMA50 LTF.
 5. **Entry sát vùng** (`near_zone`): `setup_zone.entry_to_zone_atr` ≤ `params.max_entry_to_zone_atr`
    (1 ATR LTF) và giá hiện tại vẫn đúng phía EMA50 LTF. Xa hơn là đã đuổi giá; lùi qua EMA50 là nến xác nhận đã hỏng.

@@ -1,6 +1,10 @@
-"""Watch facts for trend-pullback: a reversal pattern printed at a zone while price
-is still on the wrong side of the LTF EMA50 — too early for the entry rules, worth
-a look at the chart (docs/research/trend-ema50.md; STRK 2026-12-22 20:00 VN).
+"""Watch facts for trend-pullback, two kinds, both worth a look at the chart:
+- `reversal`: a reversal pattern printed at a zone while price is still on the wrong
+  side of the LTF EMA50 — too early for the entry rules (docs/research/trend-ema50.md;
+  STRK 2026-12-22 20:00 VN);
+- `break`: the first close beyond the pullback's newest high (SHORT: low) when every
+  entry condition holds except the candle pattern (docs/research/pause-engulf.md).
+  Funding/OI is not looked at.
 
 Facts only. Not a setup: no entry, stop or target leaves this module, and taken as
 trades these lose (~-0.08R). `facts` returns None when there is nothing to watch.
@@ -14,7 +18,7 @@ from shared.config import AppConfig, TimeframePreset
 from toolkit.indicators import atr, ema
 from toolkit.market import MAX_SL_ATR, pullback_leg, setup_geometry, stop_buffer
 from toolkit.order_blocks import BlockRules, touched_order_block
-from toolkit.setup_zones import confirmation_candle, setup_zone_facts
+from toolkit.setup_zones import confirmation_candle, pullback_break, setup_zone_facts, wait_zone
 
 MIN_HTF_BARS = 200
 
@@ -47,11 +51,19 @@ def facts(symbol: str, htf_df: pd.DataFrame, ltf_df: pd.DataFrame, cfg: AppConfi
             and abs(close - slow) / a <= sc.max_distance_to_ema_atr):
         return None
     candle = confirmation_candle(ltf_df, side, a, slow, p)
-    if candle["pattern"] is None or candle["close_beyond_ema_slow"]:  # beyond EMA50: the entry rules' job
+    if candle["pattern"] is not None:
+        if candle["close_beyond_ema_slow"]:  # the entry rules' job
+            return None
+    elif not (w.pullback_break and htf_beyond_fast and candle["volume_ok"] and candle["close_beyond_ema_slow"]):
         return None
     leg = pullback_leg(ltf_df, side, p.leg_lookback_bars)
     if leg is None or leg["bars_since_trend_extreme"] < p.min_pullback_bars:
         return None
+    brk = None
+    if candle["pattern"] is None:
+        brk = pullback_break(ltf_df, side, leg["bars_since_trend_extreme"])
+        if brk is None or not brk["first"]:
+            return None
     block = touched_order_block(
         {preset.htf: htf_df, preset.ltf: ltf_df}, ltf_df, side, leg["bars_since_trend_extreme"],
         p.order_block_break_bars, {preset.htf: p.order_block_max_age_htf, preset.ltf: p.order_block_max_age_ltf},
@@ -60,7 +72,7 @@ def facts(symbol: str, htf_df: pd.DataFrame, ltf_df: pd.DataFrame, cfg: AppConfi
     zone = setup_zone_facts(ltf_df, side, leg, None, slow_s, atr_s.to_numpy(float), p, reacted_block=block)
     fib = zone["pullback_fib"]
     reacted = [z for z in zone["zones"] if z["at_reaction"]]
-    if w.zones == "htf_order_block":
+    if w.zones == "htf_order_block" and brk is None:
         reacted = [z for z in reacted if z["type"] == "order_block" and z["timeframe"] == preset.htf]
     if (not reacted or fib is None or fib["pullback_depth"] < p.min_pullback_fib
             or zone["entry_to_zone_atr"] > p.max_entry_to_zone_atr):
@@ -71,6 +83,9 @@ def facts(symbol: str, htf_df: pd.DataFrame, ltf_df: pd.DataFrame, cfg: AppConfi
         return None
     main = reacted[0]
     return {
+        "kind": "reversal" if brk is None else "break", "break": brk,
+        "wait_zone": None if brk is None else wait_zone(ltf_df, side, close),
+        "pause_bars": candle["pause_bars"],
         "symbol": symbol, "direction": side, "candle_ts": int(ltf_df["timestamp"].iloc[-1].timestamp()),
         "htf": preset.htf, "ltf": preset.ltf, "close": close, "pattern": candle["pattern"],
         "zone": {k: main.get(k) for k in ("type", "timeframe", "kind", "low", "high")},

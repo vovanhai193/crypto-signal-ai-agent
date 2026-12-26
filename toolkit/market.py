@@ -20,7 +20,7 @@ from toolkit.indicators import atr, ema, rsi, swing_highs, swing_lows
 from toolkit.htf_zones import d1_zone_facts
 from toolkit.filters import crowding, oi_change, session, volatility
 from toolkit.order_blocks import BlockRules, score_order_block, touched_order_block
-from toolkit.setup_zones import confirmation_candle, setup_zone_facts
+from toolkit.setup_zones import confirmation_candle, pullback_break, setup_zone_facts, wait_zone
 
 # Descriptive context only (not a trading guardrail) — how many bars on each
 # side define a swing point for the S/R summary. Not promoted to config.yaml
@@ -546,6 +546,10 @@ def review_facts(htf: dict, ltf: dict, htf_df, ltf_df, geometry: dict | None, cf
         out["ob_score"] = None
     out["ob_fib"] = ob_fib(ltf_df, direction, leg, block, params.fib_impulse_bars, params.fib_zone)
     out["confirmation"] = confirmation_candle(ltf_df, direction, ltf["atr"], ltf["ema_slow"], params)
+    out["pullback_break"] = pullback_break(ltf_df, direction, leg["bars_since_trend_extreme"]) if leg else None
+    # Only where the trader asked for it: price has run by the time this pattern is complete.
+    out["wait_zone"] = wait_zone(ltf_df, direction, entry) \
+        if out["confirmation"]["pattern"] == "engulfing_after_pause" else None
     zone = geometry.get("setup_zone")
 
     close_ms = int(ltf_df["timestamp"].iloc[-1].timestamp() * 1000) + _bar_ms(ltf_df)

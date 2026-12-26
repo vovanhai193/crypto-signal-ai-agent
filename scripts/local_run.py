@@ -206,7 +206,7 @@ def _fib_zone(snapshot: dict) -> bool | None:
 
 def _zone_type(snapshot: dict) -> str | None:
     """Where the setup reacted: trend-pullback's setup_geometry.setup_zone.zone_type
-    (e.g. "order_block+ema50"), or liquidity-sweep's swept pool ("pool_day",
+    (e.g. "order_block+ema50", "+after_pause" when the candle engulfed over a pause), or liquidity-sweep's swept pool ("pool_day",
     "pool_week", "pool_swing"); None for any other snapshot or no zone."""
     review = snapshot.get("review")
     if isinstance(review, dict) and review.get("pool_kind"):
@@ -214,7 +214,10 @@ def _zone_type(snapshot: dict) -> str | None:
         return f"pool_{review['pool_kind']}" + ("" if not d1 else "+at_d1" if d1["reached"] else "+off_d1")
     geometry = snapshot.get("setup_geometry")
     zone = geometry.get("setup_zone") if isinstance(geometry, dict) else None
-    return zone.get("zone_type") if isinstance(zone, dict) else None
+    kind = zone.get("zone_type") if isinstance(zone, dict) else None
+    candle = review.get("confirmation") if isinstance(review, dict) else None
+    # Its own group in the stats: a new pattern on trial (docs/research/pause-engulf.md).
+    return f"{kind}+after_pause" if kind and candle and candle.get("pattern") == "engulfing_after_pause" else kind
 
 
 def _setup_score(snapshot: dict) -> float | None:

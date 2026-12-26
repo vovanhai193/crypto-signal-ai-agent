@@ -164,6 +164,8 @@ def confirmation_candle(ltf_df: pd.DataFrame, direction: str, atr: float, ema_sl
       (body > `small_body_atr` ATR), a small one (body ≤ that, any colour)
       sitting in the lower half of the first body, then this candle with the
       trade, a real body too, closing past the first body's midpoint;
+      or "engulfing_after_pause" — engulfing with up to `engulf_max_pause`
+      small candles (`pause_candles`) in between; only when none of the others;
       or "pinbar" — a wick against the
       pullback at least `pin_wick_body` × the body and `pin_wick_range` of the
       range, closing in the third of the range toward the trade; else None;
@@ -196,6 +198,9 @@ def confirmation_candle(ltf_df: pd.DataFrame, direction: str, atr: float, ema_sl
                   and c[-1] >= l[-1] + rng * 2 / 3)
     star_name = "morning_star" if direction == "LONG" else "evening_star"
     pattern = "engulfing" if engulfing else star_name if star else "pinbar" if pinbar else None
+    pause = 0 if pattern else pause_candles(o, c, small, 0.1 * atr, params)
+    if pause:
+        pattern = "engulfing_after_pause"
 
     vol = ltf_df["volume"].to_numpy(float)
     window = vol[-1 - params.reaction_volume_bars:-1]
@@ -206,11 +211,71 @@ def confirmation_candle(ltf_df: pd.DataFrame, direction: str, atr: float, ema_sl
     return {
         "pattern": pattern,
         "engulfed_bars": engulfed_bars,
+        "pause_bars": pause,
         "volume_ratio": None if ratio != ratio else round(float(ratio), 3),
         "volume_ok": volume_ok,
         "close_beyond_ema_slow": beyond,
         "ok": bool(pattern is not None and volume_ok and beyond),
     }
+
+
+def pause_candles(o: np.ndarray, c: np.ndarray, small: float, gap: float, params) -> int:
+    """LONG wording, prices from `_long_space`. How many small candles (body ≤
+    `small`, any colour) stand between a run of red candles and the last one,
+    a real green body covering both; 0 = no such pattern. The run is judged as
+    for "engulfing": up to `engulf_max_bars`, together a real move. The last
+    candle opens no more than `gap` above what it answers.
+    PUMP 2026-12-27 01:00 VN; docs/research/pause-engulf.md."""
+    if c[-1] - o[-1] <= small:
+        return 0
+    for n in range(1, params.engulf_max_pause + 1):
+        if len(c) < n + 2 or abs(c[-1 - n] - o[-1 - n]) > small:
+            return 0
+        last = -2 - n                           # the red candle nearest to the pause
+        if c[last] >= o[last]:
+            continue
+        pause_top = max(max(o[i], c[i]) for i in range(-1 - n, -1))
+        top = -np.inf
+        for i in range(last, max(last - params.engulf_max_bars, -len(c) - 1), -1):
+            if o[i] <= c[i]:
+                break
+            top = max(top, o[i])
+            if c[-1] < top:
+                break
+            if top - c[last] > small and c[-1] >= pause_top and o[-1] <= max(c[-2], c[last]) + gap:
+                return n
+    return 0
+
+
+def pullback_break(ltf_df: pd.DataFrame, direction: str, bars_since_extreme: int) -> dict | None:
+    """LONG: the newest high inside the pullback (higher than the candle on
+    either side, both closed before the last candle) and whether the last
+    candle closed above its body. `level` = its wick, `body` = its body's top,
+    `beyond_wick` = closed above the wick too, `first` = the candle before had
+    not closed above the body yet. None when the pullback has no such high."""
+    o, h, l, c = _long_space(ltf_df, direction)
+    n, sign = len(ltf_df), 1 if direction == "LONG" else -1
+    peak = n - 1 - bars_since_extreme
+    for i in range(n - 3, peak, -1):
+        if h[i] >= h[i - 1] and h[i] > h[i + 1]:
+            body = max(o[i], c[i])
+            return {"level": float(h[i] * sign), "body": float(body * sign), "broken": bool(c[-1] > body),
+                    "beyond_wick": bool(c[-1] > h[i]), "first": bool(c[-1] > body and c[-2] <= body)}
+    return None
+
+
+WAIT_SHARE = (0.38, 0.5)  # of the confirmation candle, measured back from its far end
+
+
+def wait_zone(ltf_df: pd.DataFrame, direction: str, price: float) -> list[float] | None:
+    """[low, high] where 38-50% of the last candle has been given back; None
+    when `price` is already there or beyond."""
+    high, low = float(ltf_df["high"].iloc[-1]), float(ltf_df["low"].iloc[-1])
+    long, size = direction == "LONG", high - low
+    near, far = ((high - s * size if long else low + s * size) for s in WAIT_SHARE)
+    if (price <= near) if long else (price >= near):
+        return None
+    return sorted((near, far))
 
 
 def setup_zone_facts(ltf_df: pd.DataFrame, direction: str, leg: dict | None, block: dict | None,

@@ -124,7 +124,9 @@ def test_shadow_watch_sends_one_note_without_levels_or_agent_text(client, store)
     body = json.loads(telegram.calls[0].request.content)
     assert body["text"] == ("👀 <b>THEO DÕI · 1000PEPE LONG</b> · breakout-volume\nĐang chạy thử, chưa phải tín hiệu vào lệnh\n\n"
                             "Giá <code>3000</code>\n✅ Phá đỉnh sóng giảm 2990 &lt;b&gt;")
-    assert "reply_markup" not in body  # no enter/skip buttons
+    # the coin's page on Binance only: no enter/skip buttons
+    assert body["reply_markup"] == {"inline_keyboard": [[{
+        "text": "🔗 Mở 1000PEPE trên Binance", "url": "https://www.binance.com/en/futures/1000PEPEUSDT"}]]}
     assert store.list_open() == [] and len(store.list_open_shadows()) == 1
     # the same trade found again an hour later: no second shadow, no second note
     again = client.post("/signals", json={**BREAKOUT, "candle_ts": BREAKOUT["candle_ts"] + 3600}, headers=AUTH)

@@ -28,7 +28,7 @@ from service.management import Plan, open_r, resolve
 from service.open_signals import router as open_signals_router
 from service.real_api import router as real_router
 from service.scan_api import router as scan_router
-from service.real_messages import signal_keyboard
+from service.real_messages import binance_button, signal_keyboard
 from service.real_stats import choice_stats, compute_real_stats
 from service.real_store import RealTradeStore
 from service.repeat import compare_repeat
@@ -353,7 +353,8 @@ def _shadow_mode_signal(store: SignalStore, payload: SignalPayload, live_price: 
     if result.accepted and status == 201 and method.shadow_watch and payload.watch_note:
         try:
             notified = send_telegram(format_watch_note(payload), os.environ["TELEGRAM_BOT_TOKEN"],
-                                     os.environ["TELEGRAM_CHAT_ID"], client=get_telegram_client()) is not None
+                                     os.environ["TELEGRAM_CHAT_ID"], client=get_telegram_client(),
+                                     reply_markup={"inline_keyboard": [[binance_button(payload.symbol)]]}) is not None
         except Exception:
             logger.exception("tin THEO DÕI thất bại cho symbol={}", payload.symbol)
     if not result.accepted:

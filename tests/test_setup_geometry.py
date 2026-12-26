@@ -126,7 +126,8 @@ def test_snapshot_carries_geometry_for_the_htf_trend_direction():
         "reaction_volume": cfg.setup_geometry.reaction_volume,
     }
     review = snap["review"]
-    assert set(review) == {"trend_strength", "ob_score", "ob_fib", "confirmation", "filters", "d1_zone", "checks", "high_q"}
+    assert set(review) == {"trend_strength", "ob_score", "ob_fib", "confirmation", "pullback_break", "wait_zone", "filters",
+                           "d1_zone", "checks", "high_q"}
     assert review["ob_fib"] is None and "ob_fib" not in review["checks"]  # no block touched; never a bar
     assert review["ob_score"] is None and "ob_score" not in review["checks"]  # a fact, not a bar
     assert set(review["checks"]) == {"trend_strength", "pullback_age", "setup_zone", "pullback_depth",

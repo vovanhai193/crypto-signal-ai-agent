@@ -7,8 +7,8 @@ import pandas as pd
 import pytest
 
 from shared.config import SetupGeometryConfig, load_config
-from toolkit.setup_zones import (block_at_reaction, confirmation_candle, ema_touch, prior_high_retest, pullback_fib,
-                                 setup_zone_facts)
+from toolkit.setup_zones import (block_at_reaction, confirmation_candle, ema_touch, prior_high_retest, pullback_break, pullback_fib,
+                                 setup_zone_facts, wait_zone)
 
 P = SetupGeometryConfig(order_block_leave_atr=1.0)
 
@@ -377,3 +377,61 @@ def test_trend_snapshot_survives_a_failing_d1_fetch():
     snap = build_snapshot(Ex(), "ADA/USDT:USDT", cfg, now=now)
     assert snap["review"]["checks"]["clear_of_d1_zone"] is True
     assert snap["review"]["d1_zone"]["counter_trend"] is None
+
+
+# --- engulfing after a pause (PUMP 2026-12-27 01:00 VN) ----------------------------
+
+PAUSE = SetupGeometryConfig(order_block_leave_atr=1.0, engulf_max_pause=2)
+_DROP = (100.0, 100.1, 99.3, 99.5)
+
+
+def _conf(rows, long=True, params=PAUSE):
+    df = _df(_QUIET + rows if long else _mirror(_QUIET + rows), [100.0] * (12 + len(rows)) + [180.0])
+    return confirmation_candle(df, "LONG" if long else "SHORT", 1.0, 99.0 if long else 101.0, params)
+
+
+# the rest candle sits above the midpoint of the drop: not a morning star
+@pytest.mark.parametrize("long", [True, False])
+@pytest.mark.parametrize("rests", [1, 2])
+def test_engulfing_over_one_or_two_small_candles_confirms(long, rests):
+    rows = [_DROP, (99.5, 99.9, 99.4, 99.78)] + [(99.78, 99.9, 99.6, 99.76)] * (rests - 1) + [(99.76, 100.9, 99.6, 100.7)]
+    out = _conf(rows, long)
+    assert (out["pattern"], out["pause_bars"], out["ok"]) == ("engulfing_after_pause", rests, True)
+    assert _conf(rows, long, P)["pattern"] is None                      # engulf_max_pause 0 = off
+
+
+def test_pause_engulfing_needs_small_rests_a_real_run_and_full_cover():
+    rest = (99.5, 99.9, 99.4, 99.78)
+    assert _conf([_DROP, rest, rest, rest, (99.76, 100.9, 99.6, 100.7)])["pattern"] is None        # three rests
+    assert _conf([_DROP, (99.5, 100.2, 99.4, 99.95), (99.95, 100.9, 99.6, 100.7)])["pattern"] is None  # rest body 0.45
+    assert _conf([_DROP, rest, (99.76, 100.2, 99.6, 99.98)])["pattern"] is None                    # drop not covered
+    assert _conf([(99.7, 99.8, 99.4, 99.5), rest, (99.76, 100.9, 99.6, 100.7)])["pattern"] is None  # drop only 0.2 ATR
+    assert _conf([_RED, _ENGULF])["pause_bars"] == 0                     # the plain pattern keeps its name
+
+
+# --- the pullback's newest high, and where to wait -----------------------------------
+
+@pytest.mark.parametrize("long", [True, False])
+def test_pullback_break_is_measured_on_the_newest_high(long):
+    rows = [(104, 105, 103, 104), (104, 104.2, 101, 101.5), (101.5, 101.8, 100.9, 101.5), (101.5, 102.5, 101, 102), (102, 102.1, 100, 100.5),
+            (100.5, 102.4, 100.4, 102.3)]
+    side = "LONG" if long else "SHORT"
+    brk = pullback_break(_df(rows if long else _mirror(rows)), side, 5)
+    assert (brk["level"], brk["body"]) == ((102.5, 102) if long else (97.5, 98))
+    assert brk["broken"] and brk["first"] and not brk["beyond_wick"]
+    again = rows + [(102.3, 103, 102.2, 102.9)]
+    second = pullback_break(_df(again if long else _mirror(again)), side, 6)
+    assert second["broken"] and second["beyond_wick"] and not second["first"]
+
+
+def test_no_high_inside_the_pullback_is_no_break():
+    rows = [(104, 105, 103, 104), (104, 104.2, 101, 101.5), (101.5, 101.8, 100, 100.5), (100.5, 104, 100, 103.9)]
+    assert pullback_break(_df(rows), "LONG", 3) is None
+    assert pullback_break(_df(rows), "LONG", 0) is None
+
+
+def test_wait_zone_is_gone_once_price_is_there():
+    long, short = _df([(100, 110, 100, 109)]), _df([(110, 110, 100, 101)])
+    assert wait_zone(long, "LONG", 109) == pytest.approx([105, 106.2])
+    assert wait_zone(short, "SHORT", 101) == pytest.approx([103.8, 105])
+    assert wait_zone(long, "LONG", 106) is None and wait_zone(short, "SHORT", 104) is None

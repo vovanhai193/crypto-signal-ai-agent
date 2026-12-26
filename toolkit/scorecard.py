@@ -138,20 +138,35 @@ def _depth_line(fib: dict | None, min_depth: float, ok: bool) -> str | None:
 
 
 _PATTERNS = {"engulfing": "nến nhấn chìm", "morning_star": "sao mai", "evening_star": "sao hôm",
-             "pinbar": "pinbar râu dài"}
+             "pinbar": "pinbar râu dài", "engulfing_after_pause": "nhấn chìm"}
 
 
 def _confirmation_line(c: dict | None, min_volume: float, direction: str | None) -> str | None:
     if not c:
         return None
     ema_side = "dưới" if direction == "SHORT" else "trên"
-    parts = [_PATTERNS.get(c.get("pattern"), "không có mẫu nến")]
+    parts = [_PATTERNS.get(c.get("pattern"), "không có mẫu nến")
+             + (f" cách {c['pause_bars']} nến nghỉ" if c.get("pause_bars") else "")]
     vol = c.get("volume_ratio")
     if vol is not None:
         parts.append(f"volume {vol:.1f}×" + ("" if c.get("volume_ok") else f" (cần {min_volume:g}×)"))
     parts.append(f"đóng {ema_side} EMA50" if c.get("close_beyond_ema_slow") else f"chưa đóng {ema_side} EMA50")
     head = "Nến xác nhận: " if c.get("ok") else "Nến xác nhận chưa đủ: "
     return _line(OK if c.get("ok") else WEAK, head + ", ".join(parts))
+
+
+def break_line(brk: dict | None, direction: str | None) -> str | None:
+    """The pullback's newest high (SHORT: low) was closed through."""
+    if not brk or not brk["broken"]:
+        return None
+    return _line(OK, f"Phá {'đáy' if direction == 'SHORT' else 'đỉnh'} hồi H1 gần nhất {_num(brk['level'])}"
+                 + ("" if brk["beyond_wick"] else " (đóng vượt thân nến, chưa vượt râu)"))
+
+
+def wait_line(zone: list[float] | None) -> str | None:
+    if not zone:
+        return None
+    return f"⏳ Giá đã chạy một đoạn, nên chờ hồi về {_num(zone[0])}–{_num(zone[1])} (38–50% nến xác nhận)"
 
 
 def trend_pullback(review: dict | None, geometry: dict | None = None) -> str | None:
@@ -184,6 +199,7 @@ def trend_pullback(review: dict | None, geometry: dict | None = None) -> str | N
     if confirm:
         lines.append(confirm)
         shown.add("confirmation")
+    lines += filter(None, (break_line(review.get("pullback_break"), direction), wait_line(review.get("wait_zone"))))
     lines += [
         _line(OK if conds.get("volatility", True) else WEAK,
               ("Biến động vừa phải" if conds.get("volatility", True) else "Biến động bất thường")
