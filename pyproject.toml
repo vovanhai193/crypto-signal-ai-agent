@@ -16,6 +16,7 @@ dependencies = [
     "loguru>=0.7",
     "gspread>=6.0",
     "openai>=1.0",
+    "matplotlib>=3.9",
 ]
 
 [dependency-groups]

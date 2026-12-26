@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import html
+import json
 import re
 import time
 
@@ -207,6 +208,61 @@ def send_telegram(
         _sleep(wait)
     logger.error("Telegram send failed, giving up")
     return None
+
+
+CAPTION_MAX = 1024  # Telegram's limit on the text under a photo
+
+
+def visible_length(text: str) -> int:
+    """Characters as Telegram counts them: without tags, in UTF-16 units."""
+    return len(html.unescape(re.sub(r"<[^>]+>", "", text)).encode("utf-16-le")) // 2
+
+
+def _send_photo(photo: bytes, caption: str | None, bot_token: str, chat_id: str, client: httpx.Client,
+                reply_to: int | None = None, reply_markup: dict | None = None) -> tuple[bool, int | None]:
+    """(settled, message_id). Not settled = Telegram surely has not taken it,
+    so the text may be sent instead. An unknown outcome is settled: the photo
+    may well be in the chat, and a second message would double the signal."""
+    data = {"chat_id": chat_id}
+    if caption is not None:
+        data |= {"caption": caption, "parse_mode": "HTML"}
+    if reply_to is not None:
+        data["reply_parameters"] = json.dumps({"message_id": reply_to, "allow_sending_without_reply": True})
+    if reply_markup is not None:
+        data["reply_markup"] = json.dumps(reply_markup)
+    try:
+        response = client.post(f"https://api.telegram.org/bot{bot_token}/sendPhoto", data=data,
+                               files={"photo": ("chart.png", photo, "image/png")})
+    except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
+        logger.warning("Telegram photo not sent: {}", exc)
+        return False, None
+    except httpx.HTTPError as exc:
+        logger.error("Telegram photo outcome unknown, not retried to avoid a duplicate: {!r}", exc)
+        return True, None
+    if response.status_code != 200:
+        logger.warning("Telegram refused the photo: status={} body={}", response.status_code, response.text)
+        return False, None
+    try:
+        return True, int(response.json()["result"]["message_id"])
+    except Exception:  # noqa: BLE001 — sent fine, id just unreadable
+        return True, 0
+
+
+def send_signal(text: str, photo: bytes | None, bot_token: str, chat_id: str, client: httpx.Client,
+                reply_markup: dict | None = None) -> int | None:
+    """The signal as one message, its picture above the text. Without a
+    picture, or when Telegram will not take it: the text alone. Too long for a
+    caption: the text, then the picture under it. The id returned is that of the
+    message with the text and the buttons."""
+    if photo is not None and visible_length(text) <= CAPTION_MAX:
+        settled, message_id = _send_photo(photo, text, bot_token, chat_id, client, reply_markup=reply_markup)
+        if settled:
+            return message_id
+        photo = None
+    message_id = send_telegram(text, bot_token, chat_id, client=client, reply_markup=reply_markup)
+    if photo is not None and message_id:
+        _send_photo(photo, None, bot_token, chat_id, client, reply_to=message_id)
+    return message_id
 
 
 def send_telegram_message(

@@ -46,6 +46,9 @@ class SignalPayload(BaseModel):
     # The latest snapshot's `watch_note`, stamped like `scorecard`: the body of
     # the THEO DÕI message a shadow-mode method with `shadow_watch` sends.
     watch_note: str | None = None
+    # What the picture of the signal points at (toolkit/chart.py), stamped like
+    # `scorecard`. Not stored; None or unusable = the message goes without one.
+    chart: dict | None = None
     # trend-pullback: the touched block overlaps fib 0.5-0.618 of the impulse
     # (snapshot review.ob_fib.in_zone), stamped by scripts/local_run.py like
     # `scorecard`. Stored for per-label stats; never a bar.

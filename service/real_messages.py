@@ -21,13 +21,26 @@ def _num(value: float) -> str:
     return _code(plain_number(value))
 
 
-def _keyboard(*buttons: tuple[str, str]) -> dict:
-    return {"inline_keyboard": [[{"text": label, "callback_data": data} for label, data in buttons]]}
+def _keyboard(*buttons: tuple[str, str], open_symbol: str | None = None) -> dict:
+    rows = [[{"text": label, "callback_data": data} for label, data in buttons]] if buttons else []
+    if open_symbol:
+        rows.append([binance_button(open_symbol)])
+    return {"inline_keyboard": rows}
 
 
-def signal_keyboard(signal_id: int) -> dict:
-    return _keyboard(("Vào lệnh", f"s:{signal_id}:enter"), ("✏️ Sửa rồi vào", f"s:{signal_id}:edit"),
-                     ("Bỏ qua", f"s:{signal_id}:skip"))
+def binance_button(symbol: str) -> dict:
+    """Opens the coin's futures page, nothing filled in. The web address on
+    purpose: app.binance.com opens the app on whatever screen it was left on
+    (tried on the trader's phone, 2026-12-26)."""
+    base, quote = symbol.split(":")[0].split("/")
+    return {"text": f"📈 Mở {base} trên Binance", "url": f"https://www.binance.com/en/futures/{base}{quote}"}
+
+
+def signal_keyboard(signal_id: int, symbol: str, can_enter: bool = True) -> dict:
+    """`can_enter`: whether anyone can press the buttons of a real trade."""
+    own = (("Vào lệnh", f"s:{signal_id}:enter"), ("✏️ Sửa rồi vào", f"s:{signal_id}:edit"),
+           ("Bỏ qua", f"s:{signal_id}:skip")) if can_enter else ()
+    return _keyboard(*own, open_symbol=symbol)
 
 
 def _coin(trade) -> str:
@@ -140,10 +153,11 @@ def trade_message(trade, warnings: list[str] = (), min_win_r: float = 0.0) -> di
 
     if trade.status == "PENDING":
         text = _waiting(trade)
-        keys = _keyboard(button("Đã khớp", "fill"), button("✏️ Sửa", "edit"), button("Huỷ", "cancel"))
+        keys = _keyboard(button("Đã khớp", "fill"), button("✏️ Sửa", "edit"), button("Huỷ", "cancel"), open_symbol=trade.symbol)
     elif trade.status == "OPEN":
         text = _filled(trade)
-        keys = _keyboard(button("Chưa khớp", "unfill"), button("✏️ Sửa SL/TP", "edit"), button("Đóng lệnh", "close"))
+        keys = _keyboard(button("Chưa khớp", "unfill"), button("✏️ Sửa SL/TP", "edit"), button("Đóng lệnh", "close"),
+                         open_symbol=trade.symbol)
     elif trade.status == "CANCELLED":
         text, keys = _cancelled(trade), _keyboard(button("Thực ra đã khớp", "fill"))
     elif trade.status == "CLOSED":

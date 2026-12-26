@@ -21,6 +21,7 @@ def trade(**over):
     return NS(**base)
 
 
+BINANCE = ("📈 Mở SOL trên Binance", "https://www.binance.com/en/futures/SOLUSDT")
 OPEN = dict(status="OPEN", fill_price=181.5, fill_source="candle", initial_stop=178.5)
 CLOSED = dict(OPEN, status="CLOSED", exit_price=188.0, close_reason="TP", gross_r=13 / 6, net_r=2.1,
               filled_at=CREATED, closed_at=CREATED + timedelta(hours=14, minutes=32))
@@ -31,7 +32,7 @@ def text(message):
 
 
 def buttons(message):
-    return [(b["text"], b["callback_data"]) for row in message["reply_markup"]["inline_keyboard"] for b in row]
+    return [(b["text"], b.get("callback_data") or b["url"]) for row in message["reply_markup"]["inline_keyboard"] for b in row]
 
 
 # --- the approved samples (2026-12-26: label first, every level with its R) ---
@@ -42,7 +43,7 @@ def test_waiting():
                        "SL 178.5 (−1.7% · −1.00R)\nTP1 188 (+3.6% · +2.17R)\nTP2 194 (+6.9% · +4.17R)\n"
                        "Volume 6.67 SOL · rủi ro $20\n"
                        "Tự huỷ lúc 18:30 nếu chưa khớp")
-    assert buttons(m) == [("Đã khớp", "r:3:fill"), ("✏️ Sửa", "r:3:edit"), ("Huỷ", "r:3:cancel")]
+    assert buttons(m) == [("Đã khớp", "r:3:fill"), ("✏️ Sửa", "r:3:edit"), ("Huỷ", "r:3:cancel"), BINANCE]
 
 
 def test_filled():
@@ -51,7 +52,7 @@ def test_filled():
                        "SL 178.5 (−1.7% · −1.00R)\nTP1 188 (+3.6% · +2.17R)\nTP2 194 (+6.9% · +4.17R)\n"
                        "Volume 6.67 SOL · rủi ro $20\n"
                        'Tính theo giá chạm. Nếu lệnh trên sàn chưa khớp, bấm "Chưa khớp".')
-    assert buttons(m) == [("Chưa khớp", "r:3:unfill"), ("✏️ Sửa SL/TP", "r:3:edit"), ("Đóng lệnh", "r:3:close")]
+    assert buttons(m) == [("Chưa khớp", "r:3:unfill"), ("✏️ Sửa SL/TP", "r:3:edit"), ("Đóng lệnh", "r:3:close"), BINANCE]
 
 
 def test_cancelled_after_the_wait():
@@ -145,8 +146,11 @@ def test_every_real_message_opens_with_its_label():
 
 
 def test_signal_buttons():
-    row = signal_keyboard(57)["inline_keyboard"]
-    assert [b["callback_data"] for r in row for b in r] == ["s:57:enter", "s:57:edit", "s:57:skip"]
+    own, link = signal_keyboard(57, "1000PEPE/USDT:USDT")["inline_keyboard"]
+    assert [b["callback_data"] for b in own] == ["s:57:enter", "s:57:edit", "s:57:skip"]
+    assert link == [{"text": "📈 Mở 1000PEPE trên Binance", "url": "https://www.binance.com/en/futures/1000PEPEUSDT"}]
+    assert signal_keyboard(57, "SOL/USDT:USDT", can_enter=False)["inline_keyboard"] == [
+        [{"text": BINANCE[0], "url": BINANCE[1]}]]  # nobody listens to the others
 
 
 def test_edit_prompt_offers_the_current_numbers_to_copy():

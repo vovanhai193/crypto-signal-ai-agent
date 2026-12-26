@@ -228,6 +228,17 @@ def _setup_score(snapshot: dict) -> float | None:
     return zone.get("confluence") if isinstance(zone, dict) else None
 
 
+def _chart_notes(cfg, method, snapshot: dict, out=print) -> dict | None:
+    """What the signal's picture points at; a signal goes out without it rather than not at all."""
+    from toolkit.strategies import get_strategy
+
+    try:
+        return get_strategy(method.name if method is not None else cfg.method.active).chart_notes(snapshot)
+    except Exception as exc:  # noqa: BLE001
+        out(f"CẢNH BÁO: không dựng được dữ liệu ảnh chart: {exc!r}")
+        return None
+
+
 def _completion_kwargs(cfg) -> dict:
     """`model`, plus OpenRouter's `models` fallback list when configured."""
     kwargs = {"model": cfg.agent.model}
@@ -274,6 +285,7 @@ def _analyze_symbol(
     shadow_recorded = False
     last_scorecard = None  # the latest snapshot's score line, stamped on emit_signal
     last_watch_note = None  # its watch_note, stamped on emit_signal
+    last_chart = None      # its _chart_notes, stamped on emit_signal
     last_fib_zone = None   # the latest snapshot's review.ob_fib.in_zone, stamped on emit/shadow
     last_zone_type = None  # the latest snapshot's _zone_type, likewise
     last_setup_score = None  # the latest snapshot's _setup_score, likewise
@@ -340,6 +352,7 @@ def _analyze_symbol(
                 # The Telegram score line: the latest snapshot's, set here so
                 # the LLM never types (or rewrites) those numbers.
                 arguments = _stamp_model(arguments, answered_by, scorecard=last_scorecard, watch_note=last_watch_note,
+                                         chart=last_chart,
                                          fib_zone=last_fib_zone, zone_type=last_zone_type,
                                          setup_score=last_setup_score)
             elif call.function.name in _MODEL_STAMPED_TOOLS:
@@ -349,6 +362,7 @@ def _analyze_symbol(
             if call.function.name == "get_market_snapshot" and "error" not in result:
                 last_scorecard = result.get("scorecard")
                 last_watch_note = result.get("watch_note")
+                last_chart = _chart_notes(cfg, method, result, out)
                 last_fib_zone = _fib_zone(result)
                 last_zone_type = _zone_type(result)
                 last_setup_score = _setup_score(result)

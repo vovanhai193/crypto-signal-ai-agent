@@ -185,7 +185,9 @@ hướng + chiến lược + ⭐ High-Q + `confidence` (%, chỉ method có `rep
 điểm (field `scorecard` của snapshot cuối, do `toolkit/scorecard.py` tạo, `local_run` tự gắn vào `emit_signal` —
 LLM không gõ số này): dòng `Setup n/m` (điều kiện ⭐ đạt, tên trùng giữa `checks` và `high_q` đếm 1 lần) rồi mỗi
 fact 1 dòng ✅/⚠️/➖ bằng lời (thêm dòng ❗ khi giá ở vùng cản/hỗ trợ D1 mà D1 ngược chiều lệnh); (4) "Quản lý lệnh" (thời hạn chỉ ghi ở dòng phần còn lại, "giữ tối đa Xh");
-(5) "Nhận định của AI" = `reasons` tối đa 2 ý (service cắt, giữ ý ⚠️), **không lặp** số đã có ở trên, không ghi giờ nến (dữ liệu là UTC). Tab `Summary` có cột `Tất cả` + 1 cột mỗi method (kèm dòng `total_rr` và `total_pnl_usd` = tổng R × `risk_per_trade_usd`, chưa trừ phí),
+(5) "Nhận định của AI" = `reasons` tối đa 2 ý (service cắt, giữ ý ⚠️), **không lặp** số đã có ở trên, không ghi giờ nến (dữ liệu là UTC). **Ảnh chart** (26/12/2026, `toolkit/chart.py`): tin tín hiệu là ảnh + chữ trong một tin (`send_signal`). `local_run` lấy từ snapshot cuối những gì cần chỉ vào (`Strategy.chart_notes`, field `chart`, gắn như
+`scorecard`, không lưu DB); service tải nến đã đóng rồi vẽ bằng matplotlib. Chữ > 1.024 ký tự → tin chữ trước, ảnh trả lời dưới; không vẽ/gửi được ảnh → chỉ tin chữ, không bao giờ mất tín hiệu. Method không có `chart` thì
+không có ảnh. Nút `📈 Mở <coin> trên Binance` (`binance_button`) chỉ là link web tới trang Futures, có cả ở lệnh real chờ khớp/đang mở; link `app.binance.com` mở app nhưng không vào đúng coin nên không dùng. Tab `Summary` có cột `Tất cả` + 1 cột mỗi method (kèm dòng `total_rr` và `total_pnl_usd` = tổng R × `risk_per_trade_usd`, chưa trừ phí),
 `Shadow Summary` tách theo method. `mode: shadow`: tín hiệu hợp lệ thành shadow
 `method_shadow_mode` (không Telegram, không chiếm trần; `agent_runs.outcome = SHADOW`). DB cũ có
 khoá (symbol, direction, candle_ts) được `SignalStore._migrate_candle_key` dựng lại bảng một lần

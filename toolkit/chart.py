@@ -1,14 +1,15 @@
 """The picture that goes with a scanner signal: the closed candles it was
-decided on, its Entry / SL / TP and the structure the method read. Drawn from
-the snapshot's facts only; nothing here decides or measures anything.
+decided on, its Entry / SL / TP and the structure the method read.
 
-`trend_chart` / `sweep_chart` turn a snapshot into a `Chart`; `render` draws it."""
+Two halves, in two processes. `trend_notes` / `sweep_notes` pick what to point
+at from a snapshot (scripts/local_run.py, sent with the signal as plain JSON);
+`signal_chart` draws it on fresh candles (service/app.py). Only facts the
+snapshot already has: nothing here decides or measures anything."""
 
 from __future__ import annotations
 
 import io
-from dataclasses import dataclass, field
-from datetime import timedelta, timezone
+from datetime import datetime, timedelta, timezone
 
 import pandas as pd
 
@@ -18,95 +19,81 @@ _VIETNAM = timezone(timedelta(hours=7))
 BG, INK, MUTED, GRID = "#1a1a19", "#ffffff", "#a9a89f", "#2c2c2a"
 UP, DOWN, NOTE, LINE = "#199e70", "#e66767", "#c98500", "#3987e5"
 _TF = {"15m": "M15", "1h": "H1", "4h": "H4"}
+_BARS = {"15m": 112}  # what a phone shows clearly: about a day of M15, four days of H1
+_DEFAULT_BARS = 96
 
 
-@dataclass(frozen=True)
-class Level:
-    """A horizontal line of the structure, named at its left end."""
-    price: float
-    text: str
-    color: str = NOTE
-    start: int = 0          # first bar it covers
-    below: bool = False     # name under the line
+# --- what to point at (agent side) ---------------------------------------------
+# {"levels": [{price, text, blue?, until_ts?}], "zones": [{low, high, text}],
+#  "marks": [{ts, seconds, text, high}], "ema": period | None}; times in epoch seconds.
+
+def _in_the_way(levels: list[float], entry: float, first_tp: float) -> float | None:
+    """The first of `levels` between entry and the first target."""
+    ahead = [p for p in levels if min(entry, first_tp) < p < max(entry, first_tp)]
+    return min(ahead, key=lambda p: abs(p - entry)) if ahead else None
 
 
-@dataclass(frozen=True)
-class Mark:
-    """An arrow at one candle; `high`: above it, else below."""
-    bar: int
-    text: str
-    high: bool
+def _obstacle(price: float | None, long: bool) -> list[dict]:
+    return [] if price is None else [{"price": price, "text": f"{'Cản' if long else 'Hỗ trợ'} H4 {plain_number(price)}"}]
 
 
-@dataclass(frozen=True)
-class Chart:
-    symbol: str
-    direction: str
-    method: str
-    timeframe: str
-    signal_id: int | None
-    bars: pd.DataFrame      # timestamp, open, high, low, close, volume: closed candles only
-    entry: float
-    stop_loss: float
-    take_profits: list[float]
-    levels: list[Level] = field(default_factory=list)
-    zones: list[tuple[float, float, str]] = field(default_factory=list)  # low, high, name
-    marks: list[Mark] = field(default_factory=list)
-    line: tuple[str, list[float]] | None = None  # name, one value per bar
-
-
-def _bar_at(bars: pd.DataFrame, ts: int) -> int | None:
-    """Index of the candle that opened at `ts` (epoch seconds)."""
-    hit = (bars["timestamp"] == pd.Timestamp(ts, unit="s", tz="UTC")).to_numpy().nonzero()[0]
-    return int(hit[0]) if len(hit) else None
-
-
-def sweep_chart(signal: dict, snapshot: dict, bars: pd.DataFrame) -> Chart:
-    review, short = snapshot["review"], signal["direction"] == "SHORT"
-    sweep, choch = review["sweep"], snapshot["trigger_15m"]["choch"]
+def sweep_notes(snapshot: dict) -> dict | None:
+    review, geometry = snapshot.get("review"), snapshot.get("sweep_geometry")
+    if not review or not geometry or not review.get("sweep"):
+        return None
+    short, sweep, choch = review["direction"] == "SHORT", review["sweep"], snapshot["trigger_15m"]["choch"]
     kind = {"day": "ngày trước", "week": "tuần trước", "swing": "H4"}.get(sweep["kind"], sweep["kind"])
-    levels = [Level(sweep["pool"], f"{'Đỉnh' if short else 'Đáy'} {kind} {plain_number(sweep['pool'])}")]
-    marks = []
+    levels = [{"price": sweep["pool"], "text": f"{'Đỉnh' if short else 'Đáy'} {kind} {plain_number(sweep['pool'])}"}]
+    if review.get("choch_level") is not None and choch and choch.get("confirm_bar_ts"):
+        levels.append({"price": review["choch_level"], "text": f"CHoCH {plain_number(review['choch_level'])}", "blue": True,
+                       "until_ts": choch["confirm_bar_ts"] // 1000})
+    near, tps = review.get("nearest_obstacle") or {}, geometry.get("take_profits")
+    if tps and near.get("level") is not None:
+        levels += _obstacle(_in_the_way([near["level"]], geometry["entry_reference"], tps[0]), not short)
     found = next((s for s in snapshot["setup_1h"]["sweeps"] if s["pool_level"] == sweep["pool"]
-                  and s["sweep_index"] == sweep["number"]), None)
-    if found:  # the H1 sweep candle, down to its M15 candle with the extreme
-        start = pd.Timestamp(found["bar_ts"], unit="ms", tz="UTC")
-        hour = bars[(bars["timestamp"] >= start) & (bars["timestamp"] < start + pd.Timedelta(hours=1))]
-        if len(hour):
-            at = hour["high"].idxmax() if short else hour["low"].idxmin()
-            marks.append(Mark(int(bars.index.get_loc(at)), f"Quét lần {sweep['number']}", short))
-    broke = _bar_at(bars, choch["confirm_bar_ts"] // 1000)
-    if broke is not None and review.get("choch_level") is not None:
-        levels.append(Level(review["choch_level"], f"CHoCH {plain_number(review['choch_level'])}", LINE,
-                            max(0, broke - 22), below=short))
-    return _chart(signal, bars, levels=levels, marks=marks)
+                  and s["sweep_index"] == sweep["number"] and s["direction"] == review["direction"]), None)
+    marks = [{"ts": found["bar_ts"] // 1000, "seconds": 3600, "text": f"Quét lần {sweep['number']}", "high": short}] \
+        if found else []
+    return {"levels": levels, "zones": [], "marks": marks, "ema": None}
 
 
-def trend_chart(signal: dict, snapshot: dict, bars: pd.DataFrame, ema50: list[float]) -> Chart:
-    g, long = snapshot["setup_geometry"], signal["direction"] == "LONG"
-    zones, levels = [], []
-    for z in g["setup_zone"]["zones"]:
+def trend_notes(snapshot: dict) -> dict | None:
+    g = snapshot.get("setup_geometry")
+    if not g or not g.get("direction"):
+        return None
+    long, zones = g["direction"] == "LONG", []
+    for z in (g.get("setup_zone") or {}).get("zones") or []:
         if not z.get("at_reaction") or z["type"] == "ema50":
             continue  # the EMA is drawn as a line
         if z["type"] == "order_block":
             name = f"{'Breaker' if z.get('kind') == 'breaker' else 'OB'} {_TF.get(z['timeframe'], z['timeframe'])}"
         else:
             name = "Đỉnh sóng trước" if long else "Đáy sóng trước"
-        zones.append((z["low"], z["high"], name))
-    first = signal["take_profits"][0]
-    # What stands between entry and the first target, when something does.
-    ahead = [t["level"] for t in g["targets"] if min(signal["entry"], first) < t["level"] < max(signal["entry"], first)]
-    if ahead:
-        near = min(ahead, key=lambda p: abs(p - signal["entry"]))
-        levels.append(Level(near, f"{'Cản' if long else 'Hỗ trợ'} H4 {plain_number(near)}", NOTE, below=not long))
-    confirm = _bar_at(bars, signal["candle_ts"])
-    marks = [Mark(confirm, "Nến xác nhận", not long)] if confirm is not None else []
-    return _chart(signal, bars, levels=levels, zones=zones, marks=marks, line=("EMA50", ema50))
+        zones.append({"low": z["low"], "high": z["high"], "text": name})
+    tps = (g.get("tp_plan") or {}).get("take_profits")
+    near = _in_the_way([t["level"] for t in g.get("targets") or []], g["entry_reference"], tps[0]) if tps else None
+    return {"levels": _obstacle(near, long), "zones": zones, "ema": 50,
+            "marks": [{"ts": None, "seconds": 1, "text": "Nến xác nhận", "high": not long}]}
 
 
-def _chart(signal: dict, bars: pd.DataFrame, **parts) -> Chart:
-    return Chart(signal["symbol"], signal["direction"], signal["method"], signal["ltf"], signal.get("id"), bars,
-                 signal["entry"], signal["stop_loss"], list(signal["take_profits"]), **parts)
+# --- drawing (service side) ----------------------------------------------------
+
+def signal_chart(exchange, signal, signal_id: int | None, now: datetime | None = None) -> bytes:
+    """PNG for a signal (shared/schemas.py::SignalPayload) with `signal.chart` notes."""
+    from toolkit.binance_client import fetch_ohlcv
+    from toolkit.indicators import ema
+
+    keep, period = _BARS.get(signal.ltf, _DEFAULT_BARS), signal.chart.get("ema")
+    candles = fetch_ohlcv(exchange, signal.symbol, signal.ltf, limit=keep + (period or 0) * 5 + 1, now=now)
+    line = ema(candles["close"], period).tail(keep).tolist() if period else None
+    return render(signal, signal_id, candles.tail(keep).reset_index(drop=True), line)
+
+
+def _window(bars: pd.DataFrame, ts: int, seconds: int) -> list[int]:
+    """Indexes of the candles that opened in [ts, ts + seconds)."""
+    start = pd.Timestamp(ts, unit="s", tz="UTC")
+    inside = (bars["timestamp"] >= start) & (bars["timestamp"] < start + pd.Timedelta(seconds=seconds))
+    return inside.to_numpy().nonzero()[0].tolist()
 
 
 def _spread(wanted: list[float], gap: float) -> list[float]:
@@ -126,21 +113,28 @@ def _spread(wanted: list[float], gap: float) -> list[float]:
     return out
 
 
-def render(c: Chart) -> bytes:
+def render(c, signal_id: int | None, b: pd.DataFrame, line: list[float] | None) -> bytes:
     """PNG, sized for a phone. The object API only: pyplot is not thread-safe."""
     from matplotlib.backends.backend_agg import FigureCanvasAgg
     from matplotlib.figure import Figure
     from matplotlib.patches import Rectangle
 
-    b, n = c.bars.reset_index(drop=True), len(c.bars)
+    n, notes = len(b), c.chart
     sign = 1 if c.direction == "LONG" else -1
+    zones = notes.get("zones") or []
+    marks = []  # (candle, text, above it)
+    for m in notes.get("marks") or []:
+        inside = _window(b, m["ts"] if m["ts"] is not None else c.candle_ts, m["seconds"])
+        if inside:
+            at = max(inside, key=lambda i: b["high"][i]) if m["high"] else min(inside, key=lambda i: b["low"][i])
+            marks.append((at, m["text"], m["high"]))
     risk = abs(c.entry - c.stop_loss)
     top, bottom = b["high"].max(), b["low"].min()
     span = top - bottom
     # A target further than this would squash the candles: an arrow at the edge.
     limit = (top + 0.45 * span) if sign > 0 else (bottom - 0.45 * span)
     shown = [tp for tp in c.take_profits if (limit - tp) * sign >= 0]
-    prices = [top, bottom, c.entry, c.stop_loss, *shown, *(p for z in c.zones for p in z[:2])]
+    prices = [top, bottom, c.entry, c.stop_loss, *shown, *(z[side] for z in zones for side in ("low", "high"))]
     lo, hi = min(prices), max(prices)
     pad = 0.09 * (hi - lo)
     lo, hi = lo - pad, hi + pad
@@ -167,7 +161,8 @@ def render(c: Chart) -> bytes:
     vol.grid(axis="x", color=GRID, linewidth=1)
     ax.set_axisbelow(True)
 
-    for low, high, name in c.zones:
+    for z in zones:
+        low, high, name = z["low"], z["high"], z["text"]
         ax.add_patch(Rectangle((-1, low), n + 0.5, high - low, color=NOTE, alpha=0.2, linewidth=0, zorder=1))
         ax.text(0, low, f" {name}", color=INK, fontsize=16, va="bottom", zorder=6)
     end = n + ahead
@@ -181,28 +176,31 @@ def render(c: Chart) -> bytes:
     ax.vlines(x, b["low"], b["high"], color=colors, linewidth=1.4, zorder=3)
     body = (b["close"] - b["open"]).abs().clip(lower=(hi - lo) * 0.0012)
     ax.bar(x, body, bottom=b[["open", "close"]].min(axis=1), width=0.68, color=colors, zorder=4)
-    marked = {m.bar for m in c.marks}
+    marked = {bar for bar, _, _ in marks}
     vol.bar(x, b["volume"], width=0.68, color=[NOTE if i in marked else MUTED for i in x],
             alpha=0.85)
     vol.text(0, 1.0, " Volume", transform=vol.transAxes, color=MUTED, fontsize=14, va="top")
 
-    if c.line:
-        ax.plot(x, c.line[1], color=LINE, linewidth=2.2, zorder=5)
-        ax.text(0, c.line[1][0] + (hi - lo) * 0.012, f" {c.line[0]}", color=INK, fontsize=16, va="bottom", zorder=6)
+    if line:
+        ax.plot(x, line, color=LINE, linewidth=2.2, zorder=5)
+        ax.text(0, line[0] + (hi - lo) * 0.012, f" EMA{notes['ema']}", color=INK, fontsize=16, va="bottom", zorder=6)
     box = dict(facecolor=BG, edgecolor="none", pad=1.5, alpha=0.75)
-    for level in c.levels:
-        ax.hlines(level.price, level.start, n, color=level.color, linewidth=2, linestyle=(0, (5, 3)), zorder=5)
-        if level.start > 0.35 * n:  # a short line: named before it, where it covers no recent candle
-            where = dict(xytext=(-8, 0), ha="right", va="center")
-        else:
-            where = dict(xytext=(4, -7 if level.below else 7), va="top" if level.below else "bottom")
-        ax.annotate(level.text, (level.start, level.price), textcoords="offset points", color=INK, fontsize=16, bbox=box,
-                    zorder=7, **where)
-    for m in c.marks:
-        at = b["high"][m.bar] if m.high else b["low"][m.bar]
-        side = "right" if m.bar > 0.8 * n else "left" if m.bar < 0.2 * n else "center"
-        ax.annotate(m.text, (m.bar, at), (0, 40 if m.high else -40), textcoords="offset points", color=INK, fontsize=16,
-                    ha=side, va="bottom" if m.high else "top", bbox=box, zorder=8,
+    for level in notes.get("levels") or []:
+        price, start = level["price"], 0
+        if not lo <= price <= hi:
+            continue
+        if level.get("until_ts"):  # a short line up to the candle that broke it
+            broke = _window(b, level["until_ts"], 1)
+            start = max(0, broke[0] - 22) if broke else 0
+        ax.hlines(price, start, n, color=LINE if level.get("blue") else NOTE, linewidth=2, linestyle=(0, (5, 3)), zorder=5)
+        # A short line is named before it, where it covers no recent candle.
+        where = dict(xytext=(-8, 0), ha="right", va="center") if start > 0.35 * n else dict(xytext=(4, 7), va="bottom")
+        ax.annotate(level["text"], (start, price), textcoords="offset points", color=INK, fontsize=16, bbox=box, zorder=7,
+                    **where)
+    for bar, text, high in marks:
+        side = "right" if bar > 0.8 * n else "left" if bar < 0.2 * n else "center"
+        ax.annotate(text, (bar, b["high" if high else "low"][bar]), (0, 40 if high else -40), textcoords="offset points",
+                    color=INK, fontsize=16, ha=side, va="bottom" if high else "top", bbox=box, zorder=8,
                     arrowprops=dict(arrowstyle="-|>", color=INK, linewidth=1.8, shrinkB=3))
 
     many = len(c.take_profits) > 1
@@ -223,9 +221,17 @@ def render(c: Chart) -> bytes:
         ax.text(1.03, y, detail, color=MUTED, fontsize=16, va="top", transform=ax.get_yaxis_transform())
 
     coin = c.symbol.split("/")[0]
-    fig.text(0.025, 0.955, f"{coin} {c.direction}", color=INK, fontsize=26, fontweight="bold", va="center")
-    fig.text(0.975, 0.955, f"{c.method} · {_TF.get(c.timeframe, c.timeframe)}"
-             + (f" · #{c.signal_id}" if c.signal_id is not None else ""), color=MUTED, fontsize=17, va="center", ha="right")
+    fig.text(0.025, 0.955, f"{coin} {c.direction.value}", color=INK, fontsize=26, fontweight="bold", va="center")
+    fig.text(0.975, 0.955, f"{c.method} · {_TF.get(c.ltf, c.ltf)}"
+             + (f" · #{signal_id}" if signal_id is not None else ""), color=MUTED, fontsize=17, va="center", ha="right")
     out = io.BytesIO()
     fig.savefig(out, format="png", facecolor=BG)
     return out.getvalue()
+
+
+if __name__ == "__main__":
+    # Run while the image is built (service/Dockerfile): matplotlib lists the
+    # fonts on first use, half a minute the first signal must not wait for.
+    from matplotlib import font_manager
+
+    print(font_manager.findfont("DejaVu Sans"))

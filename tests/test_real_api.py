@@ -209,9 +209,10 @@ def test_signals_carry_buttons_only_when_someone_can_press_them(env, monkeypatch
     r = env.post("/signals", json=SIGNAL)
     assert r.status_code == 201
     body = json.loads(route.calls[0].request.content)
-    assert ("reply_markup" in body) is buttons
+    rows = body["reply_markup"]["inline_keyboard"]
+    assert len(rows) == (2 if buttons else 1) and "binance.com" in rows[-1][0]["url"]  # the link needs no bot
     if buttons:
-        assert body["reply_markup"]["inline_keyboard"][0][0]["callback_data"] == f"s:{r.json()['id']}:enter"
+        assert rows[0][0]["callback_data"] == f"s:{r.json()['id']}:enter"
 
 
 def test_switched_off_no_trade_can_start(env, monkeypatch):

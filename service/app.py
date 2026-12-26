@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import os
 import threading
+import time
 from datetime import datetime, timedelta, timezone
 from typing import Callable, Literal
 
@@ -33,7 +34,7 @@ from service.stats import compute_shadow_stats, compute_stats
 from service.store import SignalStore
 from service.telegram import (
     TELEGRAM_TIMEOUT, format_review_message, format_signal_message, format_watch_note, send_error_alert,
-    send_telegram,
+    send_signal, send_telegram,
 )
 from service.validate import geometry_errors, geometry_rr, validate_signal
 from toolkit.binance_client import _timeframe_to_ms
@@ -95,6 +96,32 @@ def get_atr_fetcher() -> Callable[[str], float]:
     return get_ltf_atr
 
 
+def draw_signal_chart(payload: SignalPayload, signal_id: int) -> bytes:
+    from toolkit.binance_client import make_exchange
+    from toolkit.chart import signal_chart
+
+    return signal_chart(make_exchange(), payload, signal_id)
+
+
+def get_chart_drawer() -> Callable[[SignalPayload, int], bytes]:
+    """Same indirection as get_price_fetcher, for the same reason."""
+    return draw_signal_chart
+
+
+def _draw(draw, payload: SignalPayload, signal_id: int) -> bytes | None:
+    """The signal's picture; None (never an error) when there is none to draw."""
+    if not payload.chart:
+        return None
+    started = time.monotonic()
+    try:
+        photo = draw(payload, signal_id)
+    except Exception:
+        logger.exception("chart of signal id={} not drawn, sent without it", signal_id)
+        return None
+    logger.info("chart of signal id={} drawn in {:.1f}s", signal_id, time.monotonic() - started)
+    return photo
+
+
 def _usable(value: float) -> bool:
     return value > 0 and value != float("inf")  # also False for NaN
 
@@ -150,6 +177,7 @@ def create_signal(
     store: SignalStore = Depends(get_store),
     price_fetcher: Callable[[str], float] = Depends(get_price_fetcher),
     atr_fetcher: Callable[[str], float] = Depends(get_atr_fetcher),
+    draw_chart: Callable[[SignalPayload, int], bytes] = Depends(get_chart_drawer),
 ):
     try:
         method = cfg.resolve_method(payload.method)
@@ -257,17 +285,19 @@ def create_signal(
     telegram_client = get_telegram_client()
     bot_token = os.environ["TELEGRAM_BOT_TOKEN"]
     chat_id = os.environ["TELEGRAM_CHAT_ID"]
-    message_id = send_telegram(
+    message_id = send_signal(
         format_signal_message(payload, cfg.risk.risk_per_trade_usd, Plan.from_json(record.management),
                               expire_hours=_expire_hours(cfg, payload), signal_id=record.id, repeat=repeat,
                               # Shown only where it ranks setups; trend-pullback's own grade does not.
                               show_confidence=method.repeat_by == "confidence"),
+        _draw(draw_chart, payload, record.id),
         bot_token,
         chat_id,
         client=telegram_client,
-        # Buttons only where someone can press them: the bot answers nobody
-        # but TELEGRAM_OWNER_ID.
-        reply_markup=signal_keyboard(record.id) if cfg.real.enabled and os.environ.get("TELEGRAM_OWNER_ID") else None,
+        # Own buttons only where someone can press them: the bot answers
+        # nobody but TELEGRAM_OWNER_ID.
+        reply_markup=signal_keyboard(record.id, payload.symbol,
+                                     can_enter=cfg.real.enabled and bool(os.environ.get("TELEGRAM_OWNER_ID"))),
     )
     notified = message_id is not None
     if not notified:
