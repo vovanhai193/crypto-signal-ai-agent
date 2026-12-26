@@ -61,7 +61,7 @@ Hai bản cùng gốc: code giữ luật cứng, AI chỉ phán đoán, trao đ�
 | Execution, kill switch, đối chiếu với sàn | không có | Lấy, thành chương trình riêng, làm từng bước: [Risk & Execution](./2026-12-27-risk-execution-design.md) |
 | Phiên bản chiến lược trên mỗi lệnh | tín hiệu chưa có (chỉ review có) | Lấy: `rule_version`, để so trước/sau khi đổi luật |
 | Ngừng khi dữ liệu cũ, spread rộng | có một phần | Lấy cho MT5: không phát tin |
-| Redis, PostgreSQL, Grafana, React, repo mới | SQLite, Sheet, Telegram | Không: một máy, vài chục tín hiệu mỗi tuần. Chỉ đổi khi có vấn đề đo được |
+| Redis, PostgreSQL, Grafana, React, viết lại ở repo mới | SQLite, Sheet, Telegram | Không (chỉ `executor` có repo riêng): một máy, vài chục tín hiệu mỗi tuần. Chỉ đổi khi có vấn đề đo được |
 
 **Điều đề xuất đó chưa biết:** chiến lược chính của nó (xu hướng + quét thanh khoản + CHoCH trên vàng) gần giống luật đã đo ngày 26/12: 2010–2018, −0.002R trước phí,
 −0.063R sau phí 0.01%; bỏ bớt hay thêm từng bước đều không khác. Sáu ý tưởng M5 khác cũng trượt
@@ -178,7 +178,7 @@ Không làm: đổi cấu trúc thư mục, tách repo, đổi DB, chia nhỏ `c
 ### Tự động đặt lệnh
 
 Thiết kế riêng: [Risk & Execution](./2026-12-27-risk-execution-design.md). Tóm tắt: chương trình và key riêng, Risk Engine bằng code chặn cuối cùng, SL luôn nằm trên sàn, mở quyền từng bước E1 (chỉ đọc) →
-E2 (testnet) → E3 (trader bấm duyệt, tự quản lý) → E4 (tự vào, từng method khi đã chứng minh có lãi).
+E2 (testnet) → **E3 (trader bấm duyệt, máy giữ vốn và quản lý lệnh): đích chính** → E4 (tự vào, tuỳ chọn).
 
 ## Phần dùng chung
 
@@ -207,8 +207,8 @@ Key có hạn mức $10/tháng. Ước tính mức cao nhất, chưa đo:
 
 | Giai đoạn | Làm gì | Điều kiện để bắt đầu |
 |---|---|---|
-| 0. Đo cái đang có | Chạy `evaluation/` làm mốc; đọc `SO SÁNH`: AI không khác code thì bỏ AI khỏi bước quét, dành tiền cho vai trò khác | Tháng 1/2027 |
-| 1. Coach + sổ chi phí + `rule_version` | Phần số của code trước, thêm AI sau | ≥ 30 lệnh đóng sau bản deploy 24/12 |
+| 0. Đo cái đang có | Gắn `rule_version` **càng sớm càng tốt**: lệnh nào thiếu nó thì sau này không gộp vào số đo được. Chạy `evaluation/` làm mốc; đọc `SO SÁNH`: AI không khác code thì bỏ AI khỏi bước quét, dành tiền cho vai trò khác | Tháng 1/2027 |
+| 1. Coach + sổ chi phí | Phần số của code trước, bắt đầu bằng sổ kỷ luật; thêm AI sau | ≥ 30 lệnh đóng sau bản deploy 24/12 |
 | 2. Canh lệnh, im lặng | Ghi ý kiến, chưa nhắn | ≥ 15 lệnh real đã đóng; Coach chạy ổn |
 | 3. Nhãn bối cảnh | Chỉ code | Bất cứ lúc nào sau giai đoạn 1 |
 | E1–E4. Risk & Execution | Từ key chỉ đọc tới tự vào lệnh | Điều kiện từng bước ở bản thiết kế riêng; E1 sau Coach |
@@ -225,7 +225,6 @@ như vậy là đúng. Hạ quyền thì làm ngay khi thấy cần, không cầ
 
 1. Thứ tự Coach → Canh lệnh → Bối cảnh có đúng nhu cầu không.
 2. Coach có được xem lệnh real (chọn lệnh, bỏ lệnh) để nhận xét cả **cách trader chọn** không. Đề xuất: có; gửi model số liệu lệnh, không gửi tiền hay danh tính.
-
 3. Vàng/forex có dòng cảnh báo lịch tin không (thiết kế vàng 26/12 ghi "không tin tức"). Đề xuất: có, chỉ cảnh báo.
 4. ~~Đặt lệnh tự động có phải đích đến không~~ Có (trader, 27/12). Các câu hỏi tiếp theo ở [Risk & Execution](./2026-12-27-risk-execution-design.md).
 

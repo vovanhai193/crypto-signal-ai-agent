@@ -1,201 +1,227 @@
 # Risk & Execution: đường tới tự động đặt lệnh
 
-Trạng thái: **bản nháp, chờ trader duyệt** (27/12/2026). Chưa có code. Quy tắc 6 của `CLAUDE.md` (không code đặt lệnh, không key có quyền trade) **vẫn hiệu lực**
-tới khi trader tự đổi ở bước E2 bên dưới. Thuộc [Agent Team](./2026-12-27-agent-team-design.md).
+Trạng thái: **bản nháp 2, đã rà lại, chờ trader duyệt** (27/12/2026). Chỉ là plan, chưa có code. `CLAUDE.md` hiện cấm cả API key sàn lẫn code đặt lệnh; các luật đó **vẫn hiệu
+lực** tới khi trader tự đổi (E1: cho key chỉ đọc; E2: cho code đặt lệnh). Thuộc [Agent Team](./2026-12-27-agent-team-design.md).
 
 ## Mục đích
 
-Trader muốn sau này hệ thống tự đặt và quản lý lệnh, trên Binance trước, MT5 (vàng, forex) sau. Phần này quyết định mất bao nhiêu tiền khi mọi thứ khác sai: luật sai,
-AI sai, mạng đứt, bug. Vì vậy nó được thiết kế để **thất bại an toàn** trước, tiện lợi sau.
+Theo lời trader: khó nhất không phải vào lệnh đúng mà là **quản lý vốn và tâm lý**. Trader vẫn chọn lệnh; từ lúc bấm trở đi máy giữ kỷ luật. Trader không sửa lệnh trực tiếp
+trên sàn, mọi việc đi qua hệ thống. Binance trước, MT5 (vàng, forex) sau.
 
-**Mục đích chính theo lời trader (27/12):** khó nhất không phải vào lệnh đúng mà là quản lý vốn và tâm lý; muốn phần sai lầm của con người được giải quyết. Trader vẫn chọn
-lệnh; từ lúc bấm trở đi máy giữ kỷ luật.
+**Hỏng nếu:** vị thế mở mà không có SL trên sàn; một lệnh vào hai lần; lỗi ở phần AI/tín hiệu làm vượt giới hạn; hệ thống tưởng một đằng, sàn một nẻo mà vẫn vào lệnh tiếp;
+trader có đường tắt để phá luật lúc nóng.
 
-**Hỏng nếu:** có lúc vị thế mở mà không có SL trên sàn; một lệnh vào hai lần; một lỗi ở phần AI/tín hiệu làm vượt giới hạn rủi ro; hệ thống tưởng một đằng, sàn một nẻo mà
-vẫn vào lệnh tiếp.
-
-## Điều quyết định trước tiên
-
-**Risk Manager, Execution và Position Manager là code, không phải AI.** Cùng một đầu vào phải luôn ra cùng một kết quả và test được. AI chỉ được **giảm** rủi ro:
-
-| | AI được | AI không bao giờ được |
-|---|---|---|
-| Reviewer | phản đối, làm lệnh không được gửi (khi đã được nâng quyền) | duyệt thay trader, tăng khối lượng |
-| Canh lệnh | đề nghị thoát; sau này: tự thoát sớm nếu số liệu ủng hộ | nới SL, thêm vị thế, đổi chiều |
-| Coach | giải thích sự cố và lệnh thua | sửa giới hạn |
+**Giới hạn:** kỷ luật giữ cho lãi không bị phá, không tạo ra lãi. Luật vào lệnh quanh 0R thì theo hoàn hảo vẫn quanh 0R, trừ phí.
 
 ## Vòng khép kín
 
 ```
 Scanner ─► Reviewer ─► TRADER chọn ─► Risk Engine ─► Execution ─► Quản lý vị thế ─► Tracker
    ▲                  (Telegram)       (vốn)         (đặt lệnh)     (kỷ luật)          │
-   │                                                                                   ▼
-   └── trader duyệt thay đổi ◄── đề xuất, kiểm bằng replay ◄── Coach: chấm lệnh VÀ chấm cách trader làm
+   └── trader duyệt thay đổi ◄── đề xuất, kiểm bằng replay ◄── Coach: chấm lệnh và chấm cách trader làm
 ```
 
-Người chấm sau lệnh là Coach, không phải Reviewer: Reviewer không được biết kết quả, nếu không ý kiến lần sau sẽ bị lệnh trước kéo theo. Từ Coach về Scanner **luôn qua
-trader**, không tự sửa luật.
+Risk Engine, Execution, Quản lý vị thế là **code, không phải AI**: cùng đầu vào phải luôn ra cùng kết quả và test được. AI chỉ được làm giảm rủi ro (Reviewer phản đối, Canh lệnh
+đề nghị thoát). Người chấm sau lệnh là Coach, không phải Reviewer: Reviewer không được biết kết quả.
 
-## Lỗi con người và chỗ chặn
+## Mười nguyên tắc, và ai bảo đảm
 
-Nguyên tắc: **luật đặt lúc bình tĩnh, có hiệu lực lúc nóng.** Việc làm giảm rủi ro thì luôn được, ngay lập tức. Việc làm tăng rủi ro thì bị chặn hoặc phải chờ.
-
-| Lỗi | Máy làm gì |
-|---|---|
-| Vào quá to | Máy tự tính khối lượng. Tin sửa lệnh chỉ được **giảm** `risk` |
-| Nới SL, "chờ nó quay lại" | Từ chối. Chỉ siết được |
-| Gồng lỗ, bình quân giá xuống | 1 vị thế mỗi coin, không thêm vào lệnh đang mở |
-| Gỡ sau khi thua | Thua 2 lệnh liền: nghỉ 4 giờ; −3R/ngày, −6R/tuần: ngừng (đều là đề xuất) |
-| Đuổi giá, sợ lỡ | Phiếu hết hạn sau 2 phút; giá đi quá 0.25 ATR thì từ chối |
-| Chốt non vì sợ | Vẫn cho đóng, nhưng phải bấm xác nhận sau khi thấy kế hoạch gốc; ghi lại để so |
-| Nâng giới hạn lúc nóng | Nâng có hiệu lực sau 24 giờ; hạ có hiệu lực ngay |
-| Bỏ qua lệnh vì vừa thua | **Không chặn được**, chỉ đo: tỉ lệ bỏ qua sau lệnh thua, kết quả của lệnh bị bỏ |
-| Đánh tay ngoài hệ thống | **Không chặn được** ở tài khoản chính. Tài khoản phụ thì E1 phát hiện vị thế lạ và báo |
-
-**Điểm yếu còn lại là chính nút "Đặt lệnh"**: tâm lý vẫn chen vào lúc chọn. Vì vậy phải đo người chọn như đo máy. Nếu sau ≥ 100 lệnh trader chọn không hơn nhận hết tín hiệu thì
-xét E4; nếu hơn thì giữ trader ở vị trí này.
-
-**Sổ kỷ luật (làm được ngay, không cần key):** `real_trades` đã lưu mọi lần sửa, đóng tay và lý do đóng. Coach tính mỗi tuần: lệnh real so với *đúng lệnh đó nếu để yên theo kế hoạch*,
-tức là chốt non, nới SL, sửa lệnh đã lời thêm hay mất bao nhiêu R. Con số này cho biết quản lý lệnh bằng máy đáng giá bao nhiêu với trader, trước khi xây E2–E3.
-
-**Giới hạn của ý tưởng:** kỷ luật giữ cho lãi không bị phá, không tạo ra lãi. Luật vào lệnh quanh 0R mà theo kỷ luật hoàn hảo thì vẫn quanh 0R, trừ phí.
-
-## Các cách đã xét
-
-| Cách | Được | Mất |
+| # | Nguyên tắc | Bảo đảm bằng |
 |---|---|---|
-| **A. Chương trình riêng `executor`** (đề xuất): repo, container, key, DB riêng, chỉ nhận "phiếu lệnh" | Lỗi của scanner/AI không chạm được vào key; giới hạn nằm ở nơi AI không sửa được | Thêm một chương trình phải giữ đồng bộ |
-| B. Thêm vào service hiện có | Ít việc nhất | Key có quyền trade nằm cạnh code sửa hằng ngày và phần đọc trả lời của AI |
-| C. Dùng bot có sẵn (freqtrade...) | Đã xử lý nhiều lỗi sàn | Muốn tự quyết chiến lược; khó ghép plan TP1/TP2/trailing; không có MT5 |
+| 1 | Không vị thế nào thiếu SL trên sàn | Đặt SL ngay sau khớp; 5 giây chưa xác nhận được thì đóng. Đối chiếu mỗi phút |
+| 2 | Lỗ tối đa biết trước, kể cả khi mọi lệnh đang mở đều thua | Kiểm "tình huống xấu nhất" trước mỗi lệnh (mục 1) |
+| 3 | Khối lượng do máy tính, trader chỉ giảm được | Phiếu không có ô khối lượng |
+| 4 | SL chỉ siết, không nới | Executor từ chối yêu cầu nới, dù từ ai |
+| 5 | Không thêm vào lệnh đang mở, 1 vị thế mỗi coin | Executor xem vị thế thật trên sàn trước khi gửi |
+| 6 | Một lần bấm, tối đa một lệnh | Mã lệnh + hỏi sàn trước khi gửi lại (mục 2) |
+| 7 | Không rõ thì dừng | Trạng thái `KHÔNG RÕ` chặn lệnh mới |
+| 8 | Giảm rủi ro thì được ngay; tăng thì chờ 24 giờ | Áp cho giới hạn **và cho tiền nạp thêm** |
+| 9 | AI và scanner không chạm được vào key | Chương trình, container và file key riêng |
+| 10 | Mọi việc đi qua hệ thống | Tài khoản không đăng nhập được (dưới đây); thấy lệnh lạ thì ngừng và báo |
+
+Mỗi nguyên tắc phải có ít nhất một test và một bài diễn tập trước khi dùng tiền thật.
+
+**Không chặn được, chỉ đo được:** bỏ qua lệnh tốt vì vừa thua; đánh tay ở tài khoản chính; trader có quyền quản trị VPS nên về lý thuyết sửa được mọi giới hạn. Mục tiêu là làm việc phá
+luật chậm và lộ ra, không phải làm cho nó bất khả thi.
+
+## Tài khoản: Agent OS hay tài khoản phụ thường?
+
+Trader đề xuất Binance Agent OS (ra mắt 20/8/2026). **Ý tưởng tách tài khoản là đúng và được giữ.** Nhưng cách nối của Agent OS không hợp với phần này:
+
+| | Agentic sub-account (Agent OS) | **Tài khoản phụ ảo, API key riêng** (đề xuất) |
+|---|---|---|
+| Tách tiền khỏi tài khoản chính | Có | Có |
+| Rút ra ngoài | Không có quyền này | Tài khoản phụ không tự chuyển ra ngoài; key không bật quyền rút |
+| Ai dùng được | Ứng dụng AI (Claude, ChatGPT...), đăng nhập OAuth; hết hạn phải nối lại | Chương trình bất kỳ, chạy 24/7 |
+| Duyệt lệnh | AI đọc lại lệnh và chờ "yes" trong khung chat | Nút Telegram của mình |
+| SL trên sàn, chỉ-giảm, mã lệnh | Tài liệu không ghi | Có trong tài liệu API |
+| Khoá theo IP | Tài liệu không ghi | Có |
+| Chạy thử | Tài liệu không ghi | Có testnet (chưa rõ SL chạy được trên đó không) |
+| Giới hạn lỗ | Không có, chỉ là số tiền đã nạp (theo báo chí) | Risk Engine của mình + số tiền đã nạp |
+| Trader tự đánh tay | Tài liệu không ghi | **Không đăng nhập được**, chỉ thao tác qua API |
+| Dừng khẩn cấp trên web | Có nút | Không có, phải tự làm (mục 4) |
+
+Lý do chính: Agent OS đặt **một AI vào đúng chỗ bấm lệnh**, trái nguyên tắc "đặt lệnh là code". Tài khoản phụ ảo còn khớp hơn với yêu cầu "tôi không sửa tay": Binance ghi rõ email ảo
+không đăng nhập được, chỉ thao tác qua API. Tài khoản thường được mở tối đa 5 tài khoản phụ, cần xác minh danh tính và 2FA. Xem lại Agent OS khi Binance cho nó API key hoặc danh
+sách công cụ đầy đủ.
+
+**Tiền:** chỉ nạp số chấp nhận mất. Tiền nạp thêm **24 giờ sau mới được tính vào vốn**, để không nạp gỡ lúc nóng. Rút bớt thì tính ngay.
+
+**Key:** chỉ quyền Futures, khoá theo IP của VPS, nằm trong file mà service, bot, agent không đọc được.
 
 ## Kiến trúc
 
 ```
- Scanner ─► validate ─► Desk ─► Telegram ─► TRADER bấm [Đặt lệnh] ─► phiếu lệnh
- (AI + code)                      (service hiện có, không có key)          │
-═══════════════════════════════════ ranh giới tiền thật ═══════════════════╪════
-                                                                           ▼
-   executor (code, key riêng)            Risk Engine ── từ chối ─► báo lý do
-                                              │ đồng ý
-                                              ▼
-                                    Đặt lệnh + SL trên sàn
-                                              │
-             Đối chiếu với sàn ◄──────► Quản lý vị thế ◄── lệnh "siết SL / thoát"
-                     │
-                     └─► lệch, không rõ, quá lỗ ─► NGỪNG VÀO LỆNH + báo trader
+ Scanner ─► validate ─► Desk ─► Telegram ─► TRADER: [Đặt lệnh] ─► xem thẻ ─► [Xác nhận] ─► phiếu lệnh
+ (service hiện có, không có key)                                                          │
+══════════════════════════════════ ranh giới tiền thật ═══════════════════════════════════╪══
+   executor (code, key, DB riêng)        Risk Engine ── từ chối ─► báo lý do ◄────────────┘
+                                             ▼ đồng ý
+                                   Vào lệnh, rồi SL + TP trên sàn
+             Đối chiếu với sàn ◄──────► Quản lý vị thế ◄── yêu cầu "siết SL / thoát"
 ```
 
-- **executor tự hỏi service** để lấy phiếu; không mở cổng, service không gọi vào nó.
-- **Phiếu lệnh** có đủ: mã duy nhất, tín hiệu gốc, sàn, symbol, hướng, giá vào tối đa/tối thiểu, SL, các mức chốt, số tiền rủi ro, ai duyệt, hết hạn (mặc định 2 phút sau
-  khi bấm), `rule_version`. Duyệt đúng bộ số nào thì chỉ bộ số đó được đặt; đổi một số là phải bấm lại.
-- **Nguồn sự thật là sàn**, không phải DB. Số dư, vị thế, giá khớp, phí đều đọc từ sàn.
+| Cách | Được | Mất |
+|---|---|---|
+| **A. Chương trình riêng** (chọn) | Lỗi scanner/AI không chạm key; giới hạn nằm ngoài chỗ AI và code hằng ngày | Thêm một chương trình phải giữ đồng bộ |
+| B. Thêm vào service hiện có | Ít việc nhất | Key nằm cạnh code sửa hằng ngày và phần đọc trả lời của AI |
+| C. Bot có sẵn (freqtrade...) | Đã xử lý nhiều lỗi sàn | Muốn tự quyết chiến lược; khó ghép plan TP1/TP2/trailing; không có MT5 |
+
+- **Repo riêng** cho executor: repo hiện tại được sửa và `git pull` lên VPS gần như mỗi ngày, code giữ tiền thì không nên đổi theo. Hai bên chỉ chung định dạng phiếu, có đánh số phiên bản.
+- **Hai bước bấm:** thẻ xác nhận ghi giá lúc này, khối lượng, mất bao nhiêu tiền nếu thua, hôm nay đã lỗ/đang mở bao nhiêu R. Đang bị khoá thì nút ghi rõ "Đang nghỉ tới 15:20".
+- **Phiếu lệnh:** mã duy nhất, tín hiệu gốc, symbol, hướng, giá xấu nhất chấp nhận, SL, các mức chốt, người duyệt, hết hạn sau 2 phút, `rule_version`. Đổi một số là phải bấm lại.
+- executor tự hỏi service để lấy phiếu, không mở cổng. **Nguồn sự thật là sàn**: số dư, vị thế, giá khớp, phí đều đọc từ sàn.
 
 ## 1. Risk Engine
 
-Chạy trong executor, ngay trước khi gửi. Tự đọc tài khoản, tự tính khối lượng, không tin số trong phiếu ngoài SL và mức chốt. Một điều không đạt, hoặc **không đọc được**, là
-từ chối.
+Chạy ngay trước khi gửi. Một điều không đạt, **hoặc không đọc được**, là từ chối. Mọi giới hạn tính bằng tiền, chốt theo mức 1R đang dùng.
 
 | Kiểm | Khởi điểm đề xuất |
 |---|---|
-| Rủi ro mỗi lệnh | $5–10, thấp hơn mức $20 đang dùng để tính; và ≤ 0.5% tài khoản |
-| Tổng rủi ro đang mở (tính theo SL hiện tại) | 3R |
-| Cùng một hướng cược (crypto: LONG/SHORT; vàng/forex: theo USD) | 2R |
-| Thua liên tiếp | 2 lệnh: nghỉ 4 giờ |
-| Lỗ trong ngày, kể cả lệnh đang mở | −3R: ngừng tới 0h |
-| Lỗ trong tuần | −6R: ngừng, trader tự mở lại |
+| Rủi ro mỗi lệnh (1R) | $5–10 và ≤ 0.5% vốn |
+| Tổng rủi ro đang mở, theo SL hiện tại | ≤ 3R |
+| Cùng một hướng cược (crypto: LONG/SHORT; vàng/forex: theo USD) | ≤ 2R |
+| **Xấu nhất trong ngày** = đã lỗ hôm nay + rủi ro đang mở + lệnh mới | ≤ 3R |
+| **Xấu nhất trong tuần**, tính như trên | ≤ 6R; chạm thì trader tự mở lại |
+| Thua 2 lệnh liền (hoà không tính) | nghỉ 4 giờ |
 | Vị thế mỗi coin | 1 |
-| Giá trị vị thế, đòn bẩy | trần cứng; giá thanh lý phải xa hơn SL ít nhất 2 lần khoảng SL |
-| Giá hiện tại so với giá đã duyệt | ≤ 0.25 ATR, như `validate.py` |
-| Spread, giá cũ | quá ngưỡng của từng thị trường thì từ chối |
+| Ký quỹ | tách từng vị thế (isolated), đòn bẩy có trần; giá thanh lý xa hơn SL ít nhất 2 lần khoảng SL |
+| Giá hiện tại | lệch ≤ 0.25 ATR so với giá đã duyệt, và ở giá xấu nhất TP1 vẫn đạt RR tối thiểu |
+| Spread rộng, giá cũ | từ chối |
+| Số lệnh mỗi ngày | trần cứng, chặn trường hợp lỗi phát phiếu hàng loạt |
 
-- Khối lượng = rủi ro / (khoảng SL + phí hai chiều), **làm tròn xuống** theo bước của sàn. Nhỏ hơn mức tối thiểu của sàn thì bỏ lệnh, không làm tròn lên.
-- Giới hạn nằm trong file config của executor. Hạ thì có hiệu lực ngay; **nâng phải sửa file và chờ 24 giờ mới có hiệu lực**, không nâng được từ Telegram.
-- Dừng khi thua đã được trader bỏ cho *tín hiệu* (24/12, vì cần nhiều lệnh để đo). Ở đây là tiền thật nên đề xuất có. Tín hiệu vẫn phát như cũ.
-- **Khác hệ thống hiện tại:** nay mỗi coin được tới 3 tín hiệu, mỗi method một lệnh. Trên sàn chúng gộp thành một vị thế, SL của lệnh này đóng nhầm phần của lệnh kia. Vì vậy
-  executor chỉ nhận 1 vị thế mỗi coin; phiếu thứ hai bị từ chối.
+- **Vì sao tính xấu nhất:** nếu chỉ dừng *sau khi* đã lỗ 3R thì lúc đang lỗ 2.5R vẫn mở được 3 lệnh, và ngày đó có thể mất 5.5R.
+- Khối lượng = rủi ro / (khoảng SL + phí hai chiều + trượt giá dự phòng), làm tròn **xuống** theo bước của sàn. Dưới mức tối thiểu của sàn thì bỏ lệnh.
+- SL là lệnh thị trường khi giá chạm, nên giá nhảy mạnh có thể lỗ hơn 1R. Phần vượt được ghi lại và tính vào giới hạn ngày.
+- Khoá và thời điểm hết khoá lưu trong DB; khởi động lại không làm mất.
 
 ## 2. Đặt lệnh
 
 ```
 NHẬN ─► DUYỆT RỦI RO ─► ĐÃ GỬI ─► ĐÃ KHỚP ─► CÓ SL TRÊN SÀN ─► ĐANG GIỮ ─► ĐÃ ĐÓNG
              │             │          │
-          TỪ CHỐI     KHÔNG RÕ    SL lỗi ─► đóng ngay vị thế
-                          │
-                  hỏi sàn theo mã lệnh, KHÔNG gửi lại mù
+          TỪ CHỐI     KHÔNG RÕ    SL lỗi ─► đóng ngay
+                          └─► hỏi sàn theo mã lệnh VÀ xem vị thế, KHÔNG gửi lại mù
 ```
 
-- **Mỗi phiếu một mã lệnh cố định**, ghi xuống DB trước khi gửi. Khởi động lại thì hỏi sàn theo mã đó, không gửi mới.
-- **Hết thời gian chờ không phải là thất bại.** Tài liệu Binance ghi rõ có loại lỗi 503 và mã −1007 mà lệnh có thể đã vào. Trạng thái `KHÔNG RÕ` chặn mọi lệnh mới cho tới khi
-  hỏi ra kết quả.
-- **SL đặt trên sàn ngay sau khi khớp.** Quá 5 giây chưa xác nhận được SL thì đóng vị thế bằng lệnh thị trường. Khớp một phần thì SL theo đúng phần đã khớp. SL và TP chỉ được
-  giảm vị thế, không được mở chiều ngược lại.
-- Từ 9/12/2025 lệnh điều kiện của Binance (SL, TP, trailing) đi qua API riêng (Algo Service), khác API lệnh thường. Phải kiểm lại tài liệu lúc xây.
-- MT5: EA riêng `GoldExec`, tách khỏi EA gửi giá (vốn cam kết không có hàm đặt lệnh). Mã trả về "hoàn tất" chưa đủ: phải thấy vị thế và SL.
+- **Chỉ dùng lệnh khớp-ngay-hoặc-huỷ có giá trần.** Không treo lệnh chờ trên sàn: lệnh chờ khớp lúc executor đang chết sẽ thành vị thế không SL. Trader muốn chờ giá thì executor tự
+  canh giá rồi mới gửi; executor chết thì đơn giản là không vào.
+- **Mã lệnh không đủ để chống vào hai lần.** Binance chỉ đòi mã duy nhất *giữa các lệnh đang mở*: lệnh đã khớp rồi thì gửi lại cùng mã vẫn vào thêm. Vì vậy ghi DB trước khi gửi, và chỉ gửi
+  lại khi đã hỏi sàn, xem vị thế, và chắc chắn lệnh trước không vào.
+- **Hết thời gian chờ không phải là thất bại.** Binance ghi rõ có loại lỗi 503 "trạng thái không rõ, có thể đã thành công", khác với loại 503 chắc chắn thất bại. Hai loại xử lý khác nhau.
+- **SL dạng "đóng toàn bộ vị thế"**, nên vẫn đúng sau khi khớp một phần hoặc chốt TP1. SL/TP đi qua API riêng (`algoOrder`, từ 9/12/2025). Tài liệu Binance tự mâu thuẫn về việc gửi kèm cờ
+  "chỉ giảm" với loại này: phải thử thật rồi mới chốt.
+- Tài khoản để chế độ một chiều. Ba chiến lược có thể cùng báo một coin; phiếu thứ hai trên coin đó bị từ chối, vì trên sàn chúng gộp thành một vị thế và SL lẫn nhau.
+- MT5: EA riêng, tách khỏi EA gửi giá. Mã trả về "hoàn tất" chưa đủ, phải thấy vị thế và SL.
 
 ## 3. Quản lý vị thế
 
-Dùng lại plan đã có của mỗi lệnh (chốt ở TP1, dời SL, trailing, thoát sớm, hết giờ). Hiện `real_tracker` chỉ **nhắc**, trader phải tự làm; executor làm thật.
-- Các mức cố định (SL, TP1, TP2) nằm sẵn trên sàn: executor hay VPS chết thì vị thế vẫn được bảo vệ.
-- Mức di chuyển (trailing) do service tính, gửi thành yêu cầu. Executor chỉ nhận nếu nó **siết** SL; yêu cầu nới bị từ chối và báo.
-- Đổi SL: đặt cái mới, xác nhận, rồi mới huỷ cái cũ.
+Theo plan đã lưu cùng lệnh. Nay `real_tracker` chỉ nhắc; từ E3 máy làm thật.
 
-## 4. Đối chiếu và ngừng khẩn cấp
+| Việc | Ai làm |
+|---|---|
+| SL, TP1, TP2 | nằm sẵn trên sàn; VPS chết vẫn còn |
+| Dời SL về entry, trailing | service tính, executor kiểm: đúng phía, chỉ siết, không sát giá tới mức đóng ngay |
+| Thoát sớm (nến đóng lại vượt pool), hết giờ giữ | executor đóng thật, không chỉ nhắc |
+| Trader muốn đóng sớm | được, sau khi xem kế hoạch gốc và bấm xác nhận; ghi vào sổ kỷ luật |
+| Trader muốn dời TP xa hơn, nới SL, thêm khối lượng | không |
 
-Mỗi phút và mỗi lần khởi động: so vị thế, lệnh, số dư trên sàn với DB. Executor chỉ đụng vào lệnh có mã của nó.
+Đổi SL: đặt cái mới, xác nhận, rồi mới huỷ cái cũ. Sàn không cho hai SL cùng lúc thì phải tìm ra ở E2 và đổi cách làm.
+
+## 4. Đối chiếu và khẩn cấp
+
+Mỗi phút và mỗi lần khởi động: so vị thế, lệnh, số dư trên sàn với DB. DB mất thì dựng lại từ sàn.
 
 | Tự ngừng vào lệnh khi | Vị thế đang mở |
 |---|---|
-| Lệch giữa sàn và DB, vị thế không có SL, trạng thái `KHÔNG RÕ` | Đặt lại SL nếu biết chắc mức; không chắc thì báo trader ngay |
-| Chạm giới hạn lỗ ngày/tuần | Giữ nguyên, SL vẫn chạy |
-| Mất kết nối, giá cũ, đồng hồ lệch, lỗi lạ lặp lại | Giữ nguyên |
-| Trader gõ `/dung` | Giữ nguyên |
-| Trader gõ `/dong_het` và xác nhận | Huỷ lệnh chờ, đóng tất cả |
+| Sàn và DB lệch, có lệnh lạ, trạng thái `KHÔNG RÕ` | Thiếu SL thì đặt lại nếu biết chắc mức, không thì đóng và báo |
+| Chạm giới hạn lỗ | Giữ, SL vẫn chạy |
+| Mất kết nối, giá cũ, đồng hồ lệch, lỗi lặp lại | Giữ |
+| Trader gõ `/dung` | Giữ |
+| Trader gõ `/dong_het` và xác nhận | Đóng tất cả |
 
-Ngừng thì **không tự mở lại**; trader bấm mở sau khi xem lý do. Executor không báo "còn sống" quá 3 phút thì monitor nhắn trader.
+Không tự mở lại; trader mở sau khi xem lý do.
 
-## 5. Tiền và key
+**Cửa thoát hiểm khi VPS hoặc Telegram chết:** tài khoản không đăng nhập được thì cũng không có app để đóng tay. Cần một chương trình nhỏ *chỉ biết đóng hết*, chạy ở máy khác, với key riêng.
+Key trade nên khoá IP, mà mạng nhà hay đổi IP, nên chạy ở đâu phải chốt và **diễn tập ở E2**. Không có cửa này thì không sang E3. Executor im quá 3 phút phải có cảnh báo từ **nơi khác**
+VPS: monitor hiện tại chạy cùng máy, máy chết thì nó cũng im.
 
-- **Tài khoản phụ (sub-account) riêng**, chỉ nạp số tiền chấp nhận mất. Đây là giới hạn cuối cùng, không phụ thuộc code. Lệnh tay của trader ở tài khoản chính, không lẫn.
-- Key: chỉ quyền Futures, **không** quyền rút, khoá theo IP của VPS. Nằm trong file `.env` riêng mà service, bot và agent không đọc được.
-- Cần kiểm lúc xây: tài khoản của trader có mở được sub-account Futures không.
-- Chỉ nhận duyệt từ `TELEGRAM_OWNER_ID`. Ai chiếm được Telegram của trader cũng chỉ đặt được lệnh trong giới hạn của Risk Engine.
+## Sổ kỷ luật: làm được trước, không cần key
 
-## Lộ trình: mỗi bước mở thêm một quyền
+`real_trades` đã lưu mọi lần sửa và đóng tay qua bot. Coach so lệnh real với *chính nó, từ cùng giá khớp, nếu để yên theo plan ban đầu*, và tách theo lỗi: chốt non, nới SL, bỏ lệnh sau
+khi thua. Kết quả là số R mà việc can thiệp làm thêm hay mất, tức giá trị của E3 với riêng trader. Lệnh hệ thống không được báo thì không thấy.
+
+## Lộ trình
 
 | Bước | Quyền trên sàn | Làm gì | Qua bước sau khi |
 |---|---|---|---|
-| **E0** Nay | Không | Trader tự đặt, bot ghi nhận | — |
-| **E1** Chỉ đọc | Key chỉ đọc | Giá khớp, phí, vị thế thật thay cho "giá chạm = khớp". Báo vị thế **không có SL** | 2 tuần, sổ và sàn khớp nhau |
-| **E2** Chạy khô | Testnet; trader đổi quy tắc 6 | executor đủ chức năng trên testnet, và ghi "tôi sẽ đặt lệnh này" theo giá thật | ≥ 30 lệnh; mọi bài diễn tập sự cố đều đạt; không lệch nào chưa giải thích được |
-| **E3** Tự quản lý, trader bấm | Trade, vốn nhỏ | Mỗi lệnh phải được bấm duyệt; SL/TP/dời SL tự động | ≥ 50 lệnh, không sự cố nặng, trượt giá đã đo |
-| **E4** Tự vào lệnh | Trade | Từng method một, trader bật riêng | — |
+| **E0** Nay | Không | Trader tự đặt ở tài khoản đang dùng, bot ghi nhận; sổ kỷ luật | Trader muốn đi tiếp |
+| **E1** Chỉ đọc | Key chỉ đọc, **tài khoản đang dùng** | Giá khớp, phí thật; báo vị thế thiếu SL, lệnh không ghi sổ | 2 tuần khớp nhau |
+| **E2** Chạy khô | Testnet; mở tài khoản phụ ảo | Đủ chức năng trên testnet; ghi "sẽ đặt lệnh này" theo giá thật; diễn tập | ≥ 30 lệnh, mọi diễn tập đạt, mọi lệch đã giải thích |
+| **E3** Trader bấm, máy giữ | Trade, vốn nhỏ, tài khoản phụ | Từ đây mọi lệnh đi qua hệ thống | ≥ 50 lệnh, không sự cố nặng |
+| **E4** Tự vào (tuỳ chọn) | Trade | Từng method, trader bật riêng | — |
 
-**E3 đã giải quyết phần lớn việc tay** (đặt SL, chốt TP1, dời SL) mà trader vẫn chọn lệnh.
+**E3 là đích chính.** Tới E3 nguyên tắc 10 mới có hiệu lực; trước đó trader vẫn đặt lệnh tay như nay. Lệnh đầu tiên của E3 dùng khối lượng nhỏ nhất sàn cho phép.
 
-**Điều kiện E4 cho mỗi method:** ≥ 100 tín hiệu live đã đóng cùng một `rule_version`, R sau phí trung bình dương hơn 2 lần sai số. Nếu mỗi lệnh dao động khoảng 1.2R thì cần trung
-bình khoảng **+0.24R/lệnh** với 100 lệnh. **Hiện chưa method nào gần mức đó**: replay các method quanh 0, breakout live −8.8R/20 lệnh. Tự động hoá một luật chưa có lãi chỉ
-làm lỗ đều hơn. E1–E3 không cần chờ điều này, vì trader vẫn là người chọn.
+**E4** cho một method: 100 tín hiệu live đã đóng cùng `rule_version`, R sau phí trung bình dương hơn 2 lần sai số. Chỉ xét ở mốc 100, 200..., không xem mỗi ngày rồi chọn lúc đẹp. Nếu mỗi lệnh
+dao động khoảng 1.2R thì cần khoảng +0.24R/lệnh; chưa method nào gần mức đó. Nếu trader chọn lệnh tốt hơn nhận hết tín hiệu thì không cần E4.
 
-**Diễn tập sự cố ở E2** (bắt buộc): tắt executor ngay sau khi gửi; sàn trả lỗi thời gian chờ nhưng lệnh đã vào; SL bị từ chối; khớp một phần; bấm nút hai lần; mất mạng 10 phút khi
-đang giữ; trader tự đóng vị thế trên app; phiếu hết hạn; giá nhảy qua SL.
+**Diễn tập bắt buộc ở E2:** tắt executor ngay sau khi gửi; hết thời gian chờ nhưng lệnh đã vào; SL bị từ chối; khớp một phần; bấm hai lần; mất mạng 10 phút khi đang giữ; có lệnh lạ; giá nhảy
+qua SL; nạp thêm tiền khi đang khoá; VPS chết hẳn và dùng cửa thoát hiểm; service gửi hàng loạt phiếu sai; mất DB.
 
-## Nên chuẩn bị gì từ bây giờ
+## Đã sửa gì so với bản nháp 1
 
-Không viết code đặt lệnh trước E2. Hai việc sau có ích ngay cả khi không bao giờ tự động:
-1. `rule_version` trên mỗi tín hiệu (đã có trong Agent Team): không có nó thì không xét được điều kiện E4.
-2. Ghi lệnh real đều tay, cả khi đóng sớm hay dời SL: đó là dữ liệu duy nhất cho biết trader chọn có tốt hơn máy không.
+1. Giới hạn ngày tính trường hợp xấu nhất (bản 1 có thể lỗ 5.5R dù ghi trần 3R).
+2. Mã lệnh cố định không đủ chống trùng; thêm bước hỏi sàn và xem vị thế.
+3. Bỏ lệnh chờ trên sàn, vì có thể khớp khi chưa ai đặt SL.
+4. Tiền nạp thêm phải chờ 24 giờ; bản 1 bỏ sót đường gỡ lỗ này.
+5. Thêm cửa thoát hiểm và cảnh báo từ ngoài VPS.
+6. E1 cũng cần đổi `CLAUDE.md`, vì hiện cấm mọi API key sàn. E1 đọc tài khoản đang dùng, không phải tài khoản phụ còn trống.
+7. Thoát sớm và hết giờ giữ: ghi rõ từ E3 máy đóng thật.
+
+## Còn chưa biết, phải trả lời ở E2
+
+- SL/TP (`algoOrder`) có chạy trên testnet không. Nếu không, phải thử bằng tiền thật ở mức nhỏ nhất.
+- Tài khoản và khu vực của trader có bật được Futures cho tài khoản phụ ảo không.
+- Hai SL cùng lúc; cờ "chỉ giảm"; giá kích hoạt SL theo giá khớp hay giá đánh dấu (tracker đang chấm theo giá khớp).
 
 ## Trader cần quyết
 
-1. Bắt đầu E1 khi nào. Đề xuất: sau Coach, vì E1 rủi ro thấp và cho số liệu thật.
-2. Các giới hạn ở mục 1, nhất là số tiền mỗi lệnh và mức ngừng theo ngày. Cần biết vốn định dùng cho tài khoản phụ.
-3. Binance trước hay MT5 trước. Đề xuất: Binance, vì dữ liệu, plan và lệnh real đều đã ở đó.
+1. Đồng ý dùng tài khoản phụ ảo + API key thay cho Agent OS không.
+2. Vốn ban đầu, và các con số ở mục 1.
+3. Có chấp nhận máy tự đóng khi thoát sớm / hết giờ, kể cả lúc trader muốn giữ không. Đề xuất: có, đó là mục đích.
 
-## Nguồn (đọc 27/12/2026, qua kết quả tìm kiếm; phải đọc lại bản đầy đủ lúc xây)
+## Nguồn (đọc 27/12/2026)
 
-[Binance: thông tin chung](https://developers.binance.com/docs/derivatives/futures-data/general-info) ·
+[Agent OS: tài khoản và quyền](https://developers.binance.com/en/docs/agent-native/mcp-server/agentic) ·
+[thông báo ra mắt](https://www.binance.com/en/support/announcement/detail/07d45cdd3831498f8a4ff339031a8480) ·
+[không có trần lỗ (báo chí)](https://startupfortune.com/binance-lets-ai-agents-trade-your-crypto-with-no-cap-on-losses/) ·
+[tài khoản phụ](https://binance.com/support/faq/360020632811) ·
+[key của tài khoản phụ, khoá IP](https://developers.binance.com/en/docs/catalog/vip-and-institutional-sub-account/api/rest-api/api-management) ·
+[đặt lệnh](https://developers.binance.com/docs/derivatives/usds-margined-futures/trade/rest-api/New-Order) ·
+[lệnh SL/TP](https://developers.binance.com/docs/derivatives/usds-margined-futures/trade/rest-api/New-Algo-Order) ·
+[hỏi lệnh theo mã](https://developers.binance.com/docs/derivatives/usds-margined-futures/trade/rest-api/Query-Order) ·
+[lỗi 503, testnet](https://developers.binance.com/docs/derivatives/usds-margined-futures/general-info) ·
 [mã lỗi](https://developers.binance.com/docs/derivatives/usds-margined-futures/error-code) ·
-[Algo Order](https://developers.binance.com/docs/derivatives/usds-margined-futures/trade/rest-api/New-Algo-Order) ·
-[ngày chuyển Algo Service, theo Nautilus](https://github.com/nautechsystems/nautilus_trader/issues/3287) ·
-[quyền của key](https://developers.binance.com/docs/wallet/account/api-key-permission) ·
+[ngày chuyển API SL/TP](https://developers.binance.com/docs/derivatives/usds-margined-futures/change-log) ·
 [MQL5: mã trả về](https://mql5.com/en/docs/constants/errorswarnings/enum_trade_return_codes)
