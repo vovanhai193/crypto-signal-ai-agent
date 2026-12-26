@@ -96,7 +96,7 @@ Mỗi agent mới khai báo đủ một "hồ sơ":
 ### 1. Huấn luyện viên (Coach): vì sao thua
 - **Khi nào:** sáng thứ Hai, một lần mỗi tuần. Đọc lệnh đóng trong tuần và 4 tuần gần nhất: tín hiệu, lệnh real, shadow.
 - **Code làm trước:** chia lệnh thua thành *sai ngay từ đầu* / *đã đi đúng rồi quay lại* (MFE, MAE), thua dồn cùng lúc, theo method, theo kết luận Reviewer; so
-  lệnh trader đã vào với lệnh bỏ qua; mỗi nhóm kèm số lệnh và sai số.
+  lệnh trader đã vào với lệnh bỏ qua; **sổ kỷ luật**: lệnh real so với chính nó nếu để yên theo kế hoạch ([chi tiết](./2026-12-27-risk-execution-design.md)); mỗi nhóm kèm số lệnh và sai số.
 - **AI làm:** đọc bảng đó và nến của vài lệnh thua, viết tối đa 3 nhận xét và 1 điều đáng kiểm bằng replay. Mỗi nhận xét phải trỏ tới nhóm hoặc số lệnh có thật,
   code đối chiếu. Nhóm dưới 10 lệnh phải ghi "quá ít để kết luận".
 - **Quyền:** tư vấn, một tin Telegram. Không sửa SKILL. Bao gồm luôn `/ketqua` (kết quả tuần) đã định làm.

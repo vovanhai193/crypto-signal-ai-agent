@@ -8,6 +8,9 @@ tới khi trader tự đổi ở bước E2 bên dưới. Thuộc [Agent Team](.
 Trader muốn sau này hệ thống tự đặt và quản lý lệnh, trên Binance trước, MT5 (vàng, forex) sau. Phần này quyết định mất bao nhiêu tiền khi mọi thứ khác sai: luật sai,
 AI sai, mạng đứt, bug. Vì vậy nó được thiết kế để **thất bại an toàn** trước, tiện lợi sau.
 
+**Mục đích chính theo lời trader (27/12):** khó nhất không phải vào lệnh đúng mà là quản lý vốn và tâm lý; muốn phần sai lầm của con người được giải quyết. Trader vẫn chọn
+lệnh; từ lúc bấm trở đi máy giữ kỷ luật.
+
 **Hỏng nếu:** có lúc vị thế mở mà không có SL trên sàn; một lệnh vào hai lần; một lỗi ở phần AI/tín hiệu làm vượt giới hạn rủi ro; hệ thống tưởng một đằng, sàn một nẻo mà
 vẫn vào lệnh tiếp.
 
@@ -20,6 +23,42 @@ vẫn vào lệnh tiếp.
 | Reviewer | phản đối, làm lệnh không được gửi (khi đã được nâng quyền) | duyệt thay trader, tăng khối lượng |
 | Canh lệnh | đề nghị thoát; sau này: tự thoát sớm nếu số liệu ủng hộ | nới SL, thêm vị thế, đổi chiều |
 | Coach | giải thích sự cố và lệnh thua | sửa giới hạn |
+
+## Vòng khép kín
+
+```
+Scanner ─► Reviewer ─► TRADER chọn ─► Risk Engine ─► Execution ─► Quản lý vị thế ─► Tracker
+   ▲                  (Telegram)       (vốn)         (đặt lệnh)     (kỷ luật)          │
+   │                                                                                   ▼
+   └── trader duyệt thay đổi ◄── đề xuất, kiểm bằng replay ◄── Coach: chấm lệnh VÀ chấm cách trader làm
+```
+
+Người chấm sau lệnh là Coach, không phải Reviewer: Reviewer không được biết kết quả, nếu không ý kiến lần sau sẽ bị lệnh trước kéo theo. Từ Coach về Scanner **luôn qua
+trader**, không tự sửa luật.
+
+## Lỗi con người và chỗ chặn
+
+Nguyên tắc: **luật đặt lúc bình tĩnh, có hiệu lực lúc nóng.** Việc làm giảm rủi ro thì luôn được, ngay lập tức. Việc làm tăng rủi ro thì bị chặn hoặc phải chờ.
+
+| Lỗi | Máy làm gì |
+|---|---|
+| Vào quá to | Máy tự tính khối lượng. Tin sửa lệnh chỉ được **giảm** `risk` |
+| Nới SL, "chờ nó quay lại" | Từ chối. Chỉ siết được |
+| Gồng lỗ, bình quân giá xuống | 1 vị thế mỗi coin, không thêm vào lệnh đang mở |
+| Gỡ sau khi thua | Thua 2 lệnh liền: nghỉ 4 giờ; −3R/ngày, −6R/tuần: ngừng (đều là đề xuất) |
+| Đuổi giá, sợ lỡ | Phiếu hết hạn sau 2 phút; giá đi quá 0.25 ATR thì từ chối |
+| Chốt non vì sợ | Vẫn cho đóng, nhưng phải bấm xác nhận sau khi thấy kế hoạch gốc; ghi lại để so |
+| Nâng giới hạn lúc nóng | Nâng có hiệu lực sau 24 giờ; hạ có hiệu lực ngay |
+| Bỏ qua lệnh vì vừa thua | **Không chặn được**, chỉ đo: tỉ lệ bỏ qua sau lệnh thua, kết quả của lệnh bị bỏ |
+| Đánh tay ngoài hệ thống | **Không chặn được** ở tài khoản chính. Tài khoản phụ thì E1 phát hiện vị thế lạ và báo |
+
+**Điểm yếu còn lại là chính nút "Đặt lệnh"**: tâm lý vẫn chen vào lúc chọn. Vì vậy phải đo người chọn như đo máy. Nếu sau ≥ 100 lệnh trader chọn không hơn nhận hết tín hiệu thì
+xét E4; nếu hơn thì giữ trader ở vị trí này.
+
+**Sổ kỷ luật (làm được ngay, không cần key):** `real_trades` đã lưu mọi lần sửa, đóng tay và lý do đóng. Coach tính mỗi tuần: lệnh real so với *đúng lệnh đó nếu để yên theo kế hoạch*,
+tức là chốt non, nới SL, sửa lệnh đã lời thêm hay mất bao nhiêu R. Con số này cho biết quản lý lệnh bằng máy đáng giá bao nhiêu với trader, trước khi xây E2–E3.
+
+**Giới hạn của ý tưởng:** kỷ luật giữ cho lãi không bị phá, không tạo ra lãi. Luật vào lệnh quanh 0R mà theo kỷ luật hoàn hảo thì vẫn quanh 0R, trừ phí.
 
 ## Các cách đã xét
 
@@ -61,6 +100,7 @@ từ chối.
 | Rủi ro mỗi lệnh | $5–10, thấp hơn mức $20 đang dùng để tính; và ≤ 0.5% tài khoản |
 | Tổng rủi ro đang mở (tính theo SL hiện tại) | 3R |
 | Cùng một hướng cược (crypto: LONG/SHORT; vàng/forex: theo USD) | 2R |
+| Thua liên tiếp | 2 lệnh: nghỉ 4 giờ |
 | Lỗ trong ngày, kể cả lệnh đang mở | −3R: ngừng tới 0h |
 | Lỗ trong tuần | −6R: ngừng, trader tự mở lại |
 | Vị thế mỗi coin | 1 |
@@ -69,7 +109,7 @@ từ chối.
 | Spread, giá cũ | quá ngưỡng của từng thị trường thì từ chối |
 
 - Khối lượng = rủi ro / (khoảng SL + phí hai chiều), **làm tròn xuống** theo bước của sàn. Nhỏ hơn mức tối thiểu của sàn thì bỏ lệnh, không làm tròn lên.
-- Giới hạn nằm trong file config của executor. Hạ thì có hiệu lực ngay; **nâng phải sửa file và khởi động lại**, không nâng được từ Telegram.
+- Giới hạn nằm trong file config của executor. Hạ thì có hiệu lực ngay; **nâng phải sửa file và chờ 24 giờ mới có hiệu lực**, không nâng được từ Telegram.
 - Dừng khi thua đã được trader bỏ cho *tín hiệu* (24/12, vì cần nhiều lệnh để đo). Ở đây là tiền thật nên đề xuất có. Tín hiệu vẫn phát như cũ.
 - **Khác hệ thống hiện tại:** nay mỗi coin được tới 3 tín hiệu, mỗi method một lệnh. Trên sàn chúng gộp thành một vị thế, SL của lệnh này đóng nhầm phần của lệnh kia. Vì vậy
   executor chỉ nhận 1 vị thế mỗi coin; phiếu thứ hai bị từ chối.
@@ -143,7 +183,7 @@ làm lỗ đều hơn. E1–E3 không cần chờ điều này, vì trader vẫn
 
 Không viết code đặt lệnh trước E2. Hai việc sau có ích ngay cả khi không bao giờ tự động:
 1. `rule_version` trên mỗi tín hiệu (đã có trong Agent Team): không có nó thì không xét được điều kiện E4.
-2. Ghi lệnh real đều tay: đó là dữ liệu duy nhất cho biết trader chọn có tốt hơn máy không.
+2. Ghi lệnh real đều tay, cả khi đóng sớm hay dời SL: đó là dữ liệu duy nhất cho biết trader chọn có tốt hơn máy không.
 
 ## Trader cần quyết
 
