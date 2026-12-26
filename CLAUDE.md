@@ -150,7 +150,8 @@ Mỗi method một dòng cron (`run_agent.sh --method <tên>`, khoá `.agent-<t�
 `ResolvedMethod.log_file`: method mặc định giữ `agent_run.log`, còn lại `agent_<tên>.log`), sinh
 từ config bởi `scripts/deploy_cron.py`. Service kiểm `method` + `htf`/`ltf` khớp preset
 (`unknown_method`/`timeframe_mismatch`), lấy ATR theo `ltf` của tín hiệu. Tracker đếm hết hạn theo
-`ltf` + `expire_after_bars` của từng method.
+`ltf` + `expire_after_bars` của từng method: trend-pullback 48h (26/12/2026, trader yêu cầu), hai method kia 24h
+([`docs/research/hold-hours.md`](./docs/research/hold-hours.md)). Giới hạn đọc từ config lúc chấm, không lưu theo lệnh.
 
 Luật giữa các method (`service/validate.py`):
 - Chặn trùng (`duplicate_recent_signal`, và `uq_signal_candle_method` (symbol, direction, method,

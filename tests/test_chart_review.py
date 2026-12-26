@@ -84,7 +84,7 @@ def test_the_plan_is_shown_only_with_the_trade(fetched):
     out = go(llm, {**SIGNAL, "management": plan, "zone_type": "ema50"})
     first, second = llm.requests[0]["messages"], llm.requests[1]["messages"][-1]["content"]
     assert "EMA50" not in json.dumps(first) and "Giữ tối đa" not in json.dumps(first, ensure_ascii=False)
-    assert "giá hồi về EMA50 H1" in second and "Đóng hết ở 2.0R" in second and "Giữ tối đa 24 giờ" in second
+    assert "giá hồi về EMA50 H1" in second and "Đóng hết ở 2.0R" in second and "Giữ tối đa 48 giờ" in second
     assert out["breakeven_pct"] == 33.3 and out["barrier_r"] == 0.4
 
 
