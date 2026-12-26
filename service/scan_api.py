@@ -12,7 +12,7 @@ from fastapi.responses import JSONResponse
 from loguru import logger
 
 from service.deps import cfg, get_price_fetcher, get_store, require_api_token
-from service.scan_messages import coin_message, fate, scan_message, stage
+from service.scan_messages import coin_message, fate, next_run, scan_message, stage
 from service.store import SignalStore
 from shared.schemas import ScanPayload
 
@@ -63,8 +63,9 @@ def _all(trend, store: SignalStore, fetch):
 
     with ThreadPoolExecutor(max_workers=4) as pool:
         prices = dict(zip(priced, pool.map(price, priced)))
-    return {"message": scan_message(trend, sweep, prices, _fates(store, views), datetime.now(timezone.utc),
-                                    cfg.liquidity.weekdays_only)}
+    now = datetime.now(timezone.utc)
+    runs = {m: next_run(cfg.method.methods[m].cron, now) for m in (_TREND, _SWEEP) if m in cfg.method.methods}
+    return {"message": scan_message(trend, sweep, prices, _fates(store, views), now, cfg.liquidity.weekdays_only, runs)}
 
 
 def _one(coin: str, trend, store: SignalStore, read):
@@ -81,6 +82,6 @@ def _one(coin: str, trend, store: SignalStore, read):
             "errors": ["market_data_unavailable"], "message": "Chưa lấy được dữ liệu của coin này, bạn thử lại sau ít phút."})
     symbol, views = found["symbol"], found["views"]
     active = [s for s in store.list_all("ACTIVE") if s.symbol == symbol]
-    scanned = trend is not None and any(v["symbol"] == symbol for v in trend.coins)
+    scanned = trend is None or any(v["symbol"] == symbol for v in trend.coins)
     return {"message": coin_message(symbol, views, _fates(store, list(views.items())), scanned, active,
                                     datetime.now(timezone.utc))}

@@ -46,8 +46,13 @@ def _scanner_head(title: str, signal_id: int | None = None) -> str:
     return f"📡 <b>SCANNER</b> · {title}{f' #{signal_id}' if signal_id is not None else ''}\n"
 
 
+def side_icon(direction: str) -> str:
+    """🟢/🔴 mean LONG/SHORT and nothing else: results have 🏆 ❌ 🤝."""
+    return "🟢" if direction == "LONG" else "🔴"
+
+
 def _name(record) -> str:
-    return f"<b>{html.escape(record.symbol.split('/')[0])} {record.direction}</b>"
+    return f"{side_icon(record.direction)} <b>{html.escape(record.symbol.split('/')[0])} {record.direction}</b>"
 
 
 def format_signal_message(payload: SignalPayload, risk_per_trade_usd: float, plan: Plan | None = None,
@@ -83,7 +88,7 @@ def format_signal_message(payload: SignalPayload, risk_per_trade_usd: float, pla
     # and the trader decides per strategy.
     return (
         _scanner_head("TÍN HIỆU MỚI", signal_id) +
-        f"{'🟢' if direction == 'LONG' else '🔴'} <b>{coin} {direction}</b> · {html.escape(payload.method)}"
+        f"{side_icon(direction)} <b>{coin} {direction}</b> · {html.escape(payload.method)}"
         f"{' · ⭐ High-Q' if payload.quality_tier == 'high_q' else ''}"
         f"{f' · tin cậy {payload.confidence:.0%}' if show_confidence else ''}\n"
         f"{_repeat_lines(coin, direction, repeat) if repeat else ''}"
@@ -275,8 +280,8 @@ def send_telegram_message(
 
 
 _CLOSE_HEAD = {
-    "CLOSED_WIN": ("🟢", "WIN"), "CLOSED_LOSS": ("🔴", "LOSS"),
-    "CLOSED_BE": ("⚪", "HÒA"), "EXPIRED": ("⌛", "HẾT HẠN"),
+    "CLOSED_WIN": ("🏆", "THẮNG"), "CLOSED_LOSS": ("❌", "THUA"),
+    "CLOSED_BE": ("🤝", "HOÀ"), "EXPIRED": ("⌛", "HẾT HẠN"),
 }
 
 

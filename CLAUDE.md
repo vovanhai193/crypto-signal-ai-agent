@@ -183,7 +183,7 @@ Tốt hơn nhưng còn trong `dedupe_hours`: vẫn `422 duplicate_recent_signal`
 (`confidence`). Lệnh cũ chưa có điểm: so số vùng trong `zone_type` / `confidence` đã lưu. Tin được gửi có thêm dòng 🔁 ([`docs/research/better-repeat.md`](./docs/research/better-repeat.md)).
 
 **Nhãn tin** (26/12/2026): dòng đầu luôn là `💼 LỆNH REAL` (`service/real_messages.py::_head`) hoặc `📡 SCANNER` (`service/telegram.py::_scanner_head`: tín hiệu mới,
-chạm TP1, dời SL, đóng) — không gửi tin nào về lệnh mà thiếu nhãn (tin Review và THEO DÕI có tiêu đề riêng). Mọi mức SL/TP ghi kèm R, tối đa 7 chữ số; tiền ở tin scanner ghi "giả định". **Một sự việc một tin**: tín hiệu đang có lệnh real chờ khớp/đang mở (hoặc vừa đóng vì chính sự việc đó) thì tracker không gửi tin 📡 chạm TP1 / dời SL / đóng (`service/tracker.py::told_by_real_trade`); DB và Sheet vẫn ghi đủ.
+chạm TP1, dời SL, đóng) — không gửi tin nào về lệnh mà thiếu nhãn (tin Review và THEO DÕI có tiêu đề riêng). Mọi mức SL/TP ghi kèm R, tối đa 7 chữ số; tiền ở tin scanner ghi "giả định". **🟢/🔴 chỉ nghĩa là LONG/SHORT** (`side_icon`); kết quả: 🏆 thắng, ❌ thua, 🤝 hoà; lệnh real đang chạy: 💰 đang lãi, 🩸 đang lỗ; `/scan`: ✅ đạt, ⬜ chưa đạt. **Một sự việc một tin**: tín hiệu đang có lệnh real chờ khớp/đang mở (hoặc vừa đóng vì chính sự việc đó) thì tracker không gửi tin 📡 chạm TP1 / dời SL / đóng (`service/tracker.py::told_by_real_trade`); DB và Sheet vẫn ghi đủ.
 
 Tin Telegram (`service/telegram.py::format_signal_message`), các khối cách nhau 1 dòng trống: (1) 🟢/🔴 coin +
 hướng + chiến lược + ⭐ High-Q + `confidence` (%, chỉ method có `repeat_by: confidence`: ở trend-pullback số này không báo trước được kết quả, 26/12/2026); (2) Entry, SL, TP (mỗi mức kèm % giá và R), Volume; (3) khối

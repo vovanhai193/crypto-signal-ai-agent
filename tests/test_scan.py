@@ -14,7 +14,7 @@ import scripts.local_run as local_run
 from service.app import app
 from service.deps import get_price_fetcher, get_store
 from service.scan_api import get_coin_scanner
-from service.scan_messages import coin_message, scan_message, stage
+from service.scan_messages import coin_message, next_run, scan_message, stage
 from service.store import SignalStore
 from shared.config import load_config
 from shared.schemas import Direction, SignalPayload
@@ -64,10 +64,10 @@ def test_coins_are_grouped_by_what_they_wait_for():
             prices={"XMR/USDT:USDT": 394.94, "PUMP/USDT:USDT": 0.0030845})
     assert text(m) == (
         "🔎 SCAN · nến H1 đóng lúc 21:00, nến kế 22:00\n\n"
-        "⏳ CHỜ NẾN XÁC NHẬN\nXMR LONG · giá 394.94\nĐã hồi về đỉnh sóng trước (396.53)\n"
+        "🕯 CHỜ NẾN XÁC NHẬN\nXMR LONG · giá 394.94\nĐã hồi về đỉnh sóng trước (396.53)\n"
         "Chờ: nến H1 đảo chiều, volume ≥ 1.4×\n(nến vừa rồi: chưa có mẫu nến, volume 1.3×)\n"
         "Hỏng nếu: H1 đóng dưới EMA50 (392.123)\n\n"
-        "📉 CHỜ GIÁ HỒI THÊM\nPUMP LONG · giá 0.0030845\nChờ: giá về 0.00302234 (−2.0%), rồi có nến H1 xác nhận\n"
+        "↩️ CHỜ GIÁ HỒI THÊM\nPUMP LONG · giá 0.0030845\nChờ: giá về 0.00302234 (−2.0%), rồi có nến H1 xác nhận\n"
         "Vùng đỡ: OB 4h (0.002979–0.003096) + EMA50\n\n"
         "💤 CÒN XA\nETH LONG: chưa về vùng vào\n\n"
         "🌊 QUÉT THANH KHOẢN\nChưa có cú quét mới nào vừa đảo chiều.\n\n"
@@ -92,8 +92,8 @@ def test_stage(missing, group):
 
 def test_old_missing_and_unread_scans_say_so():
     t = text(say(run_of(view("XMR", "confirmation"), at=NOW - timedelta(hours=3)), None))
-    assert "đã cũ" in t and "nến kế" not in t and "Chưa có lượt quét nào được lưu" in t
-    assert "Chưa có lượt quét xu hướng nào" in text(say(None))
+    assert "đã cũ" in t and "nến kế" not in t and "QUÉT THANH KHOẢN\nChưa có dữ liệu." in t
+    assert "HỒI TRONG XU HƯỚNG\nChưa có dữ liệu." in text(say(None))
     t = text(say(run_of({"symbol": "A/USDT:USDT", "direction": None})))
     assert "1 coin không đọc được" in t and "Chưa có coin nào đang hồi" in t
     assert "đã cũ" in text(say(run_of(), run_of(at=NOW - timedelta(minutes=31))))
@@ -119,11 +119,11 @@ def test_one_coin_shows_every_condition_with_its_number():
     t = one(view("XMR", "confirmation", "pullback_depth", depth=0.294), sweep("sweep_volume"), in_scan=False,
             active=[SimpleNamespace(id=82, direction="LONG")])
     for part in ("SCAN XMR · 21:05\nGiá 394.94", "Đang có tín hiệu #82 LONG mở", "đạt 7/9 điều kiện",
-                 "✅ Đã hồi 15 nến H1", "➖ Hồi nông: 29% sóng đẩy (cần 38.2%, tức về 398.228)",
-                 "➖ Chưa có nến xác nhận: chưa có mẫu nến, volume 1.3× (cần mẫu nến, ≥ 1.4×, đóng trên EMA50)",
-                 "(funding 0.010%)", "không nằm trong lượt quét gần nhất", "➖ Volume cú quét 1.2× (cần 1.7×)"):
+                 "✅ Đã hồi 15 nến H1", "⬜ Hồi nông: 29% sóng đẩy (cần 38.2%, tức về 398.228)",
+                 "⬜ Chưa có nến xác nhận: chưa có mẫu nến, volume 1.3× (cần mẫu nến, ≥ 1.4×, đóng trên EMA50)",
+                 "(funding 0.010%)", "không nằm trong lượt quét gần nhất", "⬜ Volume cú quét 1.2× (cần 1.7×)"):
         assert part in t, part
-    assert len([x for x in t.split("🌊")[0].splitlines() if x[:1] in ("✅", "➖", "⚠")]) == 9
+    assert len([x for x in t.split("🌊")[0].splitlines() if x[:1] in ("✅", "⬜", "⚠")]) == 9
 
 
 def test_one_coin_edge_cases():
@@ -186,7 +186,7 @@ def fresh(*args, **kw):
 
 
 def test_the_newest_stored_scan_is_what_scan_shows(env):
-    assert "Chưa có lượt quét" in env.get("/scan").json()["message"]["text"]
+    assert env.get("/scan").json()["message"]["text"].count("Chưa có dữ liệu. Lượt quét kế tiếp lúc ") == 2
     assert post(env, fresh("OLD", "confirmation")).status_code == 201
     post(env, fresh("XMR", "confirmation"))
     t = env.get("/scan").json()["message"]["text"]
@@ -214,7 +214,9 @@ def test_one_coin_route(env):
     assert env.get("/scan?coin=xmr").status_code == 503
     env.state.one = {"symbol": "XMR/USDT:USDT", "views": {"trend-pullback": fresh("XMR", "confirmation")}}
     t = env.get("/scan?coin=xmr").json()["message"]["text"]
-    assert "đạt 8/9" in t and "không nằm trong lượt quét" in t
+    assert "đạt 8/9" in t and "không nằm trong lượt quét" not in t  # nothing stored yet: nothing to say
+    post(env, fresh("SOL", "confirmation"))
+    assert "không nằm trong lượt quét" in env.get("/scan?coin=xmr").json()["message"]["text"]
     post(env, fresh("XMR", "confirmation"))
     assert "không nằm trong lượt quét" not in env.get("/scan?coin=xmr").json()["message"]["text"]
 
@@ -267,3 +269,10 @@ def test_no_trend_view():
     snap = {"symbol": "A", "setup_geometry": None, "review": None, "timeframes": {
         "htf": {"last_close": 1, "ema_fast": 2, "ema_slow": 3}, "ltf": {"last_closed_ts": 5}}}
     assert trend_view(copy.deepcopy(snap), CFG)["direction"] is None
+
+
+@pytest.mark.parametrize("cron, at", [("2 * * * *", "15:02"), ("1,16,31,46 * * * *", "14:16"), ("5 * * * *", "15:05"),
+                                      ("*/5 * * * *", None), ("2 3 * * *", None), (None, None)])
+def test_next_run(cron, at):
+    got = next_run(cron, NOW)  # 14:05 UTC
+    assert (got and got.strftime("%H:%M")) == at

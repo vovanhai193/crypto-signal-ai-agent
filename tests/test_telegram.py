@@ -235,7 +235,7 @@ def test_close_message_for_a_win():
 
     text = format_close_message(_closed("CLOSED_WIN", 1.551), 20.0)
     lines = text.splitlines()
-    assert lines[:3] == ["📡 <b>SCANNER</b> · 🟢 <b>WIN</b> #3", "<b>BTW LONG</b> · <b>+1.55R</b> (giả định +$31.02)",
+    assert lines[:3] == ["📡 <b>SCANNER</b> · 🏆 <b>THẮNG</b> #3", "🟢 <b>BTW LONG</b> · <b>+1.55R</b> (giả định +$31.02)",
                          "Chạm TP <code>4.945</code> (+1.55R)"]
     assert "SL <code>3.6494</code> (−1.00R)" in lines[3]
     assert "Có lúc lãi tới +1.62R" in text and "MAE" not in text and "giữ 5h12'" in text
@@ -245,7 +245,7 @@ def test_close_message_for_a_loss_and_an_expiry():
     from service.telegram import format_close_message
 
     loss = format_close_message(_closed("CLOSED_LOSS", -1.0), 20.0)
-    assert loss.startswith("📡 <b>SCANNER</b> · 🔴 <b>LOSS</b> #3\n")
+    assert loss.startswith("📡 <b>SCANNER</b> · ❌ <b>THUA</b> #3\n")
     assert "−1.00R</b> (giả định −$20.00)" in loss and loss.count("3.6494") == 1
     assert "Chạm SL <code>3.6494</code> (−1.00R)\nEntry <code>4.1572</code>\n" in loss
     assert "Chưa lúc nào có lãi" in format_close_message(_closed("CLOSED_LOSS", -1.0, mfe_r=0.0), 20.0)
@@ -254,8 +254,8 @@ def test_close_message_for_a_loss_and_an_expiry():
     assert "đóng theo giá" in exp
 
 
-@pytest.mark.parametrize("status, r, head", [("CLOSED_WIN", 0.8, "🟢 <b>WIN</b>"), ("CLOSED_BE", 0.3, "⚪ <b>HÒA</b>"),
-                                             ("CLOSED_LOSS", -0.4, "🔴 <b>LOSS</b>")])
+@pytest.mark.parametrize("status, r, head", [("CLOSED_WIN", 0.8, "🏆 <b>THẮNG</b>"), ("CLOSED_BE", 0.3, "🤝 <b>HOÀ</b>"),
+                                             ("CLOSED_LOSS", -0.4, "❌ <b>THUA</b>")])
 def test_close_message_of_a_trade_out_of_time_names_its_result_and_why(status, r, head):
     from service.telegram import format_close_message
 
@@ -319,7 +319,7 @@ def test_tp1_message():
     from service.telegram import format_tp1_message
 
     text = format_tp1_message(_two_tp_record(), 20.0)
-    assert text.splitlines()[:2] == ["📡 <b>SCANNER</b> · 🎯 CHẠM TP1 #10", "<b>SOL SHORT</b> · giá <code>55.93</code> (+1.02R)"]
+    assert text.splitlines()[:2] == ["📡 <b>SCANNER</b> · 🎯 CHẠM TP1 #10", "🔴 <b>SOL SHORT</b> · giá <code>55.93</code> (+1.02R)"]
     # (57.06 − 55.93) / (58.17 − 57.06) = 1.018R, half of it banked.
     assert "Chốt 50%: <b>+0.51R</b> (giả định +$10.18)" in text
     assert "SL dời về entry <code>57.06</code>" in text and "<code>51.74</code> (+4.79R)" in text
@@ -357,7 +357,7 @@ def test_2r_message():
     from service.telegram import format_be_message
 
     text = format_be_message(_single_tp())
-    assert text.splitlines()[:2] == ["📡 <b>SCANNER</b> · 🛡 DỜI SL #10", "<b>TAO SHORT</b> · chạm 2R <code>90</code>"]
+    assert text.splitlines()[:2] == ["📡 <b>SCANNER</b> · 🛡 DỜI SL #10", "🔴 <b>TAO SHORT</b> · chạm 2R <code>90</code>"]
     assert "Dời SL về entry <code>100</code>" in text
     assert "3R <code>85</code>: chốt 50%" in text and "TP cuối <code>76</code> (+4.80R)" in text
     assert "3R" not in format_be_message(_single_tp(take_profits=[88.0]))
@@ -387,7 +387,7 @@ def test_close_messages_for_a_managed_single_tp():
     from service.telegram import format_close_message
 
     be = format_close_message(_single_tp("CLOSED_BE", 0.0), 20.0)
-    assert "⚪ <b>HÒA</b>" in be and "(giả định $0.00)" in be and "Đạt 2R rồi về entry" in be
+    assert "🤝 <b>HOÀ</b>" in be and "(giả định $0.00)" in be and "Đạt 2R rồi về entry" in be
     half = format_close_message(_single_tp("CLOSED_WIN", 1.5, tp1_hit_at=1), 20.0)
     assert "(giả định +$30.00)" in half and "Chốt 50% ở 3R <code>85</code>, 50% còn lại về entry" in half
     full = format_close_message(_single_tp("CLOSED_WIN", 3.9, tp1_hit_at=1), 20.0)
@@ -573,7 +573,7 @@ def test_close_message_of_a_small_profit_says_breakeven_and_what_it_made():
     from service.telegram import format_close_message
 
     locked = format_close_message(_single_tp("CLOSED_BE", 0.15), 20.0)
-    assert "⚪ <b>HÒA</b>" in locked and "+0.15R</b> (giả định +$3.00)" in locked
+    assert "🤝 <b>HOÀ</b>" in locked and "+0.15R</b> (giả định +$3.00)" in locked
     assert "dừng ở SL đã dời (+0.15R)" in locked and "về entry" not in locked
 
 

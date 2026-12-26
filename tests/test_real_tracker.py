@@ -166,7 +166,7 @@ def test_fill_bar_can_stop_but_not_win(store, real):
     counts, chat = run(store, real, ex, m(10))
     [t] = real.list()
     assert (t.status, t.close_reason, t.gross_r, t.mfe_r) == ("CLOSED", "STOP", -1, 0)
-    assert counts["closed"] == 1 and "giá khớp 100" in chat.sent[0] and "LỖ" in chat.sent[1]
+    assert counts["closed"] == 1 and "giá khớp 100" in chat.sent[0] and "THUA" in chat.sent[1]
 
 
 def test_the_favourable_side_of_the_fill_bar_is_not_counted(store, real):
@@ -182,7 +182,7 @@ def test_partial_then_stop_at_entry(store, real):
     _, chat = run(store, real, ex, m(10))
     [t] = real.list()
     assert t.stop_loss == 100 and [(e["label"], e["price"], e["fraction"]) for e in t.exits] == [("TP1", 104, 0.4)]
-    assert chat.sent == ["💼 LỆNH REAL · 🎯 CHẠM TP1\nSOL LONG · giá 104 (+2.00R)\nChốt 40% · dời SL về entry 100"]
+    assert chat.sent == ["💼 LỆNH REAL · 🎯 CHẠM TP1\n🟢 SOL LONG · giá 104 (+2.00R)\nChốt 40% · dời SL về entry 100"]
     _, chat = run(store, real, ex, m(11))
     assert chat.sent == []  # said once
     run(store, real, ex, m(30), chat)
@@ -307,7 +307,7 @@ def test_trail_note_only_after_a_quarter_r(store, real):
         if low:
             hour(k, low)
     _, chat = run(store, real, Exchange(bars, flat=103.5), m(60 * 6 + 1))
-    assert "CHẠM TP\nSOL LONG · giá 104 (+2.00R)" in chat.sent[0] and real.list()[0].stop_loss == 101.6
+    assert "CHẠM TP\n🟢 SOL LONG · giá 104 (+2.00R)" in chat.sent[0] and real.list()[0].stop_loss == 101.6
     _, later = run(store, real, Exchange(bars, flat=103.5), m(60 * 11 + 1))
     assert later.sent == [] and real.list()[0].stop_loss == 101.6  # swing 101.9 is only 0.15R higher
 
@@ -320,7 +320,7 @@ def test_backlog_of_several_pages_fills_then_closes_in_one_run(store, real):
     _, chat = run(store, real, ex, m(1800))
     [t] = real.list()
     assert (t.filled_at, t.closed_at, t.status) == (m(120), m(1500), "CLOSED")
-    assert "ĐÃ KHỚP" in chat.sent[0] and "LỖ" in chat.sent[1] and len(chat.sent) == 2
+    assert "ĐÃ KHỚP" in chat.sent[0] and "THUA" in chat.sent[1] and len(chat.sent) == 2
 
 
 def test_messages_answer_the_signal_and_can_be_answered(store, real, monkeypatch):
@@ -534,4 +534,4 @@ def test_a_small_profit_is_announced_as_a_breakeven(store, real):
     _, chat = run(store, real, Exchange({5: (102.7, 101, 102), 9: (101, 100.2, 100.3)}), m(12))
     [t] = real.list()
     assert (t.status, t.close_reason) == ("CLOSED", "STOP") and 0 < t.net_r < 0.5
-    assert "HOÀ, lãi $" in chat.sent[-1] and "LÃI $" not in chat.sent[-1]
+    assert "HOÀ, lãi $" in chat.sent[-1] and "THẮNG $" not in chat.sent[-1]

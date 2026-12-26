@@ -260,7 +260,7 @@ def test_overview_and_one_trade_change_nothing(env):
     assert "chưa lấy được" in env.get(f"/real-trades/{before['id']}/message").json()["message"]["text"]
     assert list(map(dump, env.real.list())) == [before] and env.get("/real-trades/99/message").status_code == 404
     env.post(f"/real-trades/{before['id']}/close", json={"price": 103})
-    assert "LÃI" in env.get(f"/real-trades/{before['id']}/message").json()["message"]["text"]
+    assert "THẮNG" in env.get(f"/real-trades/{before['id']}/message").json()["message"]["text"]
 
 
 def _track(env):

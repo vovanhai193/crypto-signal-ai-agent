@@ -134,12 +134,13 @@ def _age(run, now: datetime, minutes: int) -> list[str]:
 
 
 def scan_message(trend, sweep, prices: dict[str, float | None], fates: dict[tuple[str, str], str], now: datetime,
-                 weekdays_only: bool) -> dict:
+                 weekdays_only: bool, next_runs: dict[str, datetime] | None = None) -> dict:
     """`trend` / `sweep`: the last stored scan of each method, or None.
-    `prices`: symbol -> the price now. `fates`: (method, symbol) -> fate()."""
+    `prices`: symbol -> the price now. `fates`: (method, symbol) -> fate().
+    `next_runs`: method -> its next scheduled scan, said while none is stored."""
     blocks, head, shown = [], "🔎 <b>SCAN</b>", []
     if trend is None:
-        blocks.append("Chưa có lượt quét xu hướng nào được lưu.")
+        blocks.append("🧭 <b>HỒI TRONG XU HƯỚNG</b>\n" + _no_data(next_runs, "trend-pullback"))
     else:
         coins = [v for v in trend.coins if v.get("direction")]
         if coins:
@@ -153,8 +154,8 @@ def scan_message(trend, sweep, prices: dict[str, float | None], fates: dict[tupl
         blocks += ["\n".join(_age(trend, now, 60))]
         for key, title, line in (
                 ("READY", "✅ <b>ĐỦ ĐIỀU KIỆN</b>", lambda v, p: _ready(v, p, fates[("trend-pullback", v["symbol"])])),
-                ("CANDLE", "⏳ <b>CHỜ NẾN XÁC NHẬN</b>", _waits_for_candle),
-                ("DEEPER", "📉 <b>CHỜ GIÁ HỒI THÊM</b>", _waits_for_depth)):
+                ("CANDLE", "🕯 <b>CHỜ NẾN XÁC NHẬN</b>", _waits_for_candle),
+                ("DEEPER", "↩️ <b>CHỜ GIÁ HỒI THÊM</b>", _waits_for_depth)):
             if groups[key]:
                 blocks.append(title + "\n" + "\n\n".join(line(v, prices.get(v["symbol"])) for v in groups[key]))
         if groups["FAR"]:
@@ -165,7 +166,7 @@ def scan_message(trend, sweep, prices: dict[str, float | None], fates: dict[tupl
         unread = len(trend.coins) - len(coins)
         if unread:
             blocks.append(f"{unread} coin không đọc được ở lượt này.")
-    blocks.append(_sweep_block(sweep, prices, fates, now, weekdays_only))
+    blocks.append(_sweep_block(sweep, prices, fates, now, weekdays_only, next_runs))
     if sweep is not None:
         shown += [v for v in sweep.coins if v.get("direction")]
     blocks.append("<i>Đây chưa phải tín hiệu, đa số sẽ không thành lệnh.</i>")
@@ -175,10 +176,25 @@ def scan_message(trend, sweep, prices: dict[str, float | None], fates: dict[tupl
             "reply_markup": {"inline_keyboard": [keys[i:i + 5] for i in range(0, len(keys), 5)]} if keys else None}
 
 
-def _sweep_block(sweep, prices, fates, now: datetime, weekdays_only: bool) -> str:
+def _no_data(next_runs: dict[str, datetime] | None, method: str) -> str:
+    at = (next_runs or {}).get(method)
+    return "Chưa có dữ liệu." + (f" Lượt quét kế tiếp lúc {_clock(at)}, có kết quả sau khoảng 1 phút." if at else "")
+
+
+def next_run(cron: str | None, now: datetime) -> datetime | None:
+    """The next time of a "minutes * * * *" schedule; None for any other kind."""
+    minutes, *rest = (cron or "").split() or [""]
+    if rest != ["*"] * 4 or not all(m.isdecimal() for m in minutes.split(",")):
+        return None
+    allowed = {int(m) for m in minutes.split(",")}
+    start = now.replace(second=0, microsecond=0)
+    return next((t for t in (start + timedelta(minutes=i) for i in range(1, 61)) if t.minute in allowed), None)
+
+
+def _sweep_block(sweep, prices, fates, now: datetime, weekdays_only: bool, next_runs=None) -> str:
     lines = ["🌊 <b>QUÉT THANH KHOẢN</b>"]
     if sweep is None:
-        return "\n".join(lines + ["Chưa có lượt quét nào được lưu."])
+        return "\n".join(lines + [_no_data(next_runs, "liquidity-sweep")])
     lines += _age(sweep, now, 15)
     coins = [v for v in sweep.coins if v.get("direction")]
     for v in coins:
@@ -209,7 +225,7 @@ def coin_message(symbol: str, views: dict[str, dict], fates: dict[tuple[str, str
     if active:
         blocks.append("\n".join(f"📡 Đang có tín hiệu #{s.id} {s.direction} mở" for s in active))
     trend, sweep = views.get("trend-pullback"), views.get("liquidity-sweep")
-    blocks.append("📈 <b>HỒI TRONG XU HƯỚNG</b>\n" + (
+    blocks.append("🧭 <b>HỒI TRONG XU HƯỚNG</b>\n" + (
         "Không đọc được dữ liệu lúc này." if trend is None else _trend_detail(trend, fates, in_last_scan)))
     blocks.append("🌊 <b>QUÉT THANH KHOẢN</b>\n" + (
         "Không đọc được dữ liệu lúc này." if sweep is None else _sweep_detail(sweep, fates)))
@@ -226,7 +242,7 @@ def _trend_detail(v: dict, fates: dict, in_last_scan: bool) -> str:
     ok, long = v["checks"], v["direction"] == "LONG"
 
     def line(check: str, good: str, bad: str) -> str:
-        return f"✅ {good}" if ok.get(check) else f"➖ {bad}"
+        return f"✅ {good}" if ok.get(check) else f"⬜ {bad}"
 
     depth = "chưa đo được" if v["depth"] is None else f"{v['depth']:.0%} sóng đẩy"
     deep = "" if v["deep_level"] is None else f", tức về {_num(_short(v['deep_level']))}"
@@ -256,7 +272,7 @@ def _trend_detail(v: dict, fates: dict, in_last_scan: bool) -> str:
         "⚠️ Đang ở vùng cản D1, D1 ngược chiều" if v["d1_blocked"] else "✅ Chưa tới vùng cản D1",
     ]
     if v["to_ema50"] is not None and v["to_ema50"] > v["max_to_ema50"]:
-        lines.append(f"➖ Giá cách EMA50 H1 {v['to_ema50']:.1f} ATR (scanner chỉ xét khi ≤ {v['max_to_ema50']:g})")
+        lines.append(f"⬜ Giá cách EMA50 H1 {v['to_ema50']:.1f} ATR (scanner chỉ xét khi ≤ {v['max_to_ema50']:g})")
     if not _missing(v):
         lines.append(fates[("trend-pullback", v["symbol"])])
     elif not in_last_scan:
@@ -269,14 +285,14 @@ def _sweep_detail(v: dict, fates: dict) -> str:
         return "Gần đây chưa quét đỉnh/đáy nào."
     lines = [_name(v), f"✅ {_swept(v)}, râu tới {_num(_short(v['extreme']))}"]
     if not v["turned"]:
-        return "\n".join(lines + ["➖ M15 chưa đảo chiều (CHoCH)"])
+        return "\n".join(lines + ["⬜ M15 chưa đảo chiều (CHoCH)"])
     broke = "" if v["choch_level"] is None else f", phá {_num(_short(v['choch_level']))}"
-    lines.append(f"{'✅' if v['fresh'] else '➖'} M15 đã đảo chiều (CHoCH){broke}" + ("" if v["fresh"] else ", nhưng đã cũ"))
+    lines.append(f"{'✅' if v['fresh'] else '⬜'} M15 đã đảo chiều (CHoCH){broke}" + ("" if v["fresh"] else ", nhưng đã cũ"))
     ok = v["checks"]
     if v["volume"] is not None:
-        lines.append(f"{'✅' if ok['sweep_volume'] else '➖'} Volume cú quét {v['volume']:.1f}× (cần {v['min_volume']:g}×)")
-    lines.append(f"{'✅' if ok['confidence'] else '➖'} Độ tin cậy {v['confidence']:.0%} (cần {v['min_confidence']:.0%})")
-    lines += [f"➖ {_SWEEP_MISS[c][0].upper()}{_SWEEP_MISS[c][1:]}" for c in ("no_close_back", "weekday") if not ok.get(c, True)]
+        lines.append(f"{'✅' if ok['sweep_volume'] else '⬜'} Volume cú quét {v['volume']:.1f}× (cần {v['min_volume']:g}×)")
+    lines.append(f"{'✅' if ok['confidence'] else '⬜'} Độ tin cậy {v['confidence']:.0%} (cần {v['min_confidence']:.0%})")
+    lines += [f"⬜ {_SWEEP_MISS[c][0].upper()}{_SWEEP_MISS[c][1:]}" for c in ("no_close_back", "weekday") if not ok.get(c, True)]
     if v["fresh"] and not _missing(v):
         lines.append(fates[("liquidity-sweep", v["symbol"])])
     return "\n".join(lines)

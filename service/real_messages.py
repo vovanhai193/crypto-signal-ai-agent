@@ -12,7 +12,7 @@ from typing import Literal
 from service.management import Plan, status_of
 from service.real_trades import final_target, open_targets
 from service.sizing import plain_number, r_multiple
-from service.telegram import _code, _held, _move, _pct, _signed_r, _signed_usd
+from service.telegram import _code, _held, _move, _pct, _signed_r, _signed_usd, side_icon
 
 _VIETNAM = timezone(timedelta(hours=7))
 
@@ -33,7 +33,7 @@ def binance_button(symbol: str) -> dict:
     purpose: app.binance.com opens the app on whatever screen it was left on
     (tried on the trader's phone, 2026-12-26)."""
     base, quote = symbol.split(":")[0].split("/")
-    return {"text": f"📈 Mở {base} trên Binance", "url": f"https://www.binance.com/en/futures/{base}{quote}"}
+    return {"text": f"🔗 Mở {base} trên Binance", "url": f"https://www.binance.com/en/futures/{base}{quote}"}
 
 
 def signal_keyboard(signal_id: int, symbol: str, can_enter: bool = True) -> dict:
@@ -50,13 +50,18 @@ def _coin(trade) -> str:
 def _head(title: str, trade, detail: str = "") -> str:
     """Every message about a real trade opens with this label, so that it is
     never taken for a scanner signal (service/telegram.py::_scanner_head)."""
-    return (f"💼 <b>LỆNH REAL</b> · {title}\n<b>{_coin(trade)} {trade.direction}</b>"
+    return (f"💼 <b>LỆNH REAL</b> · {title}\n{_name(trade)}"
             f"{f' · {detail}' if detail else ''}")
 
 
 def _r_text(trade, level: float) -> str:
     """The level's R on a filled trade: 1R is fixed at the fill, whatever the stop does later."""
     return f"({_signed_r(r_multiple(trade.direction, trade.fill_price, trade.initial_stop, level))})"
+
+
+def _name(trade) -> str:
+    """🟢/🔴 mean LONG/SHORT everywhere, never profit/loss."""
+    return f"{side_icon(trade.direction)} <b>{_coin(trade)} {trade.direction}</b>"
 
 
 def _levels(trade) -> str:
@@ -89,7 +94,7 @@ def _waiting(trade) -> str:
 
 
 def _filled(trade) -> str:
-    text = f"{_head('✅ ĐÃ KHỚP', trade, f'giá khớp {_num(trade.fill_price)}')}\n{_levels(trade)}\n{_size(trade)}"
+    text = f"{_head('▶️ ĐÃ KHỚP', trade, f'giá khớp {_num(trade.fill_price)}')}\n{_levels(trade)}\n{_size(trade)}"
     text += _ends_early(trade)
     if trade.fill_source == "candle" and not trade.edits:
         text += '\nTính theo giá chạm. Nếu lệnh trên sàn chưa khớp, bấm "Chưa khớp".'
@@ -115,39 +120,68 @@ def _cancelled(trade) -> str:
     elif trade.cancel_reason == "TP_BEFORE_FILL":
         first = "TP1" if len(trade.take_profits) > 1 else "TP"
         why = f"giá đã chạm {first} {_num(trade.take_profits[0])} trước khi về {entry}"
-    return _head("⌛ ĐÃ HUỶ THEO DÕI", trade, why) + "\nNhớ huỷ lệnh chờ trên Binance."
+    return _head("🚫 ĐÃ HUỶ THEO DÕI", trade, why) + "\nNhớ huỷ lệnh chờ trên Binance."
 
 
 def _closed(trade, min_win_r: float) -> str:
     known = trade.net_r is not None
     r = trade.net_r if known else trade.gross_r
     usd = _usd(trade, r)
-    small = usd > 0 and status_of(r, min_win_r=min_win_r) == "CLOSED_BE"
-    icon, result = (("⚪", f"HOÀ, lãi ${usd:,.2f}") if small else ("🟢", f"LÃI ${usd:,.2f}") if usd > 0 else ("🔴", f"LỖ ${-usd:,.2f}") if usd < 0
-                    else ("⚪", "HOÀ VỐN"))
+    if usd > 0:
+        small = status_of(r, min_win_r=min_win_r) == "CLOSED_BE"
+        result = f"🤝 <b>HOÀ, lãi ${usd:,.2f}</b>" if small else f"🏆 <b>THẮNG +${usd:,.2f}</b>"
+    else:
+        result = f"❌ <b>THUA −${-usd:,.2f}</b>" if usd < 0 else "🤝 <b>HOÀ VỐN</b>"
     cost = trade.gross_r - trade.net_r if known else 0.0
     costs = ("chưa trừ phí (đang tính)" if not known else f"đã trừ phí và funding {cost:.2f}R" if cost >= 0
              else f"phí và funding {_signed_r(-cost)}")  # funding received paid for more than the fees
-    held = f", {_held(trade.filled_at, trade.closed_at)}" if trade.filled_at and trade.closed_at else ""
-    left = f"{_num(trade.exit_price)} {_r_text(trade, trade.exit_price)}"
-    taken = ", ".join(f"chốt {e['fraction']:.0%} ở {e['label']} {_num(e['price'])} {_r_text(trade, e['price'])}"
-                      for e in trade.exits)
-    where = f"C{taken[1:]}, còn lại ở {left}" if taken else f"Đóng ở {left}"
-    return (_head(f"{icon} <b>{result}</b> ({_signed_r(r)})", trade, _why_closed(trade) + held) +
-            f"\n{where}\nVào {_num(trade.fill_price)} · {costs}")
+    if trade.filled_at and trade.closed_at:
+        held = _held(trade.filled_at, trade.closed_at)
+        costs = f"{held[0].upper()}{held[1:]} · {costs}"
+    else:
+        costs = costs[0].upper() + costs[1:]
+    legs = [f"🎯 {e['fraction']:.0%} ở {e['label']} {_num(e['price'])} {_r_text(trade, e['price'])}" for e in trade.exits]
+    rest = 1.0 - sum(e["fraction"] for e in trade.exits)
+    icon, where = _last_exit(trade)
+    if rest > 1e-9:
+        part = f"{rest:.0%} {where}" if trade.exits else f"Đ{where[1:]}" if where.startswith("đ") else f"Đóng {where}"
+        legs.append(f"{icon} {part} {_num(trade.exit_price)} {_r_text(trade, trade.exit_price)}")
+    return "\n".join([_head(f"{result} ({_signed_r(r)})", trade, _why_closed(trade)), "", f"Vào {_num(trade.fill_price)}",
+                      *legs, "", costs])
+
+
+def _same(a: float, b: float) -> bool:
+    return abs(a - b) <= 1e-7 * abs(b)
+
+
+def _last_target(trade) -> str:
+    tps = trade.take_profits
+    hit = next((i for i, tp in enumerate(tps, 1) if _same(trade.exit_price, tp)), None)
+    return "TP" if len(tps) == 1 else f"TP{hit}" if hit else "TP cuối"
+
+
+def _last_exit(trade) -> tuple[str, str]:
+    """Icon and words for where what was still open went out."""
+    if trade.close_reason == "STOP":
+        return "🛑", "ở SL" if _same(trade.exit_price, trade.initial_stop) else "ở SL đã dời"
+    return ("🎯", f"ở {_last_target(trade)}") if trade.close_reason == "TP" else ("✋", "đóng tay ở")
 
 
 def _why_closed(trade) -> str:
-    def same(a: float, b: float) -> bool:
-        return abs(a - b) <= 1e-7 * abs(b)
-
     if trade.close_reason == "STOP":
-        return "chạm SL" if same(trade.exit_price, trade.initial_stop) else "chạm SL đã dời"
+        return "chạm SL" if _same(trade.exit_price, trade.initial_stop) else "chạm SL đã dời"
     if trade.close_reason == "TP":
-        tps = trade.take_profits
-        hit = next((i for i, tp in enumerate(tps, 1) if same(trade.exit_price, tp)), None)
-        return "chạm TP" if len(tps) == 1 else f"chạm TP{hit}" if hit else "chạm TP cuối"
-    return "bạn báo đóng"  # closed by hand, or its price corrected later
+        return f"chạm {_last_target(trade)}"
+    # Closed by hand, or its price corrected later.
+    sign = 1 if trade.direction == "LONG" else -1
+    ahead = open_targets(trade)
+    if sign * (trade.exit_price - trade.fill_price) > 0:
+        if ahead and sign * (ahead[0] - trade.exit_price) > 0:
+            name = f"TP{trade.take_profits.index(ahead[0]) + 1}" if len(trade.take_profits) > 1 else "TP"
+            return f"bạn chốt sớm, trước {name}"
+    elif not trade.exits and trade.exit_price != trade.fill_price and sign * (trade.exit_price - trade.stop_loss) > 0:
+        return "bạn cắt lỗ sớm, trước SL"
+    return "bạn đóng phần còn lại" if trade.exits else "bạn đóng tay"
 
 
 def trade_message(trade, warnings: list[str] = (), min_win_r: float = 0.0) -> dict:
@@ -244,13 +278,13 @@ def detail_message(trade, price: float | None, now) -> dict:
 
 
 def _result_now(trade, price: float | None) -> str:
-    name = f"<b>{_coin(trade)} {trade.direction}</b>"
+    name = _name(trade)
     if price is None:
-        return f"➖ {name}\nGiá hiện tại: chưa lấy được"
+        return f"{name}\nGiá hiện tại: chưa lấy được"
     r = _r_now(trade, price)
     usd = _usd(trade, r)
-    icon = "🟢" if usd > 0 else "🔴" if usd < 0 else "⚪"
-    return (f"{icon} {name} · <b>{_signed_r(r)}</b> ({_signed_usd(usd, 1)})\n"
+    icon = "💰 " if usd > 0 else "🩸 " if usd < 0 else ""
+    return (f"{name} · {icon}<b>{_signed_r(r)}</b> ({_signed_usd(usd, 1)})\n"
             f"Giá hiện tại <b>{_num(price)}</b> ({_pct(trade.fill_price, price)})")
 
 
@@ -268,7 +302,7 @@ def _running(trade, price: float | None, now) -> str:
 
 
 def _waiting_short(trade, price: float | None) -> str:
-    text = f"⏳ <b>{_coin(trade)} {trade.direction}</b> · chờ khớp\n"
+    text = f"{_name(trade)} · ⏳ chờ khớp\n"
     text += "Giá hiện tại: chưa lấy được" if price is None else f"Giá hiện tại <b>{_num(price)}</b>"
     text += f"\nEntry chờ {_num(trade.entry)}" + (f" ({_pct(price, trade.entry)} so với giá hiện tại)" if price else "")
     if trade.expires_at is not None:
