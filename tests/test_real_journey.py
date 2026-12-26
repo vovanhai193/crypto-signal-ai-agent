@@ -93,15 +93,15 @@ def test_from_the_signal_to_a_corrected_result(tmp_path, monkeypatch):
             track(16)
             assert len(chat) == sent  # nothing new, nothing said
             track(30)
-            assert "sau phí" in text()
+            assert "đã trừ phí" in text()
             closed = real.list()[0]
             assert closed.status == "CLOSED" and closed.net_r is not None
 
             tap("✏️ Sửa kết quả")
             say("đóng 101")
-            assert "phí đang tính" in text()
+            assert "chưa trừ phí" in text()
             track(31)
-            assert "sau phí" in text() and real.list()[0].gross_r > closed.gross_r
+            assert "đã trừ phí" in text() and real.list()[0].gross_r > closed.gross_r
             assert before == {c.name: getattr(store.get(1), c.name) for c in store.get(1).__table__.columns}
     finally:
         app.dependency_overrides.clear()

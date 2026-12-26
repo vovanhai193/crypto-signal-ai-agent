@@ -16,13 +16,14 @@ def trade(**over):
                 method="trend-pullback", ltf="1h", entry=181.5, stop_loss=178.5, take_profits=[188.0, 194.0],
                 risk_usd=20.0, qty=20 / 3, created_at=CREATED, expires_at=CREATED + timedelta(hours=4),
                 fill_price=None, fill_source=None, initial_stop=None, edits=[], exits=[], cancel_reason=None,
-                exit_price=None, close_reason=None, gross_r=None, net_r=None, management=None)
+                exit_price=None, close_reason=None, filled_at=None, closed_at=None, gross_r=None, net_r=None, management=None)
     base.update(over)
     return NS(**base)
 
 
 OPEN = dict(status="OPEN", fill_price=181.5, fill_source="candle", initial_stop=178.5)
-CLOSED = dict(OPEN, status="CLOSED", exit_price=187.0, close_reason="TP", gross_r=1.85, net_r=1.78)
+CLOSED = dict(OPEN, status="CLOSED", exit_price=188.0, close_reason="TP", gross_r=13 / 6, net_r=2.1,
+              filled_at=CREATED, closed_at=CREATED + timedelta(hours=14, minutes=32))
 
 
 def text(message):
@@ -62,8 +63,8 @@ def test_cancelled_after_the_wait():
 
 def test_closed():
     m = trade_message(trade(**CLOSED))
-    assert text(m) == ("💼 LỆNH REAL · 🟢 LÃI $35.60\nSOL LONG · sau phí\n"
-                       "Trước phí +1.85R · phí và funding −0.07R · còn lại +1.78R")
+    assert text(m) == ("💼 LỆNH REAL · 🟢 LÃI $42.00 (+2.10R)\nSOL LONG · chạm TP1, giữ 14h32'\n"
+                       "Đóng ở 188 (+2.17R)\nVào 181.5 · đã trừ phí và funding 0.07R")
     assert buttons(m) == [("✏️ Sửa kết quả", "r:3:fix")]
 
 
@@ -71,14 +72,33 @@ def test_closed():
 
 def test_a_loss_and_a_scratch():
     assert text(trade_message(trade(**dict(CLOSED, gross_r=-1.0, net_r=-1.04)))).startswith(
-        "💼 LỆNH REAL · 🔴 LỖ $20.80\nSOL LONG · sau phí\n")
+        "💼 LỆNH REAL · 🔴 LỖ $20.80 (−1.04R)\nSOL LONG · ")
     assert text(trade_message(trade(**dict(CLOSED, gross_r=0.04, net_r=0.0)))).startswith(
-        "💼 LỆNH REAL · ⚪ HOÀ VỐN\nSOL LONG · sau phí\n")
+        "💼 LỆNH REAL · ⚪ HOÀ VỐN (+0.00R)\nSOL LONG · ")
 
 
 def test_closed_before_the_costs_are_known():
     assert text(trade_message(trade(**dict(CLOSED, net_r=None)))) == (
-        "💼 LỆNH REAL · 🟢 LÃI $37.00\nSOL LONG · trước phí\nTrước phí +1.85R · phí đang tính")
+        "💼 LỆNH REAL · 🟢 LÃI $43.33 (+2.17R)\nSOL LONG · chạm TP1, giữ 14h32'\n"
+        "Đóng ở 188 (+2.17R)\nVào 181.5 · chưa trừ phí (đang tính)")
+
+
+def test_a_closed_trade_says_why_and_where_each_part_went():
+    tp1 = [dict(price=188.0, fraction=0.4, label="TP1", at="x")]
+    moved = text(trade_message(trade(**dict(CLOSED, close_reason="STOP", exits=tp1, exit_price=181.95, gross_r=0.96, net_r=0.93))))
+    assert "chạm SL đã dời, giữ 14h32'" in moved
+    assert "\nChốt 40% ở TP1 188 (+2.17R), còn lại ở 181.95 (+0.15R)\n" in moved
+
+    def why(**over):
+        return text(trade_message(trade(**dict(CLOSED, **over)))).split("\n")[1]
+    assert why(close_reason="STOP", exit_price=178.5) == "SOL LONG · chạm SL, giữ 14h32'"
+    assert why(close_reason="TP", exit_price=194.0) == "SOL LONG · chạm TP2, giữ 14h32'"
+    assert why(take_profits=[188.0]) == "SOL LONG · chạm TP, giữ 14h32'"
+    assert why(close_reason="USER", exit_price=185.0) == "SOL LONG · bạn báo đóng, giữ 14h32'"
+
+
+def test_funding_received_can_outweigh_the_fees():
+    assert "phí và funding +0.05R" in text(trade_message(trade(**dict(CLOSED, gross_r=1.0, net_r=1.05))))
 
 
 def test_other_ways_to_be_cancelled():
@@ -137,7 +157,7 @@ def test_edit_prompt_offers_the_current_numbers_to_copy():
     assert "risk 35" in text(edit_prompt(trade(risk_usd=35.0), 20))
     o = text(edit_prompt(trade(**OPEN), 20))
     assert "sl 178.5 tp 188,194" in o and "risk" not in o and "khớp 181.5" in o
-    assert "đóng 187" in text(edit_prompt(trade(**CLOSED), 20))
+    assert "đóng 188" in text(edit_prompt(trade(**CLOSED), 20))
     assert "khớp 181.5" in text(edit_prompt(trade(status="CANCELLED"), 20))
 
 
@@ -177,7 +197,7 @@ def test_targets_already_taken_are_not_offered_again():
 def test_a_small_profit_reads_as_a_breakeven_with_its_money():
     small = trade(**dict(CLOSED, gross_r=0.36, net_r=0.3))
     assert text(trade_message(small, min_win_r=0.5)).startswith(
-        "💼 LỆNH REAL · ⚪ HOÀ (lãi $6.00)\nSOL LONG · sau phí\n")
+        "💼 LỆNH REAL · ⚪ HOÀ, lãi $6.00 (+0.30R)\nSOL LONG · ")
     assert "🟢 LÃI $6.00" in text(trade_message(small))
 
 

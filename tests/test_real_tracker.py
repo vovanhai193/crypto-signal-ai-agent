@@ -357,12 +357,12 @@ def test_funding_failure_still_closes_and_a_later_run_fills_net(store, real):
     ex.funding_fails = True
     _, chat = run(store, real, ex, m(10))
     [t] = real.list()
-    assert (t.status, t.net_r) == ("CLOSED", None) and "phí đang tính" in chat.sent[0]
+    assert (t.status, t.net_r) == ("CLOSED", None) and "chưa trừ phí" in chat.sent[0]
     ex.funding_fails = False
     run(store, real, ex, m(11), chat)
     [t] = real.list()
     assert t.funding_r == pytest.approx(0.001 * 100 / 2) and t.net_r == pytest.approx(-1 - t.fee_r - t.funding_r)
-    assert len(chat.sent) == 2 and "sau phí" in chat.sent[1]
+    assert len(chat.sent) == 2 and "đã trừ phí" in chat.sent[1]
     run(store, real, ex, m(12), chat)
     assert len(chat.sent) == 2
 
@@ -488,7 +488,7 @@ def test_late_messages_keep_their_order_and_say_when_it_happened(store, real):
         run(store, real, ex, m(minute), chat)
     chat.up = True
     run(store, real, ex, m(30), chat)
-    assert [any(w in s for s in [chat.sent[i]]) for i, w in enumerate(["ĐÃ KHỚP", "CHẠM TP1", "sau phí"])] == [True] * 3
+    assert [any(w in s for s in [chat.sent[i]]) for i, w in enumerate(["ĐÃ KHỚP", "CHẠM TP1", "đã trừ phí"])] == [True] * 3
     # 10:05 UTC is 17:05 in Vietnam.
     assert chat.sent[0].endswith("Tin gửi trễ, sự việc lúc 17:05.") and len(chat.sent) == 3
 
@@ -534,4 +534,4 @@ def test_a_small_profit_is_announced_as_a_breakeven(store, real):
     _, chat = run(store, real, Exchange({5: (102.7, 101, 102), 9: (101, 100.2, 100.3)}), m(12))
     [t] = real.list()
     assert (t.status, t.close_reason) == ("CLOSED", "STOP") and 0 < t.net_r < 0.5
-    assert "HOÀ (lãi $" in chat.sent[-1] and "LÃI $" not in chat.sent[-1]
+    assert "HOÀ, lãi $" in chat.sent[-1] and "LÃI $" not in chat.sent[-1]

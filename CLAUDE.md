@@ -53,7 +53,7 @@ Mỗi lượt chạy (`run()` trong `scripts/local_run.py`):
 
 **Báo đóng lệnh**: khi tracker đóng một signal thật (WIN/LOSS/HÒA, kể cả khi hết giờ giữ), nó gửi Telegram **trả
 lời vào tin tín hiệu gốc** (`signals.telegram_message_id`, lưu lúc `POST /signals` gửi tin): tiền
-lời/lỗ (R × `risk.risk_per_trade_usd`, chưa trừ phí/funding), R, giá chạm, MFE/MAE, thời gian giữ. Best-effort — gửi lỗi chỉ ghi log, không chặn việc đóng. Shadow
+lời/lỗ (R × `risk.risk_per_trade_usd`, chưa trừ phí/funding), R, giá chạm, mức lãi cao nhất từng có, thời gian giữ. Best-effort — gửi lỗi chỉ ghi log, không chặn việc đóng. Shadow
 không bao giờ báo. Chỉ chứa số do service tính, không có text của agent.
 
 **Quản lý lệnh = plan lưu cùng mỗi lệnh** (`service/management.py`): lúc `POST /signals` /
@@ -178,14 +178,14 @@ Tốt hơn nhưng còn trong `dedupe_hours`: vẫn `422 duplicate_recent_signal`
 (`confidence`). Lệnh cũ chưa có điểm: so số vùng trong `zone_type` / `confidence` đã lưu. Tin được gửi có thêm dòng 🔁 ([`docs/research/better-repeat.md`](./docs/research/better-repeat.md)).
 
 **Nhãn tin** (26/12/2026): dòng đầu luôn là `💼 LỆNH REAL` (`service/real_messages.py::_head`) hoặc `📡 SCANNER` (`service/telegram.py::_scanner_head`: tín hiệu mới,
-chạm TP1, dời SL, đóng) — không gửi tin nào về lệnh mà thiếu nhãn (tin Review và THEO DÕI có tiêu đề riêng). Mọi mức SL/TP ghi kèm R; tiền ở tin scanner ghi "giả định".
+chạm TP1, dời SL, đóng) — không gửi tin nào về lệnh mà thiếu nhãn (tin Review và THEO DÕI có tiêu đề riêng). Mọi mức SL/TP ghi kèm R, tối đa 7 chữ số; tiền ở tin scanner ghi "giả định". **Một sự việc một tin**: tín hiệu đang có lệnh real chờ khớp/đang mở (hoặc vừa đóng vì chính sự việc đó) thì tracker không gửi tin 📡 chạm TP1 / dời SL / đóng (`service/tracker.py::told_by_real_trade`); DB và Sheet vẫn ghi đủ.
 
 Tin Telegram (`service/telegram.py::format_signal_message`), các khối cách nhau 1 dòng trống: (1) 🟢/🔴 coin +
-hướng + chiến lược + ⭐ High-Q + `confidence` (%); (2) Entry, SL, TP (mỗi mức kèm % giá và R), Volume; (3) khối
+hướng + chiến lược + ⭐ High-Q + `confidence` (%, chỉ method có `repeat_by: confidence`: ở trend-pullback số này không báo trước được kết quả, 26/12/2026); (2) Entry, SL, TP (mỗi mức kèm % giá và R), Volume; (3) khối
 điểm (field `scorecard` của snapshot cuối, do `toolkit/scorecard.py` tạo, `local_run` tự gắn vào `emit_signal` —
 LLM không gõ số này): dòng `Setup n/m` (điều kiện ⭐ đạt, tên trùng giữa `checks` và `high_q` đếm 1 lần) rồi mỗi
 fact 1 dòng ✅/⚠️/➖ bằng lời (thêm dòng ❗ khi giá ở vùng cản/hỗ trợ D1 mà D1 ngược chiều lệnh); (4) "Quản lý lệnh" (thời hạn chỉ ghi ở dòng phần còn lại, "giữ tối đa Xh");
-(5) "Nhận định của AI" = `reasons` 2–4 ý, **không lặp** số đã có ở trên, không ghi giờ nến (dữ liệu là UTC). Tab `Summary` có cột `Tất cả` + 1 cột mỗi method (kèm dòng `total_rr` và `total_pnl_usd` = tổng R × `risk_per_trade_usd`, chưa trừ phí),
+(5) "Nhận định của AI" = `reasons` tối đa 2 ý (service cắt, giữ ý ⚠️), **không lặp** số đã có ở trên, không ghi giờ nến (dữ liệu là UTC). Tab `Summary` có cột `Tất cả` + 1 cột mỗi method (kèm dòng `total_rr` và `total_pnl_usd` = tổng R × `risk_per_trade_usd`, chưa trừ phí),
 `Shadow Summary` tách theo method. `mode: shadow`: tín hiệu hợp lệ thành shadow
 `method_shadow_mode` (không Telegram, không chiếm trần; `agent_runs.outcome = SHADOW`). DB cũ có
 khoá (symbol, direction, candle_ts) được `SignalStore._migrate_candle_key` dựng lại bảng một lần
@@ -279,7 +279,7 @@ Deploy lên EC2 (service + agent loop chạy chung 1 máy, qua `localhost`): `de
 - monitor `20 1 * * *` (8h20 sáng giờ VN, 1 lần/ngày) — `scripts/monitor.py` chạy trên host (không trong container): báo
   Telegram tình trạng service/container, ổ đĩa/RAM/CPU, độ mới + lỗi của các cron khác (đọc
   `agent_run.log`/`tracker.log`), số kết luận agent trong 24h (`GET /agent-runs`), hạn mức key +
-  số dư credits OpenRouter. Chỉ đọc, không tự sửa gì. Ngưỡng ở `monitor` trong config
+  số dư credits OpenRouter. Telegram chỉ nhận cảnh báo + 1 dòng tóm tắt (`format_brief`), danh sách đủ ở `monitor.log`. Chỉ đọc, không tự sửa gì. Ngưỡng ở `monitor` trong config
   (`notify: always|problems`). Thử: `uv run python -m scripts.monitor --dry-run`.
 - agent: mỗi method một dòng `deploy/run_agent.sh --method <tên>` (bọc `uv run python -m
   scripts.local_run` bằng `flock` — lượt trước chưa xong thì lượt sau tự bỏ qua), lịch lấy từ

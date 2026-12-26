@@ -24,6 +24,9 @@ def _code(value: object) -> str:
     return f"<code>{value}</code>"
 
 
+_MAX_REASONS = 2
+
+
 def _pct(entry: float, level: float) -> str:
     """Move from entry to a level, in % of price."""
     x = (level - entry) / entry * 100 if entry else 0.0
@@ -48,22 +51,25 @@ def _name(record) -> str:
 
 def format_signal_message(payload: SignalPayload, risk_per_trade_usd: float, plan: Plan | None = None,
                           expire_hours: float | None = None, signal_id: int | None = None,
-                          repeat: Repeat | None = None) -> str:
+                          repeat: Repeat | None = None, show_confidence: bool = True) -> str:
     """`plan`: the management plan stored with the signal (service/app.py
     resolves it from the method's config); None = the legacy rules.
     `expire_hours`: when the tracker closes it at market if still open
     (shown on the runner's line only). `repeat`: the open signals of the same
-    coin + direction it was found better than (service/repeat.py)."""
+    coin + direction it was found better than (service/repeat.py).
+    `show_confidence`: only where the grade says something about the outcome."""
     many = len(payload.take_profits) > 1
     entry = payload.entry
     tp_lines = "\n".join(
-        f"TP{i + 1 if many else ''} {_code(tp)} {_move(payload.direction.value, entry, payload.stop_loss, tp)}"
+        f"TP{i + 1 if many else ''} {_price(tp)} {_move(payload.direction.value, entry, payload.stop_loss, tp)}"
         for i, tp in enumerate(payload.take_profits)
     )
     # Reasons (and, in principle, method/symbol) are free text the agent
     # writes from SKILL.md — must be HTML-escaped now that parse_mode=HTML
     # is in use, or a stray "<"/"&" breaks Telegram's HTML parsing entirely.
-    reasons_lines = "\n".join(f"• {html.escape(reason)}" for reason in payload.reasons)
+    # A risk is never the one that gets cut.
+    said = sorted(payload.reasons, key=lambda reason: not reason.lstrip().startswith("⚠️"))[:_MAX_REASONS]
+    reasons_lines = "\n".join(f"• {html.escape(r)}" for r in payload.reasons if r in said)
     management = "".join(f"• {line}\n" for line in
                          _management_lines(payload, plan, payload.ltf, expire_hours).splitlines())
     # The snapshot's code-built score block (toolkit/scorecard.py), stamped by local_run.
@@ -72,17 +78,17 @@ def format_signal_message(payload: SignalPayload, risk_per_trade_usd: float, pla
     notional_usdt = suggested_notional_usdt(entry, payload.stop_loss, risk_per_trade_usd)
     coin = html.escape(payload.symbol.split("/")[0])
     direction = payload.direction.value
-    stop = _round_price(payload.stop_loss)
     # Coin and direction first, then the strategy: several run side by side
-    # and the trader decides per strategy. Confidence is the agent's own grade.
+    # and the trader decides per strategy.
     return (
         _scanner_head("TÍN HIỆU MỚI", signal_id) +
         f"{'🟢' if direction == 'LONG' else '🔴'} <b>{coin} {direction}</b> · {html.escape(payload.method)}"
-        f"{' · ⭐ High-Q' if payload.quality_tier == 'high_q' else ''} · tin cậy {payload.confidence:.0%}\n"
+        f"{' · ⭐ High-Q' if payload.quality_tier == 'high_q' else ''}"
+        f"{f' · tin cậy {payload.confidence:.0%}' if show_confidence else ''}\n"
         f"{_repeat_lines(coin, direction, repeat) if repeat else ''}"
         "\n"
-        f"Entry {_code(entry)}\n"
-        f"SL {_code(stop)} {_move(direction, entry, payload.stop_loss, payload.stop_loss)}\n"
+        f"Entry {_price(entry)}\n"
+        f"SL {_price(payload.stop_loss)} {_move(direction, entry, payload.stop_loss, payload.stop_loss)}\n"
         f"{tp_lines}\n"
         f"Volume {_code(f'{volume:.6g}')} {coin} (~{_code(f'${notional_usdt:.0f}')}) · rủi ro ${risk_per_trade_usd:g}\n"
         f"{scores}"
@@ -238,8 +244,13 @@ def _round_price(value: float) -> float:
 
 
 def _price(value: float) -> str:
-    """A computed price level (2R/3R), without float noise."""
-    return _code(f"{value:.7g}")
+    """A price as shown: 7 significant digits, never written as a power."""
+    return _code(plain_number(_round_price(value)))
+
+
+def _held(start, end) -> str:
+    minutes = max(0, int((end - start).total_seconds() // 60))
+    return f"giữ {minutes // 60}h{minutes % 60:02d}'"
 
 
 def _levels(signal) -> tuple[str, float, float, list[float]]:
@@ -298,6 +309,9 @@ def _management_lines(payload, plan: Plan | None = None, ltf: str | None = None,
         lines += f"Chạm {_exit_text(e)}: chốt {e.fraction:.0%}{move}\n"
     if not plan.exits and len(payload.take_profits) > 1 and plan.final == payload.take_profits[0]:
         lines += "Chạm TP1: đóng hết\n"
+    if not plan.exits and len(payload.take_profits) == 1 and plan.final is not None:
+        lines += "Chạm TP: đóng hết." + (f" Sau {expire_hours:g}h chưa chạm thì scanner đóng theo giá lúc đó"
+                                         if expire_hours else "") + "\n"
     rest = 1 - sum(e.fraction for e in plan.exits)
     if plan.exits and rest > 1e-9 and plan.trail:
         swing = "đáy" if str(getattr(payload.direction, "value", payload.direction)) == "LONG" else "đỉnh"
@@ -336,8 +350,8 @@ def format_tp1_message(record, risk_per_trade_usd: float) -> str:
     # With a lock stage before it the stop should already be moved, but its
     # message is skipped when both levels are crossed between two tracker runs.
     move_stop = ("" if not plan.stop_to_entry_after_exit
-                 else f"SL dời về entry {_code(record.entry)}" if not lock_first
-                 else f"Dời SL về entry {_code(record.entry)} nếu chưa dời")
+                 else f"SL dời về entry {_price(record.entry)}" if not lock_first
+                 else f"Dời SL về entry {_price(record.entry)} nếu chưa dời")
     rest = 1 - first.fraction
     if plan.final is not None:
         tail = f"{rest:.0%} còn lại chạy tới TP {_at(record, _final(record, plan))}"
@@ -390,7 +404,7 @@ def format_close_message(record, risk_per_trade_usd: float) -> str:
     elif taken:
         part = ", ".join(f"chốt {e.fraction:.0%} ở {_exit_at(record, e)}" for e in taken)
         if record.status == "EXPIRED" or reason == "EXPIRED":
-            how = f"{part}, {rest:.0%} còn lại đóng theo giá cuối cửa sổ"
+            how = f"{part}, {rest:.0%} còn lại đóng theo giá lúc hết giờ"
         elif rest <= 1e-9 or (reason in (None, "TP") and hit_final):
             how = "chạm " + " + ".join(_exit_at(record, e) for e in taken) + (
                 f" + TP cuối {_at(record, final)}" if rest > 1e-9 else "")
@@ -399,7 +413,7 @@ def format_close_message(record, risk_per_trade_usd: float) -> str:
         else:
             how = f"{part}, {rest:.0%} còn lại dừng ở SL đã dời ({_signed_r(left_at)})"
     elif record.status == "EXPIRED" or reason == "EXPIRED":
-        how = "không chạm SL/TP, đóng theo giá cuối cửa sổ"
+        how = "không chạm SL/TP, đóng theo giá lúc hết giờ"
     elif record.status == "CLOSED_WIN" and (reason == "TP" or hit_final):
         how = f"chạm TP {_at(record, final)}"
     elif record.status == "CLOSED_WIN" or (record.status == "CLOSED_BE" and record.outcome_rr > 1e-9):
@@ -408,13 +422,15 @@ def format_close_message(record, risk_per_trade_usd: float) -> str:
         how = f"đạt {plan.lock_label or '2R'} rồi về entry"
     else:
         how = f"chạm SL {_at(record, record.stop_loss)}"
-    lines = [head, how[0].upper() + how[1:], f"Entry {_code(record.entry)} · SL {_at(record, record.stop_loss)}"]
+    entry = f"Entry {_price(record.entry)}"
+    if not how.startswith("chạm SL"):  # else the line above already has the stop
+        entry += f" · SL {_at(record, record.stop_loss)}"
+    lines = [head, how[0].upper() + how[1:], entry]
     extra = []
-    if record.mfe_r is not None and record.mae_r is not None:
-        extra.append(f"MFE {_signed_r(record.mfe_r)} / MAE −{record.mae_r:.2f}R")
+    if record.mfe_r is not None:
+        extra.append(f"Có lúc lãi tới {_signed_r(record.mfe_r)}" if record.mfe_r >= 0.005 else "Chưa lúc nào có lãi")
     if record.created_at and record.closed_at:
-        minutes = max(0, int((record.closed_at - record.created_at).total_seconds() // 60))
-        extra.append(f"giữ {minutes // 60}h{minutes % 60:02d}'")
+        extra.append(_held(record.created_at, record.closed_at))
     if extra:
         lines.append(" · ".join(extra))
     return "\n".join(lines)

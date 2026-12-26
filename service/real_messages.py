@@ -12,7 +12,7 @@ from typing import Literal
 from service.management import Plan, status_of
 from service.real_trades import final_target, open_targets
 from service.sizing import plain_number, r_multiple
-from service.telegram import _code, _move, _signed_r
+from service.telegram import _code, _held, _move, _signed_r
 
 _VIETNAM = timezone(timedelta(hours=7))
 
@@ -105,12 +105,31 @@ def _closed(trade, min_win_r: float) -> str:
     r = trade.net_r if known else trade.gross_r
     usd = _usd(trade, r)
     small = usd > 0 and status_of(r, min_win_r=min_win_r) == "CLOSED_BE"
-    icon, result = (("⚪", f"HOÀ (lãi ${usd:,.2f})") if small else ("🟢", f"LÃI ${usd:,.2f}") if usd > 0 else ("🔴", f"LỖ ${-usd:,.2f}") if usd < 0
+    icon, result = (("⚪", f"HOÀ, lãi ${usd:,.2f}") if small else ("🟢", f"LÃI ${usd:,.2f}") if usd > 0 else ("🔴", f"LỖ ${-usd:,.2f}") if usd < 0
                     else ("⚪", "HOÀ VỐN"))
-    costs = (f"phí và funding {_signed_r(trade.net_r - trade.gross_r)} · còn lại {_signed_r(trade.net_r)}"
-             if known else "phí đang tính")
-    return (_head(f"{icon} <b>{result}</b>", trade, f"{'sau' if known else 'trước'} phí") +
-            f"\nTrước phí {_signed_r(trade.gross_r)} · {costs}")
+    cost = trade.gross_r - trade.net_r if known else 0.0
+    costs = ("chưa trừ phí (đang tính)" if not known else f"đã trừ phí và funding {cost:.2f}R" if cost >= 0
+             else f"phí và funding {_signed_r(-cost)}")  # funding received paid for more than the fees
+    held = f", {_held(trade.filled_at, trade.closed_at)}" if trade.filled_at and trade.closed_at else ""
+    left = f"{_num(trade.exit_price)} {_r_text(trade, trade.exit_price)}"
+    taken = ", ".join(f"chốt {e['fraction']:.0%} ở {e['label']} {_num(e['price'])} {_r_text(trade, e['price'])}"
+                      for e in trade.exits)
+    where = f"C{taken[1:]}, còn lại ở {left}" if taken else f"Đóng ở {left}"
+    return (_head(f"{icon} <b>{result}</b> ({_signed_r(r)})", trade, _why_closed(trade) + held) +
+            f"\n{where}\nVào {_num(trade.fill_price)} · {costs}")
+
+
+def _why_closed(trade) -> str:
+    def same(a: float, b: float) -> bool:
+        return abs(a - b) <= 1e-7 * abs(b)
+
+    if trade.close_reason == "STOP":
+        return "chạm SL" if same(trade.exit_price, trade.initial_stop) else "chạm SL đã dời"
+    if trade.close_reason == "TP":
+        tps = trade.take_profits
+        hit = next((i for i, tp in enumerate(tps, 1) if same(trade.exit_price, tp)), None)
+        return "chạm TP" if len(tps) == 1 else f"chạm TP{hit}" if hit else "chạm TP cuối"
+    return "bạn báo đóng"  # closed by hand, or its price corrected later
 
 
 def trade_message(trade, warnings: list[str] = (), min_win_r: float = 0.0) -> dict:

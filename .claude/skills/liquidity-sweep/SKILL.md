@@ -283,10 +283,11 @@ Cách viết, áp cho mọi ý:
   code đã in đúng các số đó ở khối ✅/⚠️ (pool, lần quét, râu, mức CHoCH, hỗ trợ/kháng cự gần), chép lại dễ nhầm.
 - Không viết tắt, không tên field kỹ thuật (`swallow50`, `ema_gap_atr`...).
 
-`reasons`: **2 ý**, mỗi ý một câu ngắn (dưới ~90 ký tự), tiếng Việt dễ hiểu:
-1. **Vì sao tin cậy cao/thấp** — 1–2 mục cộng/trừ chính của `review.confidence.parts` bằng lời, vd
-   "OI giảm sau quét: phe phá bị xả" (số đã ở dòng điểm, không chép lại).
-2. **Rủi ro chính** theo bảng thống kê, vd "⚠️ SL sát, dễ bị quét lần hai"; "⚠️ TP2 xa".
+`reasons`: **1–2 ý**, mỗi ý một câu ngắn (dưới ~90 ký tự), tiếng Việt dễ hiểu. Volume nến quét, râu, FVG, OI
+và mức cản gần đã có dòng riêng ở khối điểm: không viết lại.
+1. **Rủi ro chính** theo bảng thống kê, vd "⚠️ SL sát, dễ bị quét lần hai"; "⚠️ TP2 xa".
+2. **Vì sao tin cậy cao/thấp** — một mục cộng/trừ của `review.confidence.parts` **chưa** có dòng riêng, bằng
+   lời. Không còn mục nào thì bỏ ý này.
 Dòng thoát sớm (nến M15 đóng lại vượt pool) service đã tự in, không viết lại.
 
 ## Ghi lại setup bị bỏ (shadow)

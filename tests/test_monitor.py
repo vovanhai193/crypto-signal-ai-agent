@@ -114,6 +114,24 @@ def test_report_puts_problems_first_and_escapes_html():
     assert lines[3] == "❌ B&lt;x&gt;: broke &amp; died" and lines[4] == "✅ A: fine"
 
 
+def test_the_telegram_report_is_the_problems_and_one_line():
+    from scripts.monitor import format_brief
+
+    fine = [Check("A", "ok", "fine"), Check("Kết luận agent", "ok", "7 ACCEPTED", "24h qua: 7 tín hiệu")]
+    assert format_brief(fine) == "✅ <b>Hệ thống</b>: mọi thứ ổn\n✅ 2 mục bình thường · 24h qua: 7 tín hiệu"
+    bad = [Check("OpenRouter key", "warn", "long", "còn $1.37/$10, sang tháng mới nạp lại"), Check("B<x>", "fail", "broke & died")]
+    assert format_brief(fine + bad).splitlines() == [
+        "❌ <b>Hệ thống</b>: 1 lỗi, 1 cảnh báo", "❌ B&lt;x&gt;: broke &amp; died",
+        "⚠️ OpenRouter key: còn $1.37/$10, sang tháng mới nạp lại", "✅ 2 mục khác bình thường · 24h qua: 7 tín hiệu"]
+
+
+def test_the_key_warning_promises_a_refill_only_when_there_is_one():
+    key = {"limit": 10, "limit_remaining": 0.5, "limit_reset": "monthly"}
+    assert evaluate_openrouter(key, None, CFG)[0].brief == "còn $0.50/$10, sang tháng mới nạp lại"
+    assert evaluate_openrouter({**key, "limit_reset": None}, None, CFG)[0].brief == "còn $0.50/$10"
+    assert evaluate_openrouter({**key, "limit_remaining": None}, None, CFG)[0].level == "fail"
+
+
 def test_notify_policy():
     ok = [Check("A", "ok", "")]
     assert should_notify(ok, "always") and not should_notify(ok, "problems")

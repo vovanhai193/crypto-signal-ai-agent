@@ -757,3 +757,25 @@ def test_a_trade_closed_by_time_is_judged_by_its_r(store, close, status):
     outcome = check_signal(_record(store), candles, 5, min_win_r=0.5)
     assert (outcome.status, outcome.close_reason) == (status, "EXPIRED")
     assert outcome.outcome_rr == pytest.approx((close - 100) / 5)
+
+
+# --- one event, one message: the trader's own trade tells it ------------------
+
+@pytest.mark.parametrize("status, closed_minute, told", [
+    ("PENDING", None, True), ("OPEN", None, True),
+    ("CLOSED", 7, True),       # by the same event: the real tracker runs every minute, so it got there first
+    ("CLOSED", -30, False),    # the trader was out before: how the signal went on is news
+    ("CANCELLED", -30, False), ("SKIPPED", None, False),
+])
+def test_scanner_message_is_dropped_only_while_a_real_trade_tells_it(status, closed_minute, told):
+    from datetime import timedelta
+    from types import SimpleNamespace
+
+    from service.tracker import told_by_real_trade
+
+    event = datetime(2026, 12, 26, 10, 15, tzinfo=timezone.utc)
+    closed = event + timedelta(minutes=closed_minute) if closed_minute is not None else None
+    trade = SimpleNamespace(signal_id=7, status=status, closed_at=closed)
+    assert told_by_real_trade([trade], 7, event) is told
+    assert told_by_real_trade([trade], 7, event.replace(tzinfo=None)) is told  # as SQLite gives it back
+    assert not told_by_real_trade([trade], 8, event) and not told_by_real_trade([], 7, event)

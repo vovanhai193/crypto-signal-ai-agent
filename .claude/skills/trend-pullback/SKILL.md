@@ -341,22 +341,13 @@ Cách viết, áp cho mọi ý:
   entry +1%" (không ghi "0.26" hay "0.39R").
 - Không viết tắt, không tên field kỹ thuật (`pullback_depth`, `ema_gap_atr`...).
 
-`reasons`: **3–4 ý**, mỗi ý **một câu ngắn (dưới ~90 ký tự)**, tiếng Việt thường, như nhắn cho
-một trader khác, theo thứ tự:
-1. **Điểm vào** — nhịp hồi chạm vùng nào (OB khung nào, đỉnh/đáy sóng trước, EMA50), vùng giá nào,
-   nến xác nhận là nến gì.
-   **Viết đúng dữ liệu, không chép câu mẫu**:
-   - Nến xác nhận: `close > open` là **nến tăng**, `close < open` là **nến giảm** — xem đúng nến
-     cuối của `fetch_ohlcv`. Nến ngược chiều lệnh thì ghi rõ là ngược chiều, không gọi là nến mạnh.
-   - Vd (SHORT): "Hồi chạm OB 1h 47100–47350, nến nhấn chìm giảm ngay tại vùng". Vd (LONG): "Hồi về
-     đỉnh cũ 182.4 trùng EMA50, pinbar râu dài bật lên".
-2. **SL/TP dựa vào đâu** — chỉ phần con số không nói được: SL trên/dưới gì, TP1 là "đỉnh/đáy gần
-   nhất" (`trend_extreme`) hay mức 4h, vd "SL trên đỉnh hồi; TP1 là đáy gần nhất". Chướng ngại trước
-   TP1 để ở ý 3 nếu nó là rủi ro chính, không nêu ở cả hai.
-3. **Rủi ro chính** — điểm trừ quan trọng nhất (cái đã làm hạ `confidence`), vd "⚠️ Kháng cự 4h 28.36
-   chỉ cách entry +1%, dễ bị chặn trước TP". Không có điểm trừ đáng kể thì nêu điểm cộng mạnh nhất
-   (không có ⚠️).
-4. **Vào thận trọng** — chép `stop_entry.level` và `valid_bars`, vd (LONG) "Vào chắc hơn: chờ giá vượt
+`reasons`: **tối đa 2 ý**, mỗi ý **một câu ngắn (dưới ~90 ký tự)**, tiếng Việt thường, như nhắn cho
+một trader khác. Vùng vào, độ sâu nhịp hồi, nến xác nhận và volume đã có dòng riêng ở khối điểm; SL/TP đã in
+ở trên: không viết lại. Theo thứ tự:
+1. **Rủi ro chính** — điểm trừ quan trọng nhất (cái đã làm hạ `confidence`), gồm cả chướng ngại trước TP1,
+   vd "⚠️ Kháng cự 4h 28.36 chỉ cách entry +1%, dễ bị chặn trước TP". Không có điểm trừ đáng kể thì nêu
+   điểm cộng mạnh nhất (không có ⚠️).
+2. **Vào thận trọng** — chép `stop_entry.level` và `valid_bars`, vd (LONG) "Vào chắc hơn: chờ giá vượt
    182.6 (buy-stop), trong 3 giờ tới" / (SHORT) "Vào chắc hơn: chờ giá thủng 46890 (sell-stop), trong 3
    giờ tới" (giờ = số nến × khung LTF). Bỏ ý này khi `stop_entry` là `null`.
 

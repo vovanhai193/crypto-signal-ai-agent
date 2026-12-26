@@ -259,7 +259,9 @@ def create_signal(
     chat_id = os.environ["TELEGRAM_CHAT_ID"]
     message_id = send_telegram(
         format_signal_message(payload, cfg.risk.risk_per_trade_usd, Plan.from_json(record.management),
-                              expire_hours=_expire_hours(cfg, payload), signal_id=record.id, repeat=repeat),
+                              expire_hours=_expire_hours(cfg, payload), signal_id=record.id, repeat=repeat,
+                              # Shown only where it ranks setups; trend-pullback's own grade does not.
+                              show_confidence=method.repeat_by == "confidence"),
         bot_token,
         chat_id,
         client=telegram_client,

@@ -275,6 +275,19 @@ def _evaluate(record, cfg: AppConfig, exchange) -> Evaluation:
     return Evaluation(outcome, walk.mfe, walk.mae, last_price, tp1_at, be_at, walk.partials)
 
 
+def told_by_real_trade(trades, signal_id: int, event_at) -> bool:
+    """Whether the trader's own trade on this signal was being followed when
+    the event happened: its messages (service/real_tracker.py) tell it, with the
+    real prices. A trade that ended with the same event counts: its tracker
+    runs every minute, so it is usually already closed here. `event_at` is a
+    candle's open time, never later than the real event."""
+    at = pd.Timestamp(event_at)
+    at = at.tz_localize("UTC") if at.tzinfo is None else at
+    return any(t.signal_id == signal_id
+               and (t.status in ("PENDING", "OPEN") or (t.closed_at is not None and t.closed_at >= at))
+               for t in trades)
+
+
 def _safe(fn, record, what: str) -> None:
     if fn is None:
         return
@@ -353,16 +366,29 @@ def run_shadow_tracker(cfg: AppConfig, store: SignalStore, exchange) -> list[int
 
 if __name__ == "__main__":
     from shared.config import load_config
+    from service.real_store import RealTradeStore
     from toolkit.binance_client import make_exchange
 
     app_cfg = load_config()
     store = SignalStore(os.environ["DATABASE_URL"])
     exchange = make_exchange()
 
-    def _sender(formatter, what: str):
+    def _has_real_trade(record, event_at) -> bool:
+        if not app_cfg.real.enabled:
+            return False
+        try:
+            return told_by_real_trade(RealTradeStore(store.engine).list(), record.id, event_at)
+        except Exception:  # a doubled message beats a missing one
+            logger.exception("real trades not read; signal id={} notified as usual", record.id)
+            return False
+
+    def _sender(formatter, what: str, happened):
         def send(record) -> None:
             from service.telegram import send_telegram
 
+            if _has_real_trade(record, happened(record)):
+                logger.info("{} of signal id={} not sent: the real trade's messages tell it", what, record.id)
+                return
             token, chat = os.environ.get("TELEGRAM_BOT_TOKEN"), os.environ.get("TELEGRAM_CHAT_ID")
             if not token or not chat:
                 logger.warning("TELEGRAM_* missing — {} of signal id={} not notified", what, record.id)
@@ -388,9 +414,9 @@ if __name__ == "__main__":
     risk_usd = app_cfg.risk.risk_per_trade_usd
     closed = run_tracker(
         app_cfg, store, exchange,
-        notify=_sender(lambda r: format_close_message(r, risk_usd), "close"),
-        notify_tp1=_sender(lambda r: format_tp1_message(r, risk_usd), "TP1"),
-        notify_be=_sender(format_be_message, "2R"),
+        notify=_sender(lambda r: format_close_message(r, risk_usd), "close", lambda r: r.closed_at),
+        notify_tp1=_sender(lambda r: format_tp1_message(r, risk_usd), "TP1", lambda r: r.tp1_hit_at),
+        notify_be=_sender(format_be_message, "2R", lambda r: r.be_hit_at),
     )
     print(f"closed {len(closed)} signal(s): {closed}")
     closed_shadows = run_shadow_tracker(app_cfg, store, exchange)
