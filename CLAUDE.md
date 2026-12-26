@@ -133,7 +133,7 @@ signal live đã nhận (mọi method), chưa có review, tạo trong `reviewer.
   dry-run). Chạy lại trên signal đã đóng: `scripts/research/reviewer_replay.py` ([kết quả lần thử](./docs/research/single-reviewer.md)) —
   dùng chung key OpenRouter với hệ thống live, xem hạn mức trước khi chạy.
 
-**Nhiều chiến lược chạy song song** (`trend-pullback` + `liquidity-sweep` + `breakout-volume`, cả ba `live`).
+**Nhiều chiến lược chạy song song** (`trend-pullback` + `liquidity-sweep` + `breakout-volume`; hai cái đầu `live`, breakout-volume `shadow` từ 26/12/2026).
 Một method = 3 thứ, không có `if method == ...` ở chỗ nào khác:
 - **Code**: `toolkit/strategies.py` (registry) trỏ tới screener (`run_screener(cfg, method)`, chỉ
   loại) và snapshot (`build_snapshot(exchange, symbol, cfg, method, now=None)`) của nó.

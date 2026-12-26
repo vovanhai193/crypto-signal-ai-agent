@@ -61,7 +61,7 @@ method:                        # ===== phương pháp trade =====
         lock_only_before_first_target: false
         invalidation_bars: 4                        # 4 nến M15 đầu: 1 nến đóng lại vượt pool → thoát ngay (fail cứng)
     breakout-volume:           # docs/research/breakout-structure.md — nến H1 mạnh phá đỉnh sóng giảm / biên sideway, thuận H4
-      mode: live
+      mode: shadow             # 26/12/2026: 20 lệnh live −8.8R (2 TP / 14 SL) → chỉ chấm điểm, không Telegram; bật lại chỉ khi trader đồng ý
       timeframes: swing        # H4 lọc xu hướng (breakout.require_htf_trend); quyết định trên H1
       cron: "4 * * * *"        # mỗi giờ phút :04 — lệch phút với trend-pullback (:02) và sweep (:01) để không dồn request Binance
       d1_zone_check: false     # docs/research/d1-zone.md: replay 21/12 — luật làm mất R ở cả hai method; chỉ còn fact + dòng ❗ trên Telegram

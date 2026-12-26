@@ -65,7 +65,7 @@ def test_config_resolves_each_method():
     assert cfg.resolve_method() == tp
     bv = cfg.resolve_method("breakout-volume")
     assert (bv.mode, bv.preset.htf, bv.preset.ltf, bv.cron, bv.log_file) == (
-        "live", "4h", "1h", "4 * * * *", "agent_breakout-volume.log")
+        "shadow", "4h", "1h", "4 * * * *", "agent_breakout-volume.log")
     assert [m.name for m in cfg.resolved_methods()] == ["trend-pullback", "liquidity-sweep", "breakout-volume"]
     with pytest.raises(ConfigError):
         cfg.resolve_method("nope")
