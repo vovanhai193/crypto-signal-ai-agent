@@ -333,18 +333,22 @@ def sync_to_sheet(
     rows = [[title, _REVIEW_READ_LABELS.get(value, value), g["total"], g["wins"], g["losses"],
              _round_stat("win_rate", g["win_rate"]), _round_stat("overall_avg_rr", g["overall_avg_rr"])]
             for title, key in (("Kết luận", "by_review_verdict"), ("Tự đọc chart", "by_review_read"),
-                               ("Rủi ro chính", "by_review_risk"))
+                               ("Rủi ro chính", "by_review_risk"), ("Kiểu thị trường", "by_review_regime"))
             for value, g in (stats.get(key) or {}).items() if value not in ("unreviewed", "old")]
     if rows:
         header = ["Nhóm", "Giá trị", "total", "wins", "losses", "win_rate", "overall_avg_rr"]
         review_ws = _worksheet(sh, "Review Read")
         review_ws.clear()
-        _write(review_ws, [header] + rows)
+        odds = [[name, g["total"], g["predicted_pct"], g["reached_pct"]] for name, g in (stats.get("review_odds") or {}).items()]
+        if odds:
+            odds = [[], ["Reviewer đoán chạm TP1", "Lệnh đã đóng", "Đoán trung bình %", "Thực tế chạm %"]] + odds
+        _write(review_ws, [header] + rows + odds)
         _style_header(review_ws, len(header))
 
 
 _REVIEW_READ_LABELS = {"enter_same": "vào, cùng hướng lệnh", "enter_opposite": "vào, ngược hướng lệnh",
-                       "aside_same": "đứng ngoài, nghiêng cùng hướng", "aside_opposite": "đứng ngoài, nghiêng ngược hướng"}
+                       "aside_same": "đứng ngoài, nghiêng cùng hướng", "aside_opposite": "đứng ngoài, nghiêng ngược hướng",
+                       "trend_up": "đang tăng", "trend_down": "đang giảm", "range": "đi ngang", "turning": "đang chuyển hướng"}
 
 
 def sync_shadow_to_sheet(spreadsheet_id: str, shadows: list, client=None, max_rows: int = 500) -> None:

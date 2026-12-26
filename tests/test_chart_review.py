@@ -60,7 +60,7 @@ def go(llm, signal=SIGNAL):
 def test_a_review(fetched):
     llm = LLM(reply("submit_read", READ), reply("submit_review", REVIEW))
     out = go(llm)
-    assert out["verdict"] == "CONFIRM" and out["version"] == 2 and out["relation"] == "same"
+    assert out["verdict"] == "CONFIRM" and out["version"] == 3 and out["relation"] == "same"
     assert out["read"]["decision"] == "LONG" and out["model"] == "fake/model"
     assert out["cost_usd"] == pytest.approx(0.002)
     assert {at for *_, at in fetched} == {"2026-12-19T10:00:00+00:00"}
@@ -76,6 +76,24 @@ def test_the_first_question_is_blind_and_the_second_hides_the_scanner(fetched):
     assert "ETH" in second and "submit_review" in second and "100" in second
     for word in ("LÝ_DO_BÍ_MẬT", "0.7\"", "high_q", "trend-pullback"):
         assert word not in second, word
+
+
+def test_the_plan_is_shown_only_with_the_trade(fetched):
+    plan = {"exits": [], "final": 104.0, "stop_to_entry_after_exit": True, "trail": True}
+    llm = LLM(reply("submit_read", READ), reply("submit_review", REVIEW))
+    out = go(llm, {**SIGNAL, "management": plan, "zone_type": "ema50"})
+    first, second = llm.requests[0]["messages"], llm.requests[1]["messages"][-1]["content"]
+    assert "EMA50" not in json.dumps(first) and "Giữ tối đa" not in json.dumps(first, ensure_ascii=False)
+    assert "giá hồi về EMA50 H1" in second and "Đóng hết ở 2.0R" in second and "Giữ tối đa 24 giờ" in second
+    assert out["breakeven_pct"] == 33.3 and out["barrier_r"] == 0.4
+
+
+def test_a_confirm_against_its_own_odds_is_asked_about_once(fetched):
+    low = {**REVIEW, "tp1_chance": 20}
+    llm = LLM(reply("submit_read", READ), reply("submit_review", low), reply("submit_review", {**low, "verdict": "REJECT"}))
+    out = go(llm)
+    assert out["verdict"] == "REJECT" and out["resubmits"] == 1
+    assert "33%" in llm.requests[2]["messages"][-1]["content"]
 
 
 def test_btc_itself_gets_no_btc_table(fetched):
@@ -137,7 +155,7 @@ def test_an_answer_already_paid_for_is_not_asked_for_again_every_run(fetched):
 
 def test_tiny_prices_reach_the_model_written_out(fetched):
     tiny = {**SIGNAL, "entry": 0.00001234, "stop_loss": 0.0000119, "take_profits": [0.0000132]}
-    text = C.trade_text(tiny, READ | {"decision": "NONE"}, 0.0000123)
+    text = C.trade_text(tiny, READ | {"decision": "NONE"}, 0.0000123, load_config())
     assert "Entry 0.00001234 · SL 0.0000119 · TP 0.0000132" in text and "e-" not in text
     frames = {"15m": frame(atr=0.00000012).assign(open=0.00001, high=0.0000101, low=0.0000099, close=0.00001, volume=1.0)}
     assert "e-" not in C.chart_text(frames)

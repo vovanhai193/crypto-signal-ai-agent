@@ -117,17 +117,20 @@ chặt hay đang đúng. Mỗi (symbol, direction, method) chỉ có 1 shadow AC
 signal live đã nhận (mọi method), chưa có review, tạo trong `reviewer.max_age_minutes`. Thay bản Analyst + Critic + 10 tiêu chí cộng điểm ngày
 24/12/2026 ([thiết kế](./docs/superpowers/specs/2026-12-23-single-reviewer-design.md)).
 - **Câu 1 (mù)**: chỉ bảng nến + khối lượng (`toolkit/candle_table.py`; coin D1/H4/H1/M15, BTC H4/H1; cắt tại `created_at` của signal),
-  không tên coin, **không** hé là có lệnh. Model chốt `decision` LONG/SHORT/NONE, luôn phải nói `lean` (nghiêng phía nào) + `conviction` 1–5.
+  không tên coin, **không** hé là có lệnh. Model chốt `decision` LONG/SHORT/NONE, luôn phải nói `lean` (nghiêng phía nào)
+  kèm entry/SL/TP cho phía đó (kể cả khi NONE), `regime` (kiểu thị trường), `resistance`/`support` gần nhất (26/12/2026, trader yêu cầu).
   `prompts()` tách SKILL tại `## PHẦN 2`: phần 1 không được nhắc gì tới lệnh được đề xuất (có test).
-- **Câu 2**: lộ lệnh + kiểu lệnh (`Strategy.style`) + phần so sánh do code tính (`shared/review.py::compare`). **Không** cho xem lý do,
+- **Câu 2**: lộ lệnh + kiểu lệnh (`Strategy.style`) + phần so sánh do code tính (`shared/review.py::compare`) + kế hoạch
+  của lệnh (`plan_text`: mức bị quét/vùng hồi, chốt từng phần, dời SL, giờ giữ, từ `management` đã lưu). Model phải đoán `tp1_chance` (% chạm TP1
+  trước khi lệnh đóng); CONFIRM mà thấp hơn mức hoà vốn (`breakeven_pct`) → trả lại 1 lần, vẫn giữ thì **không** đổi kết luận. **Không** cho xem lý do,
   `confidence`, ⭐ của scanner. Model tự chọn `verdict` CONFIRM/CAUTION/REJECT; CAUTION bắt buộc có `wait_for`.
 - **Code chỉ kiểm, không chấm** (`shared/review.py`): giá đúng phía, mỗi nhận xét phải chỉ đúng nến có thật (`points_at_candle`), không
   CONFIRM lệnh ngược hướng mình vừa chọn. Sai → trả lại 1 lần; còn sai thì bỏ nhận xét / hạ xuống CAUTION / hỏi `fallback_models[0]` /
   `FAILED` (lưu, không Telegram). OpenRouter từ chối cả tài khoản (429/402) → dừng, không ghi `FAILED`.
-- **Chỉ tư vấn**: `POST /signals/{id}/review` lưu `review` (JSON, `version: 2`) + `review_verdict` (1 lần, lần 2 → 409) và gửi tin trả lời vào
+- **Chỉ tư vấn**: `POST /signals/{id}/review` lưu `review` (JSON, `version: 3`) + `review_verdict` (1 lần, lần 2 → 409) và gửi tin trả lời vào
   tin tín hiệu gốc; không đổi signal, không chặn. Không funding/OI/orderbook, không review shadow. Signal đóng trước lượt review thì bỏ.
 - **Đo**: `GET /stats` có `by_review_verdict` (review của bản cũ gom vào `old`), `by_review_read` (`enter_same`, `enter_opposite`, `aside_same`,
-  `aside_opposite` — cách đọc mù có giá trị không), `by_review_risk`; Sheet: cột Summary `Review <verdict>`, tab `Review Read` (tab
+  `aside_opposite` — cách đọc mù có giá trị không), `by_review_risk`, `by_review_regime`, `review_odds` (% đoán so với % thực tế chạm TP1); chỉ đếm bản 3, bản 1–2 vào `old`; Sheet: cột Summary `Review <verdict>`, tab `Review Read` (tab
   `Review Criteria` cũ không còn được ghi). **Chưa chứng minh có ích**: xem lại sau ~30 lệnh.
 - ~$0.005/review. Thử: `uv run python -m scripts.trade_review --trade ETH/USDT:USDT LONG 1565 1534 1612,1658 --method trend-pullback` (luôn
   dry-run). Chạy lại trên signal đã đóng: `scripts/research/reviewer_replay.py` ([kết quả lần thử](./docs/research/single-reviewer.md)) —

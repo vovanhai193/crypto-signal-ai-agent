@@ -295,13 +295,16 @@ khi chưa biết có lệnh, `review` là nhận xét sau khi xem lệnh. **Ch�
 Body (`ReviewPayload`; field của `read`/`review` ở `shared/review.py`):
 ```json
 {
-  "version": 2,
+  "version": 3,
   "verdict": "CAUTION",
   "relation": "none",
   "lean_relation": "same",
-  "read": {"decision": "NONE", "lean": "LONG", "conviction": 3, "would_act_if": "...", "timeframes": [], "observations": []},
+  "read": {"decision": "NONE", "lean": "LONG", "regime": "range", "resistance": 68.4, "support": 66.9,
+           "entry_low": 67.0, "entry_high": 67.2, "stop_loss": 66.3, "take_profits": [68.4], "would_act_if": "...", "timeframes": [], "observations": []},
   "review": {"verdict": "CAUTION", "comparison": "...", "strengths": [{"timeframe": "1h", "bars": [-1], "price": 67.7, "text": "..."}],
-             "risks": [], "main_risk": "chasing", "wrong_if": "...", "wait_for": "nến H1 đóng trên 68.4"},
+             "risks": [], "main_risk": "chasing", "tp1_chance": 42, "wrong_if": "...", "wait_for": "nến H1 đóng trên 68.4"},
+  "breakeven_pct": 40.0,
+  "barrier_r": 0.4,
   "model": "openai/gpt-6-luna",
   "cost_usd": 0.0052,
   "resubmits": 0,
@@ -309,6 +312,8 @@ Body (`ReviewPayload`; field của `read`/`review` ở `shared/review.py`):
 }
 ```
 `relation`: `decision` so với hướng của signal (`same`/`opposite`/`none` = đứng ngoài). `lean_relation`: phía nó nghiêng về (`same`/`opposite`).
+`tp1_chance`: % khả năng chạm TP1 trước khi lệnh đóng; `breakeven_pct`: mức cần để hoà vốn nếu đóng hết ở TP1, chưa trừ phí. `barrier_r`: từ entry tới mức cản
+gần nhất reviewer nêu, tính bằng R (`null` = không có).
 Khác `FAILED` thì bắt buộc có `read`, `review`, `lean_relation`.
 
 `verdict`: `CONFIRM` | `CAUTION` | `REJECT` | `FAILED`. `FAILED` (không có bài dùng được, kể cả từ model dự phòng)
@@ -433,8 +438,10 @@ curl -s "localhost:8000/stats?method=trend-pullback&symbol=BTC/USDT:USDT&directi
 | `total_rr` | Tổng R của mọi lệnh đã đóng (WIN + LOSS + EXPIRED + BE). × `risk.risk_per_trade_usd` = lời/lỗ USD, chưa trừ phí/funding (tab `Summary` có dòng `total_pnl_usd`) |
 | `by_method` | Theo từng `method` (cùng định nghĩa với field tổng): `total`, `active`, `wins`, `losses`, `expired`, `breakeven`, `win_rate`, `overall_avg_rr`, `total_rr`. `by_model` cùng dạng |
 | `by_review_read` | Cách reviewer đọc chart **khi chưa biết lệnh** so với signal: `enter_same`/`enter_opposite` (nó cũng vào lệnh), `aside_same`/`aside_opposite` (đứng ngoài, chỉ nghiêng về). Cùng dạng với `by_review_verdict` |
-| `by_review_risk` | Theo rủi ro chính reviewer nêu (`chasing`, `target_blocked`...). Sheet: tab `Review Read` có cả ba bảng |
-| `by_review_verdict` | Theo verdict của Trade Reviewer (`CONFIRM`/`CAUTION`/`REJECT`/`FAILED`/`unreviewed`; `old` = review của bản cũ, trước 24/12/2026): `total`, `wins`, `losses`, `win_rate`, `overall_avg_rr` — để đo reviewer có đúng không trước khi tính tới việc dùng nó để chặn |
+| `by_review_risk` | Theo rủi ro chính reviewer nêu (`chasing`, `target_blocked`...). Sheet: tab `Review Read` có đủ các bảng |
+| `by_review_regime` | Theo kiểu thị trường reviewer đọc được: `trend_up`, `trend_down`, `range`, `turning` |
+| `review_odds` | Lệnh đã đóng, gom theo % khả năng chạm TP1 reviewer đoán: `total`, `predicted_pct` (đoán trung bình), `reached_pct` (thực tế, theo `mfe_r`) |
+| `by_review_verdict` | Theo verdict của Trade Reviewer (`CONFIRM`/`CAUTION`/`REJECT`/`FAILED`/`unreviewed`; `old` = review của các bản trước, `version` < 3): `total`, `wins`, `losses`, `win_rate`, `overall_avg_rr` — để đo reviewer có đúng không trước khi tính tới việc dùng nó để chặn |
 | `recent_outcomes` | Tối đa 5 signal **đã resolved** gần nhất trong tập đã lọc (gồm cả `EXPIRED`, khác với `win_rate`), mới nhất trước — cho thấy pattern gần đây mà một con số trung bình dài hạn có thể che mất |
 
 Mọi field RR/win_rate có thể là `null` nếu chưa có dữ liệu thuộc nhóm đó (ví dụ chưa có signal nào

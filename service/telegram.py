@@ -425,20 +425,37 @@ def _said(value, opening: str = "") -> str:
     return _clause(re.sub(rf"^({opening})\s+", "", s, flags=re.IGNORECASE) if opening else s, _NOTE_MAX)
 
 
+_REGIME = {"trend_up": "đang tăng", "trend_down": "đang giảm", "range": "đi ngang", "turning": "đang chuyển hướng"}
+
+
 def _own_read(read: dict, entry: float) -> list[str]:
     """What the reviewer would do, decided before it saw the signal."""
     def price(value) -> str:
         return plain_number(_round_price(value))
 
-    if read["decision"] == "NONE":
-        lines = [f"Tự đọc chart: chưa vào lệnh, nghiêng {read['lean']} (độ chắc {read['conviction']}/5)"]
-        condition = _said(read.get("would_act_if"))
-        return lines + ([f"Điều kiện để vào: {condition}"] if condition else [])
-    low, high = read["entry_low"], read["entry_high"]
+    side, low, high = read["lean"], read["entry_low"], read["entry_high"]
     zone = price(low) if low == high else f"{price(low)}–{price(high)}"
-    verb = "mua" if read["decision"] == "LONG" else "bán"
-    return [f"Tự đọc chart: {read['decision']}, {'' if low <= entry <= high else 'chờ '}{verb} {zone}, "
-            f"SL {price(read['stop_loss'])}, TP {', '.join(price(tp) for tp in read['take_profits'])}"]
+    verb = "mua" if side == "LONG" else "bán"
+    trade = (f"{'' if low <= entry <= high else 'chờ '}{verb} {zone}, SL {price(read['stop_loss'])}, "
+             f"TP {', '.join(price(tp) for tp in read['take_profits'])}")
+    market = f"Tự đọc chart: thị trường {_REGIME[read['regime']]}"
+    if read["decision"] != "NONE":
+        return [f"{market}, chọn {side}", f"Lệnh của AI: {trade}"]
+    condition = _said(read.get("would_act_if"))
+    return [f"{market}, chưa vào lệnh, nghiêng {side}", f"Nếu vào {side}: {trade}",
+            *([f"Điều kiện để vào: {condition}"] if condition else [])]
+
+
+def _odds(record, payload) -> list[str]:
+    """TP1's chance against what the trade needs, and the room before the first level."""
+    lines = [f"Khả năng chạm TP1: {payload.review['tp1_chance']:.0f}%"
+             + (f" (hoà vốn cần khoảng {payload.breakeven_pct:.0f}%)" if payload.breakeven_pct is not None else "")]
+    long = str(getattr(record.direction, "value", record.direction)) == "LONG"
+    level = payload.read.get("resistance" if long else "support")
+    if payload.barrier_r is not None and level is not None:
+        lines.append(f"{'Cản' if long else 'Hỗ trợ'} gần nhất: {plain_number(_round_price(level))}, "
+                     + ("ngay tại entry" if payload.barrier_r < 0.05 else f"cách entry {payload.barrier_r:.1f}R"))
+    return lines
 
 
 def format_review_message(record, payload) -> str:
@@ -453,6 +470,7 @@ def format_review_message(record, payload) -> str:
         [f"🧐 <b>Review #{record.id}</b> · {html.escape(record.symbol.split('/')[0])} {direction}",
          f"<b>{head}</b>: {action}"],
         _own_read(payload.read, record.entry) + ([f"So với lệnh: {comparison}"] if comparison else []),
+        _odds(record, payload),
         [f"✅ {_said(i['text'])}" for i in review["strengths"][:2]] + [f"⚠️ {_said(i['text'])}" for i in review["risks"][:2]],
         ([f"Chờ: {wait}"] if wait and payload.verdict == "CAUTION" else []) + ([f"Sẽ sai nếu: {wrong}"] if wrong else []),
         ["<i>Ý kiến tham khảo của AI, bạn quyết định.</i>"],

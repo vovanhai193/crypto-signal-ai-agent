@@ -85,8 +85,9 @@ class ReviewPayload(BaseModel):
     reply, never changes the signal. FAILED = the review could not be
     completed (stored so the cron does not retry forever; no Telegram)."""
 
-    # 1 (absent in stored rows) = the scorecard reviewer until 2026-12-23.
-    version: Literal[2] = 2
+    # Stored rows also hold 1 (or none) = the scorecard reviewer until 2026-12-23,
+    # and 2 = this reviewer before it had to price its lean and TP1's odds.
+    version: Literal[3] = 3
     verdict: Literal["CONFIRM", "CAUTION", "REJECT", "FAILED"]
     # The signal against the reviewer's own blind read: what it decided, and
     # the side it leaned to even when it would not enter.
@@ -94,6 +95,8 @@ class ReviewPayload(BaseModel):
     lean_relation: Literal["same", "opposite"] | None = None
     read: dict | None = None    # shared/review.py::READ_SCHEMA
     review: dict | None = None  # shared/review.py::REVIEW_SCHEMA
+    breakeven_pct: float | None = None  # how often TP1 must be reached to pay
+    barrier_r: float | None = None      # R to the nearest level in the way
     model: str | None = None
     cost_usd: float | None = None
     resubmits: int | None = None

@@ -72,6 +72,8 @@ def compute_stats(records: list, recent_limit: int = 5) -> dict:
     answered = [r for r in records if (_reviewed_now(r) or {}).get("read")]
     by_review_read = _counts(answered, _read_label)
     by_review_risk = _counts(answered, lambda r: _reviewed_now(r)["review"]["main_risk"])
+    by_review_regime = _counts(answered, lambda r: _reviewed_now(r)["read"]["regime"])
+    review_odds = _review_odds(answered)
     # How closed trades ended (service/management.py): STOP / TP / INVALIDATED / EXPIRED.
     by_close_reason = _counts([r for r in records if r.status != "ACTIVE"],
                               lambda r: getattr(r, "close_reason", None) or "unknown")
@@ -102,6 +104,8 @@ def compute_stats(records: list, recent_limit: int = 5) -> dict:
         "by_review_verdict": by_review_verdict,
         "by_review_read": by_review_read,
         "by_review_risk": by_review_risk,
+        "by_review_regime": by_review_regime,
+        "review_odds": review_odds,
         "recent_outcomes": recent_outcomes,
     }
 
@@ -135,14 +139,14 @@ _RESOLVED = ("CLOSED_WIN", "CLOSED_LOSS", "CLOSED_BE", "EXPIRED")
 
 
 def _reviewed_now(record) -> dict | None:
-    """The record's review by the current reviewer (`version` 2)."""
+    """The record's review by the current reviewer (`version` 3)."""
     review = getattr(record, "review", None)
-    return review if isinstance(review, dict) and review.get("version") == 2 else None
+    return review if isinstance(review, dict) and review.get("version") == 3 else None
 
 
 def review_label(record) -> str:
-    """The Trade Reviewer's verdict; "old" for the reviewer until 2026-12-23,
-    whose verdicts were a sum of scores and do not mean the same thing."""
+    """The Trade Reviewer's verdict; "old" for earlier versions of
+    the reviewer, whose verdicts answered other questions."""
     verdict = getattr(record, "review_verdict", None)
     if not verdict:
         return "unreviewed"
@@ -154,6 +158,24 @@ def _read_label(record) -> str:
     stood aside, and was the side it favoured the signal's."""
     review = _reviewed_now(record)
     return f"{'aside' if review['relation'] == 'none' else 'enter'}_{review['lean_relation']}"
+
+
+def _review_odds(records: list) -> dict[str, dict]:
+    """Are the reviewer's odds true? Closed trades by the chance it gave TP1:
+    {"40-49%": {total, predicted_pct, reached_pct}}. Reached = the price got to
+    TP1 while the trade was open (`mfe_r`)."""
+    groups: dict[str, list[tuple[float, bool]]] = {}
+    for r in records:
+        if r.status not in _RESOLVED or r.mfe_r is None:
+            continue
+        chance = _reviewed_now(r)["review"]["tp1_chance"]
+        low = min(max(int(chance // 10) * 10, 20), 70)
+        name = {20: "<30%", 70: "70%+"}.get(low, f"{low}-{low + 9}%")
+        tp1_r = abs(r.take_profits[0] - r.entry) / abs(r.entry - r.stop_loss)
+        groups.setdefault(name, []).append((chance, r.mfe_r >= tp1_r - 1e-6))
+    return {name: {"total": len(g), "predicted_pct": round(sum(c for c, _ in g) / len(g), 1),
+                   "reached_pct": round(100 * sum(hit for _, hit in g) / len(g), 1)}
+            for name, g in sorted(groups.items())}
 
 
 def fib_label(value: bool | None) -> str:
