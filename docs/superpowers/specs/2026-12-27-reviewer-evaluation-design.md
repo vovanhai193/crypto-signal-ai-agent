@@ -1,6 +1,6 @@
 # `evaluation/`: đo Trade Reviewer mỗi khi đổi prompt hoặc model
 
-Trạng thái: **chờ trader duyệt** (27/12/2026). Chưa có code.
+Trạng thái: trader đã duyệt (27/12/2026).
 
 ## Vì sao
 
@@ -37,6 +37,8 @@ không, tốn bao nhiêu.
 ```
 evaluation/
   README.md     cách chạy, cách đọc, điều không được kết luận
+  export_signals.py  đọc signal từ DB trên VPS (chỉ đọc)
+  cases.py      đọc/ghi bộ đề
   freeze.py     signal đã đóng + nến Binance -> cases/
   cases/        mỗi lệnh 1 file: signal, kết quả thật, nến đã cắt (commit vào repo)
   run.py        gọi scripts/chart_review.py::review_signal, mỗi đề N lần
@@ -47,7 +49,7 @@ tests/test_evaluation.py
 ```
 
 **Bộ đề.** 30 signal live đã đóng gần nhất, chia đều trend-pullback và liquidity-sweep (hai method đang live); một bên thiếu thì lấy bên kia bù, chưa đủ
-30 thì lấy hết. Chọn theo thời gian, **không** nhìn thắng/thua. Bộ đề giữ nguyên để so các bản; thêm đề là tạo bộ mới có tên khác. Nến lưu theo đúng
+30 thì lấy hết. Chọn theo thời gian, **không** nhìn thắng/thua; chỉ lấy lệnh phát trước đó ít nhất 48h (lệnh mới mà đã đóng là lệnh đóng nhanh, lấy vào sẽ lệch bộ đề). Bộ đề giữ nguyên để so các bản; thêm đề là tạo bộ mới có tên khác. Nến lưu theo đúng
 các lần gọi `fetch_ohlcv`, nên chạy lại không cần mạng Binance. Config đòi nến không có trong đề thì báo lỗi, không tự tải.
 
 **Chạy.** Dùng nguyên `review_signal`: cùng prompt, cùng kiểm tra, cùng một lần trả lại. Truyền model rõ ràng nên không tự chuyển sang model dự phòng.
@@ -55,7 +57,7 @@ Kết quả thật của lệnh không bao giờ được đưa vào prompt (có
 xong, chạy lại cùng tên thì làm tiếp phần thiếu. File thô nằm ở `data/evaluation/` (không commit).
 
 **Chặn chi phí.** Mặc định 3 lần/đề, `--max-cost 0.60`. In ước tính trước khi chạy; dừng khi tới trần; không chạy nếu hạn mức còn lại của key trừ trần này
-xuống dưới $2. Review hỏng không trả về chi phí nên tính bằng mức cao nhất đã thấy. `--limit 2 --repeats 1` để thử (~$0.01).
+xuống dưới $2. Chi phí đo ở từng lần gọi, tính cả review hỏng; OpenRouter không báo chi phí thì dừng. `--limit 2 --repeats 1` để thử (~$0.01).
 
 **Số đo** (tất cả do code tính):
 
