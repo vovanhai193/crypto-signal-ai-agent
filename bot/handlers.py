@@ -11,13 +11,15 @@ import httpx
 from loguru import logger
 
 from bot.api import ServiceApi, Telegram
-from bot.parse import HELP, ParseError, parse_edit
+from bot.parse import HELP, ParseError, is_keyword, parse_edit
 
 _DOWN = "Hệ thống chưa phản hồi, thử lại sau ít phút."
 COMMANDS = {"lenh": "Các lệnh real đang mở", "tinhieu": "Tín hiệu còn mở mà bạn chưa vào",
+            "sua": "Sửa lệnh real, ví dụ /sua xrp tp 0.818",
             "scan": "Coin đang chờ gì, hoặc /scan SOL",
             "review": "AI đọc lại lệnh hoặc tín hiệu đang mở, hoặc /review SOL"}  # shown in Telegram's "/" menu
 _COMMAND = re.compile(r"/([a-z]+)(?:@[a-z0-9_]+)?(?:\s+(\S{1,40}))?")  # a group's menu adds @<bot name>
+_EDIT = re.compile(r"/sua(?:@\w+)?(?:\s+(.*))?", re.IGNORECASE | re.DOTALL)
 _COIN = re.compile(r"c:(\w{1,30}):scan")  # some coins have non-Latin names
 _BUTTON = re.compile(r"([sr]):(\d+):([a-z]+)", re.ASCII)
 
@@ -40,7 +42,11 @@ def handle_update(update: dict, api: ServiceApi, tg: Telegram, owner_id: int, ch
         message = update["message"]
         replied = message.get("reply_to_message")
         command = _COMMAND.fullmatch((message.get("text") or "").strip().lower())
-        if command and command[1] in COMMANDS:
+        edit = _EDIT.fullmatch((message.get("text") or "").strip())
+        if edit:
+            if _allowed(message.get("from") or {}, message.get("chat") or {}, owner_id, chat_id):
+                _edit_command(edit[1] or "", message["message_id"], api, tg)
+        elif command and command[1] in COMMANDS:
             if _allowed(message.get("from") or {}, message.get("chat") or {}, owner_id, chat_id):
                 if command[1] == "review":
                     _request(api, tg, message["message_id"], "POST", "/held-reviews",
@@ -91,6 +97,26 @@ def _button(data: str, message_id: int | None, api: ServiceApi, tg: Telegram) ->
         logger.warning("unknown button {!r}", data)
 
 
+def _edit_command(text: str, message_id: int, api: ServiceApi, tg: Telegram) -> None:
+    """`/sua xrp tp 0.818` is `tp 0.818` in reply to the XRP trade. Without a
+    coin nothing is changed, whatever numbers came with it."""
+    coin, numbers = [*text.split(None, 1), "", ""][:2]
+    path = "/real-trades/find" + (f"?coin={quote(coin, safe='')}" if coin and not is_keyword(coin) else "")
+    if not numbers or is_keyword(coin):
+        _request(api, tg, message_id, "GET", path)
+        return
+    try:
+        status, found = api.call("GET", path)
+    except httpx.HTTPError:
+        status, found = 0, {}
+    if status != 200:
+        _say(api, tg, {"text": html.escape(found.get("message") or _DOWN)}, message_id, None)
+    elif "trade" not in found:  # several trades on this coin
+        _say(api, tg, found["message"], message_id, None)
+    else:
+        _apply(numbers, message_id, {"signal_id": None, "real_trade_id": found["trade"]["id"]}, api, tg)
+
+
 def _reply(text: str, message_id: int, replied_to: int, api: ServiceApi, tg: Telegram) -> None:
     try:
         status, about = api.call("GET", f"/telegram-messages/{replied_to}")
@@ -101,6 +127,11 @@ def _reply(text: str, message_id: int, replied_to: int, api: ServiceApi, tg: Tel
     if status != 200:
         tg.send({"text": _DOWN}, message_id)
         return
+    _apply(text, message_id, about, api, tg)
+
+
+def _apply(text: str, message_id: int, about: dict, api: ServiceApi, tg: Telegram) -> None:
+    """The numbers typed about one trade, or one signal not entered yet."""
     link = {key: value for key, value in about.items() if value is not None}
     try:
         numbers = parse_edit(text)

@@ -195,7 +195,7 @@ def test_list_filters_by_status(env):
 def test_prompts_and_message_links(env):
     assert "entry 100 sl 98 tp 104,108 risk 20" in env.get(f"/signals/{env.sid}/edit-prompt").json()["message"]["text"]
     tid = enter(env).json()["trade"]["id"]
-    assert env.get(f"/real-trades/{tid}/edit-prompt").json()["message"]["reply_markup"] is None
+    assert env.get(f"/real-trades/{tid}/edit-prompt").json()["message"]["reply_markup"] == {"remove_keyboard": True}
     assert env.post("/telegram-messages", json={"message_id": 70, "real_trade_id": tid}).status_code == 201
     assert env.get("/telegram-messages/70").json() == {"signal_id": None, "real_trade_id": tid}
     assert env.get("/telegram-messages/71").status_code == 404
@@ -298,3 +298,14 @@ def test_a_close_without_funding_is_recorded_and_the_tracker_completes_it(env):
     assert "chưa trừ phí" in body["message"]["text"]
     [text] = _track(env)
     assert "đã trừ phí" in text and _track(env) == []
+
+
+def test_finding_the_trade_an_edit_command_is_about(env):
+    assert "Không có lệnh real" in env.get("/real-trades/find").json()["message"]["text"]
+    tid = enter(env).json()["trade"]["id"]
+    one = env.get("/real-trades/find?coin=sol").json()
+    assert one["trade"]["id"] == tid and "SỬA LỆNH" in one["message"]["text"]
+    choose = env.get("/real-trades/find").json()
+    assert "trade" not in choose and "/sua sol tp 108" in choose["message"]["text"]
+    assert choose["message"]["reply_markup"]["inline_keyboard"][0][0]["callback_data"] == f"r:{tid}:edit"
+    assert env.get("/real-trades/find?coin=btc").status_code == 404

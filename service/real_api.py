@@ -19,7 +19,7 @@ from loguru import logger
 from service import real_trades as rules
 from service.costs import real_costs
 from service.deps import cfg, get_funding_fetcher, get_price_fetcher, get_store, require_api_token
-from service.real_messages import detail_message, edit_prompt, list_message, trade_message
+from service.real_messages import detail_message, edit_choice, edit_prompt, list_message, trade_message
 from service.real_store import ActiveTradeExists, RealTradeStore
 from service.real_trades import Edit, RealTradeError
 from service.store import SignalStore
@@ -227,6 +227,23 @@ def trades_overview(real: RealTradeStore = Depends(get_real_store),
     with ThreadPoolExecutor(max_workers=4) as pool:
         prices = dict(zip(symbols, pool.map(lambda s: _price_or_none(fetch, s), symbols)))
     return {"message": list_message(trades, prices, _now())}
+
+
+@router.get("/real-trades/find")
+def find_trade(coin: str | None = None, real: RealTradeStore = Depends(get_real_store)):
+    """The trade /sua is about: `trade` only when `coin` leaves exactly one."""
+    from toolkit.scan import find_symbol
+
+    trades = real.list(("PENDING", "OPEN"))
+    if coin:
+        symbol = find_symbol(coin, {t.symbol for t in trades})
+        trades = [t for t in trades if t.symbol == symbol]
+        if not trades:
+            return _Refused(404, "trade_not_found", "Coin này không có lệnh real nào đang mở hoặc chờ khớp. "
+                                                    "Gõ /lenh để xem danh sách.").response
+        if len(trades) == 1:
+            return JSONResponse({"trade": _json(trades[0]), "message": edit_prompt(trades[0], cfg.risk.risk_per_trade_usd)})
+    return {"message": edit_choice(trades)}
 
 
 @router.get("/real-trades/{trade_id}/message")

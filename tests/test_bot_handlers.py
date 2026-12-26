@@ -354,3 +354,37 @@ def test_reviewing_a_signal_links_the_answer_to_it():
     api, tg = go(tap("s:7:review"), {("POST", "/held-reviews"): (200, {"message": {"text": "ĐANG ĐỌC", "reply_markup": None}})})
     assert api.calls[0] == ("POST", "/held-reviews", {"signal_id": 7, "reply_to": 11})
     assert ("POST", "/telegram-messages", {"message_id": 900, "signal_id": 7}) in api.calls
+
+
+# --- /sua ----------------------------------------------------------------------------
+
+FOUND = {("GET", "/real-trades/find?coin=xrp"): (200, {"trade": {"id": 9}, "message": {"text": "SỬA XRP", "reply_markup": None}})}
+
+
+@pytest.mark.parametrize("typed, call", [
+    ("/sua xrp tp 0.818", ("PATCH", "/real-trades/9", {"take_profits": [0.818]})),
+    ("/sua@some_bot xrp sl 0.79 tp 0.818,0.83", ("PATCH", "/real-trades/9", {"stop_loss": 0.79, "take_profits": [0.818, 0.83]})),
+    ("/SUA xrp\nTP 0.818", ("PATCH", "/real-trades/9", {"take_profits": [0.818]})),
+    ("/sua xrp khớp 0.8051", ("POST", "/real-trades/9/fill", {"price": 0.8051}))])
+def test_edit_by_command(typed, call):
+    api, tg = go(reply(typed, to=None), FOUND)
+    assert call in api.calls and len(tg.sent) == 1
+
+
+@pytest.mark.parametrize("typed, path", [("/sua", "/real-trades/find"), ("/sua tp 0.818", "/real-trades/find"),
+                                         ("/sua xrp", "/real-trades/find?coin=xrp")])
+def test_the_edit_command_changes_nothing_without_coin_and_numbers(typed, path):
+    api, tg = go(reply(typed, to=None), {("GET", path): (200, {"message": {"text": "CHỌN", "reply_markup": None}})})
+    assert api.calls == [("GET", path, None)] and tg.sent == [("CHỌN", 12)]
+
+
+def test_the_edit_command_refuses_what_it_cannot_place():
+    several = {("GET", "/real-trades/find?coin=xrp"): (200, {"message": {"text": "CHỌN", "reply_markup": None}})}
+    gone = {("GET", "/real-trades/find?coin=xrp"): (404, {"message": "Không có"})}
+    for answers, said in ((several, "CHỌN"), (gone, "Không có")):
+        api, tg = go(reply("/sua xrp tp 0.818", to=None), answers)
+        assert [c[0] for c in api.calls] == ["GET"] and tg.sent == [(said, 12)]
+    api, tg = go(reply("/sua xrp tp 0,818,x", to=None), FOUND)
+    assert "chưa hiểu" in tg.sent[0][0] and not any(c[0] == "PATCH" for c in api.calls)
+    api, tg = go(reply("/sua xrp tp 0.818", to=None, user=7), FOUND)
+    assert api.calls == [] and tg.sent == []
