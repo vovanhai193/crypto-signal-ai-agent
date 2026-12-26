@@ -1,7 +1,7 @@
 # Reviewer một người: lần chạy thử 24/12/2026
 
 Thiết kế: [`2026-12-23-single-reviewer-design.md`](../superpowers/specs/2026-12-23-single-reviewer-design.md). Script:
-`scripts/research/reviewer_replay.py`, trên signal live đã đóng, nến cắt tại lúc phát tín hiệu.
+`scripts/research/reviewer_replay.py` (đã xoá 27/12/2026, thay bằng [`evaluation/`](../../evaluation/README.md)), trên signal live đã đóng, nến cắt tại lúc phát tín hiệu.
 
 **Chưa kết luận được reviewer có ích hay không.** Chỉ mới chọn model và sửa một lỗi thiết kế.
 

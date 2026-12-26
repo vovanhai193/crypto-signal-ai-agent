@@ -153,8 +153,9 @@ signal live đã nhận (mọi method), chưa có review, tạo trong `reviewer.
   `aside_opposite` — cách đọc mù có giá trị không), `by_review_risk`, `by_review_regime`, `review_odds` (% đoán so với % thực tế chạm TP1); chỉ đếm bản 3, bản 1–2 vào `old`; Sheet: cột Summary `Review <verdict>`, tab `Review Read` (tab
   `Review Criteria` cũ không còn được ghi). **Chưa chứng minh có ích**: xem lại sau ~30 lệnh.
 - ~$0.005/review. Thử: `uv run python -m scripts.trade_review --trade ETH/USDT:USDT LONG 1565 1534 1612,1658 --method trend-pullback` (luôn
-  dry-run). Chạy lại trên signal đã đóng: `scripts/research/reviewer_replay.py` ([kết quả lần thử](./docs/research/single-reviewer.md)) —
-  dùng chung key OpenRouter với hệ thống live, xem hạn mức trước khi chạy.
+  dry-run). Trước khi đổi prompt/model của Reviewer: chạy bộ đề cố định ở [`evaluation/`](./evaluation/README.md) (đúng quy trình, ổn định khi hỏi lại, có
+  phân biệt được lệnh không, chi phí; không chứng minh có lãi) — tốn tiền, dùng chung key OpenRouter với hệ thống live, chỉ chạy tay
+  ([kết quả các lần thử đầu](./docs/research/single-reviewer.md)).
 
 **Nhiều chiến lược chạy song song** (`trend-pullback` + `liquidity-sweep` + `breakout-volume`; hai cái đầu `live`, breakout-volume `shadow` từ 26/12/2026).
 Một method = 3 thứ, không có `if method == ...` ở chỗ nào khác:

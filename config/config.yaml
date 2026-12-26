@@ -276,7 +276,7 @@ trend_watch:                   # ===== tin "theo dõi" của trend-pullback (scr
 
 reviewer:                      # ===== Trade Reviewer: một model đọc nến khi chưa biết lệnh, tự chốt lệnh, rồi nhận xét tín hiệu — chỉ tư vấn, không chặn =====
   enabled: true                # false = cron reviewer chạy nhưng không review gì
-  model: openai/gpt-6-luna     # ~$0.005/review (scripts/research/reviewer_replay.py để so model khác)
+  model: openai/gpt-6-luna     # ~$0.005/review (so model khác: evaluation/README.md)
   fallback_models: [anthropic/claude-haiku-5.5]   # hỏi 1 lần khi model chính không nộp được bài dùng được
   reasoning_effort: high       # mức "suy nghĩ ngầm" (OpenRouter reasoning.effort)
   max_output_tokens: 8000      # trần token mỗi lần trả lời, gồm cả suy nghĩ ngầm
