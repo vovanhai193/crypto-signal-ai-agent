@@ -16,12 +16,14 @@ from pathlib import Path
 from shared import review as rules
 from shared.numbers import plain_number
 from shared.submission import validate_submission
+from toolkit.binance_client import _timeframe_to_ms
 from toolkit.candle_table import closed_candles, table
 from toolkit.strategies import STRATEGIES
 
 _SKILL = Path(__file__).resolve().parent.parent / ".claude" / "skills" / "trade-review" / "SKILL.md"
 _BTC = "BTC/USDT:USDT"
 _NAMES = {"1d": "D1", "4h": "H4", "1h": "H1", "15m": "M15"}
+VERSION = 3  # of the two questions; results of different versions are never counted together
 
 
 class ReviewFailed(Exception):
@@ -65,12 +67,22 @@ def chart_text(frames: dict) -> str:
     return "\n\n".join(parts)
 
 
-def trade_text(signal: dict, read: dict, price: float) -> str:
+def _plan(signal: dict, cfg) -> str:
+    ltf, method = signal.get("ltf"), signal.get("method")
+    if not ltf or method not in cfg.method.methods:
+        return rules.plan_text(signal, _NAMES.get(ltf, ltf or ""), None)
+    hours = cfg.resolve_method(method).expire_after_bars * _timeframe_to_ms(ltf) / 3_600_000
+    return rules.plan_text(signal, _NAMES.get(ltf, ltf), hours)
+
+
+def trade_text(signal: dict, read: dict, price: float, cfg) -> str:
     strategy = STRATEGIES.get(signal.get("method"))
     style = f"- Kiểu lệnh: {strategy.style}\n" if strategy else ""
     tps = ", ".join(plain_number(tp) for tp in signal["take_profits"])
+    plan = _plan(signal, cfg)
     return (f"### Lệnh được đề xuất\n- Coin: {signal['symbol'].split('/')[0]}\n- Hướng: {signal['direction']}\n{style}"
-            f"- Entry {plain_number(signal['entry'])} · SL {plain_number(signal['stop_loss'])} · TP {tps}\n\n"
+            f"- Entry {plain_number(signal['entry'])} · SL {plain_number(signal['stop_loss'])} · TP {tps}\n"
+            f"{plan}{chr(10) if plan else ''}\n"
             f"### So với bạn\n{rules.compare(signal, read, price)}")
 
 
@@ -137,15 +149,18 @@ def _review_with(client, model: str, effort: str | None, signal: dict, frames: d
         kwargs["extra_body"] = {"reasoning": {"effort": effort}}
     first, second = prompts()
     direction = signal["direction"]
+    trade = {k: signal[k] for k in ("direction", "entry", "stop_loss", "take_profits")}
     chat = _Chat(client, kwargs, first, out)
     read, _ = chat.ask(chart_text(frames), rules.READ_SCHEMA, lambda a: rules.check_read(a, frames))
     read = rules.repair_read(read, frames)
-    review, _ = chat.ask(f"{second}\n\n{trade_text(signal, read, rules.price_now(frames))}", rules.REVIEW_SCHEMA,
-                         lambda a: rules.check_review(a, read, direction, frames))
+    review, _ = chat.ask(f"{second}\n\n{trade_text(signal, read, rules.price_now(frames), cfg)}", rules.REVIEW_SCHEMA,
+                         lambda a: rules.check_review(a, read, trade, frames))
     review = rules.repair_review(review, read, direction, frames)
-    return {"version": 2, "verdict": review["verdict"], "relation": rules.relation(direction, read),
+    room = rules.barrier_r(trade, read)
+    return {"version": VERSION, "verdict": review["verdict"], "relation": rules.relation(direction, read),
             "lean_relation": rules.lean_relation(direction, read), "read": read,
-            "review": review, "model": chat.model, "cost_usd": round(chat.cost, 6), "resubmits": chat.resubmits}
+            "review": review, "breakeven_pct": round(rules.breakeven_pct(trade), 1),
+            "barrier_r": None if room is None else round(room, 2), "model": chat.model, "cost_usd": round(chat.cost, 6), "resubmits": chat.resubmits}
 
 
 def review_signal(signal: dict, cfg, client, exchange, out=print, model: str | None = None,

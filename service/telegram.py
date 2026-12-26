@@ -9,7 +9,8 @@ import time
 import httpx
 from loguru import logger
 
-from service.management import Exit, Plan, plan_for
+from service.management import Exit, Plan, open_r, plan_for
+from service.repeat import Repeat
 from service.sizing import plain_number, r_multiple, suggested_notional_usdt, suggested_volume
 from shared.config import ManagementConfig
 from shared.schemas import SignalPayload
@@ -46,11 +47,13 @@ def _name(record) -> str:
 
 
 def format_signal_message(payload: SignalPayload, risk_per_trade_usd: float, plan: Plan | None = None,
-                          expire_hours: float | None = None, signal_id: int | None = None) -> str:
+                          expire_hours: float | None = None, signal_id: int | None = None,
+                          repeat: Repeat | None = None) -> str:
     """`plan`: the management plan stored with the signal (service/app.py
     resolves it from the method's config); None = the legacy rules.
     `expire_hours`: when the tracker closes it at market if still open
-    (shown on the runner's line only)."""
+    (shown on the runner's line only). `repeat`: the open signals of the same
+    coin + direction it was found better than (service/repeat.py)."""
     many = len(payload.take_profits) > 1
     entry = payload.entry
     tp_lines = "\n".join(
@@ -76,6 +79,7 @@ def format_signal_message(payload: SignalPayload, risk_per_trade_usd: float, pla
         _scanner_head("TÍN HIỆU MỚI", signal_id) +
         f"{'🟢' if direction == 'LONG' else '🔴'} <b>{coin} {direction}</b> · {html.escape(payload.method)}"
         f"{' · ⭐ High-Q' if payload.quality_tier == 'high_q' else ''} · tin cậy {payload.confidence:.0%}\n"
+        f"{_repeat_lines(coin, direction, repeat) if repeat else ''}"
         "\n"
         f"Entry {_code(entry)}\n"
         f"SL {_code(stop)} {_move(direction, entry, payload.stop_loss, payload.stop_loss)}\n"
@@ -85,6 +89,19 @@ def format_signal_message(payload: SignalPayload, risk_per_trade_usd: float, pla
         f"{'\n<b>Quản lý lệnh</b>\n' + management if management else ''}"
         f"\n<b>Nhận định của AI</b>\n{reasons_lines}"
     )
+
+
+def _repeat_lines(coin: str, direction: str, repeat: Repeat) -> str:
+    opens = []
+    for trade in repeat.opens:
+        r = open_r(trade, trade.last_price, ManagementConfig())
+        opens.append(f"#{trade.id} {direction} đang mở{f' ({_signed_r(r)})' if r is not None else ''}")
+    if repeat.by == "confidence":
+        why = f"tin cậy {repeat.score:.0%}, lệnh trước {repeat.best:.0%}"
+    else:
+        why = f"{repeat.score:g} vùng trùng nhau, lệnh trước {repeat.best:g}"
+    return (f"\n🔁 Lệnh thứ {len(opens) + 1} trên {coin}: {', '.join(opens)}\n"
+            f"Tốt hơn lệnh trước: {why}\n")
 
 
 def format_watch_note(payload: SignalPayload) -> str:
@@ -425,20 +442,37 @@ def _said(value, opening: str = "") -> str:
     return _clause(re.sub(rf"^({opening})\s+", "", s, flags=re.IGNORECASE) if opening else s, _NOTE_MAX)
 
 
+_REGIME = {"trend_up": "đang tăng", "trend_down": "đang giảm", "range": "đi ngang", "turning": "đang chuyển hướng"}
+
+
 def _own_read(read: dict, entry: float) -> list[str]:
     """What the reviewer would do, decided before it saw the signal."""
     def price(value) -> str:
         return plain_number(_round_price(value))
 
-    if read["decision"] == "NONE":
-        lines = [f"Tự đọc chart: chưa vào lệnh, nghiêng {read['lean']} (độ chắc {read['conviction']}/5)"]
-        condition = _said(read.get("would_act_if"))
-        return lines + ([f"Điều kiện để vào: {condition}"] if condition else [])
-    low, high = read["entry_low"], read["entry_high"]
+    side, low, high = read["lean"], read["entry_low"], read["entry_high"]
     zone = price(low) if low == high else f"{price(low)}–{price(high)}"
-    verb = "mua" if read["decision"] == "LONG" else "bán"
-    return [f"Tự đọc chart: {read['decision']}, {'' if low <= entry <= high else 'chờ '}{verb} {zone}, "
-            f"SL {price(read['stop_loss'])}, TP {', '.join(price(tp) for tp in read['take_profits'])}"]
+    verb = "mua" if side == "LONG" else "bán"
+    trade = (f"{'' if low <= entry <= high else 'chờ '}{verb} {zone}, SL {price(read['stop_loss'])}, "
+             f"TP {', '.join(price(tp) for tp in read['take_profits'])}")
+    market = f"Tự đọc chart: thị trường {_REGIME[read['regime']]}"
+    if read["decision"] != "NONE":
+        return [f"{market}, chọn {side}", f"Lệnh của AI: {trade}"]
+    condition = _said(read.get("would_act_if"))
+    return [f"{market}, chưa vào lệnh, nghiêng {side}", f"Nếu vào {side}: {trade}",
+            *([f"Điều kiện để vào: {condition}"] if condition else [])]
+
+
+def _odds(record, payload) -> list[str]:
+    """TP1's chance against what the trade needs, and the room before the first level."""
+    lines = [f"Khả năng chạm TP1: {payload.review['tp1_chance']:.0f}%"
+             + (f" (hoà vốn cần khoảng {payload.breakeven_pct:.0f}%)" if payload.breakeven_pct is not None else "")]
+    long = str(getattr(record.direction, "value", record.direction)) == "LONG"
+    level = payload.read.get("resistance" if long else "support")
+    if payload.barrier_r is not None and level is not None:
+        lines.append(f"{'Cản' if long else 'Hỗ trợ'} gần nhất: {plain_number(_round_price(level))}, "
+                     + ("ngay tại entry" if payload.barrier_r < 0.05 else f"cách entry {payload.barrier_r:.1f}R"))
+    return lines
 
 
 def format_review_message(record, payload) -> str:
@@ -450,9 +484,10 @@ def format_review_message(record, payload) -> str:
     comparison = _said(review.get("comparison"))
     wait, wrong = _said(review.get("wait_for"), "chờ|đợi"), _said(review.get("wrong_if"), "nếu")
     blocks = [
-        [f"🧐 <b>Review #{record.id}</b> · {html.escape(record.symbol.split('/')[0])} {direction}",
+        [f"🧐 <b>REVIEW #{record.id}</b> · {html.escape(record.symbol.split('/')[0])} {direction}",
          f"<b>{head}</b>: {action}"],
         _own_read(payload.read, record.entry) + ([f"So với lệnh: {comparison}"] if comparison else []),
+        _odds(record, payload),
         [f"✅ {_said(i['text'])}" for i in review["strengths"][:2]] + [f"⚠️ {_said(i['text'])}" for i in review["risks"][:2]],
         ([f"Chờ: {wait}"] if wait and payload.verdict == "CAUTION" else []) + ([f"Sẽ sai nếu: {wrong}"] if wrong else []),
         ["<i>Ý kiến tham khảo của AI, bạn quyết định.</i>"],

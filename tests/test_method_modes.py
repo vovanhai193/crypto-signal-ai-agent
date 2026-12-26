@@ -57,8 +57,9 @@ def sweep_in_shadow(monkeypatch):
 def test_config_resolves_each_method():
     cfg = load_config()
     tp = cfg.resolve_method("trend-pullback")
-    assert (tp.mode, tp.preset.ltf, tp.expire_after_bars) == ("live", "1h", cfg.signals.expire_after_bars)
+    assert (tp.mode, tp.preset.ltf, tp.expire_after_bars) == ("live", "1h", 48)
     ls = cfg.resolve_method("liquidity-sweep")
+    assert ls.expire_after_bars * 15 == 24 * 60
     assert (ls.mode, ls.preset.htf, ls.preset.mid, ls.preset.ltf) == ("live", "4h", "1h", "15m")
     assert (tp.cron, ls.cron) == ("2 * * * *", "1,16,31,46 * * * *")
     assert (tp.log_file, ls.log_file) == ("agent_run.log", "agent_liquidity-sweep.log")

@@ -106,7 +106,8 @@ def report_one(label: str) -> list[dict]:
           f"trả lại {sum(r['resubmits'] for r in done)} lần ({misplaced} vì nêu sai nến)")
     for title, key in (("kết luận", lambda r: r["verdict"]), ("tự đọc", lambda r: r["relation"]),
                        ("nghiêng về", lambda r: r["lean_relation"]),
-                       ("độ chắc", lambda r: f"{r['lean_relation']} {r['read']['conviction']}"),
+                       ("thị trường", lambda r: r["read"]["regime"]),
+                       ("% TP1", lambda r: f"{r['review']['tp1_chance'] // 10 * 10:.0f}%"),
                        ("rủi ro", lambda r: r["review"]["main_risk"])):
         groups = defaultdict(list)
         for r in done:

@@ -24,6 +24,14 @@ Reviewer luôn đòi "chờ đóng nến rồi retest", nên kết luận không
 
 Trader chọn dừng thử để tiết kiệm. Chưa biết: bản hiện tại có phản đối quá nhiều không, chạy lại có cho cùng kết luận không.
 
+## 22 review live của bản 2 (24–26/12/2026) và bản 3
+
+Chọn đứng ngoài 22/22 lần; độ chắc chỉ toàn 2 hoặc 3; câu về SL không lần nào được trả lời ở phần đọc chart. Đã đóng 15 lệnh: PHẢN ĐỐI 9 lệnh trung bình
+−0.53R, ỦNG HỘ 5 lệnh −0.36R (quá ít để kết luận). 4 trong 9 lệnh thua đã đi đúng hướng khoảng 1R trước khi quay về SL.
+
+Bản 3 (26/12/2026): luôn viết lệnh cho phía nghiêng về, chốt kiểu thị trường và hai mức cản gần nhất, thấy kế hoạch quản lý lệnh, đoán % chạm TP1 thay
+cho độ chắc. **Đếm lại từ đầu.** Chưa có số liệu cho thấy bản 3 đoán đúng hơn.
+
 ## Xem lại sau ~30 lệnh live
 
 `GET /stats` hoặc tab `Review Read`: CONFIRM có hơn REJECT không; `*_same` có hơn `*_opposite` không; có kết luận nào chiếm > 80% không.

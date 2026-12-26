@@ -19,12 +19,13 @@ def obs(side="for_long", price=100.5, bars=(-1,), timeframe="1h"):
     return {"timeframe": timeframe, "bars": list(bars), "price": price, "side": side, "text": "t"}
 
 
-READ = {"timeframes": [{"timeframe": t, "note": "n"} for t in ("1d", "4h", "1h", "15m")], "decision": "LONG", "lean": "LONG", "conviction": 3,
+READ = {"timeframes": [{"timeframe": t, "note": "n"} for t in ("1d", "4h", "1h", "15m")], "decision": "LONG", "lean": "LONG", "regime": "range",
+        "resistance": 100.8, "support": 99.2,
         "entry_low": 99.5, "entry_high": 100.0, "stop_loss": 98.0, "take_profits": [104.0],
         "observations": [obs(), obs("for_short")]}
-NONE = {"timeframes": READ["timeframes"], "decision": "NONE", "lean": "SHORT", "conviction": 2, "would_act_if": "H1 đóng trên 101",
-        "entry_low": None, "entry_high": None, "stop_loss": None, "take_profits": None, "observations": READ["observations"]}
-REVIEW = {"verdict": "CONFIRM", "comparison": "c", "strengths": [obs()], "risks": [obs()], "main_risk": "none",
+NONE = {"timeframes": READ["timeframes"], "decision": "NONE", "lean": "SHORT", "regime": "range", "would_act_if": "H1 đóng trên 101",
+        "resistance": 100.8, "support": 99.2, "entry_low": 100.5, "entry_high": 101.0, "stop_loss": 102.0, "take_profits": [97.0], "observations": READ["observations"]}
+REVIEW = {"verdict": "CONFIRM", "comparison": "c", "strengths": [obs()], "risks": [obs()], "main_risk": "none", "tp1_chance": 45,
           "wrong_if": "w", "wait_for": ""}
 TRADE = {"direction": "LONG", "entry": 101.0, "stop_loss": 99.0, "take_profits": [105.0, 107.0]}
 
@@ -42,7 +43,8 @@ def test_a_sound_read_has_no_problems():
 @pytest.mark.parametrize("change", [
     {"stop_loss": 99.7}, {"stop_loss": 103.0}, {"take_profits": [99.0]}, {"take_profits": []}, {"entry_low": None},
     {"entry_low": 100.5}, {"decision": "SHORT"}, {"entry_low": 9.95, "entry_high": 10.0, "stop_loss": 9.8},
-    {"decision": "NONE", "would_act_if": " "},
+    {"decision": "NONE", "would_act_if": " "}, {"decision": "NONE", "would_act_if": "x", "stop_loss": None},
+    {"decision": "NONE", "would_act_if": "x", "stop_loss": 103.0},
 ])
 def test_prices_that_make_no_trade_are_hard_problems(change):
     assert R.check_read(read(**change), FRAMES).hard
@@ -72,7 +74,7 @@ def test_two_bars_mean_the_stretch_between_them():
 
 def test_confirming_the_opposite_of_ones_own_read_is_a_contradiction():
     short = read(decision="SHORT", lean="SHORT")
-    assert R.check_review(REVIEW, short, "LONG", FRAMES).soft
+    assert R.check_review(REVIEW, short, TRADE, FRAMES).soft
     assert R.repair_review(REVIEW, short, "LONG", FRAMES)["verdict"] == "CAUTION"
     for own in (READ, NONE):
         assert R.repair_review(REVIEW, own, "LONG", FRAMES)["verdict"] == "CONFIRM"
@@ -89,8 +91,8 @@ def test_a_decision_and_a_lean_must_agree():
 
 def test_caution_must_say_what_to_wait_for():
     caution = {**REVIEW, "verdict": "CAUTION"}
-    assert R.check_review(caution, READ, "LONG", FRAMES).hard
-    assert not R.check_review({**caution, "wait_for": "H1 đóng trên 101"}, READ, "LONG", FRAMES)
+    assert R.check_review(caution, READ, TRADE, FRAMES).hard
+    assert not R.check_review({**caution, "wait_for": "H1 đóng trên 101"}, READ, TRADE, FRAMES)
 
 
 def test_relation():
@@ -105,7 +107,10 @@ def test_the_comparison_is_computed_not_left_to_the_model():
     inside = R.compare({**TRADE, "entry": 99.8, "stop_loss": 98.0}, READ, 99.8)
     assert "nằm trong vùng vào của bạn" in inside
     assert "ngược hướng" in R.compare(TRADE, read(decision="SHORT", lean="SHORT", stop_loss=102.0, take_profits=[95.0]), 100)
-    assert "chưa vào lệnh" in R.compare(TRADE, NONE, 100)
+    aside = R.compare(TRADE, NONE, 100)
+    assert "chưa vào lệnh" in aside and "ngược hướng với phía bạn nghiêng về" in aside
+    same_side = R.compare({"direction": "SHORT", "entry": 100.0, "stop_loss": 102.0, "take_profits": [96.0]}, NONE, 100)
+    assert "cùng hướng với phía bạn nghiêng về" in same_side and "thấp hơn vùng vào của bạn 0.50% (0.25R)" in same_side
 
 
 def test_a_coin_that_ran_since_the_daily_close_is_not_a_misread():
@@ -119,3 +124,64 @@ def test_tiny_prices_are_written_out():
     assert "0.0000132 = " in text and "0.0000123," in text and "e-" not in text
     problems = R.check_read(read(observations=[*READ["observations"], obs(price=0.0000123)]), FRAMES)
     assert "0.0000123" in problems.soft[0]
+
+
+def test_the_nearest_levels_must_be_on_their_side_and_on_the_chart():
+    for change in ({"resistance": 99.5}, {"support": 100.5}, {"resistance": 150.0}, {"support": 50.0}, {"resistance": None}):
+        problems = R.check_read(read(**change), FRAMES)
+        name = next(iter(change))
+        assert problems.soft and not problems.hard and name in problems.soft[0]
+        assert R.repair_read(read(**change), FRAMES)[name] is None
+    assert R.repair_read(READ, FRAMES)["resistance"] == 100.8
+    top = {k: df.assign(close=101.0) for k, df in FRAMES.items()}  # nothing above the price: may be left out
+    assert not any("resistance" in p for p in R.check_read(read(resistance=None), top).soft)
+
+
+def test_the_odds_a_trade_needs():
+    assert R.breakeven_pct(TRADE) == pytest.approx(100 / 3)  # TP1 at 2R
+    short = {"direction": "SHORT", "entry": 100.0, "stop_loss": 101.0, "take_profits": [98.3]}
+    assert R.breakeven_pct(short) == pytest.approx(100 / 2.7)
+
+
+def test_confirming_below_breakeven_is_sent_back_but_never_overruled():
+    low = {**REVIEW, "tp1_chance": 25}
+    problems = R.check_review(low, READ, TRADE, FRAMES)
+    assert problems.soft and not problems.hard and "33%" in problems.soft[0]
+    assert R.repair_review(low, READ, "LONG", FRAMES)["verdict"] == "CONFIRM"
+    assert not R.check_review({**low, "verdict": "REJECT"}, READ, TRADE, FRAMES)
+    for odd in (0, 0.45, 100):
+        assert R.check_review({**REVIEW, "tp1_chance": odd}, READ, TRADE, FRAMES).hard
+
+
+def test_room_to_the_first_level_in_the_way():
+    trade = {"direction": "LONG", "entry": 100.0, "stop_loss": 98.0, "take_profits": [104.0]}
+    assert R.barrier_r(trade, READ) == pytest.approx(0.4)
+    assert R.barrier_r({**trade, "direction": "SHORT", "stop_loss": 102.0}, READ) == pytest.approx(0.4)
+    assert R.barrier_r({**trade, "entry": 101.0}, READ) == 0 and R.barrier_r(trade, read(resistance=None)) is None
+    assert "100.8, cách entry 0.40R" in R.compare(trade, READ, 100)
+
+
+SWEEP = {"direction": "SHORT", "entry": 100.0, "stop_loss": 102.0, "take_profits": [96.6, 94.0], "zone_type": "pool_day+off_d1",
+         "invalidation_level": 101.0, "management": {
+             "exits": [{"price": 96.6, "fraction": 0.59, "label": "TP1"}], "final": 94.0, "stop_to_entry_after_exit": True,
+             "lock_trigger": 97.4, "lock_stop": 99.7, "trail": False, "invalidation_level": 101.0, "invalidation_bars": 4}}
+
+
+def test_the_plan_of_a_sweep():
+    assert R.plan_text(SWEEP, "M15", 24).splitlines() == [
+        "- Lệnh dựa trên: đỉnh ngày trước 101 vừa bị quét, giá đã đóng lại",
+        "- Thoát sớm nếu nến M15 đóng lại trên 101 trong 4 nến đầu",
+        "- Chạm 1.3R thì dời SL về mức khoá +0.15R",
+        "- Chốt 59% ở 1.7R (96.6), rồi SL về entry",
+        "- Phần còn lại tới 3.0R",
+        "- Giữ tối đa 24 giờ",
+    ]
+
+
+def test_the_plan_of_a_pullback_and_of_a_bare_trade():
+    trend = {**TRADE, "zone_type": "prior_high+ema50", "management": {
+        "exits": [{"price": 105.0, "fraction": 0.5, "label": "TP1"}], "final": 107.0, "stop_to_entry_after_exit": True, "trail": True}}
+    text = R.plan_text(trend, "H1", 24)
+    assert "giá hồi về đỉnh sóng trước, EMA50 H1" in text and "3.0R, SL kéo theo swing H1" in text
+    assert "Đóng hết ở 2.0R" in R.plan_text({**TRADE, "management": {"exits": [], "final": 105.0}}, "H1", 24)
+    assert R.plan_text(TRADE, "", None) == ""

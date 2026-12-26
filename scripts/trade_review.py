@@ -26,7 +26,7 @@ from datetime import datetime, timedelta, timezone
 import httpx
 from dotenv import load_dotenv
 
-from scripts.chart_review import ReviewFailed, StopRun, review_signal
+from scripts.chart_review import VERSION, ReviewFailed, StopRun, review_signal
 from shared.config import load_config
 
 
@@ -71,7 +71,7 @@ def review_or_failed(signal: dict, cfg, client, exchange, out) -> dict:
             out(f"LỖI review #{signal.get('id')} (lần {attempt}): {error}")
             if isinstance(exc, ReviewFailed):
                 break
-    return {"version": 2, "verdict": "FAILED", "error": error}
+    return {"version": VERSION, "verdict": "FAILED", "error": error}
 
 
 def _print_review(payload: dict) -> None:

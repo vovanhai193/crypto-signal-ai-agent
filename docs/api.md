@@ -60,6 +60,8 @@ Telegram, không chiếm chỗ. Response `201` (`200` nếu đã có shadow ACTI
 
 Tín hiệu hợp lệ nhưng bị **Desk** giữ lại (`service/desk.py`): `201 {"accepted": true, "mode": "shadow", "held_back": "desk_same_time" |
 "desk_week_full", "shadow": {...}, "notified": false}` — lưu shadow với đúng `skip_reason` đó, không Telegram, không chiếm trần.
+Cùng dạng trả lời với `"held_back": "repeat_not_better"`: method còn lệnh mở cùng coin + hướng và tín hiệu mới không hơn (`service/repeat.py`).
+Tốt hơn nhưng còn trong `dedupe_hours` của method: `422` `duplicate_recent_signal` như thường, và lưu thêm shadow `repeat_too_soon`.
 
 Server tự ghi 1 dòng vào bảng `agent_runs` (`outcome = "ACCEPTED"`, `"SHADOW"` hoặc `"REJECTED"`) mỗi lần gọi
 endpoint này — trừ trường hợp trùng (`200 duplicate`). Agent không cần biết hay làm gì thêm cho
@@ -85,6 +87,7 @@ việc này; xem mục `POST /agent-runs` bên dưới để biết nhánh kết
 | `watch_note` | string | | Thân tin THEO DÕI (snapshot của breakout-volume tạo, `scripts/local_run.py` tự gắn). Chỉ dùng khi method ở `mode: shadow` + `shadow_watch: true`; không lưu DB |
 | `fib_zone` | bool | | trend-pullback: vùng đã chạm chồng lên Fibo 0.5–0.618 của sóng đẩy (`review.ob_fib.in_zone`). `scripts/local_run.py` tự gắn từ snapshot cuối, cả ở `POST /shadow-setups`; LLM không điền. Lưu DB, có ở `GET /signals`, cột `fib_zone` (✓/✗) trên Sheet, `GET /stats` có `by_fib_zone` (`in_zone`/`outside`/`unlabelled`). Chỉ là nhãn để forward test, không phải điều kiện |
 | `zone_type` | string | | liquidity-sweep: loại pool bị quét (`pool_day`, `pool_week`, `pool_swing`), kèm `+at_d1` / `+off_d1` = cú quét đã tới / chưa tới đỉnh (đáy) cũ D1. trend-pullback: các vùng nến xác nhận đã phản ứng, nối bằng "+" (`order_block`, `prior_high`, `ema50`; `setup_geometry.setup_zone.zone_type`). `scripts/local_run.py` tự gắn từ snapshot cuối như `fib_zone`; LLM không điền. Lưu DB, có ở `GET /signals`, cột `zone_type` trên Sheet (Signals, Shadow, nhóm ở Shadow Summary), `GET /stats` có `by_zone_type` |
+| `setup_score` | float | | Điểm setup do code chấm, chỉ so trong cùng method: trend-pullback = số vùng trùng nhau (`setup_zone.confluence`), liquidity-sweep = `review.confidence.score`. `scripts/local_run.py` tự gắn từ snapshot cuối; LLM không điền. Lưu DB |
 | `invalidation_level` | float | | Mức mà một nến **đã đóng** quay lại vượt qua trong vài nến đầu thì lệnh hỏng (liquidity-sweep: chính pool bị quét). Phải nằm **giữa** `entry` và `stop_loss` (`invalid_invalidation_level`). Chỉ có tác dụng khi plan quản lý lệnh của method có `invalidation_bars` |
 
 Body sai kiểu/thiếu field (lỗi schema pydantic) trả **422** theo format chuẩn của FastAPI
@@ -162,7 +165,7 @@ Không phải lỗi của signal — agent nên thử lại ở run sau, không 
 | `tp2_rr_below_min` | Có TP từ TP2 trở đi với RR < `risk.min_rr_tp2` | |
 | `rr_above_max` | RR tính lại > `risk.max_rr` — RR đẹp bất thường thường là agent tính sai | |
 | `price_drift_exceeded` | `|entry − giá live|` vượt `risk.max_price_drift_atr` lần ATR LTF (**service tự tính** từ nến Binance, không lấy từ payload) **hoặc** vượt trần cứng `risk.max_price_drift_pct` (% giá live) | |
-| `duplicate_recent_signal` | Đã có signal **cùng method** + `symbol` + `direction` mở trong vòng `signals.dedupe_hours` giờ qua (method khác cùng coin không tính là trùng) | |
+| `duplicate_recent_signal` | Đã có signal **cùng method** + `symbol` + `direction` mở trong vòng `method.methods.<tên>.dedupe_hours` giờ qua (không khai thì `signals.dedupe_hours`) (method khác cùng coin không tính là trùng) | |
 | `max_active_per_symbol_exceeded` | Symbol này đã có ≥ `signals.max_active_per_symbol` signal đang mở, **mọi method** | |
 | `max_active_total_exceeded` | Toàn hệ thống đã có ≥ `signals.max_active_total` signal đang mở, **mọi method** | |
 | `max_active_method_exceeded` | Method này đã có ≥ `method.methods.<tên>.max_active` signal đang mở (chỉ khi có cấu hình) | |
@@ -295,13 +298,16 @@ khi chưa biết có lệnh, `review` là nhận xét sau khi xem lệnh. **Ch�
 Body (`ReviewPayload`; field của `read`/`review` ở `shared/review.py`):
 ```json
 {
-  "version": 2,
+  "version": 3,
   "verdict": "CAUTION",
   "relation": "none",
   "lean_relation": "same",
-  "read": {"decision": "NONE", "lean": "LONG", "conviction": 3, "would_act_if": "...", "timeframes": [], "observations": []},
+  "read": {"decision": "NONE", "lean": "LONG", "regime": "range", "resistance": 68.4, "support": 66.9,
+           "entry_low": 67.0, "entry_high": 67.2, "stop_loss": 66.3, "take_profits": [68.4], "would_act_if": "...", "timeframes": [], "observations": []},
   "review": {"verdict": "CAUTION", "comparison": "...", "strengths": [{"timeframe": "1h", "bars": [-1], "price": 67.7, "text": "..."}],
-             "risks": [], "main_risk": "chasing", "wrong_if": "...", "wait_for": "nến H1 đóng trên 68.4"},
+             "risks": [], "main_risk": "chasing", "tp1_chance": 42, "wrong_if": "...", "wait_for": "nến H1 đóng trên 68.4"},
+  "breakeven_pct": 40.0,
+  "barrier_r": 0.4,
   "model": "openai/gpt-6-luna",
   "cost_usd": 0.0052,
   "resubmits": 0,
@@ -309,6 +315,8 @@ Body (`ReviewPayload`; field của `read`/`review` ở `shared/review.py`):
 }
 ```
 `relation`: `decision` so với hướng của signal (`same`/`opposite`/`none` = đứng ngoài). `lean_relation`: phía nó nghiêng về (`same`/`opposite`).
+`tp1_chance`: % khả năng chạm TP1 trước khi lệnh đóng; `breakeven_pct`: mức cần để hoà vốn nếu đóng hết ở TP1, chưa trừ phí. `barrier_r`: từ entry tới mức cản
+gần nhất reviewer nêu, tính bằng R (`null` = không có).
 Khác `FAILED` thì bắt buộc có `read`, `review`, `lean_relation`.
 
 `verdict`: `CONFIRM` | `CAUTION` | `REJECT` | `FAILED`. `FAILED` (không có bài dùng được, kể cả từ model dự phòng)
@@ -433,8 +441,10 @@ curl -s "localhost:8000/stats?method=trend-pullback&symbol=BTC/USDT:USDT&directi
 | `total_rr` | Tổng R của mọi lệnh đã đóng (WIN + LOSS + EXPIRED + BE). × `risk.risk_per_trade_usd` = lời/lỗ USD, chưa trừ phí/funding (tab `Summary` có dòng `total_pnl_usd`) |
 | `by_method` | Theo từng `method` (cùng định nghĩa với field tổng): `total`, `active`, `wins`, `losses`, `expired`, `breakeven`, `win_rate`, `overall_avg_rr`, `total_rr`. `by_model` cùng dạng |
 | `by_review_read` | Cách reviewer đọc chart **khi chưa biết lệnh** so với signal: `enter_same`/`enter_opposite` (nó cũng vào lệnh), `aside_same`/`aside_opposite` (đứng ngoài, chỉ nghiêng về). Cùng dạng với `by_review_verdict` |
-| `by_review_risk` | Theo rủi ro chính reviewer nêu (`chasing`, `target_blocked`...). Sheet: tab `Review Read` có cả ba bảng |
-| `by_review_verdict` | Theo verdict của Trade Reviewer (`CONFIRM`/`CAUTION`/`REJECT`/`FAILED`/`unreviewed`; `old` = review của bản cũ, trước 24/12/2026): `total`, `wins`, `losses`, `win_rate`, `overall_avg_rr` — để đo reviewer có đúng không trước khi tính tới việc dùng nó để chặn |
+| `by_review_risk` | Theo rủi ro chính reviewer nêu (`chasing`, `target_blocked`...). Sheet: tab `Review Read` có đủ các bảng |
+| `by_review_regime` | Theo kiểu thị trường reviewer đọc được: `trend_up`, `trend_down`, `range`, `turning` |
+| `review_odds` | Lệnh đã đóng, gom theo % khả năng chạm TP1 reviewer đoán: `total`, `predicted_pct` (đoán trung bình), `reached_pct` (thực tế, theo `mfe_r`) |
+| `by_review_verdict` | Theo verdict của Trade Reviewer (`CONFIRM`/`CAUTION`/`REJECT`/`FAILED`/`unreviewed`; `old` = review của các bản trước, `version` < 3): `total`, `wins`, `losses`, `win_rate`, `overall_avg_rr` — để đo reviewer có đúng không trước khi tính tới việc dùng nó để chặn |
 | `recent_outcomes` | Tối đa 5 signal **đã resolved** gần nhất trong tập đã lọc (gồm cả `EXPIRED`, khác với `win_rate`), mới nhất trước — cho thấy pattern gần đây mà một con số trung bình dài hạn có thể che mất |
 
 Mọi field RR/win_rate có thể là `null` nếu chưa có dữ liệu thuộc nhóm đó (ví dụ chưa có signal nào

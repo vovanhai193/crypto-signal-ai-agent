@@ -29,15 +29,17 @@ def ev(text, price=100.0):
     return {"timeframe": "1h", "bars": [-1], "price": price, "text": text}
 
 
-READ = {"timeframes": [{"timeframe": "4h", "note": "tăng"}], "decision": "LONG", "lean": "LONG", "conviction": 4,
+READ = {"timeframes": [{"timeframe": "4h", "note": "tăng"}], "decision": "LONG", "lean": "LONG", "regime": "trend_up",
+        "resistance": 50400.0, "support": 48900.0,
         "entry_low": 49000.0, "entry_high": 49500.0, "stop_loss": 48000.0, "take_profits": [52000.0, 53000.0],
         "observations": [dict(ev("a"), side="for_long"), dict(ev("b"), side="for_short")]}
-ASIDE = {"timeframes": [], "decision": "NONE", "lean": "SHORT", "conviction": 2, "observations": [],
+ASIDE = {"timeframes": [], "decision": "NONE", "lean": "SHORT", "regime": "turning", "observations": [],
+         "resistance": None, "support": 48900.0, "entry_low": 50500.0, "entry_high": 51000.0, "stop_loss": 52000.0, "take_profits": [47000.0],
          "would_act_if": "H1 đóng dưới 49000."}
 OPINION = {"verdict": "CAUTION", "comparison": "Cùng hướng <nhưng> entry đang đuổi giá.",
            "strengths": [ev("H4 tăng, nhịp hồi khối lượng giảm dần.")], "risks": [ev("Nến H1 râu trên dài & khối lượng cao")],
-           "main_risk": "chasing", "wrong_if": "Nếu nến H1 đóng dưới 48900.", "wait_for": "Chờ nến H1 đóng trên 50500"}
-REVIEW = {"version": 2, "verdict": "CAUTION", "relation": "same", "lean_relation": "same", "read": READ, "review": OPINION,
+           "main_risk": "chasing", "tp1_chance": 45, "wrong_if": "Nếu nến H1 đóng dưới 48900.", "wait_for": "Chờ nến H1 đóng trên 50500"}
+REVIEW = {"version": 3, "breakeven_pct": 40.0, "barrier_r": 0.4, "verdict": "CAUTION", "relation": "same", "lean_relation": "same", "read": READ, "review": OPINION,
           "model": "a/m", "cost_usd": 0.005, "resubmits": 0}
 
 
@@ -73,7 +75,7 @@ def test_review_is_stored_and_sent_as_reply(ctx):
     assert body["reply_parameters"]["message_id"] == 77
     assert "THẬN TRỌNG" in body["text"] and "&lt;nhưng&gt;" in body["text"]
     rec = store.get(sid)
-    assert rec.review_verdict == "CAUTION" and rec.review["version"] == 2
+    assert rec.review_verdict == "CAUTION" and rec.review["version"] == 3
     assert rec.review["read"]["entry_low"] == 49000.0 and rec.review["model"] == "a/m"
     listed = client.get("/signals", headers=AUTH).json()
     assert listed[0]["review_verdict"] == "CAUTION"
@@ -133,11 +135,15 @@ def message(**change):
 
 def test_the_message():
     assert message().splitlines() == [
-        "🧐 <b>Review #61</b> · SOL LONG",
+        "🧐 <b>REVIEW #61</b> · SOL LONG",
         "<b>⚠️ THẬN TRỌNG</b>: chờ thêm rồi hãy vào",
         "",
-        "Tự đọc chart: LONG, chờ mua 49000–49500, SL 48000, TP 52000, 53000",
+        "Tự đọc chart: thị trường đang tăng, chọn LONG",
+        "Lệnh của AI: chờ mua 49000–49500, SL 48000, TP 52000, 53000",
         "So với lệnh: Cùng hướng &lt;nhưng&gt; entry đang đuổi giá",
+        "",
+        "Khả năng chạm TP1: 45% (hoà vốn cần khoảng 40%)",
+        "Cản gần nhất: 50400, cách entry 0.4R",
         "",
         "✅ H4 tăng, nhịp hồi khối lượng giảm dần",
         "⚠️ Nến H1 râu trên dài &amp; khối lượng cao",
@@ -152,7 +158,8 @@ def test_the_message():
 def test_the_message_of_a_reviewer_who_would_stand_aside():
     lines = message(verdict="REJECT", read=ASIDE, review=dict(OPINION, verdict="REJECT", wait_for="")).splitlines()
     assert lines[1] == "<b>⛔ PHẢN ĐỐI</b>: nên bỏ qua lệnh này"
-    assert lines[3:5] == ["Tự đọc chart: chưa vào lệnh, nghiêng SHORT (độ chắc 2/5)",
+    assert lines[3:6] == ["Tự đọc chart: thị trường đang chuyển hướng, chưa vào lệnh, nghiêng SHORT",
+                          "Nếu vào SHORT: chờ bán 50500–51000, SL 52000, TP 47000",
                           "Điều kiện để vào: H1 đóng dưới 49000"]
     assert not any(l.startswith("Chờ:") for l in lines)
 
@@ -163,10 +170,10 @@ def test_empty_parts_leave_no_blank_blocks():
 
 
 def test_an_entry_inside_the_own_zone_is_not_something_to_wait_for():
-    assert "LONG, mua 49000–51000" in message(read=dict(READ, entry_high=51000.0))
+    assert "Lệnh của AI: mua 49000–51000" in message(read=dict(READ, entry_high=51000.0))
     short = dict(READ, decision="SHORT", lean="SHORT", entry_low=50500.0, entry_high=50500.0, stop_loss=52000.0,
                  take_profits=[47000.0])
-    assert "SHORT, chờ bán 50500, SL 52000, TP 47000" in message(read=short)
+    assert "Lệnh của AI: chờ bán 50500, SL 52000, TP 47000" in message(read=short)
 
 
 def test_long_text_is_trimmed_and_escaped():
@@ -183,7 +190,8 @@ def _record(status="CLOSED_WIN", rr=2.0, review=REVIEW, verdict="CAUTION"):
     from types import SimpleNamespace
 
     return SimpleNamespace(status=status, outcome_rr=rr, review=review, review_verdict=verdict, method="m", model=None,
-                           quality_tier=None, fib_zone=None, close_reason=None, symbol="X", closed_at=None)
+                           quality_tier=None, fib_zone=None, close_reason=None, symbol="X", closed_at=None,
+                           entry=100.0, stop_loss=90.0, take_profits=[115.0], mfe_r=1.6 if rr > 0 else 0.4)
 
 
 OLD = {"verdict": "CONFIRM", "criteria": {}, "analyst": {}}
@@ -191,7 +199,7 @@ OLD = {"verdict": "CONFIRM", "criteria": {}, "analyst": {}}
 
 def test_reviews_of_the_old_reviewer_are_kept_apart():
     by = compute_stats([_record(), _record(review=OLD, verdict="CONFIRM"), _record(review=None, verdict=None),
-                        _record(review={"version": 2, "verdict": "FAILED"}, verdict="FAILED")])
+                        _record(review={"version": 3, "verdict": "FAILED"}, verdict="FAILED")])
     assert {k: v["total"] for k, v in by["by_review_verdict"].items()} == {
         "CAUTION": 1, "old": 1, "unreviewed": 1, "FAILED": 1}
     assert "by_review_criterion" not in by
@@ -202,6 +210,22 @@ def test_the_blind_read_is_judged_on_its_own():
     by = compute_stats([_record(), _record("CLOSED_LOSS", -1.0, aside), _record(review=OLD), _record(review=None, verdict=None)])
     assert {k: v["overall_avg_rr"] for k, v in by["by_review_read"].items()} == {"enter_same": 2.0, "aside_opposite": -1.0}
     assert {k: v["total"] for k, v in by["by_review_risk"].items()} == {"chasing": 1, "btc": 1}
+    assert {k: v["total"] for k, v in by["by_review_regime"].items()} == {"trend_up": 1, "turning": 1}
+
+
+def test_the_reviewers_odds_are_checked_against_what_happened():
+    said = lambda pct: dict(REVIEW, review=dict(OPINION, tp1_chance=pct))
+    odds = compute_stats([_record(review=said(45)), _record("CLOSED_LOSS", -1.0, said(41)), _record("ACTIVE", 0, said(48)),
+                          _record("CLOSED_LOSS", -1.0, said(12)), _record(review=said(85)), _record(review=OLD),
+                          _record(review=dict(REVIEW, version=2))])["review_odds"]
+    assert odds == {"40-49%": {"total": 2, "predicted_pct": 43.0, "reached_pct": 50.0},
+                    "70%+": {"total": 1, "predicted_pct": 85.0, "reached_pct": 100.0},
+                    "<30%": {"total": 1, "predicted_pct": 12.0, "reached_pct": 0.0}}
+
+
+def test_a_level_right_at_the_entry_or_none_at_all():
+    assert "Cản gần nhất: 50400, ngay tại entry" in message(barrier_r=0.0)
+    assert "gần nhất" not in message(barrier_r=None)
 
 
 def test_sheet_has_a_review_read_tab():
@@ -209,14 +233,15 @@ def test_sheet_has_a_review_read_tab():
     from tests.test_sheets_sync import _FakeClient, _FakeRecord, _FakeWorksheet
 
     rec = _FakeRecord()
-    rec.review, rec.review_verdict = REVIEW, "CAUTION"
+    rec.review, rec.review_verdict, rec.mfe_r = REVIEW, "CAUTION", 99.0
     client = _FakeClient()
     client.opened.worksheets["Review Read"] = _FakeWorksheet()
     sync_to_sheet("s", [rec], compute_stats([rec]), risk_per_trade_usd=20.0, client=client)
     rows = client.opened.worksheets["Review Read"].updated_rows
     assert rows[0] == ["Nhóm", "Giá trị", "total", "wins", "losses", "win_rate", "overall_avg_rr"]
-    assert [r[:2] for r in rows[1:]] == [["Kết luận", "CAUTION"], ["Tự đọc chart", "vào, cùng hướng lệnh"],
-                                         ["Rủi ro chính", "chasing"]]
+    assert [r[:2] for r in rows[1:5]] == [["Kết luận", "CAUTION"], ["Tự đọc chart", "vào, cùng hướng lệnh"],
+                                         ["Rủi ro chính", "chasing"], ["Kiểu thị trường", "đang tăng"]]
+    assert rows[5] == [] and rows[6][0] == "Reviewer đoán chạm TP1" and rows[7] == ["40-49%", 1, 45.0, 100.0]
     assert rows[1][2:] == [1, 1, 0, 1.0, 2.0]
 
 

@@ -117,17 +117,20 @@ chặt hay đang đúng. Mỗi (symbol, direction, method) chỉ có 1 shadow AC
 signal live đã nhận (mọi method), chưa có review, tạo trong `reviewer.max_age_minutes`. Thay bản Analyst + Critic + 10 tiêu chí cộng điểm ngày
 24/12/2026 ([thiết kế](./docs/superpowers/specs/2026-12-23-single-reviewer-design.md)).
 - **Câu 1 (mù)**: chỉ bảng nến + khối lượng (`toolkit/candle_table.py`; coin D1/H4/H1/M15, BTC H4/H1; cắt tại `created_at` của signal),
-  không tên coin, **không** hé là có lệnh. Model chốt `decision` LONG/SHORT/NONE, luôn phải nói `lean` (nghiêng phía nào) + `conviction` 1–5.
+  không tên coin, **không** hé là có lệnh. Model chốt `decision` LONG/SHORT/NONE, luôn phải nói `lean` (nghiêng phía nào)
+  kèm entry/SL/TP cho phía đó (kể cả khi NONE), `regime` (kiểu thị trường), `resistance`/`support` gần nhất (26/12/2026, trader yêu cầu).
   `prompts()` tách SKILL tại `## PHẦN 2`: phần 1 không được nhắc gì tới lệnh được đề xuất (có test).
-- **Câu 2**: lộ lệnh + kiểu lệnh (`Strategy.style`) + phần so sánh do code tính (`shared/review.py::compare`). **Không** cho xem lý do,
+- **Câu 2**: lộ lệnh + kiểu lệnh (`Strategy.style`) + phần so sánh do code tính (`shared/review.py::compare`) + kế hoạch
+  của lệnh (`plan_text`: mức bị quét/vùng hồi, chốt từng phần, dời SL, giờ giữ, từ `management` đã lưu). Model phải đoán `tp1_chance` (% chạm TP1
+  trước khi lệnh đóng); CONFIRM mà thấp hơn mức hoà vốn (`breakeven_pct`) → trả lại 1 lần, vẫn giữ thì **không** đổi kết luận. **Không** cho xem lý do,
   `confidence`, ⭐ của scanner. Model tự chọn `verdict` CONFIRM/CAUTION/REJECT; CAUTION bắt buộc có `wait_for`.
 - **Code chỉ kiểm, không chấm** (`shared/review.py`): giá đúng phía, mỗi nhận xét phải chỉ đúng nến có thật (`points_at_candle`), không
   CONFIRM lệnh ngược hướng mình vừa chọn. Sai → trả lại 1 lần; còn sai thì bỏ nhận xét / hạ xuống CAUTION / hỏi `fallback_models[0]` /
   `FAILED` (lưu, không Telegram). OpenRouter từ chối cả tài khoản (429/402) → dừng, không ghi `FAILED`.
-- **Chỉ tư vấn**: `POST /signals/{id}/review` lưu `review` (JSON, `version: 2`) + `review_verdict` (1 lần, lần 2 → 409) và gửi tin trả lời vào
+- **Chỉ tư vấn**: `POST /signals/{id}/review` lưu `review` (JSON, `version: 3`) + `review_verdict` (1 lần, lần 2 → 409) và gửi tin trả lời vào
   tin tín hiệu gốc; không đổi signal, không chặn. Không funding/OI/orderbook, không review shadow. Signal đóng trước lượt review thì bỏ.
 - **Đo**: `GET /stats` có `by_review_verdict` (review của bản cũ gom vào `old`), `by_review_read` (`enter_same`, `enter_opposite`, `aside_same`,
-  `aside_opposite` — cách đọc mù có giá trị không), `by_review_risk`; Sheet: cột Summary `Review <verdict>`, tab `Review Read` (tab
+  `aside_opposite` — cách đọc mù có giá trị không), `by_review_risk`, `by_review_regime`, `review_odds` (% đoán so với % thực tế chạm TP1); chỉ đếm bản 3, bản 1–2 vào `old`; Sheet: cột Summary `Review <verdict>`, tab `Review Read` (tab
   `Review Criteria` cũ không còn được ghi). **Chưa chứng minh có ích**: xem lại sau ~30 lệnh.
 - ~$0.005/review. Thử: `uv run python -m scripts.trade_review --trade ETH/USDT:USDT LONG 1565 1534 1612,1658 --method trend-pullback` (luôn
   dry-run). Chạy lại trên signal đã đóng: `scripts/research/reviewer_replay.py` ([kết quả lần thử](./docs/research/single-reviewer.md)) —
@@ -147,7 +150,8 @@ Mỗi method một dòng cron (`run_agent.sh --method <tên>`, khoá `.agent-<t�
 `ResolvedMethod.log_file`: method mặc định giữ `agent_run.log`, còn lại `agent_<tên>.log`), sinh
 từ config bởi `scripts/deploy_cron.py`. Service kiểm `method` + `htf`/`ltf` khớp preset
 (`unknown_method`/`timeframe_mismatch`), lấy ATR theo `ltf` của tín hiệu. Tracker đếm hết hạn theo
-`ltf` + `expire_after_bars` của từng method.
+`ltf` + `expire_after_bars` của từng method: trend-pullback 48h (26/12/2026, trader yêu cầu), hai method kia 24h
+([`docs/research/hold-hours.md`](./docs/research/hold-hours.md)). Giới hạn đọc từ config lúc chấm, không lưu theo lệnh.
 
 Luật giữa các method (`service/validate.py`):
 - Chặn trùng (`duplicate_recent_signal`, và `uq_signal_candle_method` (symbol, direction, method,
@@ -165,6 +169,12 @@ Luật giữa các method (`service/validate.py`):
 tín hiệu trong tuần tính từ thứ Hai 0h giờ VN (`desk_week_full`). Bị giữ = shadow, không Telegram, `agent_runs` ghi `SHADOW`; cùng coin + hướng +
 method không được gửi lại ở lượt sau trong `dedupe_hours`. Đếm gộp mọi method: **ngoại lệ có chủ đích** của luật "không method nào chặn method
 khác". Mục đích là giảm thua dồn, chưa chứng minh tăng lãi: so ở `Shadow Summary`.
+
+**Tín hiệu lặp lại** (`service/repeat.py`, `method.methods.<tên>.repeat_by`, 26/12/2026, trader yêu cầu): method còn lệnh mở cùng coin + hướng (đã quá
+`dedupe_hours`: trend-pullback 6h, liquidity-sweep 12h = `signals.dedupe_hours`) thì tín hiệu mới chỉ được gửi khi **hơn mọi lệnh đang mở**, không thì shadow `repeat_not_better`. Xét sau `validate.py`, trước Desk, cùng khoá ghi.
+Tốt hơn nhưng còn trong `dedupe_hours`: vẫn `422 duplicate_recent_signal`, kèm shadow `repeat_too_soon` để chấm luật này.
+Điểm so = `setup_score` do code chấm, `local_run` tự gắn như `zone_type`: trend-pullback = `setup_zone.confluence` (`zones`), liquidity-sweep = `review.confidence.score`
+(`confidence`). Lệnh cũ chưa có điểm: so số vùng trong `zone_type` / `confidence` đã lưu. Tin được gửi có thêm dòng 🔁 ([`docs/research/better-repeat.md`](./docs/research/better-repeat.md)).
 
 **Nhãn tin** (26/12/2026): dòng đầu luôn là `💼 LỆNH REAL` (`service/real_messages.py::_head`) hoặc `📡 SCANNER` (`service/telegram.py::_scanner_head`: tín hiệu mới,
 chạm TP1, dời SL, đóng) — không gửi tin nào về lệnh mà thiếu nhãn (tin Review và THEO DÕI có tiêu đề riêng). Mọi mức SL/TP ghi kèm R; tiền ở tin scanner ghi "giả định".
