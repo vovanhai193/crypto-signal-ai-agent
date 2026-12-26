@@ -6,11 +6,11 @@ riêng. Thay phần "Để sau: Agent Team" của bản plan 19/12. Bản 2 (cù
 
 ## Vì sao và để làm gì
 
-Trader tự quyết định và tự đặt lệnh; đội agent giúp **thấy nhiều hơn, thua ít vì lý do lặp lại hơn**. Muốn thêm vai trò mới sau này mà không phải đập đi
+Hiện nay trader tự quyết định và tự đặt lệnh, đích đến là tự động đặt lệnh (trader, 27/12); đội agent giúp **thấy nhiều hơn, thua ít vì lý do lặp lại hơn**. Muốn thêm vai trò mới sau này mà không phải đập đi
 xây lại, và biết được vai trò nào thật sự có ích. Sau này thêm **vàng và forex** (giá từ MT5) vào cùng đội, không dựng hệ thống thứ hai.
 
 **Hỏng nếu:** nhiều agent hơn nhưng không ai biết agent nào có ích; agent bàn với nhau rồi ra kết luận không truy được lý do; hết hạn mức OpenRouter làm
-scanner đứng; có đường nào dẫn tới việc đặt lệnh.
+scanner đứng; có đường nào từ AI thẳng tới việc đặt lệnh.
 
 ## Đội hiện có
 
@@ -55,10 +55,10 @@ Hai bản cùng gốc: code giữ luật cứng, AI chỉ phán đoán, trao đ�
 | News & Event | chưa có | Lấy **cho vàng/forex**: lịch tin có cấu trúc, không AI. Crypto vẫn không có tin |
 | Technical Analyst, Setup Scanner | screener, snapshot, Scanner | Đã có, mỗi method riêng |
 | Trade Validator, Risk Manager | `validate.py`, Desk | Đã có; thêm nhóm tiền tệ cho forex |
-| Position Manager | `management.py`, tracker, `/review` | Đã có, nhưng chỉ nhắc, không sửa lệnh trên sàn |
+| Position Manager | `management.py`, tracker, `/review` | Đã có nhưng chỉ nhắc; executor sẽ làm thật từ bước E3 |
 | Performance Analyst | `GET /stats`, Sheet | Lấy: thành Coach |
 | Strategy Research | replay làm tay | Không cho chạy tự động: thử đủ nhiều thì luôn ra một bộ tham số đẹp trên quá khứ |
-| Execution | không có | Không: quy tắc 6 của `CLAUDE.md`. Xem "Nếu sau này muốn đặt lệnh" |
+| Execution, kill switch, đối chiếu với sàn | không có | Lấy, thành chương trình riêng, làm từng bước: [Risk & Execution](./2026-12-27-risk-execution-design.md) |
 | Phiên bản chiến lược trên mỗi lệnh | tín hiệu chưa có (chỉ review có) | Lấy: `rule_version`, để so trước/sau khi đổi luật |
 | Ngừng khi dữ liệu cũ, spread rộng | có một phần | Lấy cho MT5: không phát tin |
 | Redis, PostgreSQL, Grafana, React, repo mới | SQLite, Sheet, Telegram | Không: một máy, vài chục tín hiệu mỗi tuần. Chỉ đổi khi có vấn đề đo được |
@@ -73,7 +73,7 @@ Thêm agent không tạo ra lợi thế mà luật vào lệnh không có.
 1. **Chỉ dùng AI khi cần phán đoán.** Đếm, tính, so ngưỡng là việc của code.
 2. **Agent không nói chuyện trực tiếp với nhau.** Mỗi agent đọc từ service và nộp một kết quả có cấu trúc; service kiểm rồi mới lưu, mới gửi.
 3. **Ba mức quyền, đi lên từng mức:** `im lặng` (chỉ lưu để chấm) → `tư vấn` (có tin Telegram) → `giữ lại` (tín hiệu thành shadow). **Không có mức thứ tư:**
-   không agent nào sửa entry/SL/TP, sửa SKILL/config, hay đặt lệnh.
+   không agent AI nào sửa entry/SL/TP, sửa SKILL/config, hay đặt lệnh. Đặt lệnh là việc của `executor`, thuần code: [Risk & Execution](./2026-12-27-risk-execution-design.md).
 4. **Phải ghi trước cách đo** thì mới được xây. Không nghĩ ra cách đo thì không xây.
 5. **Agent hỏng thì hệ thống vẫn chạy.** Khoá, log, công tắc và giờ chạy riêng; không agent nào chặn scanner.
 6. **Có trần tiền riêng.** Thiếu tiền thì cắt từ dưới lên: Huấn luyện viên → Canh lệnh → Reviewer → Scanner.
@@ -116,10 +116,10 @@ Mỗi agent mới khai báo đủ một "hồ sơ":
 
 ### Không xây
 - **Agent tranh luận, agent quản lý:** xem cách B, C.
-- **Agent rủi ro:** là việc của code, đã có Desk. Dừng khi thua liên tiếp và trần số lệnh cùng hướng đang mở đã được quyết định không làm ngày 24/12; chỉ mở lại
+- **AI quản lý rủi ro:** là việc của code: Desk cho tín hiệu, Risk Engine cho tiền thật. Ở Desk, dừng khi thua liên tiếp và trần số lệnh cùng hướng đang mở đã được quyết định không làm ngày 24/12; chỉ mở lại
   khi trader muốn.
 - **Agent nghiên cứu tự chạy trên VPS:** replay vẫn làm tay cùng Claude Code, vì dễ thử nhiều lần tới khi ra số đẹp.
-- **Agent đặt lệnh:** ngoài phạm vi (quy tắc 6 của `CLAUDE.md`).
+- **AI đặt lệnh hoặc quyết khối lượng:** việc này là của code, xem [Risk & Execution](./2026-12-27-risk-execution-design.md).
 
 ## Nhiều thị trường: crypto, vàng, forex
 
@@ -175,11 +175,10 @@ Reviewer (nếu khung H1 trở lên) và Coach.
 
 Không làm: đổi cấu trúc thư mục, tách repo, đổi DB, chia nhỏ `config.py`. Mỗi lần dọn là commit riêng, không đổi hành vi, test giữ nguyên.
 
-### Nếu sau này muốn đặt lệnh
+### Tự động đặt lệnh
 
-Ngoài thiết kế này. Muốn mở thì trader phải tự đổi quy tắc 6, và nên là **một chương trình riêng, repo riêng, key riêng**, chỉ nhận lệnh trader đã bấm duyệt, có
-luật rủi ro của chính nó. Không agent nào có đường tới nó. Điều kiện nên có trước: lệnh real có lãi sau phí trên ≥ 100 lệnh. Danh sách ngừng khẩn cấp và
-nguyên tắc "gửi thành công chưa phải là đã khớp" trong đề xuất 11 agent là phần đáng dùng lại lúc đó.
+Thiết kế riêng: [Risk & Execution](./2026-12-27-risk-execution-design.md). Tóm tắt: chương trình và key riêng, Risk Engine bằng code chặn cuối cùng, SL luôn nằm trên sàn, mở quyền từng bước E1 (chỉ đọc) →
+E2 (testnet) → E3 (trader bấm duyệt, tự quản lý) → E4 (tự vào, từng method khi đã chứng minh có lãi).
 
 ## Phần dùng chung
 
@@ -212,6 +211,7 @@ Key có hạn mức $10/tháng. Ước tính mức cao nhất, chưa đo:
 | 1. Coach + sổ chi phí + `rule_version` | Phần số của code trước, thêm AI sau | ≥ 30 lệnh đóng sau bản deploy 24/12 |
 | 2. Canh lệnh, im lặng | Ghi ý kiến, chưa nhắn | ≥ 15 lệnh real đã đóng; Coach chạy ổn |
 | 3. Nhãn bối cảnh | Chỉ code | Bất cứ lúc nào sau giai đoạn 1 |
+| E1–E4. Risk & Execution | Từ key chỉ đọc tới tự vào lệnh | Điều kiện từng bước ở bản thiết kế riêng; E1 sau Coach |
 | V1. Vàng THEO DÕI | Thiết kế 26/12, thêm dòng lịch tin nếu trader đồng ý | Trader bảo làm; có máy chạy MT5 và tên miền. Song song được với 1–3 |
 | V2. Hồ sơ thị trường | Tách nguồn giá, giờ mở cửa, chi phí, lot, nhóm USD | Sau ~50 tin vàng, khi quyết định dùng chung Scanner/Reviewer |
 | V3. Forex | 1–2 cặp chính trước (vd EURUSD) | V2 xong; luật đã đo trên giá forex |
@@ -227,7 +227,7 @@ như vậy là đúng. Hạ quyền thì làm ngay khi thấy cần, không cầ
 2. Coach có được xem lệnh real (chọn lệnh, bỏ lệnh) để nhận xét cả **cách trader chọn** không. Đề xuất: có; gửi model số liệu lệnh, không gửi tiền hay danh tính.
 
 3. Vàng/forex có dòng cảnh báo lịch tin không (thiết kế vàng 26/12 ghi "không tin tức"). Đề xuất: có, chỉ cảnh báo.
-4. Đặt lệnh tự động có nằm trong đích đến vài tháng tới không. Đề xuất: chưa. Câu trả lời không đổi các giai đoạn trên.
+4. ~~Đặt lệnh tự động có phải đích đến không~~ Có (trader, 27/12). Các câu hỏi tiếp theo ở [Risk & Execution](./2026-12-27-risk-execution-design.md).
 
 ## Tự quyết khi làm
 
