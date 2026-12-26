@@ -1,6 +1,8 @@
 # Trade vàng với bộ ngưỡng riêng — thiết kế (26/12/2026)
 
-Trạng thái: **để làm sau** (trader quyết định 26/12/2026). Chưa có code nào được viết; hai câu ở mục "Cần xác nhận" còn mở.
+> **Đã được thay** bằng [`2026-12-26-gold-m5-scalp-design.md`](./2026-12-26-gold-m5-scalp-design.md): trader chỉ muốn một chiến lược scalping M5 riêng.
+
+Trạng thái cũ: **để làm sau** (trader quyết định 26/12/2026). Chưa có code nào được viết; hai câu ở mục "Cần xác nhận" còn mở.
 
 ## Mục tiêu
 
