@@ -108,6 +108,7 @@ Nộp bằng `submit_hold`:
 - `comparison`: một câu so lệnh đang giữ với cách đọc của bạn.
 - `keep`, `leave`: lý do để giữ và lý do để thoát, mỗi bên 0–2 ý, quan trọng nhất trước, chỉ đúng nến và mức giá trong bảng.
 - `target_chance`: con số % ở trên, 1 đến 99, ghi đúng điều bạn nghĩ. Con số này sẽ được đối chiếu với kết quả thật.
-- `exit_if`: một điều cụ thể có giá và khung, xảy ra thì nên thoát, vd "nến H1 đóng trên 0.552".
+- `exit_if`: một điều cụ thể có giá và khung, xảy ra thì nên thoát, vd "nến H1 đóng trên 0.552"; viết thẳng điều kiện, không mở đầu
+  bằng "thoát nếu".
 
 Cách viết như phần trước: câu ngắn, từ thường dùng, không số thứ tự nến, không giờ.

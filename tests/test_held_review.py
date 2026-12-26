@@ -180,3 +180,21 @@ def test_text_from_the_model_is_escaped(desk):
     desk.answer = {**RESULT, "hold": {**HOLD, "comparison": "<b>x</b> & y"}}
     ask(desk, trade_id=desk.tid)
     assert "&lt;b&gt;x&lt;/b&gt; &amp; y" in told(desk)["text"]
+
+
+def test_the_message_says_why_the_reviewer_took_its_side(desk):
+    desk.answer = {**RESULT, "read": {**NONE, "decision": "SHORT", "take_profits": [97.0], "observations": [
+        {**obs("for_long"), "text": "lý do LONG"}, {**obs("for_short"), "text": "lý do SHORT"}]},
+        "hold": {**HOLD, "comparison": "trái với lean SHORT của tôi", "exit_if": "Thoát LONG nếu nến H1 đóng dưới 98."}}
+    ask(desk, trade_id=desk.tid)
+    t = told(desk)["text"]
+    assert "chọn SHORT\n• lý do SHORT\nAI nhắm giá xuống" in t and "lý do LONG" not in t
+    assert "trái với hướng SHORT của tôi" in t and "Nên thoát nếu: nến H1 đóng dưới 98\n" in t
+
+
+@pytest.mark.parametrize("written", ["Thoát nếu nến H1 đóng dưới 98", "nếu nến H1 đóng dưới 98", "Đóng lệnh khi nến H1 đóng dưới 98",
+                                     "nến H1 đóng dưới 98"])
+def test_the_exit_condition_does_not_repeat_the_label(written):
+    from service.real_messages import _EXIT_OPENING, _said
+
+    assert _said(written, _EXIT_OPENING) == "nến H1 đóng dưới 98"

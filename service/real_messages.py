@@ -6,6 +6,7 @@ bot, so the tracker and the bot say the same things."""
 from __future__ import annotations
 
 import html
+import re
 from datetime import timedelta, timezone
 from typing import Literal
 
@@ -293,7 +294,19 @@ def review_choice(trades) -> dict:
             "reply_markup": {"inline_keyboard": [keys[i:i + 3] for i in range(0, len(keys), 3)]}}
 
 
+_EXIT_OPENING = r"(?:nên )?(?:thoát|đóng)(?: lệnh)?(?: long| short)? (?:nếu|khi)|nếu|khi"  # our label says it already
 _HOLD_HEAD = {"HOLD": "✅ GIỮ", "CAREFUL": "⚠️ CẨN THẬN, vẫn giữ được", "EXIT": "🚪 NÊN THOÁT"}
+
+
+def _own_side(read: dict) -> str:
+    """Which side the reviewer took before it knew of the trade, and why: its
+    own observations for that side, never the ones against it."""
+    side, chosen = read["lean"], read["decision"] != "NONE"
+    lines = [f"Tự đọc chart: thị trường {_REGIME[read['regime']]}, {'chọn' if chosen else 'chưa muốn vào lệnh, nghiêng'} {side}"]
+    lines += [f"• {_said(o['text'])}" for o in read["observations"] if o["side"] == f"for_{side.lower()}"][:2]
+    lines.append(f"AI nhắm giá {'lên' if side == 'LONG' else 'xuống'} "
+                 + ", ".join(_num(float(f"{tp:.7g}")) for tp in read["take_profits"]))
+    return "\n".join(lines)
 
 
 def held_review_message(trade, result: dict, price: float | None) -> dict:
@@ -301,15 +314,16 @@ def held_review_message(trade, result: dict, price: float | None) -> dict:
     candle close the reviewer read. Everything but the labels
     and numbers was written by an LLM: trimmed and escaped by _said."""
     read, hold, needed = result["read"], result["hold"], result["needs_pct"]
-    own = f"chọn {read['decision']}" if read["decision"] != "NONE" else f"chưa muốn vào lệnh, nghiêng {read['lean']}"
+    # The model sometimes writes the field's name in its sentence.
+    compared = re.sub(r"\blean\b", "hướng", _said(hold["comparison"]), flags=re.IGNORECASE)
     chance = f"Khả năng tới {result['target_name']} {_num(float(f'{result["target"]:.7g}'))} trước khi chạm SL: {hold['target_chance']:.0f}%"
     if needed is not None:
         chance += f"\n(giữ lợi hơn đóng ngay khi trên {needed:.0f}%)"
     points = [f"✅ {_said(i['text'])}" for i in hold["keep"][:2]] + [f"⚠️ {_said(i['text'])}" for i in hold["leave"][:2]]
     blocks = [f"🧐 <b>REVIEW LỆNH ĐANG MỞ</b>\n{_result_now(trade, price)}",
               f"<b>{_HOLD_HEAD[hold['verdict']]}</b>",
-              f"Tự đọc chart: thị trường {_REGIME[read['regime']]}, {own}\nSo với lệnh: {_said(hold['comparison'])}",
-              chance, "\n".join(points), f"Nên thoát nếu: {_said(hold['exit_if'], 'nếu')}",
+              _own_side(read), f"So với lệnh của bạn: {compared}",
+              chance, "\n".join(points), f"Nên thoát nếu: {_said(hold['exit_if'], _EXIT_OPENING)}",
               "<i>Ý kiến tham khảo của AI, chưa đo được đúng bao nhiêu. Bạn quyết định.</i>"]
     return {"text": "\n\n".join(b for b in blocks if b),
             "reply_markup": _keyboard(("✏️ Sửa SL/TP", f"r:{trade.id}:edit"), ("Đóng lệnh", f"r:{trade.id}:close"),
