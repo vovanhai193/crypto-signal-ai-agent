@@ -1,12 +1,13 @@
 # AI Agent Team cho trading: bản thiết kế khung
 
 Trạng thái: **bản nháp, chờ trader duyệt** (27/12/2026). Đây là bản đồ để mở rộng dần, chưa có code. Mỗi giai đoạn khi làm sẽ có thiết kế chi tiết
-riêng. Thay phần "Để sau: Agent Team" của bản plan 19/12.
+riêng. Thay phần "Để sau: Agent Team" của bản plan 19/12. Bản 2 (cùng ngày): thêm vàng và forex, gộp phần dùng được của đề xuất "Multi-Agent Trading System"
+(11 agent + Orchestrator, MT5) mà trader đưa.
 
 ## Vì sao và để làm gì
 
 Trader tự quyết định và tự đặt lệnh; đội agent giúp **thấy nhiều hơn, thua ít vì lý do lặp lại hơn**. Muốn thêm vai trò mới sau này mà không phải đập đi
-xây lại, và biết được vai trò nào thật sự có ích.
+xây lại, và biết được vai trò nào thật sự có ích. Sau này thêm **vàng và forex** (giá từ MT5) vào cùng đội, không dựng hệ thống thứ hai.
 
 **Hỏng nếu:** nhiều agent hơn nhưng không ai biết agent nào có ích; agent bàn với nhau rồi ra kết luận không truy được lý do; hết hạn mức OpenRouter làm
 scanner đứng; có đường nào dẫn tới việc đặt lệnh.
@@ -41,6 +42,31 @@ không biết vai trò nào tốn bao nhiêu.
 | **A. Dây chuyền, code điều phối qua DB** (đề xuất) | Mỗi vai trò một việc, tắt riêng, đo riêng; hợp với hệ thống đang có | Agent không tự "bàn bạc" |
 | B. Một AI quản lý gọi các AI khác | Linh hoạt nhất | Khó đoán, khó đo, tốn tiền; hỏng một chỗ là hỏng cả lượt |
 | C. Các AI tranh luận (phe mua, phe bán, trọng tài) | Nghe nhiều góc nhìn | Mỗi tín hiệu tốn gấp nhiều lần. Reviewer hai AI (Analyst + Critic) đã bỏ ngày 24/12 vì tốn và máy móc; nghiên cứu TradingAgents 25/12 không thấy bằng chứng có ích cho crypto ngắn hạn |
+
+## Đối chiếu với đề xuất 11 agent
+
+Hai bản cùng gốc: code giữ luật cứng, AI chỉ phán đoán, trao đổi bằng dữ liệu có cấu trúc, rủi ro có quyền phủ quyết, không agent nào tự sửa chiến lược.
+
+| Trong đề xuất | Ở đây | Quyết định |
+|---|---|---|
+| Orchestrator, máy trạng thái | cron + DB + trạng thái của từng lệnh | Giữ cách hiện tại; code điều phối, không phải AI |
+| Market Data | `toolkit/binance_client.py`; MT5 chưa có | Thêm nguồn MT5 (thiết kế vàng 26/12) |
+| Regime Detection | chưa có | Lấy: nhãn Bối cảnh, bằng code |
+| News & Event | chưa có | Lấy **cho vàng/forex**: lịch tin có cấu trúc, không AI. Crypto vẫn không có tin |
+| Technical Analyst, Setup Scanner | screener, snapshot, Scanner | Đã có, mỗi method riêng |
+| Trade Validator, Risk Manager | `validate.py`, Desk | Đã có; thêm nhóm tiền tệ cho forex |
+| Position Manager | `management.py`, tracker, `/review` | Đã có, nhưng chỉ nhắc, không sửa lệnh trên sàn |
+| Performance Analyst | `GET /stats`, Sheet | Lấy: thành Coach |
+| Strategy Research | replay làm tay | Không cho chạy tự động: thử đủ nhiều thì luôn ra một bộ tham số đẹp trên quá khứ |
+| Execution | không có | Không: quy tắc 6 của `CLAUDE.md`. Xem "Nếu sau này muốn đặt lệnh" |
+| Phiên bản chiến lược trên mỗi lệnh | tín hiệu chưa có (chỉ review có) | Lấy: `rule_version`, để so trước/sau khi đổi luật |
+| Ngừng khi dữ liệu cũ, spread rộng | có một phần | Lấy cho MT5: không phát tin |
+| Redis, PostgreSQL, Grafana, React, repo mới | SQLite, Sheet, Telegram | Không: một máy, vài chục tín hiệu mỗi tuần. Chỉ đổi khi có vấn đề đo được |
+
+**Điều đề xuất đó chưa biết:** chiến lược chính của nó (xu hướng + quét thanh khoản + CHoCH trên vàng) gần giống luật đã đo ngày 26/12: 2010–2018, −0.002R trước phí,
+−0.063R sau phí 0.01%; bỏ bớt hay thêm từng bước đều không khác. Sáu ý tưởng M5 khác cũng trượt
+([`gold-m5-scalp.md`](../../research/gold-m5-scalp.md)). Theo đúng cổng của chính đề xuất (có lãi ngoài mẫu mới đặt lệnh thật) thì nó dừng ở giai đoạn 1.
+Thêm agent không tạo ra lợi thế mà luật vào lệnh không có.
 
 ## Luật của đội
 
@@ -95,12 +121,58 @@ Mỗi agent mới khai báo đủ một "hồ sơ":
 - **Agent nghiên cứu tự chạy trên VPS:** replay vẫn làm tay cùng Claude Code, vì dễ thử nhiều lần tới khi ra số đẹp.
 - **Agent đặt lệnh:** ngoài phạm vi (quy tắc 6 của `CLAUDE.md`).
 
+## Nhiều thị trường: crypto, vàng, forex
+
+Vai trò trong đội **không đổi theo thị trường**. Cái đổi là "hồ sơ thị trường" mà mọi vai trò đọc:
+
+```
+              ┌ crypto : Binance                 ┐
+ HỒ SƠ ───────┤ vàng   : MT5 (EA gửi giá)        ├──► cùng Scanner / Validate / Desk / Reviewer / Tracker / Coach
+ THỊ TRƯỜNG   └ forex  : MT5                     ┘
+```
+
+| Hồ sơ ghi gì | Crypto | Vàng | Forex |
+|---|---|---|---|
+| Nguồn giá | Binance | nến M1 + bid/ask từ MT5 của trader | như vàng |
+| Giờ mở cửa | 24/7 | nghỉ cuối tuần và 1 giờ mỗi ngày | nghỉ cuối tuần |
+| Chi phí | phí + funding | spread + commission (+ swap nếu giữ qua đêm) | như vàng |
+| Khối lượng | thật | tick volume, không phải khối lượng thật | như vàng |
+| 1R ra bao nhiêu lot | số coin | lot theo contract size | thêm đổi tiền (USDJPY lãi lỗ bằng JPY) |
+| Bối cảnh đi kèm | BTC | cặp USD (vd EURUSD) | cặp USD |
+| Lịch tin | không | CPI, NFP, FOMC | tin của cả hai đồng tiền |
+| Nhóm rủi ro | cùng hướng | theo USD | theo USD |
+
+**Chỗ code đang giả định chỉ có crypto** (rà 27/12), phải tách khi thị trường thứ hai cần tới:
+- Nguồn giá: khoảng 20 file gọi thẳng `binance_client`, gồm tracker, `net_r`, biểu đồ, Reviewer.
+- Reviewer cố định BTC là bối cảnh (`_BTC`, yếu tố `btc`, bảng `btc_4h`/`btc_1h`).
+- `sizing.py`: chia thẳng số tiền cho khoảng SL, chỉ đúng khi giá tính bằng USD.
+- `costs.py`: phí % + funding.
+- Hết hạn đếm theo số nến và "24h": qua cuối tuần thì sai. Giá mở cửa thứ Hai có thể nhảy qua SL: phải chấm ở giá mở cửa, không phải ở SL.
+- **Desk đếm LONG/SHORT:** với forex là sai. LONG EURUSD, LONG vàng và SHORT USDCAD đều là cùng một cược "USD yếu". Phải đếm theo hướng của USD.
+
+**Cách làm: không sửa trước cả loạt.** Bắt đầu bằng máy quét THEO DÕI vàng đã duyệt
+([thiết kế](./2026-12-26-gold-watch-mt5-design.md)), vốn tách hẳn khỏi `signals`, nên hệ thống crypto đang chạy không bị đụng. Khi vàng đã có số liệu và cần
+dùng chung Scanner/Reviewer thì mới rút ra lớp hồ sơ thị trường, từng chỗ một. Forex là cặp thứ ba trên cùng đường MT5.
+
+**Lịch tin** (code, không AI): MT5 có sẵn lịch kinh tế trong MQL5, nên EA có thể gửi kèm, không cần nguồn thứ ba (*chưa kiểm trên sàn của trader*). Ban đầu
+chỉ là một dòng ⚠️ "CPI Mỹ sau 20 phút" và một nhãn lưu cùng tin; đo xong mới bàn có chặn quanh giờ tin không. Lịch cũ quá thì ghi "không rõ lịch tin".
+
+**AI với scalping M1/M5:** model trả lời mất 10–30 giây và nhìn cùng dữ liệu code đã đọc, nên không đứng giữa đường gửi tin. AI ở vàng/forex chỉ làm việc sau đó:
+Reviewer (nếu khung H1 trở lên) và Coach.
+
+### Nếu sau này muốn đặt lệnh
+
+Ngoài thiết kế này. Muốn mở thì trader phải tự đổi quy tắc 6, và nên là **một chương trình riêng, repo riêng, key riêng**, chỉ nhận lệnh trader đã bấm duyệt, có
+luật rủi ro của chính nó. Không agent nào có đường tới nó. Điều kiện nên có trước: lệnh real có lãi sau phí trên ≥ 100 lệnh. Danh sách ngừng khẩn cấp và
+nguyên tắc "gửi thành công chưa phải là đã khớp" trong đề xuất 11 agent là phần đáng dùng lại lúc đó.
+
 ## Phần dùng chung
 
 Chỉ xây khi vai trò đầu tiên cần, không dựng khung trước.
 
 - **Sổ chi phí `agent_calls`:** mỗi lần gọi model một dòng (vai trò, tín hiệu/lệnh liên quan, model, bản prompt, chi phí, kết quả, lúc nào). Làm cùng Coach, vì
   thiếu nó thì trần tiền theo vai trò không thực hiện được. Mọi vai trò cũ cũng ghi vào.
+- **`rule_version` trên mỗi tín hiệu, shadow:** đổi luật hoặc SKILL thì tăng số; thống kê so được trước/sau mà không phải nhớ ngày deploy.
 - **Danh sách agent:** một dòng `Agent(...)` theo mẫu `toolkit/strategies.py`; `deploy_cron.py` và `monitor.py` đọc từ đó thay vì liệt kê từng cái. Làm khi thêm
   vai trò có cron thứ hai.
 - **Trò chuyện với model:** tách `_Chat` (hỏi, kiểm, trả lại một lần, tính tiền) ra khỏi `scripts/chart_review.py` để Coach dùng lại.
@@ -122,9 +194,12 @@ Key có hạn mức $10/tháng. Ước tính mức cao nhất, chưa đo:
 | Giai đoạn | Làm gì | Điều kiện để bắt đầu |
 |---|---|---|
 | 0. Đo cái đang có | Chạy `evaluation/` làm mốc; đọc `SO SÁNH`: AI không khác code thì bỏ AI khỏi bước quét, dành tiền cho vai trò khác | Tháng 1/2027 |
-| 1. Coach + sổ chi phí | Phần số của code trước, thêm AI sau | ≥ 30 lệnh đóng sau bản deploy 24/12 |
+| 1. Coach + sổ chi phí + `rule_version` | Phần số của code trước, thêm AI sau | ≥ 30 lệnh đóng sau bản deploy 24/12 |
 | 2. Canh lệnh, im lặng | Ghi ý kiến, chưa nhắn | ≥ 15 lệnh real đã đóng; Coach chạy ổn |
 | 3. Nhãn bối cảnh | Chỉ code | Bất cứ lúc nào sau giai đoạn 1 |
+| V1. Vàng THEO DÕI | Thiết kế 26/12, thêm dòng lịch tin nếu trader đồng ý | Trader bảo làm; có máy chạy MT5 và tên miền. Song song được với 1–3 |
+| V2. Hồ sơ thị trường | Tách nguồn giá, giờ mở cửa, chi phí, lot, nhóm USD | Sau ~50 tin vàng, khi quyết định dùng chung Scanner/Reviewer |
+| V3. Forex | 1–2 cặp chính trước (vd EURUSD) | V2 xong; luật đã đo trên giá forex |
 | 4. Nâng quyền | Vd Reviewer PHẢN ĐỐI → giữ lại thành shadow | Điều kiện dưới đây, và trader đồng ý |
 
 **Nâng quyền** từ `tư vấn` lên `giữ lại` khi: ≥ 50 lệnh đã đóng ở mỗi nhóm, nhóm bị phản đối kém hơn nhóm còn lại quá 2 lần sai số, và đúng ở cả hai nửa thời
@@ -135,6 +210,9 @@ như vậy là đúng. Hạ quyền thì làm ngay khi thấy cần, không cầ
 
 1. Thứ tự Coach → Canh lệnh → Bối cảnh có đúng nhu cầu không.
 2. Coach có được xem lệnh real (chọn lệnh, bỏ lệnh) để nhận xét cả **cách trader chọn** không. Đề xuất: có; gửi model số liệu lệnh, không gửi tiền hay danh tính.
+
+3. Vàng/forex có dòng cảnh báo lịch tin không (thiết kế vàng 26/12 ghi "không tin tức"). Đề xuất: có, chỉ cảnh báo.
+4. Đặt lệnh tự động có nằm trong đích đến vài tháng tới không. Đề xuất: chưa. Câu trả lời không đổi các giai đoạn trên.
 
 ## Tự quyết khi làm
 
