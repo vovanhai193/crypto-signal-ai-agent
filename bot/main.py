@@ -27,7 +27,7 @@ ALIVE = "/tmp/bot.alive"  # touched after each good poll; the container's health
 
 
 def poll_forever(client: httpx.Client, token: str, handle: Callable[[dict], None], alive: str = ALIVE,
-                 sleep: Callable[[float], None] = time.sleep) -> None:
+                 sleep: Callable[[float], None] = time.sleep, after_poll: Callable[[], None] = lambda: None) -> None:
     offset, wait = None, 1
     while True:
         body: dict = {"timeout": _POLL_SECONDS, "allowed_updates": ["message", "callback_query"]}
@@ -60,6 +60,7 @@ def poll_forever(client: httpx.Client, token: str, handle: Callable[[dict], None
             except Exception:
                 logger.exception("update {} failed", update["update_id"])
             Path(alive).touch()
+        after_poll()
 
 
 def main() -> int:
@@ -79,7 +80,8 @@ def main() -> int:
         tg = Telegram(token, chat_id, telegram)
         tg.set_commands(COMMANDS)
         logger.info("bot started")
-        poll_forever(telegram, token, lambda update: handle_update(update, api, tg, int(owner), chat_id))
+        poll_forever(telegram, token, lambda update: handle_update(update, api, tg, int(owner), chat_id),
+                     after_poll=tg.drop_unanswered)
     return 0
 
 

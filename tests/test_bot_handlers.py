@@ -32,7 +32,10 @@ class Api:
 
 class Tg:
     def __init__(self):
-        self.sent, self.answered, self.cleared = [], [], []
+        self.sent, self.answered, self.cleared, self.replied = [], [], [], []
+
+    def replied_to(self, message_id):
+        self.replied.append(message_id)
 
     def send(self, message, reply_to=None):
         self.sent.append((message["text"], reply_to))
@@ -388,3 +391,27 @@ def test_the_edit_command_refuses_what_it_cannot_place():
     assert "chưa hiểu" in tg.sent[0][0] and not any(c[0] == "PATCH" for c in api.calls)
     api, tg = go(reply("/sua xrp tp 0.818", to=None, user=7), FOUND)
     assert api.calls == [] and tg.sent == []
+
+
+# --- a prompt nobody answers -----------------------------------------------------------
+
+@respx.mock
+def test_an_unanswered_prompt_is_deleted_and_an_answered_one_stays(monkeypatch):
+    from bot import api as A
+
+    clock = {"now": 1000.0}
+    monkeypatch.setattr(A.time, "monotonic", lambda: clock["now"])
+    ids = iter((901, 902, 903))
+    respx.post("https://api.telegram.org/bott/sendMessage").mock(
+        side_effect=lambda r: httpx.Response(200, json={"ok": True, "result": {"message_id": next(ids)}}))
+    gone = respx.post("https://api.telegram.org/bott/deleteMessage").mock(return_value=httpx.Response(200, json={"ok": True}))
+    tg = Telegram("t", CHAT, httpx.Client())
+    ask = {"text": "sửa", "reply_markup": {"force_reply": True}}
+    tg.send(ask), tg.send(ask), tg.send({"text": "tin thường", "reply_markup": None})
+    handle_update(reply("tp 109", to=901), Api({("GET", "/telegram-messages/901"): (404, {})}), tg, OWNER, CHAT)
+    clock["now"] += A.PROMPT_SECONDS
+    tg.drop_unanswered()
+    assert not gone.called
+    clock["now"] += 1
+    tg.drop_unanswered(), tg.drop_unanswered()
+    assert [json.loads(c.request.content)["message_id"] for c in gone.calls] == [902]

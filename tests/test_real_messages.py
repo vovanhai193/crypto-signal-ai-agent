@@ -157,7 +157,7 @@ def test_edit_prompt_offers_the_current_numbers_to_copy():
     sig = NS(id=57, status="ACTIVE", symbol="SOL/USDT:USDT", direction="LONG", entry=181.5, stop_loss=178.5,
              take_profits=[188.0, 194.0])
     m = edit_prompt(sig, 20)
-    assert "entry 181.5 sl 178.5 tp 188,194 risk 20" in text(m) and m["reply_markup"] == {"remove_keyboard": True}  # no hint stuck in the input box
+    assert "entry 181.5 sl 178.5 tp 188,194 risk 20" in text(m) and m["reply_markup"]["force_reply"] is True
     assert "risk 35" in text(edit_prompt(trade(risk_usd=35.0), 20))
     o = text(edit_prompt(trade(**OPEN), 20))
     assert "sl 178.5 tp 188,194" in o and "risk" not in o and "khớp 181.5" in o

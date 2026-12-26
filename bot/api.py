@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import time
+
 import httpx
 from loguru import logger
 
@@ -23,13 +25,32 @@ class ServiceApi:
         return response.status_code, body if isinstance(body, dict) else {}
 
 
+PROMPT_SECONDS = 600
+
+
 class Telegram:
     def __init__(self, bot_token: str, chat_id: str, client: httpx.Client):
         self._token, self._chat_id, self._client = bot_token, chat_id, client
+        self._prompts: dict[int, float] = {}  # sent asking for a reply: message id -> when
 
     def send(self, message: dict, reply_to: int | None = None) -> int | None:
-        return send_telegram(message["text"], self._token, self._chat_id, client=self._client, reply_to=reply_to,
-                             reply_markup=message.get("reply_markup"))
+        markup = message.get("reply_markup")
+        message_id = send_telegram(message["text"], self._token, self._chat_id, client=self._client, reply_to=reply_to,
+                                   reply_markup=markup)
+        if message_id and markup and markup.get("force_reply"):
+            self._prompts[message_id] = time.monotonic()
+        return message_id
+
+    def replied_to(self, message_id: int) -> None:
+        self._prompts.pop(message_id, None)
+
+    def drop_unanswered(self) -> None:
+        """Delete the questions nobody answered: until then Telegram keeps the
+        reply box open with their hint in it, every time the chat is opened."""
+        for message_id, asked in list(self._prompts.items()):
+            if time.monotonic() - asked > PROMPT_SECONDS:
+                del self._prompts[message_id]
+                self._best_effort("deleteMessage", {"chat_id": self._chat_id, "message_id": message_id})
 
     def answer(self, callback_id: str, text: str = "") -> None:
         """Stops the spinner on the button. Refused for an old tap, which must

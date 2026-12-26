@@ -374,10 +374,9 @@ def _waiting_short(trade, price: float | None) -> str:
 
 def edit_prompt(target, risk_usd: float) -> dict:
     """Asks for new numbers, giving the current ones ready to copy. `target`:
-    a real trade, or a signal not entered yet (`risk_usd` is for that one). No
-    force_reply: Telegram keeps its hint in the input box until it is answered,
-    long after the trader changed their mind. remove_keyboard clears the hint an
-    older prompt left there."""
+    a real trade, or a signal not entered yet (`risk_usd` is for that one).
+    force_reply opens the reply box; the bot deletes a prompt left unanswered
+    (bot/api.py::drop_unanswered), or its hint would stay there."""
     is_trade = hasattr(target, "signal_id")
     status = target.status if is_trade else None
     tps = open_targets(target) if is_trade else target.take_profits
@@ -393,8 +392,8 @@ def edit_prompt(target, risk_usd: float) -> dict:
     else:
         risk = target.risk_usd if is_trade and target.risk_usd else risk_usd
         sample = f"entry {plain_number(target.entry)} {levels} risk {risk:g}"
-    return {"text": _head("✏️ SỬA LỆNH", target) + f"\nVuốt tin này để trả lời, chạm dòng dưới để chép:\n{_code(sample)}\n{note}",
-            "reply_markup": {"remove_keyboard": True}}
+    return {"text": _head("✏️ SỬA LỆNH", target) + f"\nGõ số mới rồi gửi, chạm dòng dưới để chép:\n{_code(sample)}\n{note}",
+            "reply_markup": {"force_reply": True, "input_field_placeholder": sample[:64]}}
 
 
 def progress_message(trade, stop: float | None, new_exits: list[dict]) -> dict:

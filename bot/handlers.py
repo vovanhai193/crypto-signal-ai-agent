@@ -57,6 +57,7 @@ def handle_update(update: dict, api: ServiceApi, tg: Telegram, owner_id: int, ch
                 _request(api, tg, message["message_id"], "GET", path)
         elif replied and message.get("text") and _allowed(message.get("from") or {}, message.get("chat") or {},
                                                         owner_id, chat_id):
+            tg.replied_to(replied["message_id"])
             _reply(message["text"], message["message_id"], replied["message_id"], api, tg)
 
 

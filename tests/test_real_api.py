@@ -195,7 +195,7 @@ def test_list_filters_by_status(env):
 def test_prompts_and_message_links(env):
     assert "entry 100 sl 98 tp 104,108 risk 20" in env.get(f"/signals/{env.sid}/edit-prompt").json()["message"]["text"]
     tid = enter(env).json()["trade"]["id"]
-    assert env.get(f"/real-trades/{tid}/edit-prompt").json()["message"]["reply_markup"] == {"remove_keyboard": True}
+    assert env.get(f"/real-trades/{tid}/edit-prompt").json()["message"]["reply_markup"]["force_reply"]
     assert env.post("/telegram-messages", json={"message_id": 70, "real_trade_id": tid}).status_code == 201
     assert env.get("/telegram-messages/70").json() == {"signal_id": None, "real_trade_id": tid}
     assert env.get("/telegram-messages/71").status_code == 404
