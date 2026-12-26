@@ -164,12 +164,16 @@ def _trade_review(trade, reply_to: int | None, tasks: BackgroundTasks, store: Si
     held = held_facts(trade)
     if held["target"] is None:  # only after its last target was taken off by hand
         return _refuse(409, "no_target", "Lệnh này không còn mức TP nào, bạn đặt TP rồi thử lại.")
+    # Under the signal's message, as every message about the trade; what the trader sent only when there is none.
+    signal = store.get(trade.signal_id)
+    thread = (signal.telegram_message_id if signal else None) or reply_to
     begun = _begin(store, HeldReviewRecord(real_trade_id=trade.id),
                    lambda r: (r["version"], r["stop"], r["target"]) == (HOLD_VERSION, held["stop"], held["target"]))
     if isinstance(begun, JSONResponse):
         return begun
     if isinstance(begun, dict):
-        return {"trade": {"id": trade.id}, "message": held_review_message(trade, begun, _price_or_none(fetch, trade.symbol))}
+        return {"trade": {"id": trade.id}, "reply_to": thread,
+                "message": held_review_message(trade, begun, _price_or_none(fetch, trade.symbol))}
 
     def finish(result: dict) -> tuple[dict, dict]:
         now = real.get(trade.id)  # it may have closed or moved its stop meanwhile
@@ -178,7 +182,7 @@ def _trade_review(trade, reply_to: int | None, tasks: BackgroundTasks, store: Si
                    {"text": f"🧐 {_coin(now)} đã đóng trong lúc AI đọc chart nên bỏ qua review này.", "reply_markup": None})
         return dict(verdict=result["hold"]["verdict"], r_now=_r_now(now, price or result["price"])), message
 
-    tasks.add_task(_run, HeldReviewRecord, begun, lambda: read(held), finish, store, real, reply_to, None, trade.id)
+    tasks.add_task(_run, HeldReviewRecord, begun, lambda: read(held), finish, store, real, thread, None, trade.id)
     return {"trade": {"id": trade.id}, "message": _reading(_coin(trade))}
 
 

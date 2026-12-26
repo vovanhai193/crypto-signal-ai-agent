@@ -129,6 +129,17 @@ def test_a_review_answers_at_once_then_sends_the_opinion(desk):
     assert desk.asked[0]["target"] == 104 and desk.asked[0]["target_name"] == "TP1"
 
 
+def test_the_opinion_goes_under_the_signal_the_trade_came_from(desk):
+    """As the other messages about a real trade; not under what the trader typed."""
+    desk.store.mark_notified(desk.real.get(desk.tid).signal_id, True, message_id=321)
+    first = ask(desk, coin="sol", reply_to=55).json()
+    assert "Đang đọc lại chart" in first["message"]["text"] and "reply_to" not in first  # this one answers the trader
+    assert told(desk)["reply_parameters"]["message_id"] == 321
+    again = ask(desk, coin="sol", reply_to=56).json()
+    if len(desk.asked) == 1:  # the stored opinion, sent again by the bot
+        assert "✅ GIỮ" in again["message"]["text"] and again["reply_to"] == 321
+
+
 def test_the_same_candle_is_not_paid_for_twice(desk):
     ask(desk, trade_id=desk.tid)
     again = ask(desk, trade_id=desk.tid).json()["message"]["text"]
