@@ -24,7 +24,7 @@ METHOD = "trend-pullback"
 PER_MESSAGE = 6  # Telegram's limit is 4096 characters
 
 _PATTERNS = {"engulfing": "Nến nhấn chìm", "morning_star": "Sao mai", "evening_star": "Sao hôm",
-             "pinbar": "Pinbar râu dài"}
+             "pinbar": "Pinbar râu dài", "engulfing_after_pause": "Nến nhấn chìm"}
 _TF = {"1d": "D1", "4h": "H4", "1h": "H1", "15m": "M15"}
 
 
@@ -51,19 +51,37 @@ def format_watch(f: dict) -> str:
     wrong, right, end = ("dưới", "trên", "đáy") if long else ("trên", "dưới", "đỉnh")
     ltf, htf, ema = _tf(f["ltf"]), _tf(f["htf"]), _price(f["ema_slow"])
     vol = f"{f['volume_ratio']:.1f}×" if f["volume_ratio"] is not None else "không rõ"
-    lines = [
+    head = [
         f"👀 <b>THEO DÕI · {escape(f['symbol'].split('/')[0])} {f['direction']}</b> · {METHOD}",
         "Chưa phải tín hiệu vào lệnh",
         "",
         f"Giá {_price(f['close'])}",
-        f"✅ {_PATTERNS[f['pattern']]} {ltf} tại {_zone(f)}",
+    ]
+    drop = f"Bỏ theo dõi: nến {ltf} đóng {wrong} {_price(f['drop_level'])}"
+    if f["kind"] == "break":
+        b = f["break"]
+        lines = head + [
+            f"✅ Phá {'đỉnh' if long else 'đáy'} hồi {ltf} gần nhất {_price(b['level'])}"
+            + ("" if b["beyond_wick"] else " (đóng vượt thân nến, chưa vượt râu)"),
+            f"✅ Đã hồi {f['pullback_depth']:.0%} sóng đẩy về {_zone(f)}, {end} hồi {_price(f['pullback_extreme'])}",
+            f"✅ Volume {vol}, đã đóng {right} EMA50 {ltf}",
+            f"⚠️ Chưa có mẫu nến đảo chiều {ltf}",
+            "",
+        ]
+        if f["wait_zone"]:
+            lo, hi = f["wait_zone"]
+            lines.append(f"⏳ Giá đã chạy một đoạn, nên chờ hồi về {_price(lo)}–{_price(hi)} (38–50% nến vừa phá)")
+        return "\n".join(lines + [drop])
+    pause = f", cách {f['pause_bars']} nến nghỉ," if f["pause_bars"] else ""
+    lines = head + [
+        f"✅ {_PATTERNS[f['pattern']]} {ltf}{pause} tại {_zone(f)}",
         f"✅ Đã hồi {f['pullback_depth']:.0%} sóng đẩy, {end} hồi {_price(f['pullback_extreme'])}",
         f"✅ Volume {vol}" if f["volume_ok"] else f"⚠️ Volume còn yếu: {vol} (cần {f['min_volume']:g}×)",
         f"⚠️ Còn {wrong} EMA50 {ltf} {ema} (cách {f['ema_distance_pct']:.1f}%)",
     ]
     if not f["htf_beyond_ema_fast"]:
         lines.append(f"⚠️ {htf} vừa đóng {wrong} EMA20")
-    lines += ["", f"Chờ: nến {ltf} đóng {right} {ema}", f"Bỏ theo dõi: nến {ltf} đóng {wrong} {_price(f['drop_level'])}"]
+    lines += ["", f"Chờ: nến {ltf} đóng {right} {ema}", drop]
     return "\n".join(lines)
 
 
@@ -71,6 +89,13 @@ def messages(found: list[dict]) -> list[tuple[str, list[dict]]]:
     """(text, its watches): several coins share one message, PER_MESSAGE at most."""
     chunks = [found[i:i + PER_MESSAGE] for i in range(0, len(found), PER_MESSAGE)]
     return [("\n\n———\n\n".join(format_watch(f) for f in c), c) for c in chunks]
+
+
+def keyboard(group: list[dict]) -> dict:
+    """One button per coin of the message: its futures page on Binance."""
+    from service.real_messages import binance_button
+
+    return {"inline_keyboard": [[binance_button(s)] for s in dict.fromkeys(f["symbol"] for f in group)]}
 
 
 def load_sent(path: Path) -> dict[str, float]:
@@ -89,7 +114,8 @@ def save_sent(path: Path, sent: dict[str, float]) -> None:
 
 
 def _key(f: dict) -> str:
-    return f"{f['symbol']}|{f['direction']}"
+    # The two kinds are remembered apart: a break may follow its reversal by an hour or two.
+    return f"{f['symbol']}|{f['direction']}" + ("|break" if f["kind"] == "break" else "")
 
 
 def run_round(found: list[dict], sent: dict[str, float], now: float, dedupe_hours: float, send) -> tuple[dict, int, int]:
@@ -100,7 +126,7 @@ def run_round(found: list[dict], sent: dict[str, float], now: float, dedupe_hour
     fresh = [f for f in found if _key(f) not in keep]
     count = failed = 0
     for text, group in messages(fresh):
-        if send(text):
+        if send(text, keyboard(group)):
             keep.update({_key(f): now for f in group})
             count += len(group)
         else:
@@ -137,7 +163,7 @@ def main(argv: list[str] | None = None) -> int:
 
     from dotenv import load_dotenv
 
-    from service.telegram import send_telegram_message
+    from service.telegram import send_telegram
     from shared.config import load_config
     from toolkit.binance_client import make_exchange
 
@@ -158,7 +184,7 @@ def main(argv: list[str] | None = None) -> int:
             print("\n" + text)
         return 0
     sent, count, failed = run_round(found, load_sent(STATE), time.time(), cfg.trend_watch.dedupe_hours,
-                                    lambda text: send_telegram_message(text, token, chat))
+                                    lambda text, keys: send_telegram(text, token, chat, reply_markup=keys) is not None)
     save_sent(STATE, sent)
     print(f"  đã gửi {count}, tin lỗi {failed}")
     return 1 if failed or (coins and bad == coins) else 0

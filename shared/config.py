@@ -375,6 +375,7 @@ class SetupGeometryConfig(BaseModel):
     pin_wick_body: float = Field(default=2.0, gt=0)              # pinbar: wick against the pullback ≥ N × body
     pin_wick_range: float = Field(default=0.5, gt=0, le=1)       # ...and ≥ this share of the candle
     engulf_max_bars: int = Field(default=2, ge=1)                # engulfing may cover a run of up to N against-trade candles
+    engulf_max_pause: int = Field(default=0, ge=0, le=3)         # ...with up to N small candles in between; 0 = none
     min_pullback_fib: float = Field(default=0.382, ge=0, lt=1)   # pullback depth on its impulse (Fibonacci)
     max_entry_to_zone_atr: float = Field(default=1.0, gt=0)      # entry to the reacted zone, LTF ATR
     high_q_min_confluence: int = Field(default=2, ge=1)          # High-Q: zones reacted at (+1 in the fib band)
@@ -552,7 +553,8 @@ class MonitorConfig(BaseModel):
 
 class TrendWatchConfig(BaseModel):
     """"Watch" notes for trend-pullback (scripts/watch.py, toolkit/watch.py): a
-    reversal pattern at a zone while price is still short of the LTF EMA50.
+    reversal pattern at a zone while price is still short of the LTF EMA50, or
+    a break of the pullback's newest high/low without a pattern.
     Not signals: no entry/SL/TP, no slot, no stats."""
 
     model_config = ConfigDict(extra="forbid")
@@ -565,6 +567,9 @@ class TrendWatchConfig(BaseModel):
     # True: HTF EMA20 beyond EMA50 and price beyond the HTF EMA50 is enough;
     # False: the last HTF close must be beyond EMA20 too, as the entry rule.
     allow_htf_pullback: bool = True
+    # Also note a first close beyond the pullback's newest high/low when every
+    # entry condition holds except the candle pattern.
+    pullback_break: bool = False
     # One note per (symbol, direction) within this many hours.
     dedupe_hours: float = Field(default=12, gt=0)
 

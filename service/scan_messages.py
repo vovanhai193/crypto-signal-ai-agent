@@ -11,7 +11,8 @@ from datetime import datetime, timedelta, timezone
 from service.real_messages import _VIETNAM, _num, binance_button
 from service.telegram import _pct
 
-_PATTERNS = {"engulfing": "nến nhấn chìm", "morning_star": "sao mai", "evening_star": "sao hôm", "pinbar": "pinbar"}
+_PATTERNS = {"engulfing": "nến nhấn chìm", "morning_star": "sao mai", "evening_star": "sao hôm", "pinbar": "pinbar",
+             "engulfing_after_pause": "nhấn chìm cách nến nghỉ"}
 _POOLS = {"day": "ngày trước", "week": "tuần trước", "swing": "H4"}
 _TREND_MISS = {
     "trend_strength": "xu hướng H4 yếu hoặc giá đã chạy xa", "pullback_age": "mới hồi vài nến",
