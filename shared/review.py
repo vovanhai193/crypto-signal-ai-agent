@@ -315,6 +315,12 @@ def hold_needs_pct(held: dict, price: float) -> float | None:
     return 100 * behind / (ahead + behind) if ahead * behind > 0 else None
 
 
+def _odds_disagree(answer: dict, needed: float | None) -> bool:
+    """The verdict against the reviewer's own chance of reaching the target."""
+    verdict, chance = answer["verdict"], answer["target_chance"]
+    return needed is not None and ((verdict == "HOLD" and chance < needed) or (verdict == "EXIT" and chance > needed))
+
+
 def check_hold(answer: dict, read: dict, held: dict, frames: dict) -> Problems:
     problems = Problems(soft=_misplaced([*answer["keep"], *answer["leave"]], frames))
     verdict, chance = answer["verdict"], answer["target_chance"]
@@ -323,7 +329,7 @@ def check_hold(answer: dict, read: dict, held: dict, frames: dict) -> Problems:
         problems.hard.append("phải ghi exit_if")
     if not 1 <= chance <= 99:
         problems.hard.append("target_chance là số % từ 1 đến 99, vd 45")
-    elif needed is not None and ((verdict == "HOLD" and chance < needed) or (verdict == "EXIT" and chance > needed)):
+    elif _odds_disagree(answer, needed):
         problems.soft.append(f"bạn chọn {verdict} nhưng cho {chance:.0f}% chạm đích, trong khi giữ chỉ lợi hơn đóng ngay khi trên "
                              f"{needed:.0f}%: xem lại con số hoặc kết luận")
     if verdict == "HOLD" and relation(held["direction"], read) == "opposite":
@@ -333,7 +339,8 @@ def check_hold(answer: dict, read: dict, held: dict, frames: dict) -> Problems:
 
 def repair_hold(answer: dict, read: dict, held: dict, frames: dict) -> dict:
     out = {**answer, **{side: [i for i in answer[side] if points_at_candle(i, frames)] for side in ("keep", "leave")}}
-    if out["verdict"] == "HOLD" and relation(held["direction"], read) == "opposite":
+    if ((out["verdict"] == "HOLD" and relation(held["direction"], read) == "opposite")
+            or _odds_disagree(out, hold_needs_pct(held, price_now(frames)))):
         out["verdict"] = "CAREFUL"
     return out
 

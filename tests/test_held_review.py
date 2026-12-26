@@ -46,6 +46,8 @@ def test_checks_of_the_answer(change, read, hard, soft):
 
 
 def test_repair_drops_what_is_not_on_the_chart_and_a_contradicting_hold():
+    for verdict, chance in (("EXIT", 60), ("HOLD", 20)):  # against its own odds (33% needed)
+        assert R.repair_hold({**HOLD, "verdict": verdict, "target_chance": chance}, READ, HELD, FRAMES)["verdict"] == "CAREFUL"
     out = R.repair_hold({**HOLD, "keep": [obs(price=150)]}, SHORT_READ, HELD, FRAMES)
     assert (out["verdict"], out["keep"], len(out["leave"])) == ("CAREFUL", [], 1)
 
@@ -74,7 +76,7 @@ def test_a_proposed_trade_never_gets_the_held_question():
 
 # --- the endpoint ---------------------------------------------------------------------
 
-RESULT = {"read": NONE, "hold": HOLD, "price": 101.0, "needs_pct": 40.0, "target": 104.0, "target_name": "TP1",
+RESULT = {"read": NONE, "hold": HOLD, "price": 100.2, "needs_pct": 40.0, "target": 104.0, "target_name": "TP1",
           "stop": 98.0, "version": 1, "model": "m", "cost_usd": 0.005, "resubmits": 0}
 
 

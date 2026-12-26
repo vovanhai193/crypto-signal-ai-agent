@@ -18,9 +18,9 @@ from fastapi.responses import JSONResponse
 from loguru import logger
 from sqlalchemy.orm import Session
 
-from service.deps import cfg, get_store, require_api_token
+from service.deps import cfg, get_price_fetcher, get_store, require_api_token
 from service.management import Plan
-from service.real_api import get_real_store
+from service.real_api import _price_or_none, get_real_store
 from service.real_messages import _VIETNAM, _coin, _r_now, held_review_message, review_choice
 from service.real_models import HeldReviewRecord
 from service.real_store import RealTradeStore
@@ -74,7 +74,8 @@ def _day_start(now: datetime) -> datetime:
 
 @router.post("/held-reviews")
 def request_review(payload: HeldReviewPayload, tasks: BackgroundTasks, store: SignalStore = Depends(get_store),
-                   real: RealTradeStore = Depends(get_real_store), read: Callable = Depends(get_chart_reader)):
+                   real: RealTradeStore = Depends(get_real_store), read: Callable = Depends(get_chart_reader),
+                   fetch: Callable[[str], float] = Depends(get_price_fetcher)):
     trades = real.list(("OPEN",))
     if payload.trade_id is not None:
         trades = [t for t in trades if t.id == payload.trade_id]
@@ -101,7 +102,7 @@ def request_review(payload: HeldReviewPayload, tasks: BackgroundTasks, store: Si
                             and int(r.created_at.timestamp()) // 900 == int(now.timestamp()) // 900
                             and (r.result["stop"], r.result["target"]) == (held["stop"], held["target"])), None)
         if same_candle is not None:
-            return JSONResponse({"trade": {"id": trade.id}, "message": held_review_message(trade, same_candle.result)})
+            return JSONResponse({"trade": {"id": trade.id}, "message": held_review_message(trade, same_candle.result, _price_or_none(fetch, trade.symbol))})
         if any(r.status == "RUNNING" and now - r.created_at < _GIVEN_UP for r in made):
             return _refuse(409, "busy", "Đang đọc chart cho một lệnh rồi, chờ xong rồi thử lại nhé.")
         if sum(r.created_at >= _day_start(now) for r in made) >= cfg.reviewer.held_max_per_day:
@@ -111,20 +112,22 @@ def request_review(payload: HeldReviewPayload, tasks: BackgroundTasks, store: Si
         session.add(record)
         session.commit()
         review_id = record.id
-    tasks.add_task(_review, review_id, trade.id, held, payload.reply_to, store, real, read)
+    tasks.add_task(_review, review_id, trade.id, held, payload.reply_to, store, real, read, fetch)
     return {"trade": {"id": trade.id},
             "message": {"text": f"🧐 Đang đọc lại chart {_coin(trade)}, có kết quả sau vài phút.", "reply_markup": None}}
 
 
 def _review(review_id: int, trade_id: int, held: dict, reply_to: int | None, store: SignalStore, real: RealTradeStore,
-            read: Callable) -> None:
+            read: Callable, fetch: Callable[[str], float]) -> None:
     """Runs after the answer went out. Never raises: always ends in a message."""
     values, message = {}, None
     try:
         result = read(held)
         trade = real.get(trade_id)  # it may have closed or moved its stop meanwhile
-        values = dict(status="DONE", verdict=result["hold"]["verdict"], result=result, r_now=_r_now(trade, result["price"]))
-        message = (held_review_message(trade, result) if trade.status == "OPEN" else
+        price = _price_or_none(fetch, trade.symbol)
+        values = dict(status="DONE", verdict=result["hold"]["verdict"], result=result,
+                      r_now=_r_now(trade, price or result["price"]))
+        message = (held_review_message(trade, result, price) if trade.status == "OPEN" else
                    {"text": f"🧐 {_coin(trade)} đã đóng trong lúc AI đọc chart nên bỏ qua review này.", "reply_markup": None})
     except Exception as exc:
         logger.exception("held review {} of real trade {} failed", review_id, trade_id)

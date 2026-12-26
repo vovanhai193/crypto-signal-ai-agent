@@ -296,8 +296,9 @@ def review_choice(trades) -> dict:
 _HOLD_HEAD = {"HOLD": "✅ GIỮ", "CAREFUL": "⚠️ CẨN THẬN, vẫn giữ được", "EXIT": "🚪 NÊN THOÁT"}
 
 
-def held_review_message(trade, result: dict) -> dict:
-    """The reviewer's opinion on a trade being held. Everything but the labels
+def held_review_message(trade, result: dict, price: float | None) -> dict:
+    """The reviewer's opinion on a trade being held. `price`: now, not the
+    candle close the reviewer read. Everything but the labels
     and numbers was written by an LLM: trimmed and escaped by _said."""
     read, hold, needed = result["read"], result["hold"], result["needs_pct"]
     own = f"chọn {read['decision']}" if read["decision"] != "NONE" else f"chưa muốn vào lệnh, nghiêng {read['lean']}"
@@ -305,7 +306,7 @@ def held_review_message(trade, result: dict) -> dict:
     if needed is not None:
         chance += f"\n(giữ lợi hơn đóng ngay khi trên {needed:.0f}%)"
     points = [f"✅ {_said(i['text'])}" for i in hold["keep"][:2]] + [f"⚠️ {_said(i['text'])}" for i in hold["leave"][:2]]
-    blocks = [f"🧐 <b>REVIEW LỆNH ĐANG MỞ</b>\n{_result_now(trade, result['price'])}",
+    blocks = [f"🧐 <b>REVIEW LỆNH ĐANG MỞ</b>\n{_result_now(trade, price)}",
               f"<b>{_HOLD_HEAD[hold['verdict']]}</b>",
               f"Tự đọc chart: thị trường {_REGIME[read['regime']]}, {own}\nSo với lệnh: {_said(hold['comparison'])}",
               chance, "\n".join(points), f"Nên thoát nếu: {_said(hold['exit_if'], 'nếu')}",
