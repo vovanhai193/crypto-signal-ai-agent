@@ -90,15 +90,20 @@ def _waiting(trade) -> str:
 
 def _filled(trade) -> str:
     text = f"{_head('✅ ĐÃ KHỚP', trade, f'giá khớp {_num(trade.fill_price)}')}\n{_levels(trade)}\n{_size(trade)}"
-    ahead, final = open_targets(trade), final_target(trade)
-    if final in ahead[:-1]:  # tp1_bank_r: too near to bank 1R with a part of it
-        i = trade.take_profits.index(final) + 1
-        text += f"\nChạm TP{i}: đóng hết, không chờ TP{i + 1}"
+    text += _ends_early(trade)
     if trade.fill_source == "candle" and not trade.edits:
         text += '\nTính theo giá chạm. Nếu lệnh trên sàn chưa khớp, bấm "Chưa khớp".'
     if trade.fill_source == "market" and not trade.edits:
         text += "\nGiá đang bằng hoặc tốt hơn entry nên tính là khớp ngay."
     return text
+
+
+def _ends_early(trade) -> str:
+    ahead, final = open_targets(trade), final_target(trade)
+    if final not in ahead[:-1]:
+        return ""
+    i = trade.take_profits.index(final) + 1  # tp1_bank_r: too near to bank 1R with a part of it
+    return f"\nChạm TP{i}: đóng hết, không chờ TP{i + 1}"
 
 
 def _cancelled(trade) -> str:
@@ -210,25 +215,56 @@ def _r_now(trade, price: float) -> float:
     return sum(e["fraction"] * r(e["price"]) for e in trade.exits) + rest * r(price)
 
 
+def detail_message(trade, price: float | None, now) -> dict:
+    """One trade being followed as it stands now, for a coin's button under
+    /lenh, with the buttons its own message has. `price`: None = not read."""
+    keys = trade_message(trade)["reply_markup"]
+    if trade.status == "PENDING":
+        text = f"💼 <b>LỆNH REAL</b>\n{_waiting_short(trade, price)}\n\n{_levels(trade)}\n{_size(trade)}"
+        return {"text": text, "reply_markup": keys}
+
+    def level(label: str, at: float, side: int) -> str:
+        line = f"{label} {_num(at)} {_r_text(trade, at)}"
+        if price is None:
+            return line
+        left = (at - price) * side  # `side`: +1 = it lies above the price, until the price gets there
+        return line + (f" · còn cách {abs(at - price) / price:.1%}" if left > 0 else " · giá đã tới")
+
+    up, many = 1 if trade.direction == "LONG" else -1, len(trade.take_profits) > 1
+    ahead, taken = open_targets(trade), ""
+    if trade.exits:
+        done = sum(e["fraction"] for e in trade.exits)
+        taken = f"Đã chốt {done:.0%} ở {', '.join(e['label'] for e in trade.exits)}, còn chạy {1 - done:.0%}\n"
+    lines = [level("SL", trade.stop_loss, -up)]
+    lines += [level(f"TP{i}" if many else "TP", tp, up) for i, tp in enumerate(trade.take_profits, 1) if tp in ahead]
+    text = (f"💼 <b>LỆNH REAL</b> · 📊 ĐANG MỞ\n{_result_now(trade, price)}\n"
+            f"Vào {_num(trade.fill_price)} · {_held(trade.filled_at, now)}\n\n"
+            f"{taken}{chr(10).join(lines)}{_ends_early(trade)}\n{_size(trade)}")
+    return {"text": text, "reply_markup": keys}
+
+
+def _result_now(trade, price: float | None) -> str:
+    name = f"<b>{_coin(trade)} {trade.direction}</b>"
+    if price is None:
+        return f"➖ {name}\nGiá hiện tại: chưa lấy được"
+    r = _r_now(trade, price)
+    usd = _usd(trade, r)
+    icon = "🟢" if usd > 0 else "🔴" if usd < 0 else "⚪"
+    return (f"{icon} {name} · <b>{_signed_r(r)}</b> ({_signed_usd(usd, 1)})\n"
+            f"Giá hiện tại <b>{_num(price)}</b> ({_pct(trade.fill_price, price)})")
+
+
 def _running(trade, price: float | None, now) -> str:
-    name, taken = f"<b>{_coin(trade)} {trade.direction}</b>", ""
+    taken = ""
     if trade.exits:
         taken = f" · đã chốt {sum(e['fraction'] for e in trade.exits):.0%} ở {', '.join(e['label'] for e in trade.exits)}"
-    if price is None:
-        head, at = f"➖ {name}", "Giá hiện tại: chưa lấy được"
-    else:
-        r = _r_now(trade, price)
-        usd = _usd(trade, r)
-        icon = "🟢" if usd > 0 else "🔴" if usd < 0 else "⚪"
-        head = f"{icon} {name} · <b>{_signed_r(r)}</b> ({_signed_usd(usd, 1)})"
-        at = f"Giá hiện tại <b>{_num(price)}</b> ({_pct(trade.fill_price, price)})"
     levels = f"SL {_num(trade.stop_loss)} {_r_text(trade, trade.stop_loss)}"
     ahead = open_targets(trade)
     if ahead:
         label = f"TP{trade.take_profits.index(ahead[0]) + 1}" if len(trade.take_profits) > 1 else "TP"
         levels += f" · {label} {_num(ahead[0])} {_r_text(trade, ahead[0])}"
     held = _held(trade.filled_at, now)
-    return f"{head}\n{at}\nVào {_num(trade.fill_price)}{taken}\n{levels}\n{held[0].upper()}{held[1:]}"
+    return f"{_result_now(trade, price)}\nVào {_num(trade.fill_price)}{taken}\n{levels}\n{held[0].upper()}{held[1:]}"
 
 
 def _waiting_short(trade, price: float | None) -> str:

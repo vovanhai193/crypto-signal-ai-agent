@@ -266,3 +266,34 @@ def test_a_short_and_a_single_target():
     s = trade(**dict(OPEN, direction="SHORT", initial_stop=184.5, stop_loss=184.5, take_profits=[175.5], filled_at=CREATED))
     t = text(listed(s, prices={"SOL/USDT:USDT": 178.5}))
     assert "🟢 SOL SHORT · +1.00R (+$20.00)" in t and "(−1.7%)" in t and "· TP 175.5 (+2.00R)" in t
+
+
+def detail(t, price):
+    from service.real_messages import detail_message
+
+    return detail_message(t, price, CREATED + timedelta(hours=3, minutes=5))
+
+
+def test_the_detail_of_an_open_trade():
+    tp1 = [dict(price=188.0, fraction=0.4, label="TP1", at="x")]
+    t = trade(**dict(OPEN, filled_at=CREATED, exits=tp1, stop_loss=181.5))
+    m = detail(t, 187.5)
+    assert text(m) == (
+        "💼 LỆNH REAL · 📊 ĐANG MỞ\n🟢 SOL LONG · +2.07R (+$41.33)\nGiá hiện tại 187.5 (+3.3%)\nVào 181.5 · giữ 3h05'\n\n"
+        "Đã chốt 40% ở TP1, còn chạy 60%\nSL 181.5 (+0.00R) · còn cách 3.2%\nTP2 194 (+4.17R) · còn cách 3.5%\n"
+        "Volume 6.67 SOL · rủi ro $20")
+    assert buttons(m) == buttons(trade_message(t))
+
+
+def test_the_detail_of_a_short_shows_every_target_and_a_level_already_reached():
+    s = trade(**dict(OPEN, direction="SHORT", initial_stop=184.5, stop_loss=184.5, take_profits=[175.5, 170.0], filled_at=CREATED))
+    t = text(detail(s, 175.0))
+    assert "SL 184.5 (−1.00R) · còn cách 5.4%" in t and "TP1 175.5 (+2.00R) · giá đã tới" in t and "TP2 170 (+3.83R) · còn cách 2.9%" in t
+    assert "đã chốt" not in t.lower()
+    assert "còn cách" not in text(detail(s, None)) and "chưa lấy được" in text(detail(s, None))
+
+
+def test_the_detail_of_a_waiting_order():
+    t = text(detail(trade(), 183.315))
+    assert t.startswith("💼 LỆNH REAL\n⏳ SOL LONG · chờ khớp\nGiá hiện tại 183.315\nEntry chờ 181.5 (−1.0% so với giá hiện tại)")
+    assert "SL 178.5 (−1.7% · −1.00R)" in t and buttons(detail(trade(), None))[0] == ("Đã khớp", "r:3:fill")

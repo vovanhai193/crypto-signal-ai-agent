@@ -17,7 +17,7 @@ from fastapi.responses import JSONResponse
 
 from service import real_trades as rules
 from service.deps import cfg, get_price_fetcher, get_store, require_api_token
-from service.real_messages import edit_prompt, list_message, trade_message
+from service.real_messages import detail_message, edit_prompt, list_message, trade_message
 from service.real_store import ActiveTradeExists, RealTradeStore
 from service.real_trades import Edit, RealTradeError
 from service.store import SignalStore
@@ -69,6 +69,13 @@ def _price(fetch: Callable[[str], float], symbol: str) -> float:
     if not 0 < price < float("inf"):
         raise _Refused(503, "live_price_unavailable", "Chưa lấy được giá hiện tại, bạn thử lại sau ít phút.")
     return price
+
+
+def _price_or_none(fetch: Callable[[str], float], symbol: str) -> float | None:
+    try:
+        return _price(fetch, symbol)
+    except _Refused:
+        return None
 
 
 def _signal(store: SignalStore, signal_id: int):
@@ -199,22 +206,25 @@ def list_trades(status: str | None = None, real: RealTradeStore = Depends(get_re
 def trades_overview(real: RealTradeStore = Depends(get_real_store),
                     fetch: Callable[[str], float] = Depends(get_price_fetcher)):
     """The answer to /lenh. A price that cannot be read costs only its own line."""
-    def price(symbol: str) -> float | None:
-        try:
-            return _price(fetch, symbol)
-        except _Refused:
-            return None
-
     trades = real.list(("PENDING", "OPEN"))
     symbols = sorted({t.symbol for t in trades})
     with ThreadPoolExecutor(max_workers=4) as pool:
-        prices = dict(zip(symbols, pool.map(price, symbols)))
+        prices = dict(zip(symbols, pool.map(lambda s: _price_or_none(fetch, s), symbols)))
     return {"message": list_message(trades, prices, _now())}
 
 
 @router.get("/real-trades/{trade_id}/message")
-def show_trade(trade_id: int, real: RealTradeStore = Depends(get_real_store)):
-    return _handled(lambda: _answer(_trade(real, trade_id)))
+def show_trade(trade_id: int, real: RealTradeStore = Depends(get_real_store),
+               fetch: Callable[[str], float] = Depends(get_price_fetcher)):
+    """A trade that ended since the list was sent answers with its result."""
+    def work():
+        trade = _trade(real, trade_id)
+        if trade.status not in ("PENDING", "OPEN"):
+            return _answer(trade)
+        message = detail_message(trade, _price_or_none(fetch, trade.symbol), _now())
+        return JSONResponse({"trade": _json(trade), "message": message})
+
+    return _handled(work)
 
 
 @router.get("/signals/{signal_id}/edit-prompt")

@@ -244,8 +244,11 @@ def test_overview_and_one_trade_change_nothing(env):
     m = env.get("/real-trades/overview").json()["message"]
     assert "1 đang mở" in m["text"] and "+0.50R" in m["text"] and f"r:{before['id']}:show" in json.dumps(m)
     one = env.get(f"/real-trades/{before['id']}/message").json()
-    assert "ĐÃ KHỚP" in one["message"]["text"] and one["trade"]["id"] == before["id"]
+    assert "ĐANG MỞ" in one["message"]["text"] and "+0.50R" in one["message"]["text"] and one["trade"]["id"] == before["id"]
     env.price["now"] = None
     down = env.get("/real-trades/overview")
     assert down.status_code == 200 and "chưa lấy được" in down.json()["message"]["text"]
+    assert "chưa lấy được" in env.get(f"/real-trades/{before['id']}/message").json()["message"]["text"]
     assert list(map(dump, env.real.list())) == [before] and env.get("/real-trades/99/message").status_code == 404
+    env.post(f"/real-trades/{before['id']}/close", json={"price": 103})
+    assert "LÃI" in env.get(f"/real-trades/{before['id']}/message").json()["message"]["text"]
