@@ -143,7 +143,8 @@ Vai trò trong đội **không đổi theo thị trường**. Cái đổi là "h
 | Nhóm rủi ro | cùng hướng | theo USD | theo USD |
 
 **Chỗ code đang giả định chỉ có crypto** (rà 27/12), phải tách khi thị trường thứ hai cần tới:
-- Nguồn giá: khoảng 20 file gọi thẳng `binance_client`, gồm tracker, `net_r`, biểu đồ, Reviewer.
+- Nguồn giá: hầu hết hàm đã nhận `exchange` từ ngoài vào; chỉ 18 chỗ tạo `make_exchange()` là phải chọn nguồn theo symbol. Một lớp MT5 có cùng các hàm
+  (`fetch_ohlcv`, `fetch_ticker`...) là cắm được. Funding, taker-buy volume và order book thì MT5 không có hoặc không tương đương.
 - Reviewer cố định BTC là bối cảnh (`_BTC`, yếu tố `btc`, bảng `btc_4h`/`btc_1h`).
 - `sizing.py`: chia thẳng số tiền cho khoảng SL, chỉ đúng khi giá tính bằng USD.
 - `costs.py`: phí % + funding.
@@ -159,6 +160,20 @@ chỉ là một dòng ⚠️ "CPI Mỹ sau 20 phút" và một nhãn lưu cùng 
 
 **AI với scalping M1/M5:** model trả lời mất 10–30 giây và nhìn cùng dữ liệu code đã đọc, nên không đứng giữa đường gửi tin. AI ở vàng/forex chỉ làm việc sau đó:
 Reviewer (nếu khung H1 trở lên) và Coach.
+
+### Có tái cấu trúc trước không: không làm lớn, chỉ dọn chỗ sắp dùng tới
+
+Đo 27/12/2026: 15.300 dòng (không tính test, research), không có import vòng, chiến lược đã tách qua registry, hơn 1.400 test.
+
+| Dọn gì | Vì sao | Khi nào |
+|---|---|---|
+| Đưa phần hỏi model (`_Chat`) và `chart_review.py` ra khỏi `scripts/` | service đang import ngược từ `scripts`; Coach cần dùng lại | ngay trước Coach |
+| Gom hàm viết tin dùng chung thành một module công khai | `real_messages.py` mượn 11 hàm riêng tư của `telegram.py`, `open_signals.py` mượn 7 | ngay trước Coach (thêm loại tin mới) |
+| `_timeframe_to_ms` thành hàm công khai, ngoài `binance_client` | 7 file dùng, không liên quan Binance | cùng lúc |
+| Chia `create_signal` (147 dòng) thành các bước | chỗ sẽ thêm lịch tin, nhóm USD | ngay trước khi thêm bước mới |
+| Nguồn giá theo symbol, giờ mở cửa, lot, chi phí | chưa có thị trường thứ hai thì chưa biết hình dạng đúng | V2 |
+
+Không làm: đổi cấu trúc thư mục, tách repo, đổi DB, chia nhỏ `config.py`. Mỗi lần dọn là commit riêng, không đổi hành vi, test giữ nguyên.
 
 ### Nếu sau này muốn đặt lệnh
 
