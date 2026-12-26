@@ -33,12 +33,12 @@ def buttons(message):
     return [(b["text"], b["callback_data"]) for row in message["reply_markup"]["inline_keyboard"] for b in row]
 
 
-# --- the four approved samples (docs/superpowers/specs/2026-12-23-real-signal-design.md) ---
+# --- the approved samples (2026-12-26: label first, every level with its R) ---
 
 def test_waiting():
     m = trade_message(trade())
-    assert text(m) == ("⏳ SOL LONG · chờ khớp\n"
-                       "Entry 181.5 · SL 178.5 (−1.7%) · TP 188 (+3.6%), 194 (+6.9%)\n"
+    assert text(m) == ("💼 LỆNH REAL · ⏳ CHỜ KHỚP\nSOL LONG\nEntry 181.5\n"
+                       "SL 178.5 (−1.7% · −1.00R)\nTP1 188 (+3.6% · +2.17R)\nTP2 194 (+6.9% · +4.17R)\n"
                        "Volume 6.67 SOL · rủi ro $20\n"
                        "Tự huỷ lúc 18:30 nếu chưa khớp")
     assert buttons(m) == [("Đã khớp", "r:3:fill"), ("✏️ Sửa", "r:3:edit"), ("Huỷ", "r:3:cancel")]
@@ -46,21 +46,23 @@ def test_waiting():
 
 def test_filled():
     m = trade_message(trade(**OPEN))
-    assert text(m) == ('✅ SOL LONG · đã khớp 181.5\n'
+    assert text(m) == ("💼 LỆNH REAL · ✅ ĐÃ KHỚP\nSOL LONG · giá khớp 181.5\n"
+                       "SL 178.5 (−1.7% · −1.00R)\nTP1 188 (+3.6% · +2.17R)\nTP2 194 (+6.9% · +4.17R)\n"
+                       "Volume 6.67 SOL · rủi ro $20\n"
                        'Tính theo giá chạm. Nếu lệnh trên sàn chưa khớp, bấm "Chưa khớp".')
     assert buttons(m) == [("Chưa khớp", "r:3:unfill"), ("✏️ Sửa SL/TP", "r:3:edit"), ("Đóng lệnh", "r:3:close")]
 
 
 def test_cancelled_after_the_wait():
     m = trade_message(trade(status="CANCELLED", cancel_reason="TIMEOUT"))
-    assert text(m) == ("⌛ SOL LONG · đã huỷ theo dõi: sau 4 giờ giá chưa về 181.5\n"
+    assert text(m) == ("💼 LỆNH REAL · ⌛ ĐÃ HUỶ THEO DÕI\nSOL LONG · sau 4 giờ giá chưa về 181.5\n"
                        "Nhớ huỷ lệnh chờ trên Binance.")
     assert buttons(m) == [("Thực ra đã khớp", "r:3:fill")]
 
 
 def test_closed():
     m = trade_message(trade(**CLOSED))
-    assert text(m) == ("🟢 SOL LONG · lãi $35.60 sau phí\n"
+    assert text(m) == ("💼 LỆNH REAL · 🟢 LÃI $35.60\nSOL LONG · sau phí\n"
                        "Trước phí +1.85R · phí và funding −0.07R · còn lại +1.78R")
     assert buttons(m) == [("✏️ Sửa kết quả", "r:3:fix")]
 
@@ -69,14 +71,14 @@ def test_closed():
 
 def test_a_loss_and_a_scratch():
     assert text(trade_message(trade(**dict(CLOSED, gross_r=-1.0, net_r=-1.04)))).startswith(
-        "🔴 SOL LONG · lỗ $20.80 sau phí\n")
+        "💼 LỆNH REAL · 🔴 LỖ $20.80\nSOL LONG · sau phí\n")
     assert text(trade_message(trade(**dict(CLOSED, gross_r=0.04, net_r=0.0)))).startswith(
-        "⚪ SOL LONG · hoà vốn sau phí\n")
+        "💼 LỆNH REAL · ⚪ HOÀ VỐN\nSOL LONG · sau phí\n")
 
 
 def test_closed_before_the_costs_are_known():
     assert text(trade_message(trade(**dict(CLOSED, net_r=None)))) == (
-        "🟢 SOL LONG · lãi $37.00 trước phí\nTrước phí +1.85R · phí đang tính")
+        "💼 LỆNH REAL · 🟢 LÃI $37.00\nSOL LONG · trước phí\nTrước phí +1.85R · phí đang tính")
 
 
 def test_other_ways_to_be_cancelled():
@@ -87,9 +89,9 @@ def test_other_ways_to_be_cancelled():
 
 def test_an_open_trade_reads_its_numbers_back_after_an_edit():
     t = text(trade_message(trade(**dict(OPEN, stop_loss=182.0, edits=[{"at": "x", "stop_loss": 182.0}]))))
-    assert "SL 182 (+0.3%) · TP 188 (+3.6%), 194 (+6.9%)" in t
+    assert "SL 182 (+0.3% · +0.17R)\nTP1 188 (+3.6% · +2.17R)\nTP2 194 (+6.9% · +4.17R)" in t  # 1R stays the one at the fill
     market = text(trade_message(trade(**dict(OPEN, fill_source="market", fill_price=181.2))))
-    assert "đã khớp 181.2" in market and "SL 178.5" in market and "Tính theo giá chạm" not in market
+    assert "giá khớp 181.2" in market and "SL 178.5" in market and "Tính theo giá chạm" not in market
 
 
 def test_skipped_can_still_be_entered():
@@ -110,6 +112,16 @@ def test_tiny_prices_are_never_written_as_powers():
     assert "0.00001234" in text(trade_message(t)) and "e-0" not in trade_message(t)["text"]
     assert "Volume 83333333 SOL" in text(trade_message(t))
     assert "entry 0.00001234 sl 0.0000121 tp 0.000013 risk 20" in text(edit_prompt(t, 20))
+
+
+def test_every_real_message_opens_with_its_label():
+    t = trade(**OPEN)
+    tp1 = dict(price=188.0, fraction=0.4, label="TP1", at="x")
+    messages = [trade_message(trade(**s)) for s in (dict(), OPEN, CLOSED, dict(status="CANCELLED", cancel_reason="USER"),
+                                                    dict(status="SKIPPED"))]
+    messages += [edit_prompt(t, 20), progress_message(t, 181.5, [tp1]), progress_message(t, 185.0, []),
+                 reminder_message(t, "invalidation"), reminder_message(t, "expiry")]
+    assert all(m["text"].startswith("💼 <b>LỆNH REAL</b> · ") and "SCANNER" not in m["text"] for m in messages)
 
 
 def test_signal_buttons():
@@ -133,10 +145,10 @@ def test_progress_says_what_was_taken_and_where_the_stop_goes():
     t = trade(**OPEN)
     tp1 = dict(price=188.0, fraction=0.4, label="TP1", at="x")
     assert text(progress_message(t, 181.5, [tp1])) == (
-        "🎯 SOL LONG · chạm TP1 188\nChốt 40% · dời SL về entry 181.5")
-    assert text(progress_message(t, 185.0, [])) == "🛡 SOL LONG · dời SL lên 185 (+1.17R)"
+        "💼 LỆNH REAL · 🎯 CHẠM TP1\nSOL LONG · giá 188 (+2.17R)\nChốt 40% · dời SL về entry 181.5")
+    assert text(progress_message(t, 185.0, [])) == "💼 LỆNH REAL · 🛡 DỜI SL\nSOL LONG · dời SL lên 185 (+1.17R)"
     second = dict(price=189.0, fraction=0.4, label="2.5R", at="x")
-    assert text(progress_message(t, None, [second])) == "🎯 SOL LONG · chạm 2.5R 189\nChốt 40%"
+    assert text(progress_message(t, None, [second])) == "💼 LỆNH REAL · 🎯 CHẠM 2.5R\nSOL LONG · giá 189 (+2.50R)\nChốt 40%"
     short = trade(**dict(OPEN, direction="SHORT", initial_stop=184.5))
     assert "dời SL xuống 180" in text(progress_message(short, 180.0, []))
 
@@ -156,7 +168,7 @@ def test_targets_already_taken_are_not_offered_again():
     taken = [dict(price=188.0, fraction=0.4, label="TP1", at="x")]
     t = trade(**dict(OPEN, stop_loss=181.5, exits=taken, edits=[{"at": "x", "stop_loss": 181.5}]))
     assert "sl 181.5 tp 194" in text(edit_prompt(t, 20)) and "188" not in text(edit_prompt(t, 20))
-    assert "TP 194 (+6.9%)" in text(trade_message(t)) and "188" not in text(trade_message(t))
+    assert "TP2 194 (+6.9% · +4.17R)" in text(trade_message(t)) and "188" not in text(trade_message(t))
     runner = trade(**dict(OPEN, take_profits=[188.0], exits=taken))
     assert "sl 178.5" in text(edit_prompt(runner, 20)) and "tp" not in text(edit_prompt(runner, 20))
     runner.edits = [{"at": "x", "stop_loss": 180.0}]

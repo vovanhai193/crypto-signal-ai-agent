@@ -40,7 +40,7 @@ def test_signal_message_shows_the_scorecard_line_escaped():
 
 def test_signal_message_states_the_expiry_and_labels_a_single_tp():
     one = format_signal_message(PAYLOAD.model_copy(update={"take_profits": [52000.0]}), 20.0, expire_hours=24)
-    assert "TP <code>52000.0</code> (+4.0% · 2.00R)" in one and "TP1" not in one
+    assert "TP <code>52000.0</code> (+4.0% · +2.00R)" in one and "TP1" not in one
     # The window is not a line of its own (user: not needed); only the runner states it.
     assert "Chưa chạm" not in one and "24h" not in one
 
@@ -214,8 +214,9 @@ def test_close_message_for_a_win():
 
     text = format_close_message(_closed("CLOSED_WIN", 1.551), 20.0)
     lines = text.splitlines()
-    assert lines[0] == "🟢💰 <b>WIN +$31.02</b> · BTW/USDT:USDT LONG (#3)"
-    assert "+1.55R" in text and "chạm TP <code>4.945</code>" in text
+    assert lines[:3] == ["📡 <b>SCANNER</b> · 🟢 <b>WIN</b> #3", "<b>BTW LONG</b> · <b>+1.55R</b> (giả định +$31.02)",
+                         "Chạm TP <code>4.945</code> (+1.55R)"]
+    assert "SL <code>3.6494</code> (−1.00R)" in lines[3]
     assert "MFE +1.62R / MAE −0.31R" in text and "giữ 5h12'" in text
 
 
@@ -223,9 +224,10 @@ def test_close_message_for_a_loss_and_an_expiry():
     from service.telegram import format_close_message
 
     loss = format_close_message(_closed("CLOSED_LOSS", -1.0), 20.0)
-    assert loss.startswith("🔴💸 <b>LOSS −$20.00</b>") and "−1.00R" in loss and "chạm SL <code>3.6494</code>" in loss
+    assert loss.startswith("📡 <b>SCANNER</b> · 🔴 <b>LOSS</b> #3\n")
+    assert "−1.00R</b> (giả định −$20.00)" in loss and "Chạm SL <code>3.6494</code> (−1.00R)" in loss
     exp = format_close_message(_closed("EXPIRED", 0.35, mfe_r=None, mae_r=None), 20.0)
-    assert exp.startswith("⌛ <b>HẾT HẠN +$7.00</b>") and "+0.35R" in exp and "MFE" not in exp
+    assert "⌛ <b>HẾT HẠN</b>" in exp and "+0.35R</b> (giả định +$7.00)" in exp and "MFE" not in exp
     assert "đóng theo giá" in exp
 
 
@@ -233,9 +235,9 @@ def test_close_message_money_follows_the_configured_risk_and_sign():
     from service.telegram import format_close_message
 
     assert "+$77.55" in format_close_message(_closed("CLOSED_WIN", 1.551), 50.0)
-    assert "HẾT HẠN −$5.00" in format_close_message(_closed("EXPIRED", -0.25), 20.0)
+    assert "(giả định −$5.00)" in format_close_message(_closed("EXPIRED", -0.25), 20.0)
     # Rounds to zero: never "−$0.00".
-    assert "HẾT HẠN +$0.00" in format_close_message(_closed("EXPIRED", -0.0001), 20.0)
+    assert "(giả định +$0.00)" in format_close_message(_closed("EXPIRED", -0.0001), 20.0)
 
 
 @respx.mock
@@ -281,21 +283,21 @@ def test_tp1_message():
     from service.telegram import format_tp1_message
 
     text = format_tp1_message(_two_tp_record(), 20.0)
-    assert text.splitlines()[0] == "🎯 TP1 · SOL/USDT:USDT SHORT (#10)"
+    assert text.splitlines()[:2] == ["📡 <b>SCANNER</b> · 🎯 CHẠM TP1 #10", "<b>SOL SHORT</b> · giá <code>55.93</code> (+1.02R)"]
     # (57.06 − 55.93) / (58.17 − 57.06) = 1.018R, half of it banked.
-    assert "chốt 50%: <b>+$10.18</b> (+0.51R)" in text and "<code>55.93</code>" in text
-    assert "SL dời về entry <code>57.06</code>" in text and "<code>51.74</code>" in text
+    assert "Chốt 50%: <b>+0.51R</b> (giả định +$10.18)" in text
+    assert "SL dời về entry <code>57.06</code>" in text and "<code>51.74</code> (+4.79R)" in text
 
 
 def test_close_message_after_tp1_explains_both_halves():
     from service.telegram import format_close_message
 
     full = format_close_message(_two_tp_record("CLOSED_WIN", 0.5 * 1.13 / 1.11 + 0.5 * 5.32 / 1.11), 20.0)
-    assert "TP1 <code>55.93</code> + TP cuối <code>51.74</code>" in full
+    assert "Chạm TP1 <code>55.93</code> (+1.02R) + TP cuối <code>51.74</code> (+4.79R)" in full
     be = format_close_message(_two_tp_record("CLOSED_WIN", 0.509), 20.0)
-    assert "chốt 50% ở TP1 <code>55.93</code>, 50% còn lại về entry" in be
+    assert "Chốt 50% ở TP1 <code>55.93</code> (+1.02R), 50% còn lại về entry" in be
     exp = format_close_message(_two_tp_record("EXPIRED", 0.8), 20.0)
-    assert "chốt 50% ở TP1" in exp and "đóng theo giá cuối cửa sổ" in exp
+    assert "Chốt 50% ở TP1" in exp and "đóng theo giá cuối cửa sổ" in exp
 
 
 def test_signal_message_states_the_tp1_rule_only_with_two_tps():
@@ -319,9 +321,9 @@ def test_2r_message():
     from service.telegram import format_be_message
 
     text = format_be_message(_single_tp())
-    assert text.splitlines()[0] == "🛡 <b>Đạt 2R</b> · TAO/USDT:USDT SHORT (#10)"
-    assert "dời SL về entry <code>100</code>" in text
-    assert "3R <code>85</code>: chốt 50%" in text and "<code>76.0</code>" in text
+    assert text.splitlines()[:2] == ["📡 <b>SCANNER</b> · 🛡 DỜI SL #10", "<b>TAO SHORT</b> · chạm 2R <code>90</code>"]
+    assert "Dời SL về entry <code>100</code>" in text
+    assert "3R <code>85</code>: chốt 50%" in text and "TP cuối <code>76</code> (+4.80R)" in text
     assert "3R" not in format_be_message(_single_tp(take_profits=[88.0]))
 
 
@@ -330,7 +332,7 @@ def test_messages_for_two_tps_with_a_far_tp1():
 
     rec = _single_tp(take_profits=[80.0, 70.0])  # 4R, 6R
     text = format_be_message(rec)
-    assert "Chạm TP1 <code>80</code>: chốt 50%" in text and "3R" not in text and "<code>70.0</code>" in text
+    assert "Chạm TP1 <code>80</code> (+4.00R): chốt 50%" in text and "3R" not in text and "<code>70</code> (+6.00R)" in text
     # 2R and TP1 can be crossed between two runs (2R message skipped): still an instruction.
     assert "Dời SL về entry <code>100.0</code> nếu chưa dời" in format_tp1_message(rec, 20.0)
     signal = format_signal_message(PAYLOAD.model_copy(update={"take_profits": [54000.0, 56000.0]}), 20.0)
@@ -341,19 +343,19 @@ def test_3r_message_for_a_single_tp():
     from service.telegram import format_tp1_message
 
     text = format_tp1_message(_single_tp(tp1_hit_at=1), 20.0)
-    assert text.startswith("🎯 3R · ") and "TP1" not in text
-    assert "Chạm 3R <code>85</code>" in text and "+$30.00" in text
+    assert text.startswith("📡 <b>SCANNER</b> · 🎯 CHẠM 3R #10\n") and "TP1" not in text
+    assert "giá <code>85</code> (+3.00R)" in text and "+$30.00" in text
 
 
 def test_close_messages_for_a_managed_single_tp():
     from service.telegram import format_close_message
 
     be = format_close_message(_single_tp("CLOSED_BE", 0.0), 20.0)
-    assert be.startswith("⚪ <b>HÒA $0.00</b>") and "đạt 2R rồi về entry" in be
+    assert "⚪ <b>HÒA</b>" in be and "(giả định $0.00)" in be and "Đạt 2R rồi về entry" in be
     half = format_close_message(_single_tp("CLOSED_WIN", 1.5, tp1_hit_at=1), 20.0)
-    assert "WIN +$30.00" in half and "chốt 50% ở 3R <code>85</code>, 50% còn lại về entry" in half
+    assert "(giả định +$30.00)" in half and "Chốt 50% ở 3R <code>85</code>, 50% còn lại về entry" in half
     full = format_close_message(_single_tp("CLOSED_WIN", 3.9, tp1_hit_at=1), 20.0)
-    assert "3R <code>85</code> + TP cuối <code>76.0</code>" in full
+    assert "3R <code>85</code> + TP cuối <code>76</code> (+4.80R)" in full
 
 
 def test_signal_message_states_the_single_tp_rule():
@@ -371,8 +373,8 @@ def test_signal_message_shows_rr_per_tp_and_rounds_the_stop():
     text = format_signal_message(PAYLOAD.model_copy(update=dict(
         symbol="UNI/USDT:USDT", direction=Direction.SHORT, entry=3.784, stop_loss=3.841205354944707,
         take_profits=[3.645, 3.37], rr=7.237084716984255)), 20.0)
-    assert "TP1 <code>3.645</code> (−3.7% · 2.43R)\nTP2 <code>3.37</code> (−10.9% · 7.24R)" in text
-    assert "SL <code>3.841205</code> (+1.5%)" in text
+    assert "TP1 <code>3.645</code> (−3.7% · +2.43R)\nTP2 <code>3.37</code> (−10.9% · +7.24R)" in text
+    assert "SL <code>3.841205</code> (+1.5% · −1.00R)" in text
     assert "\nRR:" not in text and "7.237084716984255" not in text
 
 
@@ -460,10 +462,11 @@ def test_signal_message_leads_with_the_strategy_and_confidence():
         rr=50 / 30, confidence=0.55, reasons=["r"], method="liquidity-sweep", htf="4h", ltf="15m",
         candle_ts=1_700_000_000,
     )
-    lines = format_signal_message(payload, 20.0).split("\n")
+    head, *lines = format_signal_message(payload, 20.0, signal_id=70).split("\n")
+    assert head == "📡 <b>SCANNER</b> · TÍN HIỆU MỚI #70"
     assert lines[0] == "🔴 <b>ETH SHORT</b> · liquidity-sweep · tin cậy 55%"
-    assert lines[2:5] == ["Entry <code>3000.0</code>", "SL <code>3030.0</code> (+1.0%)",
-                          "TP <code>2950.0</code> (−1.7% · 1.67R)"]
+    assert lines[2:5] == ["Entry <code>3000.0</code>", "SL <code>3030.0</code> (+1.0% · −1.00R)",
+                          "TP <code>2950.0</code> (−1.7% · +1.67R)"]
     assert lines[5].startswith("Volume <code>0.666667</code> ETH (~<code>$2000</code>)")
 
 

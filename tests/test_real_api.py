@@ -52,7 +52,7 @@ def test_enter_creates_a_trade_and_leaves_the_signal_alone(env):
     assert r.status_code == 201
     body = r.json()
     assert (body["trade"]["status"], body["trade"]["signal_id"], body["trade"]["stop_loss"]) == ("PENDING", env.sid, 97)
-    assert "chờ khớp" in body["message"]["text"] and body["message"]["reply_markup"]
+    assert "CHỜ KHỚP" in body["message"]["text"] and body["message"]["reply_markup"]
     env.patch(f"/real-trades/{body['trade']['id']}", json={"entry": 99.5, "take_profits": [109]})
     assert dump(env.store.get(env.sid)) == before
 

@@ -29,8 +29,24 @@ def _pct(entry: float, level: float) -> str:
     return f"{'+' if x >= 0 else '−'}{abs(x):.1f}%"
 
 
+def _move(direction: str, entry: float, stop_loss: float, level: float) -> str:
+    """How far a level is from entry, in % of price and in R."""
+    r = r_multiple(direction, entry, stop_loss, level)
+    return f"({_pct(entry, level)}" + (f" · {_signed_r(r)})" if r is not None else ")")
+
+
+def _scanner_head(title: str, signal_id: int | None = None) -> str:
+    """First line of every message about a scanner signal, so that it is never
+    taken for a real trade (service/real_messages.py has its own label)."""
+    return f"📡 <b>SCANNER</b> · {title}{f' #{signal_id}' if signal_id is not None else ''}\n"
+
+
+def _name(record) -> str:
+    return f"<b>{html.escape(record.symbol.split('/')[0])} {record.direction}</b>"
+
+
 def format_signal_message(payload: SignalPayload, risk_per_trade_usd: float, plan: Plan | None = None,
-                          expire_hours: float | None = None) -> str:
+                          expire_hours: float | None = None, signal_id: int | None = None) -> str:
     """`plan`: the management plan stored with the signal (service/app.py
     resolves it from the method's config); None = the legacy rules.
     `expire_hours`: when the tracker closes it at market if still open
@@ -38,7 +54,7 @@ def format_signal_message(payload: SignalPayload, risk_per_trade_usd: float, pla
     many = len(payload.take_profits) > 1
     entry = payload.entry
     tp_lines = "\n".join(
-        f"TP{i + 1 if many else ''} {_code(tp)} ({_pct(entry, tp)} · {_rr_at(payload, tp):.2f}R)"
+        f"TP{i + 1 if many else ''} {_code(tp)} {_move(payload.direction.value, entry, payload.stop_loss, tp)}"
         for i, tp in enumerate(payload.take_profits)
     )
     # Reasons (and, in principle, method/symbol) are free text the agent
@@ -57,11 +73,12 @@ def format_signal_message(payload: SignalPayload, risk_per_trade_usd: float, pla
     # Coin and direction first, then the strategy: several run side by side
     # and the trader decides per strategy. Confidence is the agent's own grade.
     return (
+        _scanner_head("TÍN HIỆU MỚI", signal_id) +
         f"{'🟢' if direction == 'LONG' else '🔴'} <b>{coin} {direction}</b> · {html.escape(payload.method)}"
         f"{' · ⭐ High-Q' if payload.quality_tier == 'high_q' else ''} · tin cậy {payload.confidence:.0%}\n"
         "\n"
         f"Entry {_code(entry)}\n"
-        f"SL {_code(stop)} ({_pct(entry, stop)})\n"
+        f"SL {_code(stop)} {_move(direction, entry, payload.stop_loss, payload.stop_loss)}\n"
         f"{tp_lines}\n"
         f"Volume {_code(f'{volume:.6g}')} {coin} (~{_code(f'${notional_usdt:.0f}')}) · rủi ro ${risk_per_trade_usd:g}\n"
         f"{scores}"
@@ -166,7 +183,7 @@ def send_telegram_message(
 
 
 _CLOSE_HEAD = {
-    "CLOSED_WIN": ("🟢💰", "WIN"), "CLOSED_LOSS": ("🔴💸", "LOSS"),
+    "CLOSED_WIN": ("🟢", "WIN"), "CLOSED_LOSS": ("🔴", "LOSS"),
     "CLOSED_BE": ("⚪", "HÒA"), "EXPIRED": ("⌛", "HẾT HẠN"),
 }
 
@@ -207,6 +224,16 @@ def _plan(signal) -> Plan:
 def _rr_at(record, level: float) -> float:
     direction, entry, stop_loss, _ = _levels(record)
     return r_multiple(direction, entry, stop_loss, level)
+
+
+def _at(record, price: float) -> str:
+    """A level of the signal with its R."""
+    return f"{_price(price)} ({_signed_r(_rr_at(record, price))})"
+
+
+def _exit_at(record, e: Exit) -> str:
+    """A partial exit: "TP1 <price> (+1.20R)"; "2.5R <price>" already says its R."""
+    return f"{e.label} {_at(record, e.price) if e.label.startswith('TP') else _price(e.price)}"
 
 
 def _stop_text(record, plan: Plan, price: float) -> str:
@@ -256,14 +283,14 @@ def format_be_message(record) -> str:
     Sent once by the tracker as a reply to the original signal message."""
     plan = _plan(record)
     lines = [
-        f"🛡 <b>Đạt {plan.lock_label}</b> · {html.escape(record.symbol)} {record.direction} (#{record.id})",
-        f"Chạm {_price(plan.lock_trigger)}: dời SL về "
+        _scanner_head("🛡 DỜI SL", record.id) + f"{_name(record)} · chạm {plan.lock_label} {_price(plan.lock_trigger)}",
+        "Dời SL về "
         + (f"entry {_price(record.entry)}" if abs(plan.lock_stop - record.entry) < 1e-12
            else f"{_price(plan.lock_stop)} (entry {_signed_r(_rr_at(record, plan.lock_stop))})"),
     ]
     for e in plan.exits:
-        lines.append(f"Chạm {e.label} {_price(e.price)}: chốt {e.fraction:.0%}")
-    lines.append(f"TP cuối {_code(record.take_profits[-1])}")
+        lines.append(f"Chạm {_exit_at(record, e)}: chốt {e.fraction:.0%}")
+    lines.append(f"TP cuối {_at(record, record.take_profits[-1])}")
     return "\n".join(lines)
 
 
@@ -281,15 +308,14 @@ def format_tp1_message(record, risk_per_trade_usd: float) -> str:
                  else f"Dời SL về entry {_code(record.entry)} nếu chưa dời")
     rest = 1 - first.fraction
     if plan.final is not None:
-        tail = f"{rest:.0%} còn lại chạy tới TP {_code(record.take_profits[-1])}"
+        tail = f"{rest:.0%} còn lại chạy tới TP {_at(record, record.take_profits[-1])}"
     else:
         tail = f"{rest:.0%} còn lại chạy tiếp, SL kéo theo swing"
     if len(plan.exits) > 1:
-        tail += " (chốt tiếp ở " + ", ".join(f"{e.label} {_price(e.price)}" for e in plan.exits[1:]) + ")"
+        tail += " (chốt tiếp ở " + ", ".join(_exit_at(record, e) for e in plan.exits[1:]) + ")"
     return "\n".join([
-        f"🎯 {first.label} · {html.escape(record.symbol)} {record.direction} (#{record.id})",
-        f"Chạm {first.label} {_price(first.price)} · chốt {first.fraction:.0%}: "
-        f"<b>{_signed_usd(banked, risk_per_trade_usd)}</b> ({_signed_r(banked)})",
+        _scanner_head(f"🎯 CHẠM {first.label}", record.id) + f"{_name(record)} · giá {_at(record, first.price)}",
+        f"Chốt {first.fraction:.0%}: <b>{_signed_r(banked)}</b> (giả định {_signed_usd(banked, risk_per_trade_usd)})",
         f"{move_stop} — {tail}" if move_stop else tail,
     ])
 
@@ -306,8 +332,9 @@ def format_close_message(record, risk_per_trade_usd: float) -> str:
     original signal message. Only service-computed numbers and the symbol
     (escaped) go in — no agent free text."""
     icon, outcome = _CLOSE_HEAD[record.status]
-    head = (f"{icon} <b>{outcome} {_signed_usd(record.outcome_rr, risk_per_trade_usd)}</b> · "
-            f"{html.escape(record.symbol)} {record.direction} (#{record.id})")
+    # The money is what the configured risk would have made: nobody may have taken this signal.
+    head = (_scanner_head(f"{icon} <b>{outcome}</b>", record.id) + f"{_name(record)} · <b>{_signed_r(record.outcome_rr)}</b> "
+            f"(giả định {_signed_usd(record.outcome_rr, risk_per_trade_usd)})")
     plan = _plan(record)
     taken = _taken(record, plan)
     banked = sum(e.fraction * _rr_at(record, e.price) for e in taken)
@@ -320,31 +347,30 @@ def format_close_message(record, risk_per_trade_usd: float) -> str:
     level = getattr(record, "invalidation_level", None)
     if reason == "INVALIDATED":
         early = f"nến 15' đóng lại vượt {_price(level)}: thoát sớm" if level is not None else "thoát sớm"
-        how = (", ".join(f"chốt {e.fraction:.0%} ở {e.label} {_price(e.price)}" for e in taken) + f", {rest:.0%} còn lại: "
+        how = (", ".join(f"chốt {e.fraction:.0%} ở {_exit_at(record, e)}" for e in taken) + f", {rest:.0%} còn lại: "
                + early) if taken else early
     elif taken:
-        part = ", ".join(f"chốt {e.fraction:.0%} ở {e.label} {_price(e.price)}" for e in taken)
+        part = ", ".join(f"chốt {e.fraction:.0%} ở {_exit_at(record, e)}" for e in taken)
         if record.status == "EXPIRED" or reason == "EXPIRED":
             how = f"{part}, {rest:.0%} còn lại đóng theo giá cuối cửa sổ"
         elif rest <= 1e-9 or (reason in (None, "TP") and hit_final):
-            how = " + ".join(f"{e.label} {_price(e.price)}" for e in taken) + (
-                f" + TP cuối {_code(final)}" if rest > 1e-9 else "")
+            how = "chạm " + " + ".join(_exit_at(record, e) for e in taken) + (
+                f" + TP cuối {_at(record, final)}" if rest > 1e-9 else "")
         elif abs(left_at) < 0.01:
             how = f"{part}, {rest:.0%} còn lại về entry"
         else:
             how = f"{part}, {rest:.0%} còn lại dừng ở SL đã dời ({_signed_r(left_at)})"
     elif record.status == "CLOSED_WIN" and (reason == "TP" or hit_final):
-        how = f"chạm TP {_code(final)}"
+        how = f"chạm TP {_at(record, final)}"
     elif record.status == "CLOSED_WIN":
         how = f"đạt {plan.lock_label} rồi dừng ở SL đã dời ({_signed_r(record.outcome_rr)})"
     elif record.status == "CLOSED_BE":
         how = f"đạt {plan.lock_label or '2R'} rồi về entry"
     elif record.status == "CLOSED_LOSS":
-        how = f"chạm SL {_code(_round_price(record.stop_loss))}"
+        how = f"chạm SL {_at(record, record.stop_loss)}"
     else:
         how = "không chạm SL/TP, đóng theo giá cuối cửa sổ"
-    lines = [head, f"Kết quả: {_signed_r(record.outcome_rr)} ({how})",
-             f"Entry {_code(record.entry)} · SL {_code(_round_price(record.stop_loss))}"]
+    lines = [head, how[0].upper() + how[1:], f"Entry {_code(record.entry)} · SL {_at(record, record.stop_loss)}"]
     extra = []
     if record.mfe_r is not None and record.mae_r is not None:
         extra.append(f"MFE {_signed_r(record.mfe_r)} / MAE −{record.mae_r:.2f}R")

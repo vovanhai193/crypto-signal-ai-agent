@@ -163,6 +163,9 @@ tín hiệu trong tuần tính từ thứ Hai 0h giờ VN (`desk_week_full`). B�
 method không được gửi lại ở lượt sau trong `dedupe_hours`. Đếm gộp mọi method: **ngoại lệ có chủ đích** của luật "không method nào chặn method
 khác". Mục đích là giảm thua dồn, chưa chứng minh tăng lãi: so ở `Shadow Summary`.
 
+**Nhãn tin** (26/12/2026): dòng đầu luôn là `💼 LỆNH REAL` (`service/real_messages.py::_head`) hoặc `📡 SCANNER` (`service/telegram.py::_scanner_head`: tín hiệu mới,
+chạm TP1, dời SL, đóng) — không gửi tin nào về lệnh mà thiếu nhãn (tin Review và THEO DÕI có tiêu đề riêng). Mọi mức SL/TP ghi kèm R; tiền ở tin scanner ghi "giả định".
+
 Tin Telegram (`service/telegram.py::format_signal_message`), các khối cách nhau 1 dòng trống: (1) 🟢/🔴 coin +
 hướng + chiến lược + ⭐ High-Q + `confidence` (%); (2) Entry, SL, TP (mỗi mức kèm % giá và R), Volume; (3) khối
 điểm (field `scorecard` của snapshot cuối, do `toolkit/scorecard.py` tạo, `local_run` tự gắn vào `emit_signal` —

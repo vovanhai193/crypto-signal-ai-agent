@@ -12,7 +12,7 @@ from typing import Literal
 from service.management import Plan
 from service.real_trades import open_targets
 from service.sizing import plain_number, r_multiple
-from service.telegram import _code, _pct, _signed_r
+from service.telegram import _code, _move, _signed_r
 
 _VIETNAM = timezone(timedelta(hours=7))
 
@@ -34,14 +34,26 @@ def _coin(trade) -> str:
     return html.escape(trade.symbol.split("/")[0])
 
 
-def _head(icon: str, trade) -> str:
-    return f"{icon} <b>{_coin(trade)} {trade.direction}</b> · "
+def _head(title: str, trade, detail: str = "") -> str:
+    """Every message about a real trade opens with this label, so that it is
+    never taken for a scanner signal (service/telegram.py::_scanner_head)."""
+    return (f"💼 <b>LỆNH REAL</b> · {title}\n<b>{_coin(trade)} {trade.direction}</b>"
+            f"{f' · {detail}' if detail else ''}")
 
 
-def _tps(trade, base: float) -> str:
-    """The targets still ahead, as " · TP ..."; empty for a runner without one."""
-    tps = ", ".join(f"{_num(tp)} ({_pct(base, tp)})" for tp in open_targets(trade))
-    return f" · TP {tps}" if tps else ""
+def _r_text(trade, level: float) -> str:
+    """The level's R on a filled trade: 1R is fixed at the fill, whatever the stop does later."""
+    return f"({_signed_r(r_multiple(trade.direction, trade.fill_price, trade.initial_stop, level))})"
+
+
+def _levels(trade) -> str:
+    """The stop and the targets still ahead, one per line, in % and R."""
+    filled = trade.fill_price is not None
+    base, stop = (trade.fill_price, trade.initial_stop) if filled else (trade.entry, trade.stop_loss)
+    ahead, many = open_targets(trade), len(trade.take_profits) > 1
+    lines = [("SL", trade.stop_loss)] + [(f"TP{i}" if many else "TP", tp)
+                                         for i, tp in enumerate(trade.take_profits, 1) if tp in ahead]
+    return "\n".join(f"{label} {_num(level)} {_move(trade.direction, base, stop, level)}" for label, level in lines)
 
 
 def _size(trade) -> str:
@@ -57,21 +69,16 @@ def _usd(trade, r: float) -> float:
 
 
 def _waiting(trade) -> str:
-    text = (_head("⏳", trade) + "chờ khớp\n"
-            f"Entry {_num(trade.entry)} · SL {_num(trade.stop_loss)} ({_pct(trade.entry, trade.stop_loss)})"
-            f"{_tps(trade, trade.entry)}\n{_size(trade)}")
+    text = f"{_head('⏳ CHỜ KHỚP', trade)}\nEntry {_num(trade.entry)}\n{_levels(trade)}\n{_size(trade)}"
     if trade.expires_at is not None:
         text += f"\nTự huỷ lúc {trade.expires_at.astimezone(_VIETNAM):%H:%M} nếu chưa khớp"
     return text
 
 
 def _filled(trade) -> str:
-    text = _head("✅", trade) + f"đã khớp {_num(trade.fill_price)}"
+    text = f"{_head('✅ ĐÃ KHỚP', trade, f'giá khớp {_num(trade.fill_price)}')}\n{_levels(trade)}\n{_size(trade)}"
     if trade.fill_source == "candle" and not trade.edits:
-        return text + '\nTính theo giá chạm. Nếu lệnh trên sàn chưa khớp, bấm "Chưa khớp".'
-    # Typed by the trader, or filled at a price they have not seen: read it all back.
-    text += (f"\nSL {_num(trade.stop_loss)} ({_pct(trade.fill_price, trade.stop_loss)})"
-             f"{_tps(trade, trade.fill_price)}\n{_size(trade)}")
+        text += '\nTính theo giá chạm. Nếu lệnh trên sàn chưa khớp, bấm "Chưa khớp".'
     if trade.fill_source == "market" and not trade.edits:
         text += "\nGiá đang bằng hoặc tốt hơn entry nên tính là khớp ngay."
     return text
@@ -82,22 +89,22 @@ def _cancelled(trade) -> str:
     why = ""
     if trade.cancel_reason == "TIMEOUT":
         hours = (trade.expires_at - trade.created_at).total_seconds() / 3600
-        why = f": sau {hours:g} giờ giá chưa về {entry}"
+        why = f"sau {hours:g} giờ giá chưa về {entry}"
     elif trade.cancel_reason == "TP_BEFORE_FILL":
         first = "TP1" if len(trade.take_profits) > 1 else "TP"
-        why = f": giá đã chạm {first} {_num(trade.take_profits[0])} trước khi về {entry}"
-    return _head("⌛", trade) + f"đã huỷ theo dõi{why}\nNhớ huỷ lệnh chờ trên Binance."
+        why = f"giá đã chạm {first} {_num(trade.take_profits[0])} trước khi về {entry}"
+    return _head("⌛ ĐÃ HUỶ THEO DÕI", trade, why) + "\nNhớ huỷ lệnh chờ trên Binance."
 
 
 def _closed(trade) -> str:
     known = trade.net_r is not None
     usd = _usd(trade, trade.net_r if known else trade.gross_r)
-    icon, result = (("🟢", f"lãi ${usd:,.2f}") if usd > 0 else ("🔴", f"lỗ ${-usd:,.2f}") if usd < 0
-                    else ("⚪", "hoà vốn"))
+    icon, result = (("🟢", f"LÃI ${usd:,.2f}") if usd > 0 else ("🔴", f"LỖ ${-usd:,.2f}") if usd < 0
+                    else ("⚪", "HOÀ VỐN"))
     costs = (f"phí và funding {_signed_r(trade.net_r - trade.gross_r)} · còn lại {_signed_r(trade.net_r)}"
              if known else "phí đang tính")
-    return (_head(icon, trade) + f"{result} {'sau' if known else 'trước'} phí\n"
-            f"Trước phí {_signed_r(trade.gross_r)} · {costs}")
+    return (_head(f"{icon} <b>{result}</b>", trade, f"{'sau' if known else 'trước'} phí") +
+            f"\nTrước phí {_signed_r(trade.gross_r)} · {costs}")
 
 
 def trade_message(trade, warnings: list[str] = ()) -> dict:
@@ -116,7 +123,7 @@ def trade_message(trade, warnings: list[str] = ()) -> dict:
     elif trade.status == "CLOSED":
         text, keys = _closed(trade), _keyboard(button("✏️ Sửa kết quả", "fix"))
     else:  # SKIPPED
-        text = _head("⏭", trade) + "đã bỏ qua\nĐổi ý thì bấm Vào lệnh, khi tín hiệu còn mở."
+        text = _head("⏭ ĐÃ BỎ QUA", trade) + "\nĐổi ý thì bấm Vào lệnh, khi tín hiệu còn mở."
         keys = _keyboard(("Vào lệnh", f"s:{trade.signal_id}:enter"))
     return {"text": text + "".join(f"\n⚠️ {html.escape(w)}" for w in warnings), "reply_markup": keys}
 
@@ -139,7 +146,7 @@ def edit_prompt(target, risk_usd: float) -> dict:
     else:
         risk = target.risk_usd if is_trade and target.risk_usd else risk_usd
         sample = f"entry {plain_number(target.entry)} {levels} risk {risk:g}"
-    return {"text": _head("✏️", target) + f"trả lời tin này, ví dụ:\n{_code(sample)}\n{note}",
+    return {"text": _head("✏️ SỬA LỆNH", target) + f"\nTrả lời tin này, ví dụ:\n{_code(sample)}\n{note}",
             "reply_markup": {"force_reply": True, "input_field_placeholder": sample[:64]}}
 
 
@@ -150,23 +157,23 @@ def progress_message(trade, stop: float | None, new_exits: list[dict]) -> dict:
         if abs(stop - trade.fill_price) <= 1e-9 * trade.fill_price:
             move = f"dời SL về entry {_num(trade.fill_price)}"
         else:
-            r = r_multiple(trade.direction, trade.fill_price, trade.initial_stop, stop)
-            move = f"dời SL {'lên' if trade.direction == 'LONG' else 'xuống'} {_num(stop)} ({_signed_r(r)})"
+            move = f"dời SL {'lên' if trade.direction == 'LONG' else 'xuống'} {_num(stop)} {_r_text(trade, stop)}"
     if not new_exits:
-        return {"text": _head("🛡", trade) + move, "reply_markup": None}
-    where = ", ".join(f"{e['label']} {_num(e['price'])}" for e in new_exits)
+        return {"text": _head("🛡 DỜI SL", trade, move), "reply_markup": None}
+    labels = ", ".join(e["label"] for e in new_exits)
+    prices = ", ".join(f"{_num(e['price'])} {_r_text(trade, e['price'])}" for e in new_exits)
     done = f"Chốt {sum(e['fraction'] for e in new_exits):.0%}" + (f" · {move}" if move else "")
-    return {"text": _head("🎯", trade) + f"chạm {where}\n{done}", "reply_markup": None}
+    return {"text": f"{_head(f'🎯 CHẠM {labels}', trade, f'giá {prices}')}\n{done}", "reply_markup": None}
 
 
 def reminder_message(trade, kind: Literal["invalidation", "expiry"]) -> dict:
     if kind == "invalidation":
         level = Plan.from_json(trade.management).invalidation_level if trade.management else None
-        text = (_head("⚠️", trade) + "nên thoát sớm\n"
-                f"Nến 15' đã đóng lại vượt vùng quét{f' {_num(level)}' if level is not None else ''}, "
+        text = (_head("⚠️ NÊN THOÁT SỚM", trade) +
+                f"\nNến 15' đã đóng lại vượt vùng quét{f' {_num(level)}' if level is not None else ''}, "
                 "lý do vào lệnh không còn.")
     else:
-        text = _head("⏰", trade) + "đã hết thời gian giữ của chiến lược\nGiá chưa chạm SL hay TP cuối."
+        text = _head("⏰ HẾT GIỜ GIỮ", trade) + "\nĐã hết thời gian giữ của chiến lược. Giá chưa chạm SL hay TP cuối."
     return {"text": text + "\nBot vẫn theo dõi tới khi lệnh đóng.",
             "reply_markup": _keyboard(("Đóng lệnh", f"r:{trade.id}:close"), ("Giữ tiếp", f"r:{trade.id}:keep"))}
 

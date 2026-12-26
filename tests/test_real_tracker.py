@@ -155,7 +155,7 @@ def test_fill_bar_can_stop_but_not_win(store, real):
     counts, chat = run(store, real, ex, m(10))
     [t] = real.list()
     assert (t.status, t.close_reason, t.gross_r, t.mfe_r) == ("CLOSED", "STOP", -1, 0)
-    assert counts["closed"] == 1 and "đã khớp 100" in chat.sent[0] and "lỗ" in chat.sent[1]
+    assert counts["closed"] == 1 and "giá khớp 100" in chat.sent[0] and "LỖ" in chat.sent[1]
 
 
 def test_the_favourable_side_of_the_fill_bar_is_not_counted(store, real):
@@ -171,7 +171,7 @@ def test_partial_then_stop_at_entry(store, real):
     _, chat = run(store, real, ex, m(10))
     [t] = real.list()
     assert t.stop_loss == 100 and [(e["label"], e["price"], e["fraction"]) for e in t.exits] == [("TP1", 104, 0.4)]
-    assert chat.sent == ["🎯 SOL LONG · chạm TP1 104\nChốt 40% · dời SL về entry 100"]
+    assert chat.sent == ["💼 LỆNH REAL · 🎯 CHẠM TP1\nSOL LONG · giá 104 (+2.00R)\nChốt 40% · dời SL về entry 100"]
     _, chat = run(store, real, ex, m(11))
     assert chat.sent == []  # said once
     run(store, real, ex, m(30), chat)
@@ -258,7 +258,7 @@ def test_reminders_go_out_once_and_do_not_close(store, real):
     ex = Exchange(closes_at(1))
     _, chat = run(store, real, ex, m(31))
     run(store, real, ex, m(32), chat)
-    assert len(chat.sent) == 1 and "nên thoát sớm" in chat.sent[0]
+    assert len(chat.sent) == 1 and "NÊN THOÁT SỚM" in chat.sent[0]
     assert real.list()[0].status == "OPEN"
 
 
@@ -294,7 +294,7 @@ def test_trail_note_only_after_a_quarter_r(store, real):
         if low:
             hour(k, low)
     _, chat = run(store, real, Exchange(bars, flat=103.5), m(60 * 6 + 1))
-    assert "chạm TP 104" in chat.sent[0] and real.list()[0].stop_loss == 101.6
+    assert "CHẠM TP\nSOL LONG · giá 104 (+2.00R)" in chat.sent[0] and real.list()[0].stop_loss == 101.6
     _, later = run(store, real, Exchange(bars, flat=103.5), m(60 * 11 + 1))
     assert later.sent == [] and real.list()[0].stop_loss == 101.6  # swing 101.9 is only 0.15R higher
 
@@ -307,7 +307,7 @@ def test_backlog_of_several_pages_fills_then_closes_in_one_run(store, real):
     _, chat = run(store, real, ex, m(1800))
     [t] = real.list()
     assert (t.filled_at, t.closed_at, t.status) == (m(120), m(1500), "CLOSED")
-    assert "đã khớp" in chat.sent[0] and "lỗ" in chat.sent[1] and len(chat.sent) == 2
+    assert "ĐÃ KHỚP" in chat.sent[0] and "LỖ" in chat.sent[1] and len(chat.sent) == 2
 
 
 def test_messages_answer_the_signal_and_can_be_answered(store, real, monkeypatch):
@@ -383,7 +383,7 @@ def test_a_short_from_fill_to_stop(store, real):
     ex = Exchange({3: (100, 99, 99), 8: (97, 96, 97), 12: (99.5, 99, 99), 20: (100.1, 99, 100)}, flat=99.0,
                   funding=[(m(10), 0.001)])
     _, chat = run(store, real, ex, m(15))
-    assert "đã khớp 100" in chat.sent[0] and "chạm TP1 96" in chat.sent[1] and "dời SL về entry 100" in chat.sent[1]
+    assert "giá khớp 100" in chat.sent[0] and "giá 96 (+2.00R)" in chat.sent[1] and "dời SL về entry 100" in chat.sent[1]
     run(store, real, ex, m(25), chat)
     [t] = real.list()
     assert (t.status, t.close_reason, t.exit_price, t.closed_at) == ("CLOSED", "STOP", 100, m(20))
@@ -475,7 +475,7 @@ def test_late_messages_keep_their_order_and_say_when_it_happened(store, real):
         run(store, real, ex, m(minute), chat)
     chat.up = True
     run(store, real, ex, m(30), chat)
-    assert [any(w in s for s in [chat.sent[i]]) for i, w in enumerate(["đã khớp", "chạm TP1", "sau phí"])] == [True] * 3
+    assert [any(w in s for s in [chat.sent[i]]) for i, w in enumerate(["ĐÃ KHỚP", "CHẠM TP1", "sau phí"])] == [True] * 3
     # 10:05 UTC is 17:05 in Vietnam.
     assert chat.sent[0].endswith("Tin gửi trễ, sự việc lúc 17:05.") and len(chat.sent) == 3
 
@@ -498,7 +498,7 @@ def test_a_message_telegram_never_takes_does_not_block_other_trades(store, real)
     run(store, real, Exchange({3: (101, 100, 101)}), m(5), chat)
     assert len(chat.sent) == 1 and "SOL" in chat.sent[0] and len(real.outbox()) == 1
     run(store, real, Exchange({3: (101, 100, 101)}), m(60 * 25), chat)
-    assert not any(row.real_trade_id == 1 and "đã khớp" in row.text for row in real.outbox())  # given up after a day
+    assert not any(row.real_trade_id == 1 and "ĐÃ KHỚP" in row.text for row in real.outbox())  # given up after a day
 
 
 def test_an_outage_is_not_waited_out_once_per_message(store, real):

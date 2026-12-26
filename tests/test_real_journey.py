@@ -81,13 +81,13 @@ def test_from_the_signal_to_a_corrected_result(tmp_path, monkeypatch):
             say("entry 100 sl 101")  # answers the bot's "I did not understand"
             assert "SL phải thấp hơn" in text() and real.list() == []
             say("entry 100 sl 98")  # and answers the refusal
-            assert "⏳ SOL LONG · chờ khớp\nEntry 100 · SL 98" in text()
+            assert "⏳ CHỜ KHỚP\nSOL LONG\nEntry 100\nSL 98 (−2.0% · −1.00R)" in text()
 
             exchange = Exchange({5: (101, 100, 101), 9: (105, 101, 104), 20: (101, 99.9, 100)})
             track(8)
-            assert "đã khớp 100" in text() and chat[-1]["reply_parameters"]["message_id"] == 1
+            assert "giá khớp 100" in text() and chat[-1]["reply_parameters"]["message_id"] == 1
             say("tp 104,110")
-            assert "TP 104 (+4.0%), 110 (+10.0%)" in text()
+            assert "TP1 104 (+4.0% · +2.00R)\nTP2 110 (+10.0% · +5.00R)" in text()
             track(15)
             sent = len(chat)
             track(16)
