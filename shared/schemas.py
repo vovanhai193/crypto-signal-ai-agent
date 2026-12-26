@@ -128,9 +128,11 @@ class AgentRunPayload(BaseModel):
 
 
 class HeldReviewPayload(BaseModel):
-    """/review: one open real trade by id, by coin, or neither (choose)."""
+    """/review: an open real trade or a signal not entered, by id, by coin, or
+    neither (choose)."""
 
     trade_id: int | None = None
+    signal_id: int | None = None
     coin: str | None = Field(default=None, max_length=40)
     reply_to: int | None = None
 

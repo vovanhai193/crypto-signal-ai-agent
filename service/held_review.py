@@ -1,5 +1,6 @@
-"""/review: the Trade Reviewer looks again at a real trade that is open and says
-hold or leave. Advice only: it never changes the trade.
+"""/review: the Trade Reviewer looks again, at the price now: hold or leave a
+real trade that is open, enter or not a signal the trader has not entered.
+Advice only: it never changes either.
 
 The answer takes minutes, so the request returns at once and the opinion is
 sent as its own message. It uses the scanner's OpenRouter credit: one review at
@@ -11,6 +12,7 @@ from __future__ import annotations
 import os
 import threading
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 from typing import Callable
 
 from fastapi import APIRouter, BackgroundTasks, Depends
@@ -19,14 +21,15 @@ from loguru import logger
 from sqlalchemy.orm import Session
 
 from service.deps import cfg, get_price_fetcher, get_store, require_api_token
-from service.management import Plan
+from service.management import Plan, resolve
+from service.open_signals import not_entered, payoff, where
 from service.real_api import _price_or_none, get_real_store
-from service.real_messages import _VIETNAM, _coin, _r_now, held_review_message, review_choice
-from service.real_models import HeldReviewRecord
+from service.real_messages import _VIETNAM, _coin, _r_now, held_review_message, review_choice, signal_keyboard
+from service.real_models import HeldReviewRecord, SignalRecheckRecord
 from service.real_store import RealTradeStore
-from service.real_trades import final_target, open_targets
+from service.real_trades import _rules, final_target, open_targets
 from service.store import SignalStore, with_utc
-from service.telegram import send_telegram
+from service.telegram import _pct, _price, format_review_message, send_telegram
 from shared.schemas import HeldReviewPayload
 
 router = APIRouter(dependencies=[Depends(require_api_token)])
@@ -48,20 +51,48 @@ def held_facts(trade) -> dict:
             "taken": sum(e["fraction"] for e in trade.exits), "trail": bool(plan and plan.trail)}
 
 
-def read_chart(held: dict) -> dict:
+def signal_facts(signal, price: float, now: datetime) -> dict:
+    """The signal as scripts/chart_review.py::review_signal reads it, were it
+    entered now at `price`: managed the way a real trade filled there would be."""
+    level = signal.invalidation_level
+    if level is not None and not min(price, signal.stop_loss) < level < max(price, signal.stop_loss):
+        level = None
+    plan = resolve(signal.direction, price, signal.stop_loss, list(signal.take_profits), _rules(cfg, signal.method), level)
+    return {"id": signal.id, "symbol": signal.symbol, "direction": signal.direction, "method": signal.method, "ltf": signal.ltf,
+            "entry": price, "stop_loss": signal.stop_loss, "take_profits": list(signal.take_profits),
+            "zone_type": signal.zone_type, "invalidation_level": signal.invalidation_level, "management": plan.to_json(),
+            "created_at": now.isoformat()}
+
+
+def _ask_model(review: Callable, facts: dict) -> dict:
     from openai import OpenAI
 
-    from scripts.chart_review import review_held
     from toolkit.binance_client import make_exchange
 
     client = OpenAI(base_url="https://openrouter.ai/api/v1", api_key=os.environ["OPENROUTER_API_KEY"],
                     timeout=min(150, cfg.agent.request_timeout_seconds), max_retries=1)
-    return review_held(held, cfg, client, make_exchange(), out=lambda line: logger.info("held review: {}", line))
+    return review(facts, cfg, client, make_exchange(), out=lambda line: logger.info("/review: {}", line))
+
+
+def read_chart(held: dict) -> dict:
+    from scripts.chart_review import review_held
+
+    return _ask_model(review_held, held)
+
+
+def read_signal(facts: dict) -> dict:
+    from scripts.chart_review import review_signal
+
+    return _ask_model(review_signal, facts)
 
 
 def get_chart_reader() -> Callable[[dict], dict]:
     """Same indirection as deps.get_price_fetcher."""
     return read_chart
+
+
+def get_signal_reader() -> Callable[[dict], dict]:
+    return read_signal
 
 
 def _refuse(status: int, code: str, message: str) -> JSONResponse:
@@ -75,73 +106,139 @@ def _day_start(now: datetime) -> datetime:
 @router.post("/held-reviews")
 def request_review(payload: HeldReviewPayload, tasks: BackgroundTasks, store: SignalStore = Depends(get_store),
                    real: RealTradeStore = Depends(get_real_store), read: Callable = Depends(get_chart_reader),
+                   read_open: Callable = Depends(get_signal_reader),
                    fetch: Callable[[str], float] = Depends(get_price_fetcher)):
     trades = real.list(("OPEN",))
+    signals = [s for s, _ in not_entered(store.list_open(), real.list())]
     if payload.trade_id is not None:
-        trades = [t for t in trades if t.id == payload.trade_id]
+        trades, signals = [t for t in trades if t.id == payload.trade_id], []
         if not trades:
             return _refuse(409, "wrong_state", "Lệnh này không còn mở nên không review được nữa.")
+    elif payload.signal_id is not None:
+        trades, signals = [], [s for s in signals if s.id == payload.signal_id]
+        if not signals:
+            return _refuse(409, "wrong_state", "Tín hiệu này đã đóng hoặc bạn đã vào lệnh. Gõ /tinhieu hoặc /lenh để xem lại.")
     elif payload.coin:
         from toolkit.scan import find_symbol
 
-        symbol = find_symbol(payload.coin, {t.symbol for t in trades})
-        trades = [t for t in trades if t.symbol == symbol]
-        if not trades:
-            return _refuse(404, "trade_not_found", "Không có lệnh real nào đang mở ở coin này. Gõ /lenh để xem danh sách.")
-    if payload.trade_id is None and (not payload.coin or len(trades) > 1):
-        return JSONResponse({"message": review_choice(trades)})
+        symbol = find_symbol(payload.coin, {x.symbol for x in [*trades, *signals]})
+        trades, signals = [t for t in trades if t.symbol == symbol], [s for s in signals if s.symbol == symbol]
+        if not trades and not signals:
+            return _refuse(404, "trade_not_found", "Coin này không có lệnh real hay tín hiệu nào đang mở. "
+                                                   "Gõ /lenh hoặc /tinhieu để xem danh sách.")
+    if len(trades) + len(signals) != 1 or (payload.trade_id is None and payload.signal_id is None and not payload.coin):
+        return JSONResponse({"message": review_choice(trades, signals)})
+    if signals:
+        return _signal_review(signals[0], tasks, store, real, read_open, fetch)
+    return _trade_review(trades[0], payload.reply_to, tasks, store, real, read, fetch)
 
-    trade, now = trades[0], datetime.now(timezone.utc)
-    held = held_facts(trade)
-    if held["target"] is None:  # only after its last target was taken off by hand
-        return _refuse(409, "no_target", "Lệnh này không còn mức TP nào, bạn đặt TP rồi thử lại.")
+
+def _begin(store: SignalStore, record, same: Callable) -> int | dict | JSONResponse:
+    """The id of `record`, stored as RUNNING; or the result of an earlier one on
+    this M15 candle for which `same` holds; or why not now."""
+    now, column = datetime.now(timezone.utc), "real_trade_id" if isinstance(record, HeldReviewRecord) else "signal_id"
     with _START, Session(store.engine) as session:
-        made = [with_utc(r) for r in session.query(HeldReviewRecord).filter(
-            HeldReviewRecord.created_at >= _day_start(now) - timedelta(minutes=30)).order_by(HeldReviewRecord.id)]
-        same_candle = next((r for r in reversed(made) if r.real_trade_id == trade.id and r.status == "DONE"
-                            and int(r.created_at.timestamp()) // 900 == int(now.timestamp()) // 900
-                            and (r.result["stop"], r.result["target"]) == (held["stop"], held["target"])), None)
-        if same_candle is not None:
-            return JSONResponse({"trade": {"id": trade.id}, "message": held_review_message(trade, same_candle.result, _price_or_none(fetch, trade.symbol))})
+        made = [with_utc(r) for table in (HeldReviewRecord, SignalRecheckRecord) for r in session.query(table).filter(
+            table.created_at >= _day_start(now) - timedelta(minutes=30)).order_by(table.id)]
+        for r in reversed(made):
+            if (type(r) is type(record) and getattr(r, column) == getattr(record, column) and r.status == "DONE"
+                    and int(r.created_at.timestamp()) // 900 == int(now.timestamp()) // 900 and same(r.result)):
+                return dict(r.result)
         if any(r.status == "RUNNING" and now - r.created_at < _GIVEN_UP for r in made):
             return _refuse(409, "busy", "Đang đọc chart cho một lệnh rồi, chờ xong rồi thử lại nhé.")
         if sum(r.created_at >= _day_start(now) for r in made) >= cfg.reviewer.held_max_per_day:
-            return _refuse(429, "daily_limit", f"Hôm nay đã dùng hết {cfg.reviewer.held_max_per_day} lượt /review. "
+            return _refuse(429, "daily_limit", f"Hôm nay đã dùng hết {cfg.reviewer.held_max_per_day} lượt review. "
                                                "Giới hạn này để giữ tiền AI cho scanner.")
-        record = HeldReviewRecord(real_trade_id=trade.id)
         session.add(record)
         session.commit()
-        review_id = record.id
-    tasks.add_task(_review, review_id, trade.id, held, payload.reply_to, store, real, read, fetch)
-    return {"trade": {"id": trade.id},
-            "message": {"text": f"🧐 Đang đọc lại chart {_coin(trade)}, có kết quả sau vài phút.", "reply_markup": None}}
+        return record.id
 
 
-def _review(review_id: int, trade_id: int, held: dict, reply_to: int | None, store: SignalStore, real: RealTradeStore,
-            read: Callable, fetch: Callable[[str], float]) -> None:
-    """Runs after the answer went out. Never raises: always ends in a message."""
-    values, message = {}, None
-    try:
-        result = read(held)
-        trade = real.get(trade_id)  # it may have closed or moved its stop meanwhile
+def _reading(coin: str) -> dict:
+    return {"text": f"🧐 Đang đọc lại chart {coin}, có kết quả sau khoảng 1 phút.", "reply_markup": None}
+
+
+def _trade_review(trade, reply_to: int | None, tasks: BackgroundTasks, store: SignalStore, real: RealTradeStore,
+                  read: Callable, fetch: Callable):
+    held = held_facts(trade)
+    if held["target"] is None:  # only after its last target was taken off by hand
+        return _refuse(409, "no_target", "Lệnh này không còn mức TP nào, bạn đặt TP rồi thử lại.")
+    begun = _begin(store, HeldReviewRecord(real_trade_id=trade.id),
+                   lambda r: (r["stop"], r["target"]) == (held["stop"], held["target"]))
+    if isinstance(begun, JSONResponse):
+        return begun
+    if isinstance(begun, dict):
+        return {"trade": {"id": trade.id}, "message": held_review_message(trade, begun, _price_or_none(fetch, trade.symbol))}
+
+    def finish(result: dict) -> tuple[dict, dict]:
+        now = real.get(trade.id)  # it may have closed or moved its stop meanwhile
         price = _price_or_none(fetch, trade.symbol)
-        values = dict(status="DONE", verdict=result["hold"]["verdict"], result=result,
-                      r_now=_r_now(trade, price or result["price"]))
-        message = (held_review_message(trade, result, price) if trade.status == "OPEN" else
-                   {"text": f"🧐 {_coin(trade)} đã đóng trong lúc AI đọc chart nên bỏ qua review này.", "reply_markup": None})
+        message = (held_review_message(now, result, price) if now.status == "OPEN" else
+                   {"text": f"🧐 {_coin(now)} đã đóng trong lúc AI đọc chart nên bỏ qua review này.", "reply_markup": None})
+        return dict(verdict=result["hold"]["verdict"], r_now=_r_now(now, price or result["price"])), message
+
+    tasks.add_task(_run, HeldReviewRecord, begun, lambda: read(held), finish, store, real, reply_to, None, trade.id)
+    return {"trade": {"id": trade.id}, "message": _reading(_coin(trade))}
+
+
+def recheck_message(signal, result: dict) -> dict:
+    """The opinion on entering at the price of the review, with the signal's own buttons."""
+    price = result["entry"]
+    lines = [f"Giá lúc đọc chart {_price(price)} ({_pct(signal.entry, price)} so với entry gốc {_price(signal.entry)})",
+             payoff(signal, price)]
+    at_price = SimpleNamespace(id=signal.id, symbol=signal.symbol, direction=signal.direction, entry=price)
+    can_enter = cfg.real.enabled and bool(os.environ.get("TELEGRAM_OWNER_ID"))
+    return {"text": format_review_message(at_price, SimpleNamespace(**result), now=[line for line in lines if line]),
+            "reply_markup": signal_keyboard(signal.id, signal.symbol, can_enter=can_enter)}
+
+
+def _signal_review(signal, tasks: BackgroundTasks, store: SignalStore, real: RealTradeStore, read: Callable, fetch: Callable):
+    price = _price_or_none(fetch, signal.symbol)
+    if price is None:
+        return _refuse(503, "live_price_unavailable", "Chưa lấy được giá hiện tại, bạn thử lại sau ít phút.")
+    order, words = where(signal, price, cfg.real.near_entry_r)
+    if order > 2:
+        return _refuse(409, "setup_over", f"{_coin(signal)}: {words}. Setup này không còn để review.")
+    begun = _begin(store, SignalRecheckRecord(signal_id=signal.id, price=price), lambda r: True)
+    if isinstance(begun, JSONResponse):
+        return begun
+    if isinstance(begun, dict):
+        return {"message": recheck_message(signal, begun), "reply_to": signal.telegram_message_id}
+    facts = signal_facts(signal, price, datetime.now(timezone.utc))
+
+    def finish(result: dict) -> tuple[dict, dict]:
+        result["entry"] = price
+        now = store.get(signal.id)
+        message = (recheck_message(now, result) if now.status == "ACTIVE" else
+                   {"text": f"🧐 Tín hiệu {_coin(now)} đã đóng trong lúc AI đọc chart nên bỏ qua review này.", "reply_markup": None})
+        return dict(verdict=result["verdict"]), message
+
+    tasks.add_task(_run, SignalRecheckRecord, begun, lambda: read(facts), finish, store, real,
+                   signal.telegram_message_id, signal.id, None)
+    return {"message": _reading(_coin(signal))}
+
+
+def _run(table, review_id: int, read: Callable, finish: Callable, store: SignalStore, real: RealTradeStore,
+         reply_to: int | None, signal_id: int | None, trade_id: int | None) -> None:
+    """Runs after the answer went out. Never raises: always ends in a message."""
+    try:
+        result = read()
+        values, message = finish(result)
+        values |= dict(status="DONE", result=result)
     except Exception as exc:
-        logger.exception("held review {} of real trade {} failed", review_id, trade_id)
+        logger.exception("{} {} failed", table.__tablename__, review_id)
         values = dict(status="FAILED", error=f"{type(exc).__name__}: {exc}"[:500])
         why = ("OpenRouter đang từ chối (hết tiền hoặc hết lượt)" if type(exc).__name__ == "StopRun"
                else "AI không trả lời được")
-        message = {"text": f"🧐 Chưa review được lệnh này: {why}. Lệnh vẫn được theo dõi bình thường.", "reply_markup": None}
+        rest = " Lệnh vẫn được theo dõi bình thường." if trade_id is not None else ""
+        message = {"text": f"🧐 Chưa review được: {why}.{rest}", "reply_markup": None}
     try:
         with Session(store.engine) as session:
-            session.query(HeldReviewRecord).filter_by(id=review_id).update(values)
+            session.query(table).filter_by(id=review_id).update(values)
             session.commit()
     except Exception:
-        logger.exception("held review {} not stored", review_id)
+        logger.exception("{} {} not stored", table.__tablename__, review_id)
     message_id = send_telegram(message["text"], os.environ["TELEGRAM_BOT_TOKEN"], os.environ["TELEGRAM_CHAT_ID"],
                                reply_to=reply_to, reply_markup=message["reply_markup"])
-    if message_id is not None:  # so that "sl 0.55" in reply to it edits the trade
-        real.link_message(os.environ["TELEGRAM_CHAT_ID"], message_id, None, trade_id)
+    if message_id is not None:  # so that a reply to it edits the trade, or enters the signal
+        real.link_message(os.environ["TELEGRAM_CHAT_ID"], message_id, signal_id, trade_id)

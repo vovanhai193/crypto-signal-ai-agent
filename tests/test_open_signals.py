@@ -71,7 +71,8 @@ def test_detail_buttons_follow_what_can_be_done():
         return plain(m), [b.get("callback_data") for row in m["reply_markup"]["inline_keyboard"] for b in row]
 
     t, keys = show()
-    assert "TÍN HIỆU #7" in t and "TP2 108" in t and "tới 14:00 28/12" in t and keys[0] == "s:7:enter"
+    assert "TÍN HIỆU #7" in t and "TP2 108" in t and "tới 14:00 28/12" in t and keys[0] == "s:7:enter" and keys[-2:] == ["s:7:review", None]
+    assert "s:7:review" not in show(mfe_r=2.5)[1]     # TP1 was reached: nothing left to judge
     assert show(can=False)[1] == [None]
     t, keys = show("OPEN")
     assert "đang có lệnh real" in t and keys == [None]

@@ -112,6 +112,9 @@ trong `/lenh`): câu 1 mù như review tín hiệu, câu 2 (`## PHẦN 3` của 
 (code tính mức cần để giữ lợi hơn đóng ngay), `exit_if`. Chỉ tư vấn, không sửa lệnh. Chạy nền trong container `app`, kết quả gửi bằng tin riêng; 1 lượt một lúc,
 `reviewer.held_max_per_day`/ngày (dùng chung key OpenRouter với scanner), cùng nến M15 và cùng SL/TP thì gửi lại kết quả cũ. Lưu ở bảng `held_reviews` kèm
 `r_now` (R nếu đóng lúc đó) để sau này so với `net_r`; **chưa chứng minh có ích**.
+Tín hiệu **chưa vào** cũng review lại được (nút trong `/tinhieu`, `/review <coin>`): dùng lại `review_signal` với entry = giá live và plan tính lại từ giá đó; không cho AI biết
+kết luận lần đầu; lưu ở `signal_rechecks`, không ghi đè `signals.review`, chung hạn mức ngày. `wrong_if`/`exit_if` phải là phản ứng giá đến **trước** SL: `wrong_price`/`exit_price`
+nằm trong 25% cuối quãng đường tới SL thì trả lại.
 
 **`/tinhieu`** (`service/open_signals.py`, 26/12/2026): tín hiệu còn mở mà trader chưa vào (không có lệnh real đang chờ/mở/đã đóng), xếp theo giá còn gần entry
 (`real.near_entry_r`) → đi ngược → đã chạy xa → đã chạm TP1; bấm coin thì trả lời vào tin gốc kèm nút Vào lệnh. Chỉ đọc. `/lenh` có thêm dòng tổng lỗ nếu mọi lệnh cùng chạm SL.

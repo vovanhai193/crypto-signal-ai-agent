@@ -21,7 +21,7 @@ from tests.test_review_rules import FRAMES, NONE, READ, obs
 HELD = {"symbol": "ETH/USDT:USDT", "method": "trend-pullback", "direction": "LONG", "entry": 99.0, "stop": 98.0,
         "risk": 2.0, "target": 104.0, "target_name": "TP1", "taken": 0.0, "trail": False}
 HOLD = {"verdict": "HOLD", "comparison": "cùng hướng", "keep": [obs()], "leave": [obs()], "target_chance": 50,
-        "exit_if": "nến H1 đóng dưới 98"}
+        "exit_if": "nến H1 đóng dưới 98", "exit_price": 99.5}
 SHORT_READ = {**READ, "decision": "SHORT", "lean": "SHORT"}
 
 
@@ -39,6 +39,7 @@ def test_what_holding_needs_to_beat_closing_now():
     ({"verdict": "EXIT", "target_chance": 60}, READ, 0, 1),    # EXIT, yet better than closing now
     ({"verdict": "CAREFUL", "target_chance": 20}, READ, 0, 0),
     ({}, SHORT_READ, 0, 1),                                    # HOLD a LONG after choosing SHORT
+    ({"exit_price": 98.2}, READ, 0, 1), ({"exit_price": 97}, READ, 0, 1),  # says no more than the stop
     ({"keep": [obs(price=150)]}, READ, 0, 1)])
 def test_checks_of_the_answer(change, read, hard, soft):
     p = R.check_hold({**HOLD, **change}, read, HELD, FRAMES)
@@ -198,3 +199,100 @@ def test_the_exit_condition_does_not_repeat_the_label(written):
     from service.real_messages import _EXIT_OPENING, _said
 
     assert _said(written, _EXIT_OPENING) == "nến H1 đóng dưới 98"
+
+
+# --- a signal the trader has not entered -------------------------------------------------
+
+@pytest.fixture
+def waiting(env):  # noqa: F811
+    from tests.test_review_rules import REVIEW
+
+    env.asked = []
+    env.answer = {"version": 3, "verdict": "CONFIRM", "read": NONE, "review": REVIEW, "breakeven_pct": 43.0, "barrier_r": 0.4}
+    env.store.mark_notified(env.sid, True, 321)
+
+    def read(facts):
+        env.asked.append(facts)
+        if isinstance(env.answer, Exception):
+            raise env.answer
+        return dict(env.answer)
+
+    app.dependency_overrides[H.get_signal_reader] = lambda: read
+    app.dependency_overrides[H.get_chart_reader] = lambda: pytest.fail
+    with respx.mock(assert_all_called=False) as mock:
+        env.sent = mock.post("https://api.telegram.org/bottg-token/sendMessage").mock(
+            return_value=httpx.Response(200, json={"ok": True, "result": {"message_id": 901}}))
+        mock.route(host="testserver").pass_through()
+        yield env
+
+
+def rechecks(c):
+    from service.real_models import SignalRecheckRecord
+
+    with Session(c.store.engine) as s:
+        return [(r.status, r.verdict, r.price) for r in s.query(SignalRecheckRecord)]
+
+
+@pytest.mark.parametrize("how", ["id", "coin"])
+def test_a_signal_is_judged_at_the_price_now(waiting, how):
+    r = ask(waiting, **({"signal_id": waiting.sid} if how == "id" else {"coin": "sol"}))
+    assert r.status_code == 200 and "Đang đọc lại chart SOL" in r.json()["message"]["text"]
+    facts = waiting.asked[0]
+    assert (facts["entry"], facts["stop_loss"], facts["take_profits"]) == (101.0, 98, [104, 108])
+    m = told(waiting)
+    for part in ("theo giá hiện tại", "✅ ỦNG HỘ", "101</code>", "entry gốc", "gấp 1.0 lần lỗ", "Dấu hiệu xấu"):
+        assert part in m["text"], part
+    assert m["reply_parameters"]["message_id"] == 321 and rechecks(waiting) == [("DONE", "CONFIRM", 101.0)]
+    assert waiting.store.get(waiting.sid).review is None            # the first review is another matter
+    assert waiting.real.find_message("chat1", 901)[0] == waiting.sid
+
+
+def test_the_plan_is_the_one_a_trade_filled_now_would_get(waiting):
+    ask(waiting, signal_id=waiting.sid)
+    trade = enter(waiting, fill_price=101).json()["trade"]
+    assert json.loads(json.dumps(waiting.asked[0]["management"])) == trade["management"]
+
+
+def test_nothing_is_paid_for_a_setup_that_is_over(waiting):
+    for price, status, code in ((104.5, 409, "setup_over"), (97.0, 409, "setup_over"), (None, 503, "live_price_unavailable")):
+        waiting.price["now"] = price
+        r = ask(waiting, signal_id=waiting.sid)
+        assert (r.status_code, r.json()["errors"]) == (status, [code])
+    waiting.price["now"] = 101.0
+    enter(waiting)
+    assert ask(waiting, signal_id=waiting.sid).json()["errors"] == ["wrong_state"]
+    assert not waiting.asked and not rechecks(waiting)
+
+
+def test_trades_and_signals_share_the_daily_limit_and_the_queue(waiting, monkeypatch):
+    now = datetime.now(timezone.utc)
+    with Session(waiting.store.engine) as s:
+        s.add(HeldReviewRecord(real_trade_id=5, status="RUNNING", created_at=now))
+        s.commit()
+    assert ask(waiting, signal_id=waiting.sid).json()["errors"] == ["busy"]
+    with Session(waiting.store.engine) as s:
+        s.query(HeldReviewRecord).update({"status": "FAILED"})
+        s.commit()
+    monkeypatch.setattr(H.cfg.reviewer, "held_max_per_day", 1)
+    assert ask(waiting, signal_id=waiting.sid).status_code == 429 and not waiting.asked
+
+
+def test_a_failed_recheck_is_told(waiting):
+    waiting.answer = C.ReviewFailed("x")
+    ask(waiting, signal_id=waiting.sid)
+    assert "Chưa review được" in told(waiting)["text"] and rechecks(waiting) == [("FAILED", None, 101.0)]
+
+
+def test_the_choice_names_both_kinds(waiting):
+    keys = ask(waiting).json()["message"]["reply_markup"]["inline_keyboard"][0]
+    assert [(k["text"], k["callback_data"]) for k in keys] == [("📡 SOL LONG", f"s:{waiting.sid}:review")]
+
+
+def test_a_warning_at_the_stop_is_sent_back_for_an_earlier_one():
+    from tests.test_review_rules import REVIEW, TRADE
+
+    late = R.check_review({**REVIEW, "wrong_price": 99.2}, READ, TRADE, FRAMES)
+    assert not late.hard and "chạm SL thì ai cũng biết" in late.soft[0]
+    assert not any("chạm SL" in p for p in R.check_review({**REVIEW, "wrong_price": 102.0}, READ, TRADE, FRAMES).soft)
+    short = {"direction": "SHORT", "entry": 100.0, "stop_loss": 102.0, "take_profits": [96.0]}
+    assert R._late_warning(101.8, short["entry"], short["stop_loss"]) and not R._late_warning(101.0, 100.0, 102.0)

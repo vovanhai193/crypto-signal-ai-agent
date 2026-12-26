@@ -22,6 +22,7 @@ RISKS = ["against_htf", "chasing", "weak_reaction", "weak_volume", "stop_in_nois
 REGIMES = ["trend_up", "trend_down", "range", "turning"]
 FRAMES = ["1d", "4h", "1h", "15m", "btc_4h", "btc_1h"]
 _TOLERANCE_ATR = 0.1
+_NEAR_STOP = 0.25  # of the way from the stop to the price: a warning in there says no more than the stop does
 _MAX_DISTANCE = 0.3  # an entry further than this from the price is a misread table
 
 _TEXT = {"type": "string"}
@@ -67,7 +68,8 @@ REVIEW_SCHEMA = _tool("submit_review", "Nộp nhận xét về lệnh được �
     "risks": {"type": "array", "items": _evidence(with_side=False)},
     "main_risk": {"type": "string", "enum": RISKS},
     "tp1_chance": {**_PRICE, "description": "bao nhiêu % khả năng lệnh chạm TP1 trước khi bị đóng, 1 đến 99"},
-    "wrong_if": {**_TEXT, "description": "điều gì xảy ra thì lệnh hết lý do"},
+    "wrong_if": {**_TEXT, "description": "phản ứng giá nào cho thấy lệnh đang sai, trước khi chạm SL"},
+    "wrong_price": {**_PRICE, "description": "mức giá của phản ứng đó, không sát SL"},
     "wait_for": {**_TEXT, "description": "bắt buộc khi CAUTION: đúng một điều cần chờ"},
     "verdict": {"type": "string", "enum": VERDICTS},
 }, optional=("wait_for",))
@@ -79,7 +81,8 @@ HOLD_SCHEMA = _tool("submit_hold", "Nộp ý kiến về lệnh đang giữ.", {
     "keep": {"type": "array", "items": _evidence(with_side=False), "description": "lý do để giữ"},
     "leave": {"type": "array", "items": _evidence(with_side=False), "description": "lý do để thoát"},
     "target_chance": {**_PRICE, "description": "bao nhiêu % khả năng giá chạm mức đích trước khi chạm SL, 1 đến 99"},
-    "exit_if": {**_TEXT, "description": "điều gì xảy ra thì nên thoát, có giá và khung"},
+    "exit_if": {**_TEXT, "description": "phản ứng giá nào thì nên thoát sớm, trước khi chạm SL"},
+    "exit_price": {**_PRICE, "description": "mức giá của phản ứng đó, không sát SL"},
     "verdict": {"type": "string", "enum": HOLD_VERDICTS},
 })
 
@@ -199,11 +202,20 @@ def barrier_r(trade: dict, read: dict) -> float | None:
     return max(0.0, ahead / abs(trade["entry"] - trade["stop_loss"]))
 
 
+def _late_warning(level: float, price: float, stop: float) -> list[str]:
+    """What is wrong with a warning sign at `level`: at, near or past the stop."""
+    if price == stop or (level - stop) / (price - stop) >= _NEAR_STOP:
+        return []
+    return [f"mức {plain_number(level)} sát hoặc quá SL {plain_number(stop)}: chạm SL thì ai cũng biết là sai. Nêu một phản ứng giá "
+            f"đến sớm hơn, gần giá {plain_number(price)} hơn"]
+
+
 def check_review(review: dict, read: dict, trade: dict, frames: dict) -> Problems:
     direction = trade["direction"]
     problems = Problems(soft=_misplaced([*review["strengths"], *review["risks"]], frames))
     if _contradicts(review, read, direction):
         problems.soft.append(f"bạn vừa tự chọn {read['decision']} mà lại CONFIRM một lệnh {direction}")
+    problems.soft += _late_warning(review["wrong_price"], trade["entry"], trade["stop_loss"])
     chance, needed = review["tp1_chance"], breakeven_pct(trade)
     if not 1 <= chance <= 99:
         problems.hard.append("tp1_chance là số % từ 1 đến 99, vd 45")
@@ -325,6 +337,7 @@ def check_hold(answer: dict, read: dict, held: dict, frames: dict) -> Problems:
     problems = Problems(soft=_misplaced([*answer["keep"], *answer["leave"]], frames))
     verdict, chance = answer["verdict"], answer["target_chance"]
     needed = hold_needs_pct(held, price_now(frames))
+    problems.soft += _late_warning(answer["exit_price"], price_now(frames), held["stop"])
     if not str(answer["exit_if"]).strip():
         problems.hard.append("phải ghi exit_if")
     if not 1 <= chance <= 99:

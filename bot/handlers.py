@@ -16,7 +16,7 @@ from bot.parse import HELP, ParseError, parse_edit
 _DOWN = "Hệ thống chưa phản hồi, thử lại sau ít phút."
 COMMANDS = {"lenh": "Các lệnh real đang mở", "tinhieu": "Tín hiệu còn mở mà bạn chưa vào",
             "scan": "Coin đang chờ gì, hoặc /scan SOL",
-            "review": "AI đọc lại lệnh real đang mở, hoặc /review SOL"}  # shown in Telegram's "/" menu
+            "review": "AI đọc lại lệnh hoặc tín hiệu đang mở, hoặc /review SOL"}  # shown in Telegram's "/" menu
 _COMMAND = re.compile(r"/([a-z]+)(?:@[a-z0-9_]+)?(?:\s+(\S{1,40}))?")  # a group's menu adds @<bot name>
 _COIN = re.compile(r"c:(\w{1,30}):scan")  # some coins have non-Latin names
 _BUTTON = re.compile(r"([sr]):(\d+):([a-z]+)", re.ASCII)
@@ -72,6 +72,9 @@ def _button(data: str, message_id: int | None, api: ServiceApi, tg: Telegram) ->
                  {"signal_id": int(target)})
     elif kind == "s" and action == "show":
         _request(api, tg, message_id, "GET", f"/signals/{target}/message", link={"signal_id": int(target)})
+    elif kind == "s" and action == "review":
+        _request(api, tg, message_id, "POST", "/held-reviews", {"signal_id": int(target), "reply_to": message_id},
+                 {"signal_id": int(target)})
     elif kind == "s" and action == "edit":
         _request(api, tg, message_id, "GET", f"/signals/{target}/edit-prompt", link={"signal_id": int(target)})
     elif kind == "r" and action in ("fill", "unfill", "cancel", "close"):

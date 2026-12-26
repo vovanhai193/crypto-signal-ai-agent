@@ -95,6 +95,22 @@ class HeldReviewRecord(Base):
     error: Mapped[str | None] = mapped_column(String, nullable=True, default=None)
 
 
+class SignalRecheckRecord(Base):
+    """One /review of an open signal the trader has not entered, at the price
+    of that moment. Apart from `signals.review`, which stays the first one."""
+
+    __tablename__ = "signal_rechecks"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    signal_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    status: Mapped[str] = mapped_column(String, nullable=False, default="RUNNING")  # RUNNING | DONE | FAILED
+    verdict: Mapped[str | None] = mapped_column(String, nullable=True, default=None)  # CONFIRM | CAUTION | REJECT
+    price: Mapped[float] = mapped_column(Float, nullable=False)  # the entry that was judged
+    result: Mapped[dict | None] = mapped_column(JSON, nullable=True, default=None)
+    error: Mapped[str | None] = mapped_column(String, nullable=True, default=None)
+
+
 class RealOutboxRecord(Base):
     """A message about a real trade that Telegram has not taken yet. Written
     together with the change it tells about, deleted once delivered, so an

@@ -285,12 +285,13 @@ def detail_message(trade, price: float | None, now) -> dict:
     return {"text": text, "reply_markup": keys}
 
 
-def review_choice(trades) -> dict:
-    """/review: which open trade to look at."""
-    if not trades:
-        return {"text": "🧐 <b>REVIEW</b>\nKhông có lệnh real nào đang mở để xem lại.", "reply_markup": None}
-    keys = [{"text": f"{_coin(t)} {t.direction}", "callback_data": f"r:{t.id}:review"} for t in trades]
-    return {"text": "🧐 <b>REVIEW LỆNH ĐANG MỞ</b>\nChọn lệnh muốn AI đọc lại chart:",
+def review_choice(trades, signals=()) -> dict:
+    """/review: which open trade, or signal not entered yet, to look at."""
+    if not trades and not signals:
+        return {"text": "🧐 <b>REVIEW</b>\nKhông có lệnh real hay tín hiệu nào đang mở để xem lại.", "reply_markup": None}
+    keys = [{"text": f"💼 {t.symbol.split('/')[0]} {t.direction}", "callback_data": f"r:{t.id}:review"} for t in trades]
+    keys += [{"text": f"📡 {s.symbol.split('/')[0]} {s.direction}", "callback_data": f"s:{s.id}:review"} for s in signals]
+    return {"text": "🧐 <b>REVIEW</b>\nChọn lệnh muốn AI đọc lại chart:\n💼 lệnh real · 📡 tín hiệu chưa vào",
             "reply_markup": {"inline_keyboard": [keys[i:i + 3] for i in range(0, len(keys), 3)]}}
 
 

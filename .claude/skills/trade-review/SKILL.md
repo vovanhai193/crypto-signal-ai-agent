@@ -81,7 +81,10 @@ Nộp bằng `submit_review`:
 - `main_risk`: `against_htf` ngược khung lớn · `chasing` đuổi giá · `weak_reaction` phản ứng yếu · `weak_volume` khối lượng yếu ·
   `stop_in_noise` SL quá sát · `stop_sweepable` SL ở chỗ dễ bị quét · `target_blocked` đường tới TP bị cản · `btc` BTC cản · `none`.
 - `tp1_chance`: con số % ở trên, 1 đến 99. Con số này sẽ được đối chiếu với kết quả thật, nên ghi đúng điều bạn nghĩ, đừng làm tròn về 50.
-- `wrong_if`: một điều cụ thể có giá và khung, vd "nến H1 đóng dưới 177".
+- `wrong_if`: **phản ứng giá** nào sẽ cho thấy lệnh đang sai, **trước khi** chạm SL. Trader đã biết chạm SL là sai, nên đừng viết một mức ở
+  sát SL. Nói rõ ở đâu, khung nào, phe nào làm gì, khối lượng ra sao, vd "giá hồi lên 181 rồi nến M15 bị bán mạnh, đóng sát đáy" hoặc
+  "nến H1 đóng dưới 179 với khối lượng tăng, không ai đỡ". Viết thẳng, không mở đầu bằng "nếu".
+- `wrong_price`: mức giá của phản ứng đó.
 - `wait_for`: bắt buộc khi `CAUTION`, bỏ trống khi không; viết thẳng điều cần chờ, không mở đầu bằng "chờ".
 
 Cách viết như phần trước: câu ngắn, từ thường dùng, không số thứ tự nến, không giờ.
@@ -108,7 +111,9 @@ Nộp bằng `submit_hold`:
 - `comparison`: một câu so lệnh đang giữ với cách đọc của bạn.
 - `keep`, `leave`: lý do để giữ và lý do để thoát, mỗi bên 0–2 ý, quan trọng nhất trước, chỉ đúng nến và mức giá trong bảng.
 - `target_chance`: con số % ở trên, 1 đến 99, ghi đúng điều bạn nghĩ. Con số này sẽ được đối chiếu với kết quả thật.
-- `exit_if`: một điều cụ thể có giá và khung, xảy ra thì nên thoát, vd "nến H1 đóng trên 0.552"; viết thẳng điều kiện, không mở đầu
+- `exit_if`: **phản ứng giá** nào xảy ra thì nên thoát sớm, **trước khi** chạm SL; một mức sát SL thì vô ích vì SL đã lo. Nói rõ ở đâu, khung
+  nào, phe nào làm gì, khối lượng ra sao, vd "giá lên lại 0.548 mà nến M15 đóng trên đó với khối lượng tăng". Viết thẳng, không mở đầu
   bằng "thoát nếu".
+- `exit_price`: mức giá của phản ứng đó.
 
 Cách viết như phần trước: câu ngắn, từ thường dùng, không số thứ tự nến, không giờ.

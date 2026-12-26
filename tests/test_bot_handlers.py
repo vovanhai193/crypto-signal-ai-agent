@@ -348,3 +348,9 @@ def test_review_is_for_the_owner_only():
     for update in (reply("/review", to=None, user=7), tap("r:3:review", user=7)):
         api, tg = go(update)
         assert api.calls == [] and tg.sent == []
+
+
+def test_reviewing_a_signal_links_the_answer_to_it():
+    api, tg = go(tap("s:7:review"), {("POST", "/held-reviews"): (200, {"message": {"text": "ĐANG ĐỌC", "reply_markup": None}})})
+    assert api.calls[0] == ("POST", "/held-reviews", {"signal_id": 7, "reply_to": 11})
+    assert ("POST", "/telegram-messages", {"message_id": 900, "signal_id": 7}) in api.calls

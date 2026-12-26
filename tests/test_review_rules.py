@@ -26,7 +26,7 @@ READ = {"timeframes": [{"timeframe": t, "note": "n"} for t in ("1d", "4h", "1h",
 NONE = {"timeframes": READ["timeframes"], "decision": "NONE", "lean": "SHORT", "regime": "range", "would_act_if": "H1 đóng trên 101",
         "resistance": 100.8, "support": 99.2, "entry_low": 100.5, "entry_high": 101.0, "stop_loss": 102.0, "take_profits": [97.0], "observations": READ["observations"]}
 REVIEW = {"verdict": "CONFIRM", "comparison": "c", "strengths": [obs()], "risks": [obs()], "main_risk": "none", "tp1_chance": 45,
-          "wrong_if": "w", "wait_for": ""}
+          "wrong_if": "w", "wrong_price": 100.0, "wait_for": ""}
 TRADE = {"direction": "LONG", "entry": 101.0, "stop_loss": 99.0, "take_profits": [105.0, 107.0]}
 
 

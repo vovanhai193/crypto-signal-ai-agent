@@ -564,8 +564,10 @@ def _odds(record, payload) -> list[str]:
     return lines
 
 
-def format_review_message(record, payload) -> str:
+def format_review_message(record, payload, now: list[str] | None = None) -> str:
     """The Trade Reviewer's opinion, sent as a reply to the signal message.
+    `now`: lines about the price, when it judged entering later than the signal
+    (`record.entry` is then that price).
     Everything but the labels was written by an LLM: trimmed and escaped."""
     review = payload.review
     head, action = _VERDICT_HEAD[payload.verdict]
@@ -573,12 +575,13 @@ def format_review_message(record, payload) -> str:
     comparison = _compared(review.get("comparison"))
     wait, wrong = _said(review.get("wait_for"), "chờ|đợi"), _said(review.get("wrong_if"), "nếu")
     blocks = [
-        [f"🧐 <b>REVIEW #{record.id}</b> · {html.escape(record.symbol.split('/')[0])} {direction}",
+        [f"🧐 <b>REVIEW #{record.id}</b> · {html.escape(record.symbol.split('/')[0])} {direction}{' · theo giá hiện tại' if now else ''}",
          f"<b>{head}</b>: {action}"],
+        now or [],
         _own_read(payload.read, record.entry) + ([f"So với lệnh: {comparison}"] if comparison else []),
         _odds(record, payload),
         [f"✅ {_said(i['text'])}" for i in review["strengths"][:2]] + [f"⚠️ {_said(i['text'])}" for i in review["risks"][:2]],
-        ([f"Chờ: {wait}"] if wait and payload.verdict == "CAUTION" else []) + ([f"Sẽ sai nếu: {wrong}"] if wrong else []),
+        ([f"Chờ: {wait}"] if wait and payload.verdict == "CAUTION" else []) + ([f"Dấu hiệu xấu: {wrong}"] if wrong else []),
         ["<i>Ý kiến tham khảo của AI, bạn quyết định.</i>"],
     ]
     return "\n\n".join("\n".join(block) for block in blocks if block)

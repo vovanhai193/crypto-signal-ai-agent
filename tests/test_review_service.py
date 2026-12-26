@@ -150,7 +150,7 @@ def test_the_message():
         "⚠️ Nến H1 râu trên dài &amp; khối lượng cao",
         "",
         "Chờ: nến H1 đóng trên 50500",
-        "Sẽ sai nếu: nến H1 đóng dưới 48900",
+        "Dấu hiệu xấu: nến H1 đóng dưới 48900",
         "",
         "<i>Ý kiến tham khảo của AI, bạn quyết định.</i>",
     ]
@@ -167,7 +167,7 @@ def test_the_message_of_a_reviewer_who_would_stand_aside():
 
 def test_empty_parts_leave_no_blank_blocks():
     text = message(verdict="CONFIRM", review=dict(OPINION, verdict="CONFIRM", strengths=[], risks=[], wait_for="", wrong_if=""))
-    assert "<b>✅ ỦNG HỘ</b>: có thể vào" in text and "\n\n\n" not in text and "Sẽ sai" not in text
+    assert "<b>✅ ỦNG HỘ</b>: có thể vào" in text and "\n\n\n" not in text and "Dấu hiệu xấu" not in text
 
 
 def test_an_entry_inside_the_own_zone_is_not_something_to_wait_for():

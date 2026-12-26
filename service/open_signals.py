@@ -121,7 +121,16 @@ def detail_message(signal, own: str | None, price: float | None, near_r: float, 
         if own in _NOTES:
             blocks[-1] += f"\n({_NOTES[own]})"
         keys = signal_keyboard(signal.id, signal.symbol, can_enter=can_enter)
+        if can_enter and order < 3:  # still a trade to judge: between the stop and the first target
+            keys["inline_keyboard"][-1].insert(0, {"text": "🧐 Review", "callback_data": f"s:{signal.id}:review"})
     return {"text": head + "\n\n".join(blocks), "reply_markup": keys}
+
+
+def not_entered(signals, trades) -> list[tuple]:
+    """(signal, status of the trader's own copy or None) of the ones the trader
+    has no real trade on, and had none."""
+    own = _own_status(trades)
+    return [(s, own.get(s.id)) for s in signals if own.get(s.id) not in (*ACTIVE_STATUSES, "CLOSED")]
 
 
 def _own_status(trades) -> dict[int, str]:
@@ -145,8 +154,7 @@ def _hours(signal) -> float | None:
 def list_open(store: SignalStore = Depends(get_store), real: RealTradeStore = Depends(get_real_store),
               fetch: Callable[[str], float] = Depends(get_price_fetcher)):
     """The answer to /tinhieu. A price that cannot be read costs only its own line."""
-    own = _own_status(real.list())
-    rows = [(s, own.get(s.id)) for s in store.list_open() if own.get(s.id) not in (*ACTIVE_STATUSES, "CLOSED")]
+    rows = not_entered(store.list_open(), real.list())
     symbols = sorted({s.symbol for s, _ in rows})
     with ThreadPoolExecutor(max_workers=4) as pool:
         prices = dict(zip(symbols, pool.map(lambda x: _price_or_none(fetch, x), symbols)))
