@@ -98,7 +98,7 @@ Chạy ngay trước khi gửi. Một điều không đạt, **hoặc không đ�
 
 | Kiểm | Khởi điểm (1R do trader chọn, còn lại là đề xuất) |
 |---|---|
-| Rủi ro mỗi lệnh (1R) | **1% vốn = 5U**. Vốn giảm thì 1R giảm theo ngay; vốn tăng thì giữ 5U tới khi trader nâng (chờ 24 giờ) |
+| Rủi ro mỗi lệnh (1R) | **5U, giữ nguyên cả tuần**; tính lại mỗi thứ Hai 0h giờ VN = 1% vốn lúc đó (trader, 27/12) |
 | Tổng rủi ro đang mở, theo SL hiện tại | ≤ 3R (15U) |
 | Cùng một hướng cược (crypto: LONG/SHORT; vàng/forex: theo USD) | ≤ 2R |
 | **Xấu nhất trong ngày** = đã lỗ hôm nay + rủi ro đang mở + lệnh mới | ≤ 3R (15U, 3% vốn) |
@@ -113,6 +113,8 @@ Chạy ngay trước khi gửi. Một điều không đạt, **hoặc không đ�
 
 - **Vì sao tính xấu nhất:** nếu chỉ dừng *sau khi* đã lỗ 3R thì lúc đang lỗ 2.5R vẫn mở được 3 lệnh, và ngày đó có thể mất 5.5R.
 - Khối lượng = rủi ro / (khoảng SL + phí hai chiều + trượt giá dự phòng), làm tròn **xuống** theo bước của sàn. Dưới mức tối thiểu của sàn thì bỏ lệnh.
+- **Tính lại 1R hằng tuần:** vốn = số dư đã chốt, không tính lãi/lỗ của lệnh đang mở và tiền nạp chưa đủ 24 giờ. Tăng hay giảm đều tự động, vì là luật đặt sẵn, không phải quyết định
+  lúc nóng. Lệnh đang mở giữ 1R cũ của nó. Trong tuần trader vẫn hạ được ngay, không nâng được. Vì trần tuần là 6R nên trong một tuần 5U chỉ lệch khỏi 1% vốn rất ít (thua hết 30U: 5U = 1.06%).
 - **500U có đủ không:** SL cách 1% thì một vị thế khoảng 500U, SL cách 0.5% thì khoảng 1.000U (chưa trừ phí). Ba lệnh cùng mở có thể tới 1.500–3.000U, tức đòn bẩy chung 3–6 lần, nên
   vẫn cần trần đòn bẩy và ký quỹ tách riêng. Phí taker hai chiều ~0.1% là khoảng 0.1R khi SL 1%, 0.2R khi SL 0.5%. Mức lệnh tối thiểu của từng coin, nhất là phần chốt TP1, kiểm ở E2.
 - SL là lệnh thị trường khi giá chạm, nên giá nhảy mạnh có thể lỗ hơn 1R. Phần vượt được ghi lại và tính vào giới hạn ngày.
@@ -211,7 +213,7 @@ qua SL; nạp thêm tiền khi đang khoá; VPS chết hẳn và dùng cửa tho
 ## Trader cần quyết
 
 - ~~Tài khoản~~ Tài khoản phụ ảo + API key (27/12).
-- ~~Vốn, rủi ro mỗi lệnh~~ 500U, 1R = 1% = 5U (27/12). Các số còn lại ở mục 1 xem lại trước E2.
+- ~~Vốn, rủi ro mỗi lệnh~~ 500U, 1R = 5U, tính lại mỗi tuần theo 1% vốn (27/12). Các số còn lại ở mục 1 xem lại trước E2.
 - **Còn mở:** có chấp nhận máy tự đóng khi thoát sớm / hết giờ, kể cả lúc trader muốn giữ không. Đề xuất: có, đó là mục đích.
 
 ## Nguồn (đọc 27/12/2026)
