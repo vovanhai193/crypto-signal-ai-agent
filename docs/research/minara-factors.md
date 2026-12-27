@@ -108,6 +108,7 @@ SL gốc, bỏ TP, dời SL theo đỉnh/đáy trừ 3 ATR H1, giữ tối đa 5
 - Không qua cổng (t trên dev + val: 1.4 / 1.1 / 1.8). Nhưng ở breakout và trend, 2–4 ATR và 24–120 giờ đều cho kết quả gần nhau: không phải một con số may mắn.
 - **Cái giá:** thắng ít hơn hẳn, lãi dồn vào vài lệnh lớn. Bỏ 1% lệnh tốt nhất thì breakout còn +0.03R, trend −0.07R.
 - Trái với luật "chốt ≥ 1R ở TP1" trader đã chọn ([`tp1-one-r.md`](./tp1-one-r.md)). Bài đó và [`breakout-volume.md`](./breakout-volume.md) thử trailing theo swing hoặc chốt một nửa, không phải bỏ hẳn TP.
+- Lưới SL/TP đầy đủ, có giới hạn của Desk (vụ sập 10/10/2025 chiếm một nửa phần hơn ở breakout): [`exit-grid.md`](./exit-grid.md).
 - Hai cách thoát kia (đóng khi H1 cắt giữa kênh 20 nến; đóng sau 3 nến nếu chưa lãi): không khác live.
 
 ### Hai yếu tố qua cổng ở breakout-volume nhưng không dùng

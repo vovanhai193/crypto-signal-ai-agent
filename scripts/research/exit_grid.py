@@ -20,6 +20,10 @@ All periods were read by earlier studies.
   uv run python -m scripts.research.exit_grid reach    # how often +kR comes before -1R
   uv run python -m scripts.research.exit_grid grid
   uv run python -m scripts.research.exit_grid choose
+Added after the first run, to try to break what it showed:
+  uv run python -m scripts.research.exit_grid robust   # best days, slippage, overlap, losing runs
+  uv run python -m scripts.research.exit_grid desk     # at most two trades per direction and hour, as the Desk allows
+  uv run python -m scripts.research.exit_grid real F   # the system's own closed trades, F = json of them
 """
 
 from __future__ import annotations
@@ -166,8 +170,114 @@ def choose() -> None:
             print(f"chosen on {'+'.join(a)}, tested on {'+'.join(b)} (live there {d.live[n].mean():+.3f})")
             for flat in np.argsort(-score, axis=None)[:3]:
                 s, w, h = np.unravel_index(flat, score.shape)
-                print("  " + _line(f"{WAYS[w]}, stop x{STOPS[s]}, {HOLDS[h]}h", d[n], x[n, s, w, h]))
+                name = f"{WAYS[w]}, stop x{STOPS[s]}, {HOLDS[h]}h"
+                print("  " + _line(name, d[n], x[n, s, w, h]) + "\n    all periods: " + _line(name, d, x[:, s, w, h]))
+
+
+def robust(slip: float = .001) -> None:
+    """`slip`: extra cost of a round trip on top of the fee, as a share of the price."""
+    for method, d, x in _load():
+        order = np.argsort(d.ts.to_numpy(), kind="stable")
+        d, x = d.iloc[order], x[order]
+        day = pd.to_datetime(d.ts, unit="ms").dt.strftime("%Y-%m-%d")
+        width = ((d.entry - d.stop).abs() / d.entry).to_numpy()
+        live = d.live.to_numpy()
+        print(f"\n== {method}, {len(d)} trades")
+        cells = {"live": live} | {f"{WAYS[w]}, stop x{STOPS[k]}": x[:, k, w, 2].astype(float) for k, w in ((2, 2), (2, 3), (2, 5), (2, 7), (2, 10), (2, 11), (2, 12), (1, 11), (0, 11), (0, 12))}
+        for name, r in cells.items():
+            k = 1. if name == "live" else float(name.split("x")[-1])
+            by = pd.Series(r - live, d.index).groupby(day).sum().sort_values()
+            top = pd.Series(r, d.index).groupby(day).sum().sort_values()
+            keep = [~day.isin(top.index[-n:]).to_numpy() for n in (1, 5, 10)]
+            curve = np.cumsum(r)
+            run = longest = 0
+            for v in r:
+                run = run + 1 if v <= 0 else 0
+                longest = max(longest, run)
+            quarter = pd.Series(r - live, d.index).groupby(pd.to_datetime(d.ts, unit="ms").dt.to_period("Q")).mean()
+            print(f"{name:24s} {r.mean():+.3f} | without its best 1/5/10 days " + " ".join(f"{r[m].mean():+.3f}" for m in keep)
+                  + f" | slippage {(r - slip / width / k).mean():+.3f} (vs live {((r - slip / width / k) - (live - slip / width)).mean():+.3f})"
+                  + f" | LONG {r[(d.side == 'LONG').to_numpy()].mean():+.3f} SHORT {r[(d.side == 'SHORT').to_numpy()].mean():+.3f}"
+                  + f" | quarters better {(quarter > 0).sum()}/{len(quarter)} | deepest fall {(np.maximum.accumulate(curve) - curve).max():.0f}R longest losing run {longest}"
+                  + (f" | best gain day {by.index[-1]} {by.iloc[-1]:+.0f}R of {by.sum():+.0f}R" if name != "live" else ""))
+
+
+def desk() -> None:
+    """Mean R when only two trades per direction and hour can be taken: a trade among n
+    weighs min(1, 2 / n), so a crash that fires forty shorts counts as two. Errors by day."""
+    everything = []
+    for method, d, x in _load():
+        hour = d.ts // M.H1
+        w = np.minimum(1, 2 / d.groupby([hour, d.side]).ts.transform("size").to_numpy())
+        day = pd.factorize(d.ts // R.DAY)[0]
+        crash = (pd.to_datetime(d.ts, unit="ms").dt.strftime("%Y-%m-%d") == "2025-10-10").to_numpy()
+
+        def mean(v, m=slice(None)):
+            v, k = v[m], w[m]
+            mu = (v * k).sum() / k.sum()
+            return mu, np.sqrt((np.bincount(day[m], k * (v - mu)) ** 2).sum()) / k.sum()
+
+        print(f"\n== {method}: {w.sum():.0f} of {len(d)} trades taken")
+        live = d.live.to_numpy()
+        everything.append(pd.DataFrame(x[:, 2, :, 2] - live[:, None], columns=WAYS).assign(w=w, day=(d.ts // R.DAY).to_numpy()))
+        for name, k, j in [("live", None, None)] + [(f"{WAYS[j]}, stop x{STOPS[k]}", k, j) for k in (0, 1, 2, 3) for j in (2, 3, 4, 5, 7, 10, 11, 12, 13, 15, 20)]:
+            r = live if j is None else x[:, k, j, 2].astype(float)
+            (a, e), (b, f) = mean(r), mean(r - live)
+            print(f"{name:32s} {a:+.3f}±{e:.3f} | vs live {b:+.3f}±{f:.3f} t={b / max(f, 1e-9):+.1f} | "
+                  + " ".join(f"{p} {mean(r - live, (d.per == p).to_numpy())[0]:+.2f}" for p in ("old", "dev", "val", "rec"))
+                  + f" | without 2025-10-10 {mean(r - live, ~crash)[0]:+.3f}")
+
+    z = pd.concat(everything)
+    print("\n== the three methods together, live stop, change against live")
+    for way in ("TP 2R", "TP 3R", "TP 10R", "trail 2 ATR", "trail 3 ATR", "trail 4 ATR", "third 3R + trail"):
+        mu = (z[way] * z.w).sum() / z.w.sum()
+        se = np.sqrt((((z[way] - mu) * z.w).groupby(z.day).sum() ** 2).sum()) / z.w.sum()
+        print(f"{way:18s} {mu:+.3f}±{se:.3f} t={mu / se:+.1f}")
+
+
+def real(path: str) -> None:
+    """The system's closed trades from their own entry and stop, up to the bars there are."""
+    import json
+
+    from toolkit.binance_client import make_exchange
+
+    ex, rows = make_exchange(), []
+    trades_ = pd.DataFrame(json.load(open(path)))
+    for sym, g in trades_.groupby("symbol"):
+        since, bars = int(g.ts.min()) - 40 * M.H1, []
+        while True:
+            got = ex.fetch_ohlcv(sym, "15m", since=since, limit=1000)
+            bars += got
+            if len(got) < 1000:
+                break
+            since = got[-1][0] + L.M15_MS
+        m = pd.DataFrame(bars[:-1], columns=["ts", "open", "high", "low", "close", "volume"]).drop_duplicates("ts")
+        m = m[m.ts >= -(-int(m.ts.iloc[0]) // M.H1) * M.H1].reset_index(drop=True)
+        h1 = R._agg(m, M.H1)
+        a1, end1 = M.atr(h1, 14).to_numpy(), h1.ts.to_numpy(np.int64) + M.H1
+        for t in g.itertuples():
+            sign, risk = (1 if t.direction == "LONG" else -1), abs(t.entry - t.stop_loss)
+            p = m[m.ts >= -(-t.ts // L.M15_MS) * L.M15_MS]  # the bar being formed at the entry is skipped
+            n = min(len(p), BARS)
+            if n < 96:
+                continue
+            fill = lambda v: np.r_[v[:n], np.full(BARS - n, v[n - 1])]  # noqa: E731
+            hi, lo, cl = p.high.to_numpy(), p.low.to_numpy(), p.close.to_numpy()
+            up, down, close = ((fill(v) - t.entry) * sign / risk for v in ((hi, lo, cl) if sign > 0 else (lo, hi, cl)))
+            up[n:], down[n:] = close[n - 1], close[n - 1]
+            hour = np.maximum.accumulate(up.reshape(-1, 4).max(1))
+            best = np.repeat(np.r_[-np.inf, hour[:-1]], 4)
+            a = a1[int(np.searchsorted(end1, t.ts, side="right")) - 1] / risk
+            fee = .001 * t.entry / risk
+            way = _paths(up, down, close, best, a)
+            rows.append({"table": t.table, "method": t.method, "sym": sym, "hours": n / 4, "live": t.outcome_rr - fee, "reached": up.max()}
+                        | {w: way[j][2][0] - fee for j, w in enumerate(WAYS)})
+    z = pd.DataFrame(rows)
+    for key, g in z.groupby(["table", "method"]):
+        print(f"\n== {key}: {len(g)} trades")
+        for w in ["live", "TP 1R", "TP 2R", "TP 3R", "TP 5R", "TP 10R", "no TP", "trail 2 ATR", "trail 3 ATR", "trail 4 ATR", "third 3R + trail"]:
+            print(f"  {w:18s} {g[w].mean():+.3f}±{g[w].std() / len(g) ** .5:.3f} total {g[w].sum():+.1f}R win {(g[w] > 0).mean():.0%} best {g[w].max():+.1f}R")
 
 
 if __name__ == "__main__":
-    {"run": run, "reach": reach, "grid": grid, "choose": choose}[sys.argv[1]]()
+    {"run": run, "reach": reach, "grid": grid, "choose": choose, "robust": robust, "desk": desk, "real": real}[sys.argv[1]](*sys.argv[2:])
