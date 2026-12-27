@@ -71,7 +71,7 @@ def test_the_trade_stays_hidden_until_the_chart_is_read(fetched):  # noqa: F811
 
 
 def test_a_proposed_trade_never_gets_the_held_question():
-    first, proposed, held = C.prompts()
+    first, proposed, held, _ = C.prompts()
     assert "submit_hold" not in first + proposed and "submit_review" not in held and "đang giữ" not in first
 
 

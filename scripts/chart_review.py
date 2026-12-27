@@ -4,6 +4,8 @@ two questions (docs/superpowers/specs/2026-12-23-single-reviewer-design.md).
 Question 1 shows candles and volume only, coin unnamed, and does not say that
 a trade exists; the answer is locked. Question 2 shows the proposed trade and
 asks for a verdict. The scanner's reasons and confidence are never shown.
+A trade the trader typed with a reason gets a third question, after the verdict
+is locked: whether the chart shows what the reason says.
 Checks are in shared/review.py. Nothing here stores, sends or trades."""
 
 from __future__ import annotations
@@ -43,13 +45,15 @@ def _refused(exc: Exception) -> bool:
     return isinstance(exc, RateLimitError) or (isinstance(exc, APIStatusError) and exc.status_code == 402)
 
 
-def prompts() -> tuple[str, str, str]:
+def prompts() -> tuple[str, str, str, str]:
     """The SKILL's parts: the blind read, then the question about a proposed
-    trade or about one being held. The first must not hint at the others."""
+    trade or about one being held, then the one about the trader's reason. The
+    first must not hint at the others."""
     text = _SKILL.read_text(encoding="utf-8")
     first, rest = text.split("## PHẦN 1\n", 1)[1].split("## PHẦN 2\n", 1)
-    proposed, held = rest.split("## PHẦN 3\n", 1)
-    return first.strip(), proposed.strip(), held.strip()
+    proposed, rest = rest.split("## PHẦN 3\n", 1)
+    held, reason = rest.split("## PHẦN 4\n", 1)
+    return first.strip(), proposed.strip(), held.strip(), reason.strip()
 
 
 def load_frames(exchange, symbol: str, cfg, at: datetime) -> dict:
@@ -167,10 +171,23 @@ def _review_with(client, model: str, effort: str | None, signal: dict, frames: d
                          lambda a: rules.check_review(a, read, trade, frames))
     review = rules.repair_review(review, read, direction, frames)
     room = rules.barrier_r(trade, read)
+    about_reason = {"reason_check": _check_reason(chat, signal["trader_reason"], frames, out)} if signal.get("trader_reason") else {}
     return {"version": VERSION, "verdict": review["verdict"], "relation": rules.relation(direction, read),
             "lean_relation": rules.lean_relation(direction, read), "read": read,
             "review": review, "breakeven_pct": round(rules.breakeven_pct(trade), 1),
-            "barrier_r": None if room is None else round(room, 2), "model": chat.model, "cost_usd": round(chat.cost, 6), "resubmits": chat.resubmits}
+            "barrier_r": None if room is None else round(room, 2), "model": chat.model, "cost_usd": round(chat.cost, 6), "resubmits": chat.resubmits, **about_reason}
+
+
+def _check_reason(chat: _Chat, reason: str, frames: dict, out) -> dict | None:
+    """What the chart says of the trader's reason. None when no usable answer
+    came: the review, already made and paid for, stands without it."""
+    try:
+        answer, _ = chat.ask(f"{prompts()[3]}\n\n### Lý do của trader\n{json.dumps(reason, ensure_ascii=False)}", rules.REASON_SCHEMA,
+                             lambda a: rules.check_reason(a, frames))
+        return answer
+    except Exception as exc:  # noqa: BLE001
+        out(f"LỖI khi hỏi về lý do: {type(exc).__name__}: {exc}")
+        return None
 
 
 def _hold_with(client, model: str, effort: str | None, held: dict, frames: dict, cfg, out) -> dict:

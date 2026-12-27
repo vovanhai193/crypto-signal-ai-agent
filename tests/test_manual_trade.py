@@ -36,6 +36,7 @@ from tests.test_review_rules import READ, REVIEW
 CFG = load_config()
 NOW = datetime(2026, 12, 27, 8, 0, tzinfo=timezone.utc)
 SOL = "SOL/USDT:USDT"
+FIT = {"fit": "RIGHT", "text": "t", **{k: READ["observations"][0][k] for k in ("timeframe", "bars", "price")}}
 
 
 # ------------------------------------------------------------------ what is typed
@@ -232,13 +233,68 @@ def test_typed_reviewed_then_entered(desk):
 def test_the_model_never_learns_whose_trade_it_is(desk, fetched):  # noqa: F811
     vao(desk, entry=99, reason="BÍ MẬT")
     facts = desk.asked[0]
-    llm = LLM(reply("submit_read", READ), reply("submit_review", REVIEW))
-    C.review_signal(facts, load_config(), llm, None, out=lambda *_: None)
-    sent = json.dumps(llm.requests, ensure_ascii=False)
+    llm = LLM(reply("submit_read", READ), reply("submit_review", REVIEW), reply("submit_reason", FIT))
+    out = C.review_signal(facts, load_config(), llm, None, out=lambda *_: None)
+    sent = json.dumps(llm.requests[:2], ensure_ascii=False)
+    assert len(llm.requests) == 3 and "BÍ MẬT" in llm.requests[2]["messages"][-1]["content"]
+    assert (out["verdict"], out["reason_check"]) == ("CONFIRM", FIT)
     assert "Lệnh chờ: chỉ vào khi giá về entry" in sent and "Coin: SOL" in sent
     for secret in ("BÍ MẬT", "tự nhập", "manual", "$", "risk_usd"):
         assert secret not in sent.replace(json.dumps(C.prompts()[0], ensure_ascii=False), ""), secret
     assert "Coin: SOL" not in json.dumps(llm.requests[0], ensure_ascii=False)
+
+
+def ask_with(third, reason="đáy cũ", tries=1):
+    signal = dict(symbol=SOL, direction="LONG", entry=100, stop_loss=98, take_profits=[104], method="manual", ltf="1h",
+                  created_at=NOW.isoformat(), trader_reason=reason)
+    llm = LLM(reply("submit_read", READ), reply("submit_review", REVIEW), *[third] * tries)
+    return C.review_signal(signal, load_config(), llm, None, out=lambda *_: None), llm
+
+
+@pytest.mark.parametrize("third, tries", [
+    (RuntimeError("down"), 1), (reply(content="không biết"), 2), (reply("submit_reason", {**FIT, "price": 999.0}), 2),
+    (reply("submit_reason", {"fit": "RIGHT", "text": "t"}), 2), (reply("submit_reason", {**FIT, "fit": "MAYBE"}), 2)])
+def test_a_failed_third_question_costs_only_itself(fetched, third, tries):  # noqa: F811
+    out, llm = ask_with(third, tries=tries)
+    assert out["verdict"] == "CONFIRM" and out["reason_check"] is None and len(llm.requests) == 2 + tries
+
+
+def test_a_reason_no_candle_can_show(fetched):  # noqa: F811
+    out, _ = ask_with(reply("submit_reason", {"fit": "UNCLEAR", "text": "tin tức"}))
+    assert out["reason_check"]["fit"] == "UNCLEAR"
+
+
+def test_no_reason_no_third_question(fetched):  # noqa: F811
+    out, llm = ask_with(None, reason=None, tries=0)
+    assert len(llm.requests) == 2 and "reason_check" not in out
+
+
+def test_only_the_last_part_of_the_skill_speaks_of_a_reason():
+    parts = C.prompts()
+    assert len(parts) == 4 and "submit_reason" in parts[3]
+    assert not any("submit_reason" in p or "PHẦN" in p for p in parts[:3])
+
+
+def test_the_reason_is_judged_in_the_message(desk):
+    desk.answer = {**verdict(), "reason_check": {**FIT, "fit": "PARTLY", "text": "có đỡ nhưng <chưa> nén."}}
+    tid = vao(desk, entry=100, reason="giá <nén>").json()["trade"]["id"]
+    m = told(desk)["text"]
+    assert "PHẢN ĐỐI" in m and "Lý do của bạn: giá &lt;nén&gt;\n➖ Đúng một phần: có đỡ nhưng &lt;chưa&gt; nén" in m
+    desk.post("/held-reviews", json={"trade_id": tid})
+    assert len(desk.asked) == 1                              # the same reason: the answer it has
+    r = desk.patch(f"/real-trades/{tid}", json={"reason": "đáy cũ"}).json()
+    assert "Bấm Review lại nếu muốn AI đánh giá lý do này" in r["message"]["text"]
+    desk.answer = verdict()                                  # and this time the third question fails
+    desk.post("/held-reviews", json={"trade_id": tid})
+    assert desk.asked[-1]["trader_reason"] == "đáy cũ" and len(desk.asked) == 2
+    assert "Lý do của bạn: đáy cũ\nAI chưa đánh giá được lý do này" in told(desk)["text"]
+    desk.post("/held-reviews", json={"trade_id": tid})
+    assert len(desk.asked) == 3                              # asked again, as there was no answer
+
+
+def test_no_reason_no_line_about_it(desk):
+    vao(desk)
+    assert "Lý do" not in told(desk)["text"]
 
 
 def test_the_question_about_a_signal_is_unchanged():

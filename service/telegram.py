@@ -573,11 +573,26 @@ def _odds(record, payload) -> list[str]:
     return lines
 
 
-def format_review_message(record, payload, now: list[str] | None = None, title: str | None = None) -> str:
+_REASON_FITS = {"RIGHT": "✅ Đúng với chart", "PARTLY": "➖ Đúng một phần", "WRONG": "⚠️ Không khớp với chart",
+                "UNCLEAR": "➖ Không kiểm được trên chart"}
+
+
+def reason_lines(result: dict) -> list[str]:
+    """What the reviewer found of the reason the trader wrote (`result`: an
+    entry review), judged apart from the trade."""
+    if not result.get("reason"):
+        return []
+    check = result.get("reason_check")
+    said = f"{_REASON_FITS[check['fit']]}: {_said(check['text'])}" if check else "AI chưa đánh giá được lý do này"
+    return [f"Lý do của bạn: {html.escape(result['reason'])}", said]
+
+
+def format_review_message(record, payload, now: list[str] | None = None, title: str | None = None,
+                          more: list[str] = ()) -> str:
     """The Trade Reviewer's opinion, sent as a reply to the signal message.
     `now`: lines about the price, when it judged entering later than the signal
     (`record.entry` is then that price). `title`: the first line's own words for
-    a trade that is no scanner signal.
+    a trade that is no scanner signal; `more`: a block of lines before the last.
     Everything but the labels was written by an LLM: trimmed and escaped."""
     review = payload.review
     head, action = _VERDICT_HEAD[payload.verdict]
@@ -592,6 +607,7 @@ def format_review_message(record, payload, now: list[str] | None = None, title: 
         _odds(record, payload),
         _factor_lines(review["factors"]),
         ([f"Chờ: {wait}"] if wait and payload.verdict == "CAUTION" else []) + ([f"Dấu hiệu xấu: {wrong}"] if wrong else []),
+        more,
         ["<i>Ý kiến tham khảo của AI, bạn quyết định.</i>"],
     ]
     return "\n\n".join("\n".join(block) for block in blocks if block)
