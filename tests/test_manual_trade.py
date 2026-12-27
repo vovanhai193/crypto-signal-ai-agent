@@ -54,9 +54,15 @@ def test_the_reason_may_come_without_its_name():
     out = parse_new("1000pepe long sl 98 tp 104, 108 Đáy cũ")
     assert (out["coin"], out["take_profits"], out["reason"]) == ("1000pepe", [104, 108], "Đáy cũ")
     assert "reason" not in parse_new("sol long sl 98 tp 104")
+    out = parse_new("strk long entry 0.0635565 sl 0.0587665 tp 0.0731366 giá phá đỉnh hồi H1 rồi hồi về")
+    assert (out["take_profits"], out["reason"]) == ([0.0731366], "giá phá đỉnh hồi H1 rồi hồi về")
+    for words in ("H1", "chạm EMA50 H4, M15 đảo chiều", "phá đỉnh 4h", "OB H1 + EMA20", "nến D1 đẹp"):
+        assert parse_new(f"sol long sl 98 tp 104,108 {words}") == dict(
+            coin="sol", direction="LONG", stop_loss=98, take_profits=[104, 108], reason=words)
 
 
-@pytest.mark.parametrize("text", ["sol long sl 98 tp 104 đáy 97", "sol long sl 98 tp 104 dời sl", "sol long sl 98 đáy cũ tp 104",
+@pytest.mark.parametrize("text", ["sol long sl 98 tp 104 đáy 97", "sol long sl 98 tp 104 dời sl", "sol long sl 98 tp 104 H1 giữ 0.12", "sol long sl 98 tp 104 đáy 0.12k",
+                                  "sol long sl 98 tp 104 fibo 0.5 H1", "sol long sl 98 tp 104 entri 100", "sol long sl 98 tp 104 108k", "sol long sl 98 đáy cũ tp 104",
                                   "sol long sl 98 tp 104 chờ khớp", "sol long sl 98 tp 104k", "sol long sl 98 tp 104 " + "x" * 301,
                                   "sol long sl 98 tp 104 risk 40 đáy", "1000pepe long đáy cũ"])
 def test_words_that_could_be_a_price_are_not_guessed(text):

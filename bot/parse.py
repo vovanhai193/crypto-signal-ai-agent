@@ -21,10 +21,11 @@ _NUMBER = re.compile(r"\d+(\.\d+)?")
 NEW_EXAMPLE = "/vao sol long entry 181.5 sl 178.5 tp 188,194 lý do hồi về đáy cũ"
 NEW_HELP = (f"✍️ Nhập lệnh của bạn, ví dụ:\n{NEW_EXAMPLE}\n\n"
             "Bắt buộc: coin, long hoặc short, sl, tp (1 hoặc 2 mức).\n"
-            "Bỏ entry: vào theo giá lúc bấm nút. Lý do không bắt buộc, luôn ghi cuối cùng; có số trong lý do thì ghi chữ lý do ở trước.\n"
+            "Bỏ entry: vào theo giá lúc bấm nút. Lý do không bắt buộc, luôn ghi cuối cùng; có giá trong lý do thì ghi chữ lý do ở trước.\n"
             "Khối lượng do máy tính sẵn. AI đọc chart xong bạn mới quyết định vào hay không.")
 _REASON = re.compile(r"(?<!\w)l[ýyíi]\s+do(?!\w)\s*[:=]?\s*(.*)$", re.IGNORECASE | re.DOTALL)
-_BARE_REASON = re.compile(r"(.*\d)[\s,;:–-]+([^\W\d]\D*)", re.DOTALL)  # words after the last number
+_BARE_REASON = re.compile(r"(.*(?<![\w.])\d+(?:\.\d+)?)[\s,;:–-]+([^\W\d].*)", re.DOTALL)  # words after the last price
+_LOOSE_NUMBER = re.compile(r"(?<!\w)\d+(?:[.,]\d+)*(?!\w)")  # "0.124", not the digits of "H1", "EMA50" or "4h"
 _REASON_MAX = 300  # shared/schemas.py::RealEditPayload.reason
 
 
@@ -66,11 +67,11 @@ def _reason(words: str) -> dict:
 def parse_new(text: str) -> dict:
     """What follows /vao: coin, direction, stop_loss, take_profits, and maybe
     entry and reason. Names what is missing instead of guessing. The reason may
-    come without "lý do" when it holds no number or keyword, which could be a
-    mistyped price."""
+    come without "lý do" when it holds no keyword or number on its own, which
+    could be a mistyped price; "H1" or "EMA50" is fine."""
     numbers, reason = _split_reason(text)
     bare = None if reason else _BARE_REASON.fullmatch(numbers.strip())
-    if bare and not _KEYWORD.search(bare[2].lower()):
+    if bare and not _KEYWORD.search(bare[2].lower()) and not _LOOSE_NUMBER.search(bare[2]):
         numbers, reason = bare[1], _reason(bare[2])
     words = numbers.split(None, 2)
     if len(words) >= 2 and words[0].lower() in ("long", "short"):
