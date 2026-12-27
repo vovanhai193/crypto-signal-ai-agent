@@ -18,13 +18,13 @@ _KEYWORD = re.compile(rf"(?<!\w)({'|'.join(_FIELDS)})(?!\w)\s*[:=]?")
 _NUMBER = re.compile(r"\d+(\.\d+)?")
 
 
-NEW_EXAMPLE = "/vao sol long entry 181.5 sl 178.5 tp 188,194 lý do hồi về đáy cũ"
+NEW_EXAMPLE = '/vao sol long entry 181.5 sl 178.5 tp 188,194 reason "hồi về đáy cũ H4"'
 NEW_HELP = (f"✍️ Nhập lệnh của bạn, ví dụ:\n{NEW_EXAMPLE}\n\n"
             "Bắt buộc: coin, long hoặc short, sl, tp (1 hoặc 2 mức).\n"
-            "Bỏ entry: vào theo giá lúc bấm nút. Lý do không bắt buộc, luôn ghi cuối cùng; có số trong lý do thì ghi chữ lý do ở trước.\n"
+            "Bỏ entry: vào theo giá lúc bấm nút. Lý do (reason) không bắt buộc, ghi trong ngoặc kép.\n"
             "Khối lượng do máy tính sẵn. AI đọc chart xong bạn mới quyết định vào hay không.")
-_REASON = re.compile(r"(?<!\w)l[ýyíi]\s+do(?!\w)\s*[:=]?\s*(.*)$", re.IGNORECASE | re.DOTALL)
-_BARE_REASON = re.compile(r"(.*\d)[\s,;:–-]+([^\W\d]\D*)", re.DOTALL)  # words after the last number
+_REASON = re.compile(r"(?<!\w)(?:reason|l[ýyíi]\s+do)(?!\w)\s*[:=]?\s*(.*)$", re.IGNORECASE | re.DOTALL)
+_QUOTED = re.compile(r'["“”](.*?)["“”](.*)', re.DOTALL)  # phones type the curly ones
 _REASON_MAX = 300  # shared/schemas.py::RealEditPayload.reason
 
 
@@ -45,33 +45,27 @@ def _number(text: str) -> float:
 
 
 def _split_reason(text: str) -> tuple[str, dict]:
-    """The numbers, and {"reason"} when there is one: everything after the first
-    "lý do", as written, whatever numbers or keywords it holds."""
+    """The numbers, and {"reason"} when there is one: what is in quotes after
+    `reason` (or "lý do"), or without quotes everything after it, as written,
+    whatever numbers or keywords it holds."""
     text = unicodedata.normalize("NFC", text)
     match = _REASON.search(text)
     if match is None:
         return text, {}
-    if not match[1].strip():
-        raise ParseError("Bạn chưa ghi gì sau chữ lý do.")
-    return text[:match.start()], _reason(match[1])
-
-
-def _reason(words: str) -> dict:
+    quoted = _QUOTED.fullmatch(match[1])
+    words, rest = quoted.groups() if quoted else (match[1].lstrip('"“”'), "")
     reason = " ".join(words.split())
+    if not reason:
+        raise ParseError("Phần reason đang trống.")
     if len(reason) > _REASON_MAX:
         raise ParseError(f"Lý do dài quá {_REASON_MAX} ký tự, bạn viết ngắn lại nhé.")
-    return {"reason": reason}
+    return f"{text[:match.start()]} {rest}".strip(), {"reason": reason}
 
 
 def parse_new(text: str) -> dict:
     """What follows /vao: coin, direction, stop_loss, take_profits, and maybe
-    entry and reason. Names what is missing instead of guessing. The reason may
-    come without "lý do" when it holds no number or keyword, which could be a
-    mistyped price."""
+    entry and reason. Names what is missing instead of guessing."""
     numbers, reason = _split_reason(text)
-    bare = None if reason else _BARE_REASON.fullmatch(numbers.strip())
-    if bare and not _KEYWORD.search(bare[2].lower()):
-        numbers, reason = bare[1], _reason(bare[2])
     words = numbers.split(None, 2)
     if len(words) >= 2 and words[0].lower() in ("long", "short"):
         words[:2] = words[1], words[0]

@@ -47,19 +47,24 @@ def test_what_can_be_typed():
     assert parse_new("short btc sl 100 tp 90") == dict(coin="btc", direction="SHORT", stop_loss=100, take_profits=[90])
 
 
-def test_the_reason_may_come_without_its_name():
-    want = dict(coin="ena", direction="LONG", entry=0.1281, stop_loss=0.125, take_profits=[0.1337213], reason="hồi về giá nén tốt")
-    assert parse_new("ena long entry 0.1281 sl 0.125 tp 0.1337213 hồi về giá nén tốt ") == want
-    assert parse_new("ena long tp 0.1337213 entry 0.1281 sl 0.125, hồi về\ngiá nén tốt") == want
-    out = parse_new("1000pepe long sl 98 tp 104, 108 Đáy cũ")
-    assert (out["coin"], out["take_profits"], out["reason"]) == ("1000pepe", [104, 108], "Đáy cũ")
-    assert "reason" not in parse_new("sol long sl 98 tp 104")
+@pytest.mark.parametrize("typed", ['reason "giá phá đỉnh hồi H1 rồi hồi về"', "reason “giá phá đỉnh hồi H1 rồi hồi về”",
+                                   "Reason: giá phá đỉnh hồi H1 rồi hồi về", 'lý do "giá phá đỉnh hồi H1 rồi hồi về"',
+                                   'reason "giá phá đỉnh hồi H1 rồi hồi về'])
+def test_the_ways_to_write_a_reason(typed):
+    assert parse_new(f"strk long entry 0.0635565 sl 0.0587665 tp 0.0731366 {typed}") == dict(
+        coin="strk", direction="LONG", entry=0.0635565, stop_loss=0.0587665, take_profits=[0.0731366],
+        reason="giá phá đỉnh hồi H1 rồi hồi về")
 
 
-@pytest.mark.parametrize("text", ["sol long sl 98 tp 104 đáy 97", "sol long sl 98 tp 104 dời sl", "sol long sl 98 đáy cũ tp 104",
-                                  "sol long sl 98 tp 104 chờ khớp", "sol long sl 98 tp 104k", "sol long sl 98 tp 104 " + "x" * 301,
-                                  "sol long sl 98 tp 104 risk 40 đáy", "1000pepe long đáy cũ"])
-def test_words_that_could_be_a_price_are_not_guessed(text):
+def test_numbers_after_the_quotes_still_count():
+    assert parse_new('sol long reason "đáy 97, sl 50" sl 98 tp 104 entry 100') == dict(
+        coin="sol", direction="LONG", entry=100, stop_loss=98, take_profits=[104], reason="đáy 97, sl 50")
+    assert parse_edit('reason "đổi ý" sl 97') == {"stop_loss": 97, "reason": "đổi ý"}
+
+
+@pytest.mark.parametrize("text", ["sol long sl 98 tp 104 đáy cũ", 'sol long sl 98 tp 104 reason ""', "sol long sl 98 tp 104 reason",
+                                  'sol long sl 98 tp 104 reason "x" đáy'])
+def test_words_outside_the_reason_are_not_guessed(text):
     with pytest.raises(ParseError):
         parse_new(text)
 
@@ -79,7 +84,7 @@ def test_the_reason_is_never_read_as_numbers():
 @pytest.mark.parametrize("text, words", [
     ("sol long tp 104", "Thiếu sl"), ("sol long", "Thiếu sl và tp"), ("sol sl 98 tp 104", "long hoặc short"),
     ("long sl 98 tp 104", "long hoặc short"), ("sol long sl 98 tp 104 risk 40", "Không cần ghi risk"),
-    ("sol long sl 98 tp 104 khớp 100", "Vào lệnh xong"), ("sol long sl 98 tp 104 lý do", "chưa ghi gì"),
+    ("sol long sl 98 tp 104 khớp 100", "Vào lệnh xong"), ("sol long sl 98 tp 104 lý do", "đang trống"),
     ("sol long sl 98 tp 104 lý do " + "x" * 301, "300 ký tự"), ("sol long 98 104", "chưa hiểu"),
     ("sol long sl 98,5 tp 104", "dấu chấm")])
 def test_what_is_refused_says_why(text, words):

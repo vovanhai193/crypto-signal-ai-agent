@@ -484,7 +484,7 @@ def edit_prompt(target, risk_usd: float) -> dict:
         if status != "DRAFT" or not target.market_entry:
             sample = f"entry {plain_number(target.entry)} {sample}"
         if status == "DRAFT":
-            note += f"\nGhi lý do vào lệnh: {_code('lý do ...')}"
+            note += f"\nGhi lý do vào lệnh: {_code('reason "..."')}"
     return {"text": _head("✏️ SỬA LỆNH", target) + f"\nGõ số mới rồi gửi, chạm dòng dưới để chép:\n{_code(sample)}\n{note}",
             "reply_markup": {"force_reply": True, "input_field_placeholder": sample[:64]}}
 
