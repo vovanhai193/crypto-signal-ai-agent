@@ -191,6 +191,9 @@ def test_the_plan_of_a_pullback_and_of_a_bare_trade():
     assert "giá hồi về đỉnh sóng trước, EMA50 H1" in text and "3.0R, SL kéo theo swing H1" in text
     assert "Đóng hết ở 2.0R" in R.plan_text({**TRADE, "management": {"exits": [], "final": 105.0}}, "H1", 24)
     assert R.plan_text(TRADE, "", None) == ""
+    runner = R.plan_text({**TRADE, "management": {"exits": [], "final": None, "trail_distance": 3.0}}, "H1", 48)
+    assert runner.splitlines() == ["- Không đặt TP (3.0R chỉ là mốc tham khảo): SL luôn dời theo, cách giá tốt nhất 1.5R",
+                                   "- Giữ tối đa 48 giờ"]
 
 
 # --- the factors behind the chance -----------------------------------------------------

@@ -24,7 +24,7 @@ from loguru import logger
 
 from service import real_trades as rules
 from service.costs import fetch_funding, real_costs
-from service.management import Override, PathResult, to_r, trail_levels, walk_r
+from service.management import Override, PathResult, distance_levels, to_r, trail_levels, walk_r
 from service.real_messages import late, progress_message, reminder_message, trade_message
 from service.real_models import ACTIVE_STATUSES
 from service.real_store import RealTradeStore, thread_of
@@ -132,6 +132,11 @@ def check_open(trade, m1: "pd.DataFrame", ltf: "pd.DataFrame | None", cfg: AppCo
         trail = trail_levels(trade.direction, ltf["high"].to_numpy(float), ltf["low"].to_numpy(float),
                              ms(ltf["timestamp"]) + step, ms(m1["timestamp"]) + 60_000, plan.trail_fractal,
                              trade.fill_price, risk)
+    if in_r.trail_width is not None and opens:
+        from toolkit.binance_client import _timeframe_to_ms
+
+        ends = m1["timestamp"].dt.as_unit("ms").astype("int64").to_numpy() + 60_000
+        trail = distance_levels(fav, ends, _timeframe_to_ms(trade.ltf), in_r.trail_width)
     path = walk_r(in_r, fav, adv, close, trail=trail, overrides=_overrides(trade, opens)[0],
                   trail_step=cfg.real.trail_notify_r)
     path.mfe = max(path.mfe, 0.0)

@@ -1,6 +1,6 @@
 ---
 name: breakout-volume
-description: Theo đà khi một nến H1 đóng cửa phá mốc cấu trúc (đỉnh gần nhất của sóng giảm, hoặc biên vùng đi ngang; SHORT ngược lại) ≥ 0.5 ATR với volume ≥ 2× trung bình, thân nến ≥ 1.5 ATR, thuận xu hướng H4; SL 2 ATR, 1 TP ở 2R. Bắt được nhịp đầu của xu hướng mới mà trend-pullback và liquidity-sweep bỏ lỡ. Entry/SL/TP chỉ là tham khảo, trader quyết định.
+description: Theo đà khi một nến H1 đóng cửa phá mốc cấu trúc (đỉnh gần nhất của sóng giảm, hoặc biên vùng đi ngang; SHORT ngược lại) ≥ 0.5 ATR với volume ≥ 2× trung bình, thân nến ≥ 1.5 ATR, thuận xu hướng H4; SL 2 ATR, không chốt ở TP mà dời SL theo giá. Bắt được nhịp đầu của xu hướng mới mà trend-pullback và liquidity-sweep bỏ lỡ. Entry/SL/TP chỉ là tham khảo, trader quyết định.
 ---
 
 Đây là phương pháp **đánh theo đà** (momentum breakout). Mốc phải phá lấy từ **cấu trúc giá H1**, không
@@ -30,7 +30,9 @@ Replay cơ học 2 năm, 62 coin, phí 0.1% (`docs/research/breakout-structure.m
 
 - **+0.04R/lệnh** (7/2024–6/2025) và **+0.14R/lệnh** (7/2025–6/2026) sau phí, winrate 39–44%. Dương ở cả
   hai giai đoạn nhưng còn trong sai số, không phải lời hứa thắng.
-- Hơn nửa số lệnh thua: kiểu này thắng nhờ lệnh thắng 2R bù cho lệnh thua 1R.
+- Các số trên là khi đóng hết ở 2R. Từ 27/12/2026 lệnh không chốt ở 2R mà dời SL theo giá, cách 3 ATR
+  (`docs/research/exit-grid.md`): 7/2022–12/2026 được +0.055R/lệnh so với +0.006R của cách cũ, chưa chắc chắn.
+- Khoảng 6 trong 10 lệnh lỗ; lãi đến từ số ít lệnh chạy xa (≥ 3R: khoảng 6% số lệnh).
 - Cú phá yếu (không đủ volume, vượt ít) thì lỗ: **cú phá phải mạnh**.
 
 Đừng tự cộng/trừ `confidence` theo các con số này.
@@ -116,11 +118,13 @@ vào `reasons` nếu bạn biết, không phải lý do bỏ.
 ## Đặt SL và TP
 
 **`stop_loss = geometry.stop_loss`**, **`take_profits = geometry.take_profits`**, **`rr = geometry.rr`**:
-SL cách entry 2 ATR H1, một TP ở 2R. Chép nguyên, không thêm TP, không đổi mức, không đặt SL theo
+SL cách entry 2 ATR H1, một TP ở 2R. TP này chỉ là **mốc tham khảo** (service bắt buộc phải có), lệnh không
+đóng ở đó. Chép nguyên, không thêm TP, không đổi mức, không đặt SL theo
 đáy/đỉnh nến (replay: SL theo nến phá tệ hơn).
 
-**Hệ thống quản lý lệnh** (tự làm, Telegram tự in): đóng hết ở TP; không chốt từng phần, không dời SL;
-hết 24 giờ mà chưa chạm SL/TP thì đóng theo giá lúc đó.
+**Hệ thống quản lý lệnh** (tự làm, Telegram tự in): không chốt ở TP, không chốt từng phần. Mỗi khi
+một nến H1 đóng, SL dời theo giá tốt nhất từ lúc vào, cách 1.5R (= 3 ATR H1), chỉ dời theo hướng có lợi. Hết 48 giờ
+mà chưa chạm SL thì đóng theo giá lúc đó.
 
 ## Lấy giá mới ngay trước khi gửi
 

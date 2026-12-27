@@ -105,7 +105,7 @@ khi tracker chưa chạy tới. Chỉ để hiển thị, chậm tối đa 1 nh�
 `current_r` là cả vị thế: phần đã chốt ở các mức chốt từng phần + phần còn lại theo giá hiện tại.
 
 Quản lý lệnh theo **plan lưu cùng lệnh** (`management`, JSON: `exits` [{price, fraction, label}],
-`final`, `stop_to_entry_after_exit`, `lock_trigger`/`lock_stop`, `trail`, `invalidation_level`/
+`final`, `stop_to_entry_after_exit`, `lock_trigger`/`lock_stop`, `trail`, `trail_distance` (SL cách giá tốt nhất chừng này từ lúc vào; `final` = null là không chốt ở TP), `invalidation_level`/
 `invalidation_bars`) — giải từ `method.methods.<tên>.management` lúc service nhận lệnh
 (`service/management.py`); lệnh cũ không có plan dùng luật cũ (50% ở TP1 / 3R, SL về entry, 2R).
 `tp1_hit_at` = lần đầu chốt phần đầu tiên; `partials_hit` = số phần đã chốt; `be_hit_at` = lần đầu

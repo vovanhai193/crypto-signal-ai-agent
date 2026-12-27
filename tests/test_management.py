@@ -10,9 +10,10 @@ import pandas as pd
 import pytest
 
 from service.management import (
-    Override, Plan, PlanR, open_r, plan_for, resolve, status_of, to_r, trail_levels, walk_r,
+    Override, Plan, PlanR, distance_levels, open_r, plan_for, resolve, status_of, to_r, trail_levels, walk_r,
 )
-from shared.config import ManagementConfig
+from service.tracker import check_signal
+from shared.config import ManagementConfig, load_config
 
 LEGACY = ManagementConfig()
 # docs/strategies-review.md values, as config/config.yaml sets them.
@@ -166,7 +167,6 @@ def test_trail_levels_use_swings_confirmed_by_then():
 # --- through the tracker with a stored plan ----------------------------------
 
 def test_tracker_scores_a_stored_sweep_plan_with_invalidation():
-    from service.tracker import check_signal
 
     plan = resolve("LONG", 100.0, 95.0, [108.5, 115.0], SWEEP, invalidation_level=97.0)
     record = SimpleNamespace(direction="LONG", entry=100.0, stop_loss=95.0, take_profits=[108.5, 115.0],
@@ -271,3 +271,77 @@ def test_the_share_at_tp1_banks_at_least_1r(direction, tp1_r):
         assert near.exits == () and near.final == 100.0 + sign * 5  # TP1 at 1R: all of it
         one = resolve(direction, 100.0, 100.0 - sign * 5, [100.0 + sign * 5 * tp1_r], cfg)
         assert one.exits == () and one.final == 100.0 + sign * 5 * tp1_r
+
+
+# --- trailing by distance, no target (breakout-volume) -------------------------
+
+BREAKOUT = load_config().resolve_method("breakout-volume").management
+HOUR = 3_600_000
+
+
+def test_breakout_runs_past_its_tp_with_the_stop_3_atr_behind():
+    cfg = load_config()
+    assert BREAKOUT.trail_r * cfg.breakout.sl_atr == pytest.approx(3.0)  # what the replay measured
+    plan = resolve("SHORT", 100.0, 105.0, [90.0], BREAKOUT)
+    assert (plan.exits, plan.final, plan.lock_trigger, plan.trail) == ((), None, None, False)
+    assert plan.trail_distance == pytest.approx(7.5)
+    assert Plan.from_json(plan.to_json()) == plan
+    assert to_r(plan, "SHORT", 100.0, 105.0).trail_width == pytest.approx(1.5)
+    old = {k: v for k, v in plan.to_json().items() if k != "trail_distance"}
+    assert Plan.from_json(old).trail_distance is None  # stored before the field existed
+
+
+def test_distance_levels_only_know_hours_that_closed():
+    fav = [0.4, 2.0, 0.5, 1.0, 3.0, 1.0, 1.0, 1.0]  # two hours of 15-minute bars
+    ends = [(i + 1) * HOUR // 4 for i in range(8)]
+    got = distance_levels(fav, ends, HOUR, 1.5)
+    assert np.isnan(got[:3]).all()
+    assert list(got[3:]) == pytest.approx([0.5, 0.5, 0.5, 0.5, 1.5])
+
+
+def test_walk_trails_from_the_entry_and_wins_through_its_stop():
+    plan = to_r(resolve("LONG", 100.0, 95.0, [110.0], BREAKOUT), "LONG", 100.0, 95.0)
+    trail = [np.nan, 0.5, 2.5, 2.5]
+    res = walk_r(plan, [1.0, 2.0, 4.0, 3.0], [-0.5, 0.6, 1.9, 2.4], [0.9, 1.9, 3.8, 2.4], trail=trail)
+    assert (res.event, res.at, res.r) == ("STOP", 3, pytest.approx(2.5))  # past 2R, no TP on the way
+    # The level is in force from the next bar only, and the first stop holds until it is passed.
+    assert walk_r(plan, [1.0], [-1.0], [0.0], trail=[0.5]).r == -1.0
+    assert walk_r(plan, [0.2, 0.2], [-0.9, -0.9], [0, 0], trail=[-1.3, -1.3]).stop == -1.0
+
+
+def test_an_edited_target_keeps_the_distance_trailing():
+    plan = to_r(resolve("LONG", 100.0, 95.0, [110.0], BREAKOUT), "LONG", 100.0, 95.0)
+    res = walk_r(plan, [1.0, 2.5, 2.4], [0.0, 0.6, 0.9], [0.9, 2.4, 1.0], trail=[np.nan, 1.0, 1.0],
+                 overrides={1: Override(exits=(), final=5.0)})
+    assert (res.event, res.r) == ("STOP", pytest.approx(1.0))
+
+
+def test_tracker_scores_the_trailing_stop_on_15_minute_candles():
+    record = _rec(management=resolve("LONG", 100.0, 95.0, [110.0], BREAKOUT).to_json())
+    ts = pd.date_range("2026-12-27 10:00", periods=6, freq="15min", tz="UTC")
+    candles = pd.DataFrame({"timestamp": ts, "open": 100.0, "high": [101, 104, 113, 112, 110, 107],
+                            "low": [99, 100, 104, 108, 106, 105], "close": [100.5, 104, 112, 109, 107, 106], "volume": 1.0})
+    got = check_signal(record, candles, expire_after_bars=48, hit_tf_ms=900_000, ltf_ms=HOUR,
+                       closed_until=ts[-1] + pd.Timedelta("15min"), min_win_r=0.5)
+    # Best of the first hour 113 - 7.5 = 105.5, reached by the last candle.
+    assert (got.status, got.close_reason, got.closed_at) == ("CLOSED_WIN", "STOP", ts[5])
+    assert got.outcome_rr == pytest.approx(1.1)
+
+
+def test_a_high_from_before_the_signal_moves_no_stop():
+    ts = pd.date_range("2026-12-27 10:00", periods=5, freq="15min", tz="UTC")
+    candles = pd.DataFrame({"timestamp": ts, "open": 100.0, "high": [106, 101, 101, 101, 101],
+                            "low": [99, 99, 99, 99, 97], "close": 100.0, "volume": 1.0})
+    plan = resolve("LONG", 100.0, 95.0, [110.0], BREAKOUT).to_json()
+
+    def score(created):
+        return check_signal(_rec(management=plan, created_at=created), candles, expire_after_bars=48, hit_tf_ms=900_000,
+                            ltf_ms=HOUR, closed_until=ts[-1] + pd.Timedelta("15min"))
+
+    assert score(ts[0].to_pydatetime()).outcome_rr == pytest.approx(-0.3)   # 106 - 7.5 = 98.5
+    assert score(pd.Timestamp("2026-12-27 10:04").to_pydatetime()) is None  # 106 may have come first; naive as SQLite
+
+
+def test_trail_distance_needs_its_width():
+    with pytest.raises(ValueError):
+        ManagementConfig(trail="distance")

@@ -49,6 +49,7 @@ class Plan:
     lock_label: str | None = None           # e.g. "2R"
     trail: bool = False                     # runner: stop trails confirmed LTF swings after the last exit
     trail_fractal: int = 2
+    trail_distance: float | None = None     # stop trails this far (price) behind the best price, from the entry on
     invalidation_level: float | None = None  # close back beyond it within invalidation_bars closes the trade
     invalidation_bars: int | None = None
 
@@ -84,7 +85,8 @@ def resolve(direction: str, entry: float, stop_loss: float, take_profits: list[f
     kept only when strictly between entry and the final TP; the rest closes
     at the final TP. One TP: `cfg.partials_one_tp`, at "tp" (the TP itself)
     or an R multiple strictly before it; with `cfg.one_tp_runner` the rest
-    does not close at the TP but runs on (trailing / expiry).
+    does not close at the TP but runs on (trailing / expiry): all of the trade
+    when there are no partials, the TP then being a reference only.
     `cfg.tp1_bank_r`: with two TPs, the share closed at TP1 follows from its R.
     The lock (stop to entry + lock_stop_r once lock_at_r is reached) applies
     when the first target is beyond it, if `cfg.lock_only_before_first_target`."""
@@ -124,7 +126,7 @@ def resolve(direction: str, entry: float, stop_loss: float, take_profits: list[f
     total = sum(e.fraction for e in exits)
     if total > 1 + _EPS:
         raise ValueError(f"partial fractions add up to {total:.2f} > 1")
-    final = None if runner_past_tp and exits else float(final_tp)
+    final = None if runner_past_tp and (exits or not specs) else float(final_tp)
 
     lock_trigger = lock_stop = lock_label = None
     if cfg.lock_at_r is not None:
@@ -138,6 +140,7 @@ def resolve(direction: str, entry: float, stop_loss: float, take_profits: list[f
         exits=tuple(exits), final=final, stop_to_entry_after_exit=cfg.stop_to_entry_after_partial,
         lock_trigger=lock_trigger, lock_stop=lock_stop, lock_label=lock_label,
         trail=cfg.trail == "ltf_swing", trail_fractal=cfg.trail_fractal,
+        trail_distance=cfg.trail_r * risk if cfg.trail == "distance" else None,
         invalidation_level=float(invalidation_level) if inval_bars else None, invalidation_bars=inval_bars,
     )
 
@@ -161,6 +164,7 @@ class PlanR:
     lock: tuple[float, float] | None         # (trigger r, new stop r)
     trail: bool
     invalidation: tuple[float, int] | None   # (level r, bars)
+    trail_width: float | None = None         # trails from the entry on, this many R behind the best
 
 
 def to_r(plan: Plan, direction: str, entry: float, stop_loss: float) -> PlanR:
@@ -177,6 +181,7 @@ def to_r(plan: Plan, direction: str, entry: float, stop_loss: float) -> PlanR:
         trail=plan.trail,
         invalidation=(r(plan.invalidation_level), plan.invalidation_bars)
         if plan.invalidation_level is not None and plan.invalidation_bars else None,
+        trail_width=plan.trail_distance / risk if plan.trail_distance else None,
     )
 
 
@@ -216,7 +221,8 @@ def walk_r(plan: PlanR, fav, adv, close, closed=None, trail=None,
     LONG); `adv[j]`: worst R (its low); `close[j]`: R at its close;
     `closed[j]`: the bar has closed (default all) — invalidation reads closes
     of closed bars only; `trail[j]`: the trailing level (R) known at the close
-    of bar j, NaN when none, used for the runner after the last partial exit.
+    of bar j, NaN when none, used for the runner after the last partial exit
+    (with `plan.trail_width`: from the entry on).
 
     `seen_exit_bar` / `seen_lock_bar`: a stage an earlier tracker run already
     saw on that then-forming bar, with the stop untouched, came first for
@@ -229,6 +235,7 @@ def walk_r(plan: PlanR, fav, adv, close, closed=None, trail=None,
     stop = -1.0
     n = len(fav)
     pending = list(plan.exits)
+    from_entry = plan.trail_width is not None
     final, trails, known_swing = plan.final, bool(plan.exits), -math.inf
     for j in range(n):
         edit = overrides.get(j) if overrides else None
@@ -284,7 +291,7 @@ def walk_r(plan: PlanR, fav, adv, close, closed=None, trail=None,
             res.r = res.banked + res.remaining * close[j]
             res.event, res.at, res.stop = "INVALIDATED", j, stop
             return res
-        if plan.trail and trails and not pending and trail is not None and not math.isnan(trail[j]):
+        if (from_entry or (plan.trail and trails and not pending)) and trail is not None and not math.isnan(trail[j]):
             level = float(trail[j])
             if level > known_swing and level >= new + trail_step:
                 new = level
@@ -332,6 +339,21 @@ def trail_levels(direction: str, ltf_high, ltf_low, ltf_close_ts, bar_close_ts, 
             last = known[k][1]
             k += 1
         out[j] = last
+    return out
+
+
+def distance_levels(fav, bar_close_ts, ltf_ms: int, width: float) -> np.ndarray:
+    """Trailing level (R) for each scanned bar: `width` R behind the best R
+    (`fav`) reached by the last LTF close the bar has seen; an LTF candle still
+    running moves nothing. NaN before the first LTF close."""
+    ends = np.asarray(bar_close_ts, dtype=np.int64)
+    out = np.full(len(ends), np.nan)
+    if not len(ends):
+        return out
+    best = np.maximum.accumulate(np.asarray(fav, dtype=float))
+    last = np.searchsorted(ends, ends // ltf_ms * ltf_ms, side="right") - 1  # last bar inside a closed LTF candle
+    known = last >= 0
+    out[known] = best[last[known]] - width
     return out
 
 

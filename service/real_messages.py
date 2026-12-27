@@ -166,6 +166,8 @@ def _filled(trade) -> str:
 
 def _ends_early(trade) -> str:
     ahead, final = open_targets(trade), final_target(trade)
+    if final is None and not trade.exits and (trade.management or {}).get("trail_distance"):
+        return "\nTP chỉ là mốc tham khảo, không chốt ở đó: SL dời theo giá"
     if final not in ahead[:-1]:
         return ""
     i = trade.take_profits.index(final) + 1  # tp1_bank_r: too near to bank 1R with a part of it

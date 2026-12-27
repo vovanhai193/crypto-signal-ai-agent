@@ -51,7 +51,7 @@ def held_facts(trade) -> dict:
     name = "TP" if not many else f"TP{trade.take_profits.index(ahead[0]) + 1}" if ahead else "TP cuối"
     return {"symbol": trade.symbol, "method": trade.method, "direction": trade.direction, "entry": trade.fill_price,
             "stop": trade.stop_loss, "risk": risk, "target": target, "target_name": name,
-            "taken": sum(e["fraction"] for e in trade.exits), "trail": bool(plan and plan.trail)}
+            "taken": sum(e["fraction"] for e in trade.exits), "trail": "distance" if plan and plan.trail_distance else bool(plan and plan.trail)}
 
 
 def signal_facts(signal, price: float, now: datetime) -> dict:

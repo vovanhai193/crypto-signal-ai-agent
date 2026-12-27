@@ -43,3 +43,5 @@ Trang cần đăng nhập, đọc ngày 27/12/2026. Có luật bằng lời, dan
 | ETH KC, Version 27, HYPE Trend, Major Trend CTA, CoinFull Prime, Barren Wuffet | +55% … +8.050% | Chưa kiểm: luật thiếu hoặc không công bố |
 
 BTC giảm 41.6% trong 90 ngày trước khi đọc, nên bảng xếp hạng 90 ngày ưu ái chiến lược có SHORT.
+
+Đọc cả 414 chiến lược và đo từng yếu tố trên 3 method: [`minara-factors.md`](./minara-factors.md).

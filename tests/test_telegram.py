@@ -536,6 +536,9 @@ def test_signal_message_describes_each_method_plan():
     sweep = message("liquidity-sweep", [108.5, 115.0], inv=97.0)
     assert "dời SL về <code>100.75</code> (entry +0.15R)" in sweep and "Chạm TP1: chốt 59%\n" in sweep
     assert "Thoát sớm nếu nến 15' đóng lại vượt <code>97</code> trong 4 nến đầu" in sweep
+    breakout = message("breakout-volume", [110.0])
+    assert ("Không chốt ở TP, đó chỉ là mốc tham khảo. Mỗi giờ dời SL theo giá cao nhất, cách 1.5R (<code>7.5</code>)"
+            in breakout) and "đóng hết" not in breakout
 
 
 from service.telegram import send_telegram  # noqa: E402
@@ -591,3 +594,21 @@ def test_messages_name_the_target_the_plan_ends_at():
     locked = resolve("LONG", 100.0, 95.0, [105.0, 115.0], load_config().resolve_method("liquidity-sweep").management)
     r.management = locked.to_json()
     assert "TP cuối <code>105" in format_be_message(r)
+
+
+@pytest.mark.parametrize("status, r, reason, how", [
+    ("CLOSED_WIN", 2.5, "STOP", "Dừng ở SL đã dời (+2.50R)"), ("CLOSED_WIN", 2.0, "STOP", "Dừng ở SL đã dời (+2.00R)"),
+    ("CLOSED_BE", 0.2, "STOP", "Dừng ở SL đã dời (+0.20R)"), ("CLOSED_LOSS", -0.4, "STOP", "Dừng ở SL đã dời (−0.40R)"),
+    ("CLOSED_LOSS", -1.0, "STOP", "Chạm SL <code>3.6494</code> (−1.00R)"),
+    ("CLOSED_WIN", 1.2, "EXPIRED", "Không chạm SL, đóng theo giá lúc hết giờ")])
+def test_close_message_of_a_trade_without_a_target(status, r, reason, how):
+    from service.management import resolve
+    from service.telegram import format_close_message
+    from shared.config import load_config
+
+    record = _closed(status, r, close_reason=reason)
+    record.take_profits = [record.entry + 2 * (record.entry - record.stop_loss)]
+    record.management = resolve(record.direction, record.entry, record.stop_loss, list(record.take_profits),
+                                load_config().resolve_method("breakout-volume").management).to_json()
+    text = format_close_message(record, 20.0)
+    assert text.splitlines()[2] == how and "None" not in text and "Chạm TP" not in text

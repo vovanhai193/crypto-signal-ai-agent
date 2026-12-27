@@ -178,7 +178,7 @@ Mỗi method một dòng cron (`run_agent.sh --method <tên>`, khoá `.agent-<t�
 `ResolvedMethod.log_file`: method mặc định giữ `agent_run.log`, còn lại `agent_<tên>.log`), sinh
 từ config bởi `scripts/deploy_cron.py`. Service kiểm `method` + `htf`/`ltf` khớp preset
 (`unknown_method`/`timeframe_mismatch`), lấy ATR theo `ltf` của tín hiệu. Tracker đếm hết hạn theo
-`ltf` + `expire_after_bars` của từng method: trend-pullback 48h (26/12/2026, trader yêu cầu), hai method kia 24h
+`ltf` + `expire_after_bars` của từng method: trend-pullback 48h (26/12/2026, trader yêu cầu), breakout-volume 48h (27/12/2026), liquidity-sweep 24h
 ([`docs/research/hold-hours.md`](./docs/research/hold-hours.md)). Giới hạn đọc từ config lúc chấm, không lưu theo lệnh.
 
 Luật giữa các method (`service/validate.py`):
@@ -229,8 +229,8 @@ breakout-volume: preset `swing` (H4 lọc xu hướng, H1 quyết định); fact
 (config `breakout`). Mốc phải phá là **mốc cấu trúc** (22/12/2026, trader yêu cầu, thay đỉnh/đáy 55 nến): sóng
 giảm H1 (đỉnh + đáy thấp dần, swing ±5) → LONG phá đỉnh gần nhất; đi ngang (24 nến ≤ 6 ATR) → phá biên; SHORT
 ngược lại. Nến H1 đóng vượt mốc ≥ 0.5 ATR (mốc sóng chỉ báo một lần), volume ≥ 2× trung bình 50 nến, thân nến ≥ 1.5 ATR
-và ≥ 50% chiều dài nến (`min_body_*`), **thuận xu hướng H4** (`breakout.require_htf_trend`: giá > EMA20 > EMA50, kiểm cả ở screener); SL 2 ATR, 1 TP 2R, đóng
-hết, giữ 24h; `confidence` cố định 0.6. Nén biên độ, số lần chạm mốc, đóng sát đỉnh/đáy chỉ là fact + dòng ✅/➖
+và ≥ 50% chiều dài nến (`min_body_*`), **thuận xu hướng H4** (`breakout.require_htf_trend`: giá > EMA20 > EMA50, kiểm cả ở screener); SL 2 ATR; **không chốt ở TP** (27/12/2026: TP 2R chỉ là mốc tham khảo), mỗi nến H1 đóng thì SL
+dời theo giá tốt nhất, cách 1.5R = 3 ATR (`trail: distance`, `trail_r`; [`exit-grid.md`](./docs/research/exit-grid.md)), giữ 48h; `confidence` cố định 0.6. Nén biên độ, số lần chạm mốc, đóng sát đỉnh/đáy chỉ là fact + dòng ✅/➖
 (`break_quality`), không chặn. Entry = giá live (orderbook) lúc snapshot, không phải giá đóng nến, để
 không bị `price_drift_exceeded`. Replay +0.04 / +0.14R (dev / validation, trong sai số; luật 55 nến cũ
 +0.11 / +0.11R nhưng báo muộn hơn). Live và replay `scripts/research/breakout_structure.py` dùng chung
@@ -407,7 +407,7 @@ và `scripts/local_run.py`.
 | Phương pháp trade | `method.methods.<tên>` (`mode`, `timeframes`, `cron`, `max_candidates_per_run`, `expire_after_bars`, `max_active`) + code ở `toolkit/strategies.py`; `method.active` = method chạy khi `local_run` không có `--method` |
 | Fact của liquidity-sweep | `liquidity` — swing pool, tuổi pool, độ sâu râu tối đa, cửa sổ CHoCH, buffer SL |
 | Luật của daily-breakout | `daily_breakout` — `symbols`, `break_ratio`, `min_rel_volume`, `sl_pct`, `tp_r`, `max_delay_minutes` |
-| Quản lý lệnh / RR riêng của method | `method.methods.<tên>.management` (`partials_two_tp`, `partials_one_tp`, `tp1_bank_r`, `one_tp_runner`, `lock_at_r`, `lock_stop_r`, `lock_only_before_first_target`, `trail`, `invalidation_bars`), `min_rr`/`min_rr_tp2` (chỉ được chặt hơn `risk.*`) |
+| Quản lý lệnh / RR riêng của method | `method.methods.<tên>.management` (`partials_two_tp`, `partials_one_tp`, `tp1_bank_r`, `one_tp_runner`, `lock_at_r`, `lock_stop_r`, `lock_only_before_first_target`, `trail` (`ltf_swing`: sau lần chốt đầu \| `distance`: từ lúc vào, cách `trail_r`), `invalidation_bars`), `min_rr`/`min_rr_tp2` (chỉ được chặt hơn `risk.*`) |
 | Lệnh tự nhập `/vao` | `real.manual` (`draft_hours`, `pending_hours`, `drift_warn_r`, `management`) |
 | Lệnh real | `real` (`enabled`, `pending_hours`, `max_edit_distance_pct`, `max_tp_distance_pct`, `trail_notify_r`), `method.methods.<tên>.real_pending_hours`. `enabled: false` = không nút, không tracker real, phần phát tín hiệu như cũ |
 | Phí để tính `net_r` | `costs` — `maker_pct`, `taker_pct` |
