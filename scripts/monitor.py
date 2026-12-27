@@ -15,12 +15,14 @@ functions are thin I/O glue. Thresholds live in config.yaml `monitor`.
 
 from __future__ import annotations
 
+import gzip
 import html
 import os
 import re
 import shutil
 import subprocess
 import sys
+import zlib
 from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -91,10 +93,20 @@ def evaluate_host(disk_used_pct: float, disk_free_gb: float, mem_available_mb: f
     return checks
 
 
-def agent_stale_minutes(cron: str, cfg) -> float:
+_DUE_GRACE_MINUTES = 5
+
+
+def agent_stale_minutes(cron: str, cfg, now: datetime) -> float:
     """How old a method's last run may be. The config value is for crons that
-    run every hour; one at fixed hours may wait a day longer."""
-    return cfg.agent_stale_minutes + (0 if cron.split()[1].startswith("*") else 24 * 60)
+    run every hour; one at fixed hours (every day) is held to its last due time."""
+    minutes, hours = cron.split()[:2]
+    if not all(part.isdigit() for part in f"{minutes},{hours}".split(",")):
+        return cfg.agent_stale_minutes
+    midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    due = [midnight + timedelta(days=d, hours=int(h), minutes=int(m))
+           for d in (-1, 0) for h in hours.split(",") for m in minutes.split(",")]
+    grace = timedelta(minutes=_DUE_GRACE_MINUTES)   # a run just due may not have written its line yet
+    return (now - max(t for t in due if t + grace <= now) + grace).total_seconds() / 60
 
 
 def evaluate_agent_log(text: str, now: datetime, window: timedelta, cfg, name: str = "Agent cron",
@@ -353,6 +365,21 @@ def _tail(path: Path, max_bytes: int) -> str:
         return f.read().decode("utf-8", errors="replace")
 
 
+def _agent_log(path: Path) -> str:
+    """The method's log; right after the weekly rotation emptied it
+    (deploy/provision.sh), the rotated copy, which holds the last run."""
+    text = _tail(path, 8_000_000)
+    if _RUN_START.search(text):
+        return text
+    zipped = path.with_name(path.name + ".1.gz")
+    try:
+        old = gzip.decompress(zipped.read_bytes()).decode("utf-8", errors="replace") if zipped.exists() \
+            else _tail(path.with_name(path.name + ".1"), 8_000_000)
+    except (OSError, EOFError, zlib.error):
+        old = ""
+    return old + text
+
+
 def gather(cfg, now: datetime) -> list[Check]:
     mcfg = cfg.monitor
     window = timedelta(hours=mcfg.window_hours)
@@ -385,9 +412,9 @@ def gather(cfg, now: datetime) -> list[Check]:
     # Window plus margin: errors are only counted inside runs that started in it.
     for m in cfg.resolved_methods():
         if m.cron:
-            log = _tail(_REPO_ROOT / m.log_file, 8_000_000)
+            log = _agent_log(_REPO_ROOT / m.log_file)
             checks.append(evaluate_agent_log(log, now, window, mcfg, name=f"Agent cron ({m.name})",
-                                             stale_minutes=agent_stale_minutes(m.cron, mcfg)))
+                                             stale_minutes=agent_stale_minutes(m.cron, mcfg, now)))
     tracker_log = _REPO_ROOT / "tracker.log"
     mtime = (datetime.fromtimestamp(tracker_log.stat().st_mtime, tz=timezone.utc)
              if tracker_log.exists() else None)

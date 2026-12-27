@@ -239,7 +239,7 @@ không bị `price_drift_exceeded`. Replay +0.04 / +0.14R (dev / validation, tro
 
 daily-breakout (27/12/2026, luật "Volatility Breakout" trên Minara): preset `daily`, chạy 1 lần/ngày lúc 0h08 UTC; fact ở `toolkit/daily_breakout.py` (config `daily_breakout`). **Chỉ đọc
 `daily_breakout.symbols`** (BTC, ETH), không quét universe: coin khác không có lợi thế. Nến D1 đóng cách giá đóng hôm trước > 0.4 × biên độ hôm trước + volume > 1.2 × trung bình 20 ngày; SL 1.5%,
-hết giờ 5 nến D1, không chốt từng phần. Luật gốc không có TP: 9.9R chỉ để qua `risk.max_rr`. Quá `max_delay_minutes` sau khi nến đóng thì `geometry` = `null`, không ghi gì. Mỗi shadow mới gửi 1 tin
+hết giờ 5 nến D1, không chốt từng phần. Luật gốc không có TP: 9.5R chỉ để qua `risk.max_rr` (chừa chỗ cho giá bị làm tròn). Quá `max_delay_minutes` sau khi nến đóng thì `geometry` = `null`, không ghi gì. Mỗi shadow mới gửi 1 tin
 THEO DÕI (`shadow_watch`). ~8 lệnh/tháng, nên không chứng minh được có lãi trong vài tháng; không chỉnh ngưỡng giữa chừng. Replay BTC +0.43 ± 0.22R:
 [`docs/research/daily-breakout.md`](./docs/research/daily-breakout.md); các chiến lược ngoài khác đã thử: [`docs/research/outside-strategies.md`](./docs/research/outside-strategies.md).
 
@@ -322,7 +322,7 @@ Deploy lên EC2 (service + agent loop chạy chung 1 máy, qua `localhost`): `de
 - agent: mỗi method một dòng `deploy/run_agent.sh --method <tên>` (bọc `uv run python -m
   scripts.local_run` bằng `flock` — lượt trước chưa xong thì lượt sau tự bỏ qua), lịch lấy từ
   `method.methods.<tên>.cron` (`scripts/deploy_cron.py`): trend-pullback `:02` mỗi giờ,
-  liquidity-sweep `1,16,31,46`, breakout-volume `:04` mỗi giờ, daily-breakout `8 0 * * *` (monitor tự tính hạn cũ dài hơn cho cron chạy theo ngày). Đổi lịch/khung giờ = sửa config rồi chạy lại `provision.sh`.
+  liquidity-sweep `1,16,31,46`, breakout-volume `:04` mỗi giờ, daily-breakout `8 0 * * *` (monitor so với lượt đáng lẽ phải chạy gần nhất theo cron). Đổi lịch/khung giờ = sửa config rồi chạy lại `provision.sh`.
 
 `service.base_url` trong `config/config.yaml` trỏ `http://localhost:8000` theo đúng kiến trúc này —
 chỉ đổi sang domain thật khi làm dashboard public (Caddy + TLS, chưa xây).

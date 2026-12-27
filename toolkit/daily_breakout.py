@@ -12,8 +12,8 @@ screener reads `daily_breakout.symbols`, not the universe.
 from __future__ import annotations
 
 import json
-import logging
 import sys
+import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
@@ -24,6 +24,8 @@ from toolkit import scorecard
 
 METHOD = "daily-breakout"
 DAY = timedelta(days=1)
+FETCH_TRIES = 3
+RETRY_PAUSE_SECONDS = 10
 
 REPLAY_NOTE = ("Replay BTC 6/2022–12/2026: +0.43 ± 0.22R/lệnh, thắng 27% (docs/research/daily-breakout.md). "
                "Lãi đến từ vài lệnh chạy xa.")
@@ -68,19 +70,25 @@ def daily_facts(d1: pd.DataFrame, cfg: AppConfig, now: datetime) -> dict | None:
     }
 
 
+def _round(price: float) -> float:
+    return float(f"{price:.6g}")
+
+
 def daily_geometry(facts: dict | None, entry: float, cfg: AppConfig, source: str) -> dict | None:
     """Entry, stop and the one far target; None unless every check holds."""
     if not facts or not all(facts["checks"].values()):
         return None
     p, sign = cfg.daily_breakout, 1 if facts["direction"] == "LONG" else -1
-    risk = entry * p.sl_pct / 100
+    entry = _round(entry)
+    stop = _round(entry * (1 - sign * p.sl_pct / 100))
+    target = _round(entry + sign * p.tp_r * abs(entry - stop))
     return {
         "direction": facts["direction"],
         "entry_reference": entry,
         "entry_source": source,
-        "stop_loss": entry - sign * risk,
-        "take_profits": [entry + sign * p.tp_r * risk],
-        "rr": p.tp_r,
+        "stop_loss": stop,
+        "take_profits": [target],
+        "rr": round(abs(target - entry) / abs(entry - stop), 2),
         "move_since_close_pct": sign * (entry / facts["close"] - 1) * 100,
         "candle_ts": facts["bar_ts"] // 1000,
     }
@@ -104,20 +112,33 @@ class DailyCandidate:
     rel_volume: float
 
 
+def _fetch_days(exchange, symbol: str, method: ResolvedMethod, now: datetime | None) -> pd.DataFrame:
+    """Asked again on failure: no later run picks up a day missed here."""
+    from toolkit.binance_client import fetch_ohlcv
+
+    for left in reversed(range(FETCH_TRIES)):
+        try:
+            return fetch_ohlcv(exchange, symbol, method.preset.ltf, method.preset.ltf_bars, now=now)
+        except Exception:
+            if not left:
+                raise
+            time.sleep(RETRY_PAUSE_SECONDS)
+
+
 def run_screener(cfg: AppConfig, method: ResolvedMethod | None = None,
                  now: datetime | None = None) -> list[DailyCandidate]:
     """The configured coins whose last closed day passes every check."""
-    from toolkit.binance_client import fetch_ohlcv, make_exchange
+    from toolkit.binance_client import make_exchange
 
     method = method or cfg.resolve_method(METHOD)
     exchange, found, errors = make_exchange(), [], []
     symbols = cfg.daily_breakout.symbols
     for symbol in symbols:
         try:
-            d1 = fetch_ohlcv(exchange, symbol, method.preset.ltf, method.preset.ltf_bars, now=now)
-            f = daily_facts(d1, cfg, now or datetime.now(timezone.utc))
+            f = daily_facts(_fetch_days(exchange, symbol, method, now), cfg, now or datetime.now(timezone.utc))
         except Exception as e:
-            logging.getLogger(__name__).warning("daily-breakout: %s bị bỏ qua: %s", symbol, e)
+            # "LỖI" at the start of a line is what scripts/monitor.py counts.
+            print(f"LỖI khi đọc nến ngày của {symbol}: {type(e).__name__}: {e} — bỏ qua coin này hôm nay.")
             errors.append(e)
             continue
         if f is not None and all(f["checks"].values()):
@@ -130,11 +151,9 @@ def run_screener(cfg: AppConfig, method: ResolvedMethod | None = None,
 def build_snapshot(exchange, symbol: str, cfg: AppConfig, method: ResolvedMethod | None = None,
                    now: datetime | None = None) -> dict:
     """The daily-breakout data contract (toolkit/strategies.py signature)."""
-    from toolkit.binance_client import fetch_ohlcv
-
     method = method or cfg.resolve_method(METHOD)
     pr = method.preset
-    d1 = fetch_ohlcv(exchange, symbol, pr.ltf, pr.ltf_bars, now=now)
+    d1 = _fetch_days(exchange, symbol, method, now)
     facts = daily_facts(d1, cfg, now or datetime.now(timezone.utc))
     entry, source = float(d1["close"].iloc[-1]), "daily_close"
     if now is None:  # live: the price the trader would get now, so the service's drift check holds

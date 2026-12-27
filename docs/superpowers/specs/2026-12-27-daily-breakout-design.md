@@ -22,7 +22,7 @@ Chạy shadow để có dữ liệu thật; mỗi shadow mới gửi 1 tin THEO 
 | Vào | \|đóng − đóng hôm trước\| > 0.4 × biên độ hôm trước **và** volume > 1.2 × trung bình 20 ngày, theo chiều phá |
 | Entry | Giá live (giữa bid/ask) lúc snapshot, khoảng 0h08 UTC = 7h08 giờ VN |
 | SL | 1.5% |
-| TP | 1 TP ở 9.9R, đóng hết. Có vì schema bắt buộc TP và `risk.max_rr` = 10; thực tế hầu hết lệnh đóng ở SL hoặc hết giờ |
+| TP | 1 TP ở 9.5R, đóng hết. Có vì schema bắt buộc TP và `risk.max_rr` = 10; thực tế hầu hết lệnh đóng ở SL hoặc hết giờ |
 | Hết giờ | 5 nến D1 |
 | Quản lý | Không chốt từng phần, không dời SL |
 
@@ -71,7 +71,7 @@ daily_breakout:
   min_rel_volume: 1.2
   volume_mean_bars: 20         # tính cả nến phá
   sl_pct: 1.5
-  tp_r: 9.9
+  tp_r: 9.5
   max_delay_minutes: 60
   confidence: 0.5
 ```
@@ -83,14 +83,14 @@ daily_breakout:
 - **Chạy lại trong ngày:** nếu lệnh đã dính SL trong vòng 60 phút, chạy tay lần nữa có thể ghi trùng. Chấp nhận: cron chỉ chạy một lần.
 - **Lỡ một lượt cron = mất tín hiệu ngày đó.** Không tự chạy bù.
 - **Monitor:** `agent_stale_minutes` = 90 dành cho cron mỗi giờ. Báo cáo 01:20 UTC vẫn trong hạn (72 phút), nhưng chạy monitor vào giờ khác sẽ báo cron cũ.
-  Monitor phải tính hạn theo lịch cron của từng method: method chạy một lần/ngày thì hạn = 24h + 90 phút.
+  Monitor phải tính hạn theo lịch cron của từng method: lượt gần nhất phải mới hơn giờ cron gần nhất đã qua.
 - **Nến ngày:** giữ biên ngày UTC, không đổi sang giờ VN.
 
 ## Kiểm thử
 
 - `facts` trên chuỗi nến biết trước: LONG, SHORT, đúng bằng ngưỡng, thiếu volume, thiếu dữ liệu.
 - `facts` cho cùng tín hiệu với `scripts/research/daily_breakout.py` trên cùng nến BTC (chạy tay, vì cần `data/research/`).
-- Lệnh có TP 9.9R qua được `validate.py`; hết giờ đúng 5 ngày; screener bỏ nến đã đóng quá 60 phút; monitor không báo sai.
+- Lệnh có TP 9.5R qua được `validate.py`; hết giờ đúng 5 ngày; screener bỏ nến đã đóng quá 60 phút; monitor không báo sai.
 - Bất biến giữa các method live trong `tests/test_breakout.py` không đổi.
 
 ## Đánh giá
@@ -108,3 +108,5 @@ Giữa chừng không chỉnh ngưỡng. BTC là kết quả chính, ETH đọc 
 
 1. Gửi tin THEO DÕI khi có shadow mới: **có**.
 2. Giữ ETH: **có**, thống kê riêng.
+
+Sau review code (27/12/2026): TP 9.9R → 9.5R, vì 9.9 sát trần 10 tới mức AI làm tròn giá là bị từ chối (replay BTC +0.437 → +0.431R, ETH +0.408 → +0.381R).

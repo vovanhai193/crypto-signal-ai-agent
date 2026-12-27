@@ -68,11 +68,11 @@ def test_a_late_run_has_no_trade():
     assert _facts(_d1(104.5), minutes=60)["checks"]["fresh"] is True
 
 
-@pytest.mark.parametrize("close, sl, tp", [(104.5, 98.5, 114.85), (95.5, 101.5, 85.15)])
+@pytest.mark.parametrize("close, sl, tp", [(104.5, 98.5, 114.25), (95.5, 101.5, 85.75)])
 def test_stop_and_target_follow_the_live_price(close, sl, tp):
     d1 = _d1(close)
     g = D.daily_geometry(_facts(d1), 100.0, CFG, "orderbook_mid")
-    assert (g["stop_loss"], g["take_profits"][0], g["rr"]) == (pytest.approx(sl), pytest.approx(tp), 9.9)
+    assert (g["stop_loss"], g["take_profits"][0], g["rr"]) == (pytest.approx(sl), pytest.approx(tp), 9.5)
     assert g["candle_ts"] == int(d1["timestamp"].iloc[-1].timestamp())
 
 
@@ -97,6 +97,11 @@ class _Exchange:
 BTC, ETH = "BTC/USDT:USDT", "ETH/USDT:USDT"
 
 
+@pytest.fixture(autouse=True)
+def _no_pause(monkeypatch):
+    monkeypatch.setattr(D, "RETRY_PAUSE_SECONDS", 0)
+
+
 def test_screener_reads_only_the_configured_coins(monkeypatch):
     broke, quiet = _d1(104.5), _d1(101.0)
     monkeypatch.setattr("toolkit.binance_client.make_exchange", lambda: _Exchange({BTC: broke, ETH: quiet}))
@@ -104,10 +109,29 @@ def test_screener_reads_only_the_configured_coins(monkeypatch):
     assert D.run_screener(CFG, METHOD, now=_after(broke, 61)) == []
 
 
-def test_one_failing_coin_does_not_stop_the_other(monkeypatch):
+def test_a_request_that_fails_once_is_asked_again(monkeypatch):
+    broke = _d1(104.5)
+
+    class Flaky(_Exchange):
+        calls = 0
+
+        def fetch_ohlcv(self, *args, **kw):
+            Flaky.calls += 1
+            if Flaky.calls == 1:
+                raise RuntimeError("timeout")
+            return super().fetch_ohlcv(*args, **kw)
+
+    monkeypatch.setattr("toolkit.binance_client.make_exchange", lambda: Flaky({BTC: broke, ETH: _d1(101.0)}))
+    assert [c.symbol for c in D.run_screener(CFG, METHOD, now=_after(broke))] == [BTC]
+
+
+def test_one_failing_coin_does_not_stop_the_other_and_is_reported(monkeypatch, capsys):
     broke = _d1(95.5)
     monkeypatch.setattr("toolkit.binance_client.make_exchange", lambda: _Exchange({BTC: RuntimeError("down"), ETH: broke}))
     assert [c.symbol for c in D.run_screener(CFG, METHOD, now=_after(broke))] == [ETH]
+    from scripts.monitor import _AGENT_ERROR
+
+    assert len(_AGENT_ERROR.findall(capsys.readouterr().out)) == 1    # the monitor counts the line
 
 
 def test_every_coin_failing_is_an_error_not_a_quiet_day(monkeypatch):
@@ -175,6 +199,17 @@ def test_an_open_trade_ends_five_days_after_the_entry_day_opened():
     assert scan_trade(record, days.iloc[:4], bars, plan=plan)[0] is None
     out = scan_trade(record, days, bars, plan=plan)[0]
     assert (out.status, out.close_reason) == ("CLOSED_WIN", "EXPIRED") and out.outcome_rr == pytest.approx(3.0)
+
+
+@pytest.mark.parametrize("close, entry", [(104.5, 1570.1), (95.5, 1570.1), (104.5, 49324.45), (95.5, 1234.56)])
+def test_prices_rounded_to_whole_dollars_still_pass_max_rr(close, entry):
+    # The model copies the prices and may round them; the service recomputes the RR.
+    g = D.daily_geometry(_facts(_d1(close)), entry, CFG, "orderbook_mid")
+    risk = abs(entry - g["stop_loss"])
+    assert g["rr"] == pytest.approx(abs(g["take_profits"][0] - entry) / risk, abs=0.01)
+    assert all(v == float(f"{v:.6g}") for v in (g["entry_reference"], g["stop_loss"], *g["take_profits"]))
+    sl, tp = round(g["stop_loss"]), round(g["take_profits"][0])
+    assert abs(tp - g["entry_reference"]) / abs(g["entry_reference"] - sl) < CFG.risk.max_rr
 
 
 def test_method_settings():

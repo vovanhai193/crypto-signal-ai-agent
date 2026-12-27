@@ -550,8 +550,9 @@ class DailyBreakoutConfig(BaseModel):
     min_rel_volume: float = Field(default=1.2, gt=0)
     volume_mean_bars: int = Field(default=20, gt=1)     # the breakout day included
     sl_pct: float = Field(default=1.5, gt=0, lt=100)
-    # The rule has no target; one is required, and risk.max_rr caps it.
-    tp_r: float = Field(default=9.9, gt=0)
+    # The rule has no target; one is required, and risk.max_rr caps it. Some room
+    # below the cap: the service recomputes the RR from prices the model may round.
+    tp_r: float = Field(default=9.5, gt=0)
     # Later than this after the daily close, nothing is recorded: a late entry is another trade.
     max_delay_minutes: float = Field(default=60, gt=0)
     confidence: float = Field(default=0.5, ge=0, le=1)

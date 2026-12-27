@@ -9,7 +9,7 @@
 **Spec:** `docs/superpowers/specs/2026-12-27-daily-breakout-design.md`
 
 ## Global Constraints
-- `break_ratio` 0.4, `min_rel_volume` 1.2 over 20 bars including the breakout bar, SL 1.5%, one TP at 9.9R, 5 D1 bars, cron `8 0 * * *`.
+- `break_ratio` 0.4, `min_rel_volume` 1.2 over 20 bars including the breakout bar, SL 1.5%, one TP at 9.5R, 5 D1 bars, cron `8 0 * * *`.
 - `mode: shadow`, `shadow_watch: true`. No entry/SL/TP and no replay remark in the note. `risk.*` untouched.
 
 ## Review Focus
@@ -28,7 +28,7 @@ Produces: `daily_facts(d1, cfg, now) -> dict | None` with `checks` `range_break`
 - [x] failing tests, code, passing tests; compare with the replay's signals on real BTC/ETH candles.
 
 ### Task 2: monitor
-Files: `scripts/monitor.py`, `tests/test_monitor.py`. Produces: `agent_stale_minutes(cron, cfg) -> float`.
+Files: `scripts/monitor.py`, `tests/test_monitor.py`. Produces: `agent_stale_minutes(cron, cfg, now) -> float`.
 - [x] failing test, code, passing test.
 
 ### Task 3: docs and whole suite

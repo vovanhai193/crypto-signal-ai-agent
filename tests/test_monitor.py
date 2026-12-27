@@ -1,5 +1,7 @@
 from datetime import datetime, timedelta, timezone
 
+import pytest
+
 from scripts.monitor import (
     Check, evaluate_agent_log, evaluate_agent_runs, evaluate_container, evaluate_host,
     evaluate_openrouter, evaluate_service, evaluate_tracker_log, format_report, should_notify,
@@ -260,14 +262,45 @@ def test_the_daily_report_covers_a_whole_day():
     assert monitor.TRACKER_TAIL >= 24 * 12 * 200  # a run every 5 minutes, two lines naming what it closed
 
 
-def test_a_daily_cron_is_stale_only_after_a_missed_day():
+def test_a_missed_daily_run_is_reported_the_same_morning():
     from scripts.monitor import agent_stale_minutes
 
-    assert agent_stale_minutes("2 * * * *", CFG) == agent_stale_minutes("1,16 * * * *", CFG) == 90
-    daily = agent_stale_minutes("8 0 * * *", CFG)
-    assert daily == 90 + 24 * 60
-    log = "2026-12-14T00:08:01Z bắt đầu lượt agent\n(ok)\n"
+    now = datetime(2026, 12, 14, 1, 20, tzinfo=timezone.utc)   # the monitor's own cron
     day = timedelta(hours=24)
-    assert evaluate_agent_log(log, NOW, day, CFG, stale_minutes=daily).level == "ok"
-    assert evaluate_agent_log(log, NOW, day, CFG).level == "fail"
-    assert evaluate_agent_log(log, NOW + timedelta(hours=9, minutes=30), day, CFG, stale_minutes=daily).level == "fail"
+
+    def level(last_run, at):
+        log = f"{last_run}Z bắt đầu lượt agent\n(ok)\n"
+        return evaluate_agent_log(log, at, day, CFG, stale_minutes=agent_stale_minutes("8 0 * * *", CFG, at)).level
+
+    assert agent_stale_minutes("2 * * * *", CFG, now) == agent_stale_minutes("1,16 * * * *", CFG, now) == 90
+    assert level("2026-12-14T00:08:01", now) == "ok"
+    assert level("2026-12-13T00:08:01", now) == "fail"                        # today's run never started
+    assert level("2026-12-14T00:08:01", now + timedelta(hours=20)) == "ok"
+    assert level("2026-12-13T00:08:01", now - timedelta(hours=1, minutes=15)) == "ok"   # 00:05: today's is not due yet
+    assert level("2026-12-13T12:08:01", now) == "fail"                        # a run by hand does not hide the missed one
+
+
+@pytest.mark.parametrize("zipped", [True, False])
+def test_an_agent_log_emptied_by_rotation_is_read_from_the_rotated_file(tmp_path, zipped):
+    import gzip
+
+    from scripts.monitor import _agent_log
+
+    log = tmp_path / "agent_x.log"
+    assert _agent_log(log) == ""
+    old = "2026-12-14T00:08:01Z bắt đầu lượt agent\n(ok)\n"
+    if zipped:
+        (tmp_path / "agent_x.log.1.gz").write_bytes(gzip.compress(old.encode()))
+    else:
+        (tmp_path / "agent_x.log.1").write_text(old)
+    log.write_text("")
+    assert _agent_log(log) == old
+    log.write_text("2026-12-15T00:08:01Z bắt đầu lượt agent\n")
+    assert _agent_log(log).startswith("2026-12-15")
+
+
+def test_a_broken_rotated_file_does_not_stop_the_report(tmp_path):
+    from scripts.monitor import _agent_log
+
+    (tmp_path / "a.log.1.gz").write_bytes(b"not gzip")
+    assert _agent_log(tmp_path / "a.log") == ""

@@ -40,9 +40,10 @@ SL 1 / 2 / 3%: +0.58 / +0.29 / +0.15. Giữ 3 / 10 ngày: +0.23 / +0.62. Tất c
 | Vào trễ 60 phút | +0.289 | +0.274 |
 | Mỗi chiều 1 lệnh (như bảng shadow) | +0.379 | +0.409 |
 | ...và TP 10R | **+0.450 ± 0.205** | **+0.415 ± 0.210** |
+| ...và TP 9.5R (đang dùng) | +0.431 | +0.381 |
 | ...và TP 6R | +0.290 | +0.158 |
 
-TP 10R nằm vừa `risk.max_rr`, không làm hỏng luật. TP gần hơn thì hỏng: lãi nằm ở vài lệnh chạy xa.
+TP xa sát `risk.max_rr` (10) không làm hỏng luật; 9.5R chừa chỗ cho giá bị làm tròn. TP gần hơn thì hỏng: lãi nằm ở vài lệnh chạy xa.
 
 ## Vì sao chưa tin hẳn
 

@@ -197,7 +197,7 @@ daily_breakout:                # ===== daily-breakout (toolkit/daily_breakout.py
   min_rel_volume: 1.2          # volume > 1.2 × trung bình...
   volume_mean_bars: 20         # ...20 ngày, tính cả ngày phá
   sl_pct: 1.5                  # SL cách entry 1.5%
-  tp_r: 9.9                    # luật gốc không có TP; đặt sát risk.max_rr để không cắt lệnh chạy xa
+  tp_r: 9.5                    # luật gốc không có TP; đặt xa để không cắt lệnh chạy xa, chừa chỗ dưới risk.max_rr cho giá bị làm tròn
   max_delay_minutes: 60        # chạy trễ hơn sau khi nến ngày đóng thì không ghi gì (vào trễ 1 giờ: +0.43R còn +0.29R)
   confidence: 0.5              # cố định
 
