@@ -128,6 +128,12 @@ fi
 log "docker compose up -d --build..."
 docker compose -f "$APP_DIR/service/docker-compose.yml" up -d --build
 
+# Mỗi lần build để lại thêm cache (6.4GB sau hai tuần, 27/12/2026): chỉ giữ ~1GB
+# mới nhất cho lần build sau. Không đụng image, container, volume (database).
+# Lỗi dọn không được chặn các bước cài cron bên dưới.
+log "Dọn cache build Docker..."
+docker builder prune -af --keep-storage 1GB | tail -1 || echo "Không dọn được cache build Docker — bỏ qua." >&2
+
 # ---------------------------------------------------------------------------
 # 8. Cron:
 #    - tracker mỗi 5': tin 2R/TP1/đóng lệnh tới sớm. `flock` chạy TRONG
