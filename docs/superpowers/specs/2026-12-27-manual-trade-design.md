@@ -14,7 +14,7 @@ nên Reviewer nói trước, trader quyết sau.
 ## Trader thấy gì
 
 ```
-/vao sol long entry 181.5 sl 178.5 tp 188,194 lý do hồi về đáy cũ H4
+/vao sol long entry 181.5 sl 178.5 tp 188,194 reason "hồi về đáy cũ H4"
 
 💼 LỆNH REAL · ✍️ ĐANG CÂN NHẮC
 🟢 SOL LONG
@@ -41,7 +41,7 @@ Bấm **Vào lệnh** rồi thì giống mọi lệnh real: chờ khớp, đã k
 - `entry`: bỏ trống = vào theo giá lúc bấm nút.
 - **Không nhập được rủi ro** (trader, 27/12): khối lượng do máy tính từ `risk.risk_per_trade_usd`. Gõ `risk` khi nhập hay khi sửa lệnh tự nhập đều bị từ chối, kèm lời giải thích. Sau này Risk Engine
   thay con số này bằng 1% vốn, tính lại mỗi tuần ([Risk & Execution](./2026-12-27-risk-execution-design.md)); chỗ lấy số là một hàm duy nhất để thay được. Lệnh theo tín hiệu scanner chưa đổi.
-- `lý do` (hoặc `ly do`): không bắt buộc, luôn đứng cuối, lấy nguyên văn tới hết tin, tối đa 300 ký tự. Bổ sung hoặc sửa bằng cách trả lời tin, **chỉ tới khi bấm Vào lệnh**: viết sau khi biết kết quả
+- `reason "..."` (hoặc `lý do`): không bắt buộc, lấy nguyên văn trong ngoặc kép (không có ngoặc thì tới hết tin), tối đa 300 ký tự. Bổ sung hoặc sửa bằng cách trả lời tin, **chỉ tới khi bấm Vào lệnh**: viết sau khi biết kết quả
   thì không còn giá trị.
 - `/vao` không kèm gì: bot gửi mẫu để chép.
 
