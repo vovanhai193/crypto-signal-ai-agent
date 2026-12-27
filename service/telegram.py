@@ -359,6 +359,7 @@ def _management_lines(payload, plan: Plan | None = None, ltf: str | None = None,
         steps.append((_rr_at(payload, plan.lock_trigger), "lock", None))
     steps.sort(key=lambda x: x[0])
     lines, moved = "", False
+    long = str(getattr(payload.direction, "value", payload.direction)) == "LONG"
     for _, kind, e in steps:
         if kind == "lock":
             lines += (f"Chạm {plan.lock_label} {_price(plan.lock_trigger)}: dời SL về "
@@ -373,9 +374,14 @@ def _management_lines(payload, plan: Plan | None = None, ltf: str | None = None,
     if not plan.exits and len(payload.take_profits) == 1 and plan.final is not None:
         lines += "Chạm TP: đóng hết." + (f" Sau {expire_hours:g}h chưa chạm thì scanner đóng theo giá lúc đó"
                                          if expire_hours else "") + "\n"
+    if plan.trail_distance and plan.final is None:
+        width = plan.trail_distance / abs(payload.entry - payload.stop_loss)
+        lines += (f"Không chốt ở TP, đó chỉ là mốc tham khảo. Mỗi giờ dời SL theo giá {'cao' if long else 'thấp'} nhất, "
+                  f"cách {width:g}R ({_price(plan.trail_distance)})"
+                  + (f", giữ tối đa {expire_hours:g}h" if expire_hours else "") + "\n")
     rest = 1 - sum(e.fraction for e in plan.exits)
     if plan.exits and rest > 1e-9 and plan.trail:
-        swing = "đáy" if str(getattr(payload.direction, "value", payload.direction)) == "LONG" else "đỉnh"
+        swing = "đáy" if long else "đỉnh"
         where = ("tới TP cuối" if plan.final is not None
                  else f"giữ tối đa {expire_hours:g}h" if expire_hours else "tới khi hết hạn")
         lines += f"{rest:.0%} còn lại: kéo SL theo {swing} swing {ltf or 'LTF'}, {where}\n"

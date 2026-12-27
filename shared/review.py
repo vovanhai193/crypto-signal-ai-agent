@@ -373,6 +373,9 @@ def plan_text(trade: dict, ltf: str, hold_hours: float | None) -> str:
     if exits and 1 - sum(e["fraction"] for e in exits) > 1e-9:
         target = f"tới {r(plan['final']):.1f}R" if plan.get("final") is not None else "không đặt TP"
         lines.append(f"- Phần còn lại {target}{f', SL kéo theo swing {ltf}' if plan.get('trail') else ''}")
+    elif plan.get("trail_distance") and plan.get("final") is None:
+        lines.append(f"- Không đặt TP ({r(trade['take_profits'][-1]):.1f}R chỉ là mốc tham khảo): SL luôn dời theo, cách giá tốt nhất "
+                     f"{plan['trail_distance'] / risk:.1f}R")
     elif plan and not exits and plan.get("final") is not None:
         lines.append(f"- Đóng hết ở {r(plan['final']):.1f}R")
     if lines and hold_hours:
@@ -422,7 +425,8 @@ def repair_hold(answer: dict, read: dict, held: dict, frames: dict) -> dict:
 
 def held_text(held: dict, read: dict, price: float) -> str:
     """The trade as it stands, in numbers. `held`: direction, entry, stop,
-    target, target_name, risk (1R as a price distance), taken (fraction), trail (bool)."""
+    target, target_name, risk (1R as a price distance), taken (fraction), trail (bool, or
+    "distance")."""
     sign, risk = 1 if held["direction"] == "LONG" else -1, held["risk"]
 
     def r(level: float) -> float:
@@ -437,7 +441,7 @@ def held_text(held: dict, read: dict, price: float) -> str:
     if held["taken"] > 0:
         lines.append(f"- Đã chốt {held['taken']:.0%}, còn giữ {1 - held['taken']:.0%}")
     if held["trail"]:
-        lines.append("- SL được kéo theo swing khi giá đi tiếp")
+        lines.append(f"- SL được kéo theo {'giá' if held['trail'] == 'distance' else 'swing'} khi giá đi tiếp")
     level = read.get("resistance" if sign > 0 else "support")
     if level is not None and sign * (held["target"] - level) > 0:
         lines.append(f"- Mức cản gần nhất bạn nêu nằm trước đích: {plain_number(level)}, cách giá {abs(level - price) / price:.2%}")

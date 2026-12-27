@@ -73,11 +73,14 @@ method:                        # ===== phương pháp trade =====
       d1_zone_check: false     # docs/research/d1-zone.md: replay 21/12 — luật làm mất R ở cả hai method; chỉ còn fact + dòng ❗ trên Telegram
       max_candidates_per_run: 3
       real_pending_hours: 1    # lệnh real chờ khớp tối đa 1h
-      expire_after_bars: 24    # 24 × 1h = 24h, như replay
+      expire_after_bars: 48    # 48 × 1h (27/12/2026, cùng lúc bỏ TP): 24h cắt mất ~1/5 phần lãi thêm, giữ 5 ngày không hơn 48h
       max_active: 5
-      management:              # như replay: đóng hết ở TP 2R, không chốt từng phần, không dời SL
+      management:              # 27/12/2026 (docs/research/exit-grid.md): không chốt ở TP, SL dời theo giá cách 3 ATR H1 từ lúc vào
         partials_one_tp: []
+        one_tp_runner: true    # TP 2R chỉ là mốc tham khảo, lệnh chạy qua nó
         lock_at_r: null
+        trail: distance        # SL cách giá tốt nhất của các nến H1 đã đóng...
+        trail_r: 1.5           # ...1.5R = 3 ATR (SL ban đầu = breakout.sl_atr = 2 ATR; đổi sl_atr thì đổi theo)
     daily-breakout:            # docs/research/daily-breakout.md — nến ngày phá xa giá đóng hôm trước + volume lớn, chỉ BTC và ETH
       mode: shadow             # chỉ chấm điểm (27/12/2026); bật live chỉ khi trader đồng ý
       shadow_watch: true       # mỗi shadow mới gửi 1 tin THEO DÕI
@@ -188,7 +191,7 @@ breakout:                      # ===== fact của breakout-volume (toolkit/break
   min_rel_volume: 2.0          # volume ≥ 2× trung bình 50 nến trước
   volume_mean_bars: 50
   sl_atr: 2.0                  # SL = entry ∓ 2 ATR H1
-  tp_r: 2.0                    # 1 TP ở 2R, đóng hết
+  tp_r: 2.0                    # 1 TP ở 2R: chỉ là mốc tham khảo, lệnh không chốt ở đó (management của breakout-volume)
   confidence: 0.6              # replay không tìm được yếu tố xếp hạng trong luật này → 1 mức cố định
 
 daily_breakout:                # ===== daily-breakout (toolkit/daily_breakout.py) =====

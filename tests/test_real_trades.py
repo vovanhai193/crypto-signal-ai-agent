@@ -384,3 +384,17 @@ def test_correcting_the_fill_after_tp1_keeps_what_was_taken():
         v = confirm_fill(after(t, dict(exits=taken, partials_hit=1)), price, NOW, "user", LIVE, signal())
         assert v["fill_price"] == price and "management" not in v
     assert "management" in confirm_fill(t, 100.2, NOW, "user", LIVE, signal())  # nothing taken yet: a new plan
+
+
+# --- a method without a target (breakout-volume, 2026-12-27) --------------------
+
+def test_a_runner_without_target_ends_at_a_tp_the_trader_types():
+    sig = signal(method="breakout-volume", take_profits=[104.0])
+    t = opened(sig)
+    plan = Plan.from_json(t.management)
+    assert plan.final is None and plan.trail_distance == pytest.approx(3.0)  # 1.5 x the 2.0 of risk
+    edited = edit_trade(t, Edit(take_profits=(106.0,)), 101.0, CFG, sig, NOW)
+    assert edited["edits"][-1]["exits"] == [] and edited["edits"][-1]["final"] == 106.0
+    before = pending(sig, edit=Edit(take_profits=(107.0,)))
+    filled = Plan.from_json(confirm_fill(before, 100.0, NOW, "candle", CFG, sig)["management"])
+    assert filled.final == 107.0 and filled.trail_distance == pytest.approx(3.0)

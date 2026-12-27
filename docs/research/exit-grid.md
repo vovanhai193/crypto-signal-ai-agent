@@ -102,7 +102,7 @@ Quá ít lệnh và chỉ 2 tuần nên không phân biệt được các cách 
 
 | Method | SL | Thoát lệnh | Vì sao |
 |---|---|---|---|
-| breakout-volume | giữ 2 ATR | bỏ TP 2R; trailing 3 ATR H1 từ lúc vào | Có đà thật; đang shadow nên không rủi ro |
+| breakout-volume (**đã viết code 27/12/2026**, xem dưới) | giữ 2 ATR | bỏ TP 2R; trailing 3 ATR H1 từ lúc vào | Có đà thật; đang shadow nên không rủi ro |
 | trend-pullback | giữ như live | 1/3 chốt ở 3R, còn lại trailing 3 ATR (+0.047 ± 0.022, dao động thấp hơn trailing hoàn toàn) | Đúng ý "lãi lớn hơn rủi ro"; bỏ chốt 1R ở TP1. Chỉ kỳ vọng về hoà vốn |
 | liquidity-sweep | giữ | giữ | Đổi cách thoát vẫn chưa đưa lên trên 0 rõ rệt |
 
@@ -115,3 +115,18 @@ Khi làm: `service/management.py` cần thêm trailing theo ATR (hiện chỉ th
 - 504 ô mỗi method, chọn 3 ATR vì đã thấy ở [`minara-factors.md`](./minara-factors.md) trước đó; mọi giai đoạn đều đã được bài trước xem. `robust`, `desk`, `real` viết sau lần chạy đầu.
 - Trong một nến M15, SL được xét trước TP. Trailing chỉ dời khi nến H1 đóng. SL khớp đúng giá đặt, nên ngày sập mạnh sẽ tệ hơn thế.
 - Danh sách lệnh lấy từ luật live; lệnh giữ lâu hơn có thể chiếm chỗ lệnh sau, chưa tính.
+
+## Đã làm cho breakout-volume (27/12/2026)
+
+`management`: `one_tp_runner: true`, `trail: distance`, `trail_r: 1.5` (SL ban đầu 2 ATR nên 1.5R = 3 ATR). TP 2R vẫn có trong tín hiệu vì `validate.py` đòi TP, nhưng chỉ là mốc tham khảo. Không đặt TP thật xa như daily-breakout: SHORT ở coin ATR > 5% sẽ có TP âm.
+
+`scripts/research/breakout_live_exit.py` cho chính `service/management.py` chấm lại 7.278 lệnh: khớp bảng trên từng lệnh.
+
+| Giữ tối đa | R/lệnh (giới hạn Desk) | So với TP 2R trong 24h |
+|---|---|---|
+| 24h | +0.045 | +0.038 ± 0.020 |
+| **48h (chọn)** | +0.055 | +0.048 ± 0.021 |
+| 120h (số của đề nghị) | +0.057 | +0.051 ± 0.022 |
+
+48h chọn sau khi thấy số: gần như đủ phần hơn mà mỗi lệnh không chiếm chỗ lâu. 37% lệnh có lãi, chỉ 27% lãi ≥ 0.5R nên winrate trên Sheet sẽ thấp hơn trước; hãy đọc tổng R. Trượt giá 0.1% nữa thì R/lệnh còn khoảng +0.024R (giữ 120h, `big-coins.md`).
+So cũ/mới bằng lệnh thật: shadow tạo trước và sau khi deploy, plan lưu theo từng lệnh.

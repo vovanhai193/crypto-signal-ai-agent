@@ -51,7 +51,7 @@
 
 | Đề nghị | Method | Ghi chú |
 |---|---|---|
-| Bỏ TP 2R, trailing 3 ATR H1 từ lúc vào | breakout-volume (shadow) | [`exit-grid.md`](./exit-grid.md) |
+| Bỏ TP 2R, trailing 3 ATR H1 từ lúc vào (đã viết code 27/12/2026, chưa deploy) | breakout-volume (shadow) | [`exit-grid.md`](./exit-grid.md) |
 | Chốt 1/3 ở 3R, còn lại trailing 3 ATR, thay chốt 1R ở TP1 | trend-pullback (live) | như trên; kỳ vọng chỉ về hoà vốn |
 | Giữ nguyên SL/TP | liquidity-sweep | như trên |
 | Nhãn "giá nén" | trend-pullback | ý 2 ở trên |

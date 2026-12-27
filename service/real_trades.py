@@ -17,7 +17,7 @@ Nothing here can reach an exchange: the bot learns of a fill from the price
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from types import SimpleNamespace
 
@@ -281,6 +281,8 @@ def confirm_fill(trade, price: float, at: datetime, source: str, cfg, signal) ->
     if level is not None and not min(price, stop) < level < max(price, stop):
         level = None
     plan = resolve(trade.direction, price, stop, list(trade.take_profits), _rules(cfg, trade.method), level)
+    if plan.final is None and not plan.exits and signal is not None and list(trade.take_profits) != list(signal.take_profits):
+        plan = replace(plan, final=trade.take_profits[-1])  # typed by the trader: a real target
     values = dict(fill_price=price, fill_source=source, management=plan.to_json())
     if correcting:
         if trade.fill_source == "market":
@@ -352,7 +354,9 @@ def _exits_from_now(trade, tps: list[float], price: float, cfg) -> dict:
     still_open = 1.0 - sum(e.fraction for e in plan.exits if e not in left)
     # A plan that ends at a target already taken (TP1 worth under tp1_bank_r):
     # what is still open goes to the last one.
-    final = tps[-1] if plan.final is not None and _is_one_of(plan.final, taken) else plan.final
+    # And a target the trader typed is a real one, also where the plan has none.
+    ends = plan.final is not None and _is_one_of(plan.final, taken) or plan.final is None and not plan.exits
+    final = tps[-1] if ends else plan.final
     return {"exits": [[e.price, e.fraction / still_open, e.label] for e in left
                       if not _marketable(trade.direction, price, e.price)], "final": final}
 

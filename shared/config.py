@@ -14,7 +14,7 @@ from typing import Annotated, Literal
 
 from dataclasses import dataclass, field
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class ConfigError(Exception):
@@ -71,7 +71,8 @@ class ManagementConfig(BaseModel):
     # tp1_bank_r / (R of TP1), rounded up to a whole %, instead of the one in
     # partials_two_tp; a TP1 nearer than this closes the whole trade.
     tp1_bank_r: float | None = Field(default=None, gt=0)
-    # One TP: the rest does not close at the TP, it runs on (trailing/expiry).
+    # One TP: the rest (all of it without partials) does not close at the TP, it
+    # runs on (trailing/expiry).
     one_tp_runner: bool = False
     stop_to_entry_after_partial: bool = True
     # Once price reaches lock_at_r, the stop moves to lock_stop_r (0 = entry).
@@ -79,8 +80,11 @@ class ManagementConfig(BaseModel):
     lock_stop_r: float = Field(default=0.0, ge=0)
     lock_only_before_first_target: bool = True
     # Runner after the last partial: stop trails the latest confirmed LTF swing.
-    trail: Literal["none", "ltf_swing"] = "none"
+    # "distance": from the entry on, the stop stays trail_r × 1R behind the best
+    # price of the LTF candles already closed.
+    trail: Literal["none", "ltf_swing", "distance"] = "none"
     trail_fractal: int = Field(default=2, ge=1)
+    trail_r: float | None = Field(default=None, gt=0)
     # A close (tracker timeframe) back beyond the signal's invalidation_level
     # within this many bars after entry closes the trade at that close.
     invalidation_bars: int | None = Field(default=None, ge=1)
@@ -96,6 +100,12 @@ class ManagementConfig(BaseModel):
         if sum(f for _, f in value) > 1 + 1e-9:
             raise ValueError("partial fractions add up to more than 1")
         return value
+
+    @model_validator(mode="after")
+    def _trail_width(self) -> "ManagementConfig":
+        if self.trail == "distance" and self.trail_r is None:
+            raise ValueError("trail: distance needs trail_r")
+        return self
 
 
 class MethodSettings(BaseModel):

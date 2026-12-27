@@ -21,7 +21,7 @@ from loguru import logger
 from service.store import SignalRecord, SignalStore
 from shared.config import AppConfig, ConfigError
 from shared.schemas import Direction
-from service.management import Plan, PathResult, mark, plan_for, status_of, to_r, trail_levels, walk_r
+from service.management import Plan, PathResult, distance_levels, mark, plan_for, status_of, to_r, trail_levels, walk_r
 from service.sizing import r_multiple
 from shared.config import ManagementConfig
 
@@ -71,7 +71,8 @@ def _seen_index(scan: pd.DataFrame, hit_at) -> int | None:
     return None
 
 
-def _walk(record, scan: pd.DataFrame, plan: Plan | None = None, closed=None, trail=None) -> _Walk:
+def _walk(record, scan: pd.DataFrame, plan: Plan | None = None, closed=None, trail=None,
+          bar_ends=None, ltf_ms: int | None = None) -> _Walk:
     """Candle-by-candle trade path under the record's management plan
     (service/management.py: stop first inside a candle, stages move the stop
     from the NEXT candle, excursions up to the closing candle, the favorable
@@ -89,8 +90,11 @@ def _walk(record, scan: pd.DataFrame, plan: Plan | None = None, closed=None, tra
         fav, adv, cl = (high - record.entry) / risk, (low - record.entry) / risk, (close - record.entry) / risk
     else:
         fav, adv, cl = (record.entry - low) / risk, (record.entry - high) / risk, (record.entry - close) / risk
+    in_r = to_r(plan, direction, record.entry, record.stop_loss)
+    if in_r.trail_width is not None and bar_ends is not None and ltf_ms is not None:
+        trail = distance_levels(fav, bar_ends, ltf_ms, in_r.trail_width)
     path = walk_r(
-        to_r(plan, direction, record.entry, record.stop_loss), fav, adv, cl, closed=closed, trail=trail,
+        in_r, fav, adv, cl, closed=closed, trail=trail,
         seen_exit_bar=_seen_index(scan, getattr(record, "tp1_hit_at", None)),
         seen_lock_bar=_seen_index(scan, getattr(record, "be_hit_at", None)),
     )
@@ -152,7 +156,9 @@ def scan_trade(
     if window_end is not None and len(scan):
         scan = scan[scan["timestamp"] < window_end]
     plan = plan if plan is not None else plan_for(record, ManagementConfig())
-    closed = trail = None
+    closed = trail = ends = None
+    if len(scan) and hit_tf_ms is not None:
+        ends = scan["timestamp"].dt.as_unit("ms").astype("int64").to_numpy() + hit_tf_ms
     if len(scan) and closed_until is not None and hit_tf_ms is not None:
         close_ts = scan["timestamp"] + pd.Timedelta(milliseconds=hit_tf_ms)
         closed = (close_ts <= closed_until).to_numpy()
@@ -164,7 +170,7 @@ def scan_trade(
             ms(trail_candles["timestamp"]) + ltf_ms, ms(scan["timestamp"]) + hit_tf_ms,
             plan.trail_fractal, record.entry, abs(record.entry - record.stop_loss),
         )
-    walk = _walk(record, scan, plan, closed, trail)
+    walk = _walk(record, scan, plan, closed, trail, ends, ltf_ms)
     return _score(record, walk, candles, expire_after_bars, min_win_r), walk
 
 

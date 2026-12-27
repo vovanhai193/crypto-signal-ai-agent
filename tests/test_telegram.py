@@ -536,6 +536,9 @@ def test_signal_message_describes_each_method_plan():
     sweep = message("liquidity-sweep", [108.5, 115.0], inv=97.0)
     assert "dời SL về <code>100.75</code> (entry +0.15R)" in sweep and "Chạm TP1: chốt 59%\n" in sweep
     assert "Thoát sớm nếu nến 15' đóng lại vượt <code>97</code> trong 4 nến đầu" in sweep
+    breakout = message("breakout-volume", [110.0])
+    assert ("Không chốt ở TP, đó chỉ là mốc tham khảo. Mỗi giờ dời SL theo giá cao nhất, cách 1.5R (<code>7.5</code>)"
+            in breakout) and "đóng hết" not in breakout
 
 
 from service.telegram import send_telegram  # noqa: E402

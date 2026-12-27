@@ -535,3 +535,23 @@ def test_a_small_profit_is_announced_as_a_breakeven(store, real):
     [t] = real.list()
     assert (t.status, t.close_reason) == ("CLOSED", "STOP") and 0 < t.net_r < 0.5
     assert "HOÀ, lãi $" in chat.sent[-1] and "THẮNG $" not in chat.sent[-1]
+
+
+def test_the_stop_of_a_breakout_trade_follows_every_closed_hour(store, real):
+    trade = add(store, real, method="breakout-volume", tps=(104.0,), price=99.9)  # entered at the market
+    bars = {i: (103.0, 102.5, 102.8) for i in range(5, 60)} | {i: (106.0, 105.0, 105.5) for i in range(60, 120)}
+    bars |= {i: (105.0, 104.0, 104.5) for i in range(120, 130)} | {130: (104.0, 102.0, 102.5)}
+    ex = Exchange(bars, flat=100.5)
+    chat = Chat()
+    run(store, real, ex, m(59), chat)
+    assert real.get(trade.id).stop_loss == 98  # the hour is still running
+    run(store, real, ex, m(62), chat)
+    moved = real.get(trade.id)
+    risk = moved.fill_price - 98
+    assert moved.status == "OPEN" and moved.stop_loss == pytest.approx(103 - 1.5 * risk)
+    run(store, real, ex, m(125), chat)
+    assert real.get(trade.id).status == "OPEN"  # 104 was passed: a reference, not an exit
+    run(store, real, ex, m(135), chat)
+    done = real.get(trade.id)
+    assert (done.status, done.close_reason) == ("CLOSED", "STOP") and done.exit_price == pytest.approx(106 - 1.5 * risk)
+    assert len(chat.sent) == 3  # two stop moves, one close
