@@ -88,7 +88,7 @@ Config mới `real.manual`, cùng dạng với `management` của method:
 - 1 TP: đóng hết ở TP.
 - 2 TP: chốt ở TP1 đủ lời 1R (`tp1_bank_r: 1.0`), SL về entry, phần còn lại tới TP2. TP1 dưới 1R thì đóng hết ở TP1, tin báo trước.
 - Không trailing, không khoá lãi sớm, không thoát sớm (không có mức vô hiệu).
-- Chờ khớp tối đa **24 giờ** từ lúc bấm Vào lệnh. Tin "Tự huỷ lúc" phải kèm ngày khi sang hôm sau.
+- Chờ khớp tối đa **12 giờ** từ lúc bấm Vào lệnh (ban đầu 24, đổi 27/12/2026 sau khi đo: `docs/research/limit-wait.md`). Tin ghi thời gian còn lại, kèm giờ và ngày.
 
 Kiểm số gõ nhầm, SL/TP sai phía, cảnh báo RR thấp: dùng luật hiện có. Thêm một cảnh báo, không chặn: coin này đang có lệnh real khác (trên sàn chế độ một chiều sẽ gộp thành một vị thế).
 
@@ -146,4 +146,4 @@ Không gọi model trả tiền khi làm; lần review thật đầu tiên là d
 
 ## Tự quyết khi làm
 
-Tên hàm, chia file, câu chữ nhỏ trong tin. Ba số do tôi chọn nằm trong config: hạn nháp 4 giờ, chờ khớp 24 giờ, cảnh báo lệch giá 0.25R.
+Tên hàm, chia file, câu chữ nhỏ trong tin. Ba số do tôi chọn nằm trong config: hạn nháp 4 giờ, chờ khớp 12 giờ, cảnh báo lệch giá 0.25R.

@@ -131,7 +131,7 @@ def test_entering_uses_the_price_of_that_moment():
     assert (v["status"], v["fill_price"], v["entry"], v["initial_stop"], v["review_id"]) == ("OPEN", 101.5, 101.5, 98, 9)
     assert v["qty"] == pytest.approx(CFG.risk.risk_per_trade_usd / 3.5)  # still 1R, at the new distance
     v = rules.enter(typed(entry=100.0), 101.5, CFG, now)
-    assert (v["status"], v["expires_at"], v["fill_scan_from"]) == ("PENDING", now + timedelta(hours=24), now)
+    assert (v["status"], v["expires_at"], v["fill_scan_from"]) == ("PENDING", now + timedelta(hours=12), now)
     v = rules.enter(typed(entry=100.0), 99.5, CFG, now)   # already better than asked
     assert (v["status"], v["fill_price"], v["fill_source"]) == ("OPEN", 99.5, "market")
 
@@ -230,7 +230,7 @@ def test_typed_reviewed_then_entered(desk):
     assert desk.real.find_message("chat1", 900) == (None, tid)
     assert "CHỜ KHỚP" not in desk.get("/real-trades/overview").json()["message"]["text"]
     entered = desk.post(f"/real-trades/{tid}/enter").json()
-    assert entered["trade"]["status"] == "PENDING" and "ngày" in entered["message"]["text"]
+    assert entered["trade"]["status"] == "PENDING" and "Tự huỷ sau 12h00' nữa" in entered["message"]["text"]
     assert entered["trade"]["review_id"] == reviews(desk)[0][0]
     assert desk.post(f"/real-trades/{tid}/enter").json()["trade"]["version"] == entered["trade"]["version"]  # double tap
 
@@ -295,6 +295,16 @@ def test_the_reason_is_judged_in_the_message(desk):
     assert "Lý do của bạn: đáy cũ\nAI chưa đánh giá được lý do này" in told(desk)["text"]
     desk.post("/held-reviews", json={"trade_id": tid})
     assert len(desk.asked) == 3                              # asked again, as there was no answer
+
+
+def test_the_reviewers_zone_is_told_against_the_price_not_the_entry(desk):
+    """READ buys 99.5-100: with the price in it there is nothing to wait for."""
+    desk.price["now"] = 99.8
+    vao(desk, entry=99)
+    assert "Lệnh của AI: mua 99.5–100" in re.sub("<[^>]+>", "", told(desk)["text"])
+    desk.price["now"] = 101.0
+    vao(desk, message_id=71, entry=99.8)
+    assert "Lệnh của AI: chờ mua 99.5–100" in re.sub("<[^>]+>", "", told(desk)["text"])
 
 
 def test_no_reason_no_line_about_it(desk):
@@ -675,12 +685,12 @@ def test_an_old_close_button_changes_nothing(desk):
     assert again["exit_price"] == first["exit_price"] and desk.real.get(1).status == "OPEN"
 
 
-def test_unfilled_waits_its_own_24_hours(desk):
+def test_unfilled_waits_its_own_12_hours(desk):
     vao(desk)
     desk.post("/real-trades/1/enter")
     t = desk.post("/real-trades/1/unfill").json()["trade"]
     left = datetime.fromisoformat(t["expires_at"]) - datetime.now(timezone.utc)
-    assert t["status"] == "PENDING" and timedelta(hours=23) < left <= timedelta(hours=24)
+    assert t["status"] == "PENDING" and timedelta(hours=11) < left <= timedelta(hours=12)
 
 
 def test_an_entry_the_price_must_break_through_is_told(desk):

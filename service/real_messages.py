@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import html
 import re
-from datetime import timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Literal
 
 from service.management import Plan, status_of
@@ -105,16 +105,21 @@ def _usd(trade, r: float) -> float:
     return round(r * abs(trade.fill_price - trade.initial_stop) * trade.qty, 2)
 
 
-def _waiting(trade) -> str:
+def _waiting(trade, now) -> str:
     text = f"{_head('⏳ CHỜ KHỚP', trade)}\nEntry {_num(trade.entry)}\n{_levels(trade)}\n{_size(trade)}"
-    return text + _deadline(trade)
+    return text + _deadline(trade, now)
 
 
-def _deadline(trade) -> str:
+def _deadline(trade, now) -> str:
+    """The time left first: a clock time of tomorrow reads as one already past."""
     if trade.expires_at is None:
         return ""
-    # A trade the trader typed may wait until tomorrow.
-    return f"\nTự huỷ lúc {trade.expires_at.astimezone(_VIETNAM):{'%H:%M ngày %d/%m' if _typed(trade) else '%H:%M'}} nếu chưa khớp"
+    minutes = round((trade.expires_at - now).total_seconds() / 60)
+    if minutes <= 0:
+        return "\nĐã hết hạn chờ, bot sắp huỷ theo dõi lệnh này"
+    end, today = trade.expires_at.astimezone(_VIETNAM), now.astimezone(_VIETNAM).date()
+    day = {0: "hôm nay", 1: f"ngày mai {end:%d/%m}"}.get((end.date() - today).days, f"ngày {end:%d/%m}")
+    return f"\nTự huỷ sau {minutes // 60}h{minutes % 60:02d}' nữa nếu chưa khớp ({end:%H:%M} {day})"
 
 
 def _typed(trade) -> bool:
@@ -247,7 +252,7 @@ def _why_closed(trade) -> str:
 
 
 def trade_message(trade, warnings: list[str] = (), min_win_r: float = 0.0, price: float | None = None,
-                  review: str | None = None, reading: bool = False) -> dict:
+                  review: str | None = None, reading: bool = False, now: datetime | None = None) -> dict:
     """Where the trade stands now, with what can be done about it. `min_win_r`:
     config signals.min_win_r, a smaller profit reads as a breakeven. For a
     draft: `price` now, a line about its `review`, `reading`: one is on its way."""
@@ -258,7 +263,7 @@ def trade_message(trade, warnings: list[str] = (), min_win_r: float = 0.0, price
         text = _draft(trade, price)
         keys = draft_keyboard(trade, "Vào luôn" if reading else "Vào lệnh", again=not reading)
     elif trade.status == "PENDING":
-        text = _waiting(trade)
+        text = _waiting(trade, now or datetime.now(timezone.utc))
         keys = _keyboard(button("Đã khớp", "fill"), button("✏️ Sửa", "edit"), button("Huỷ", "cancel"), open_symbol=trade.symbol)
     elif trade.status == "OPEN":
         text = _filled(trade)
@@ -307,7 +312,7 @@ def list_message(trades, prices: dict[str, float | None], now) -> dict:
         head += (f"\nNếu {'mọi lệnh cùng' if len(opened) > 1 else 'lệnh này'} chạm SL: {_signed_usd(worst, 1)}"
                  + (f" · cả {len(opened)} đều {sides.pop()}" if len(opened) > 1 and len(sides) == 1 else ""))
     blocks = [(t, _running(t, price, now)) for t, price in opened] + [
-        (t, _waiting_short(t, prices.get(t.symbol))) for t in waiting]
+        (t, _waiting_short(t, prices.get(t.symbol), now)) for t in waiting]
     shown = blocks[:_LISTED]
     text = "\n\n".join([head, *(block for _, block in shown)])
     if len(blocks) > _LISTED:
@@ -337,7 +342,7 @@ def detail_message(trade, price: float | None, now) -> dict:
     /lenh, with the buttons its own message has. `price`: None = not read."""
     keys = trade_message(trade)["reply_markup"]
     if trade.status == "PENDING":
-        text = f"💼 <b>LỆNH REAL</b>\n{_waiting_short(trade, price)}\n\n{_levels(trade)}\n{_size(trade)}{_reason(trade)}"
+        text = f"💼 <b>LỆNH REAL</b>\n{_waiting_short(trade, price, now)}\n\n{_levels(trade)}\n{_size(trade)}{_reason(trade)}"
         return {"text": text, "reply_markup": keys}
 
     def level(label: str, at: float, side: int) -> str:
@@ -452,11 +457,11 @@ def _running(trade, price: float | None, now) -> str:
     return f"{_result_now(trade, price)}\nVào {_num(trade.fill_price)}{taken}\n{levels}\n{held[0].upper()}{held[1:]}"
 
 
-def _waiting_short(trade, price: float | None) -> str:
+def _waiting_short(trade, price: float | None, now) -> str:
     text = f"{_name(trade)} · ⏳ chờ khớp\n"
     text += "Giá hiện tại: chưa lấy được" if price is None else f"Giá hiện tại <b>{_num(price)}</b>"
     text += f"\nEntry chờ {_num(trade.entry)}" + (f" ({_pct(price, trade.entry)} so với giá hiện tại)" if price else "")
-    return text + _deadline(trade)
+    return text + _deadline(trade, now)
 
 
 def edit_prompt(target, risk_usd: float) -> dict:

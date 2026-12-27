@@ -38,12 +38,21 @@ def buttons(message):
 # --- the approved samples (2026-12-26: label first, every level with its R) ---
 
 def test_waiting():
-    m = trade_message(trade())
+    m = trade_message(trade(), now=CREATED)
     assert text(m) == ("💼 LỆNH REAL · ⏳ CHỜ KHỚP\n🟢 SOL LONG\nEntry 181.5\n"
                        "SL 178.5 (−1.7% · −1.00R)\nTP1 188 (+3.6% · +2.17R)\nTP2 194 (+6.9% · +4.17R)\n"
                        "Volume 6.67 SOL · rủi ro $20\n"
-                       "Tự huỷ lúc 18:30 nếu chưa khớp")
+                       "Tự huỷ sau 4h00' nữa nếu chưa khớp (18:30 hôm nay)")
     assert buttons(m) == [("Đã khớp", "r:3:fill"), ("✏️ Sửa", "r:3:edit"), ("Huỷ", "r:3:cancel"), BINANCE]
+
+
+@pytest.mark.parametrize("left, line", [
+    (timedelta(hours=12), "Tự huỷ sau 12h00' nữa nếu chưa khớp (02:30 ngày mai 24/12)"),
+    (timedelta(hours=9, minutes=29, seconds=40), "Tự huỷ sau 9h30' nữa nếu chưa khớp (23:59 hôm nay)"),
+    (timedelta(hours=40), "Tự huỷ sau 40h00' nữa nếu chưa khớp (06:30 ngày 25/12)"),
+    (timedelta(0), "Đã hết hạn chờ, bot sắp huỷ theo dõi lệnh này"), (-timedelta(minutes=5), "Đã hết hạn chờ, bot sắp huỷ theo dõi lệnh này")])
+def test_how_long_an_order_still_waits(left, line):
+    assert text(trade_message(trade(expires_at=CREATED + left), now=CREATED)).endswith(line)
 
 
 def test_filled():
@@ -242,7 +251,7 @@ def test_the_list_shows_each_trade_with_the_price_now_best_first():
         "🟢 SOL LONG · 🩸 −0.50R (−$10.00)\nGiá hiện tại 180 (−0.8%)\nVào 181.5\n"
         "SL 178.5 (−1.00R) · TP1 188 (+2.17R)\nGiữ 3h05'\n\n"
         "🟢 XRP LONG · ⏳ chờ khớp\nGiá hiện tại 183.315\nEntry chờ 181.5 (−1.0% so với giá hiện tại)\n"
-        "Tự huỷ lúc 18:30 nếu chưa khớp")
+        "Tự huỷ sau 0h55' nữa nếu chưa khớp (18:30 hôm nay)")
     assert buttons(m) == [("ETH", "r:2:show"), ("SOL", "r:1:show"), ("XRP", "r:5:show")]
 
 
