@@ -430,7 +430,7 @@ def test_dong_never_guesses(desk):
     assert dong(desk, coin="sol", price=40).status_code == 422  # a typo, as with "đóng 40"
     desk.post("/real-trades/2/enter")
     r = dong(desk, coin="sol").json()
-    assert labels(r["message"]) == ["Đóng SOL LONG", "Đóng SOL LONG"] and "Bạn tự đóng lệnh trên Binance" in r["message"]["text"]
+    assert len(labels(r["message"])) == 2 and "Bạn tự đóng lệnh trên Binance" in r["message"]["text"]
     assert dong(desk, coin="sol", price=103).json()["errors"] == ["several_trades"]
     assert {t.status for t in desk.real.list()} == {"OPEN"}
     desk.price["now"] = None
@@ -547,3 +547,60 @@ def test_from_vao_to_the_result(desk, monkeypatch):
         assert t.gross_r == pytest.approx(1.0) and t.net_r is not None and "THẮNG" in respx_text()
         say("/dong sol", 71)
         assert "không có lệnh real nào đang mở" in respx_text()
+
+
+# ----------------------------------------------------- two trades on one coin
+
+def two_open(desk):
+    enter_signal(desk, fill_price=100)
+    vao(desk)
+    desk.post("/real-trades/2/enter")                        # at 101
+
+
+def test_two_trades_on_a_coin_never_share_a_button_name(desk):
+    two_open(desk)
+    r = dong(desk, coin="sol").json()["message"]
+    names = labels(r)
+    assert len(set(names)) == 2 and any("vào 100" in n for n in names) and any("vào 101" in n for n in names)
+    assert "Vào 100" in re.sub("<[^>]+>", "", r["text"])
+    rows = [b for row in r["reply_markup"]["inline_keyboard"] for b in row]
+    tid = int(next(b for b in rows if "101" in b["text"])["callback_data"].split(":")[1])
+    assert desk.real.get(tid).fill_price == 101              # the name is of the trade it closes
+    for message in (desk.get("/real-trades/overview").json()["message"],
+                    desk.get("/real-trades/find?coin=sol").json()["message"],
+                    desk.post("/held-reviews", json={"coin": "sol"}).json()["message"]):
+        assert len(set(labels(message))) == len(labels(message)) >= 2
+
+
+def test_the_same_coin_at_the_same_price(desk):
+    enter_signal(desk, fill_price=101)
+    vao(desk)
+    desk.post("/real-trades/2/enter")
+    assert labels(dong(desk).json()["message"]) == ["Đóng SOL LONG · vào 101 · #1", "Đóng SOL LONG · vào 101 · #2"]
+
+
+def test_one_trade_a_coin_keeps_the_short_name(desk):
+    enter_signal(desk, fill_price=100)
+    assert labels(dong(desk).json()["message"]) == ["Đóng SOL LONG"]
+
+
+def test_an_old_close_button_changes_nothing(desk):
+    two_open(desk)
+    first = desk.post("/real-trades/2/close").json()["trade"]
+    desk.price["now"] = 103.0
+    again = desk.post("/real-trades/2/close").json()["trade"]
+    assert again["exit_price"] == first["exit_price"] and desk.real.get(1).status == "OPEN"
+
+
+def test_unfilled_waits_its_own_24_hours(desk):
+    vao(desk)
+    desk.post("/real-trades/1/enter")
+    t = desk.post("/real-trades/1/unfill").json()["trade"]
+    left = datetime.fromisoformat(t["expires_at"]) - datetime.now(timezone.utc)
+    assert t["status"] == "PENDING" and timedelta(hours=23) < left <= timedelta(hours=24)
+
+
+def test_an_entry_the_price_must_break_through_is_told(desk):
+    text = vao(desk, entry=102.5).json()["message"]["text"]  # the price is 101: enters at once
+    assert "Giá đang tốt hơn entry" in text
+    assert "Giá đang tốt hơn entry" not in vao(desk, message_id=71, entry=100).json()["message"]["text"]

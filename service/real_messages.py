@@ -45,6 +45,23 @@ def signal_keyboard(signal_id: int, symbol: str, can_enter: bool = True) -> dict
     return _keyboard(*own, open_symbol=symbol)
 
 
+def button_names(items, side: bool = True) -> list[str]:
+    """The coin (and `side`) of each trade or signal, for a row of buttons.
+    Two that would read the same get their entry too (and their number when even
+    that is the same), or a tap could close the wrong one."""
+    def name(item, full: bool) -> str:
+        return item.symbol.split("/")[0] + (f" {item.direction}" if full else "")
+
+    plain = [name(i, side) for i in items]
+    out = []
+    for item, label in zip(items, plain):
+        if plain.count(label) > 1:
+            filled = getattr(item, "fill_price", None)
+            label = f"{name(item, True)} · {'chờ' if filled is None else 'vào'} {plain_number(filled or item.entry)}"
+        out.append(label)
+    return [f"{label} · #{item.id}" if out.count(label) > 1 else label for item, label in zip(items, out)]
+
+
 def _coin(trade) -> str:
     return html.escape(trade.symbol.split("/")[0])
 
@@ -115,6 +132,9 @@ def _draft(trade, price: float | None) -> str:
     else:
         entry = f"Entry {_num(trade.entry)}" + (
             f" · giá hiện tại {_num(price)}" if price is not None else "")
+        if price is not None and (price < trade.entry if trade.direction == "LONG" else price > trade.entry):
+            entry += ("\n⚠️ Giá đang tốt hơn entry: bấm Vào lệnh là khớp ngay ở giá hiện tại. "
+                      f"Bot chưa chờ được kiểu giá phá qua {_num(trade.entry)} mới vào.")
     return f"{_head('✍️ ĐANG CÂN NHẮC', trade)}\n{entry}\n{_levels(trade)}\n{_size(trade)}{_reason(trade)}{_ends_at_first(trade)}"
 
 
@@ -292,8 +312,15 @@ def list_message(trades, prices: dict[str, float | None], now) -> dict:
     text = "\n\n".join([head, *(block for _, block in shown)])
     if len(blocks) > _LISTED:
         text += f"\n\nCòn {len(blocks) - _LISTED} lệnh nữa, xem ở tab Real trên Google Sheet."
-    keys = [{"text": t.symbol.split("/")[0], "callback_data": f"r:{t.id}:show"} for t, _ in shown]
-    return {"text": text, "reply_markup": {"inline_keyboard": [keys[i:i + 4] for i in range(0, len(keys), 4)]}}
+    names = button_names([t for t, _ in shown], side=False)
+    keys = [{"text": name, "callback_data": f"r:{t.id}:show"} for name, (t, _) in zip(names, shown)]
+    return {"text": text, "reply_markup": {"inline_keyboard": rows_of(keys, 4)}}
+
+
+def rows_of(keys: list[dict], width: int) -> list[list[dict]]:
+    """Fewer in a row when a name is long: Telegram cuts what does not fit."""
+    width = min(width, 2) if any(len(k["text"]) > 14 for k in keys) else width
+    return [keys[i:i + width] for i in range(0, len(keys), width)]
 
 
 def _r_now(trade, price: float) -> float:
@@ -343,10 +370,10 @@ def edit_choice(trades) -> dict:
     """/sua without a coin, or with one that has several trades."""
     if not trades:
         return {"text": "✏️ <b>SỬA LỆNH</b>\nKhông có lệnh real nào đang mở hoặc chờ khớp.", "reply_markup": None}
-    keys = [{"text": f"{t.symbol.split('/')[0]} {t.direction}", "callback_data": f"r:{t.id}:edit"} for t in trades]
+    keys = [{"text": name, "callback_data": f"r:{t.id}:edit"} for name, t in zip(button_names(trades), trades)]
     return {"text": f"✏️ <b>SỬA LỆNH</b>\nGhi kèm tên coin và số muốn đổi, ví dụ:\n{_code(f'/sua {_coin(trades[0]).lower()} tp {_example(trades[0])}')}\n"
                     "Hoặc chọn lệnh muốn sửa:",
-            "reply_markup": {"inline_keyboard": [keys[i:i + 3] for i in range(0, len(keys), 3)]}}
+            "reply_markup": {"inline_keyboard": rows_of(keys, 3)}}
 
 
 def close_choice(trades, prices: dict[str, float | None]) -> dict:
@@ -355,8 +382,8 @@ def close_choice(trades, prices: dict[str, float | None]) -> dict:
     head = "✋ <b>ĐÓNG LỆNH REAL</b>\n"
     if not trades:
         return {"text": head + "Không có lệnh real nào đang mở.", "reply_markup": None}
-    lines = [_result_now(t, prices.get(t.symbol)) for t in trades]
-    keys = [[{"text": f"Đóng {t.symbol.split('/')[0]} {t.direction}", "callback_data": f"r:{t.id}:close"}] for t in trades]
+    lines = [f"{_result_now(t, prices.get(t.symbol))}\nVào {_num(t.fill_price)}" for t in trades]
+    keys = [[{"text": f"Đóng {name}", "callback_data": f"r:{t.id}:close"}] for name, t in zip(button_names(trades), trades)]
     return {"text": f"{head}Bấm để ghi nhận đã đóng ở giá hiện tại. Bạn tự đóng lệnh trên Binance.\n\n" + "\n\n".join(lines),
             "reply_markup": {"inline_keyboard": keys}}
 
@@ -365,10 +392,10 @@ def review_choice(trades, signals=()) -> dict:
     """/review: which open trade, or signal not entered yet, to look at."""
     if not trades and not signals:
         return {"text": "🧐 <b>REVIEW</b>\nKhông có lệnh real hay tín hiệu nào đang mở để xem lại.", "reply_markup": None}
-    keys = [{"text": f"💼 {t.symbol.split('/')[0]} {t.direction}", "callback_data": f"r:{t.id}:review"} for t in trades]
-    keys += [{"text": f"📡 {s.symbol.split('/')[0]} {s.direction}", "callback_data": f"s:{s.id}:review"} for s in signals]
+    keys = [{"text": f"💼 {name}", "callback_data": f"r:{t.id}:review"} for name, t in zip(button_names(trades), trades)]
+    keys += [{"text": f"📡 {name}", "callback_data": f"s:{s.id}:review"} for name, s in zip(button_names(signals), signals)]
     return {"text": "🧐 <b>REVIEW</b>\nChọn lệnh muốn AI đọc lại chart:\n💼 lệnh real · 📡 tín hiệu chưa vào",
-            "reply_markup": {"inline_keyboard": [keys[i:i + 3] for i in range(0, len(keys), 3)]}}
+            "reply_markup": {"inline_keyboard": rows_of(keys, 3)}}
 
 
 _EXIT_OPENING = r"(?:nên )?(?:thoát|đóng)(?: lệnh)?(?: long| short)? (?:nếu|khi)|nếu|khi"  # our label says it already
