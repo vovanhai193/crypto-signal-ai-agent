@@ -223,6 +223,21 @@ class CostsConfig(BaseModel):
     taker_pct: float = Field(default=0.05, ge=0)
 
 
+def _manual_management() -> ManagementConfig:
+    return ManagementConfig(tp1_bank_r=1.0, partials_one_tp=[], lock_at_r=None)
+
+
+class ManualTradeConfig(BaseModel):
+    """Trades the trader types in with /vao, with no signal behind them."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    draft_hours: float = Field(default=4, gt=0)  # typed but not entered for longer: type it again
+    pending_hours: float = Field(default=24, gt=0)
+    drift_warn_r: float = Field(default=0.25, gt=0)  # price moved this far since the review: say so when entering
+    management: ManagementConfig = Field(default_factory=_manual_management)
+
+
 class RealConfig(BaseModel):
     """Trades the trader really takes, followed over Telegram
     (service/real_trades.py). Tracking only: nothing is ever sent to an exchange."""
@@ -236,6 +251,7 @@ class RealConfig(BaseModel):
     max_tp_distance_pct: float = Field(default=50, gt=0)
     trail_notify_r: float = Field(default=0.25, gt=0)  # smallest trailing-stop move worth a message
     near_entry_r: float = Field(default=0.25, gt=0)  # /tinhieu: the price still counts as near the entry
+    manual: ManualTradeConfig = Field(default_factory=ManualTradeConfig)
 
 
 class SignalsConfig(BaseModel):

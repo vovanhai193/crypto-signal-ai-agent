@@ -257,7 +257,8 @@ def test_a_missing_price_is_said_and_left_out_of_the_total():
 
 def test_an_empty_and_a_very_long_list():
     assert text(listed(prices={})) == "💼 LỆNH REAL\nKhông có lệnh real nào đang mở."
-    m = listed(*(trade(**dict(OPEN, id=i, filled_at=CREATED)) for i in range(20)), prices={"SOL/USDT:USDT": 184.5})
+    m = listed(*(trade(**dict(OPEN, id=i, symbol=f"C{i}/USDT:USDT", filled_at=CREATED)) for i in range(20)),
+               prices={f"C{i}/USDT:USDT": 184.5 for i in range(20)})
     assert "20 đang mở" in text(m) and "Còn 5 lệnh nữa" in text(m) and len(text(m)) < 4096
     assert [len(row) for row in m["reply_markup"]["inline_keyboard"]] == [4, 4, 4, 3]
 

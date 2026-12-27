@@ -102,6 +102,13 @@ gõ `/lenh` để xem mọi lệnh đang mở/chờ khớp kèm giá hiện tạ
 - Agent không có tool nào đọc dữ liệu real. Người đọc: `GET /stats?source=real`, tab `Real` / `Real Summary` (gồm so sánh tín hiệu
   đã vào / bỏ qua / không trả lời theo `net_r` của **tín hiệu gốc**).
 
+**Lệnh tự nhập `/vao`** (27/12/2026; [thiết kế](./docs/superpowers/specs/2026-12-27-manual-trade-design.md)): lệnh của riêng trader, không từ scanner: `/vao sol long entry 181.5 sl 178.5 tp 188,194
+lý do ...` (`entry`, `lý do` không bắt buộc). Lưu trong `real_trades` với `signal_id` trống, `method = "manual"`, trạng thái `DRAFT` (không theo dõi, không vào thống kê) → Reviewer đọc
+**trước** (`held_review.start_entry_review`, bảng `entry_reviews`, chung hạn mức và khoá với `/review`; AI không thấy lý do, tiền, hay việc lệnh do trader gõ) → trader bấm Vào lệnh / Bỏ qua → theo dõi như mọi
+lệnh real. Review không bao giờ khoá nút. `review_id` = review khớp đúng số lúc quyết định; sửa số thì review cũ không tính. Không nhập được `risk` (`real_trades.risk_usd`, sau này Risk Engine thay).
+Route ở `service/manual_api.py`, số ở `real.manual`. Không đụng `signals`, trần, Desk, prompt của tín hiệu. Kết quả theo review: `GET /stats?source=real` (`typed_by_review`), tab `Real Summary`.
+**`/dong`**: `/dong sol [190]` ghi nhận đã đóng lệnh real (mọi loại); không rõ lệnh nào thì hiện nút chọn. Chỉ ghi nhận, không đóng gì trên sàn.
+
 **`/scan`** (26/12/2026): coin nào đang chờ gì. Cuối mỗi lượt quét thật, `local_run` gửi `POST /scans` (bảng `scan_runs`, giữ 90 ngày) phần tóm tắt snapshot của từng
 coin (`Strategy.scan` → `toolkit/scan.py`; breakout-volume không có). `GET /scan` (`service/scan_api.py`, lời ở `service/scan_messages.py`) xếp theo việc đang chờ: đủ điều
 kiện / chờ nến xác nhận / chờ hồi thêm / còn xa, kèm giá hiện tại; `/scan SOL` đọc lại ngay một coin. Không gọi AI, không tạo tín hiệu, không entry/SL/TP. Thiếu đúng nến xác
@@ -393,6 +400,7 @@ và `scripts/local_run.py`.
 | Phương pháp trade | `method.methods.<tên>` (`mode`, `timeframes`, `cron`, `max_candidates_per_run`, `expire_after_bars`, `max_active`) + code ở `toolkit/strategies.py`; `method.active` = method chạy khi `local_run` không có `--method` |
 | Fact của liquidity-sweep | `liquidity` — swing pool, tuổi pool, độ sâu râu tối đa, cửa sổ CHoCH, buffer SL |
 | Quản lý lệnh / RR riêng của method | `method.methods.<tên>.management` (`partials_two_tp`, `partials_one_tp`, `tp1_bank_r`, `one_tp_runner`, `lock_at_r`, `lock_stop_r`, `lock_only_before_first_target`, `trail`, `invalidation_bars`), `min_rr`/`min_rr_tp2` (chỉ được chặt hơn `risk.*`) |
+| Lệnh tự nhập `/vao` | `real.manual` (`draft_hours`, `pending_hours`, `drift_warn_r`, `management`) |
 | Lệnh real | `real` (`enabled`, `pending_hours`, `max_edit_distance_pct`, `max_tp_distance_pct`, `trail_notify_r`), `method.methods.<tên>.real_pending_hours`. `enabled: false` = không nút, không tracker real, phần phát tín hiệu như cũ |
 | Phí để tính `net_r` | `costs` — `maker_pct`, `taker_pct` |
 | Tin "theo dõi" của trend-pullback | `trend_watch` — `enabled`, `cron`, `zones` (`htf_order_block`/`any`), `allow_htf_pullback`, `pullback_break`, `dedupe_hours` |

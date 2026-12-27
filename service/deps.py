@@ -39,6 +39,19 @@ def get_price_fetcher() -> Callable[[str], float]:
     return get_live_price
 
 
+def get_live_symbols() -> set[str]:
+    """Every market of Binance USDT-M futures, to recognise a typed coin."""
+    from toolkit.binance_client import make_exchange
+
+    exchange = make_exchange()
+    exchange.timeout = 8000  # ms: someone is waiting for the answer
+    return set(exchange.load_markets())
+
+
+def get_symbols_reader() -> Callable[[], set[str]]:
+    return get_live_symbols
+
+
 def get_live_funding(symbol: str, start: datetime, end: datetime) -> list:
     """Real implementation: the funding history of a trade, Binance public API."""
     from service.costs import fetch_funding

@@ -474,6 +474,10 @@ field lạ → `422`.
 |---|---|---|
 | `POST /signals/{id}/real` | `{"action": "enter" \| "skip", ...Edit}` | `201` lệnh mới, `200` đã có (kèm số thì sửa lệnh đang có). Khớp ngay nếu giá đã bằng/tốt hơn entry |
 | `PATCH /real-trades/{id}` | `Edit` | Đang chờ: sửa được tất cả. Đang mở: SL, TP (TP đã chốt được giữ nguyên), `risk_usd`, `fill_price` |
+| `POST /real-trades` | `{"coin", "direction", "stop_loss", "take_profits" (1–2), "entry"?, "reason"?, "message_id"}` | `/vao`: lệnh trader tự nhập, lưu ở trạng thái `DRAFT` và bắt đầu review (kết quả là tin riêng). `201`; cùng `message_id` lần nữa → `200`, không tạo gì thêm. Không nhận `risk_usd`. `404 unknown_coin`, `422 risk_fixed`/`too_many_targets`/`setup_over`..., `503 markets_unavailable` |
+| `POST /real-trades/{id}/enter` | | Vào lệnh nháp ở giá lúc này: `OPEN` nếu entry để trống hoặc giá đã tới, không thì `PENDING`. `422 setup_over`, `422 draft_expired` |
+| `POST /real-trades/{id}/skip` | | Bỏ qua lệnh nháp |
+| `POST /real-trades/close` | `{"coin"?, "price"?}` | `/dong`: đóng lệnh đang mở duy nhất của coin (mặc định giá hiện tại); không rõ lệnh nào → `{"message"}` để chọn. `404 trade_not_found`, `409 several_trades` |
 | `POST /real-trades/{id}/fill` | `{"price"?}` | Đã khớp (mặc định ở `entry`); trên lệnh đang mở là sửa giá khớp; dùng được cho lệnh đã huỷ |
 | `POST /real-trades/{id}/unfill` | | Về lại chờ khớp, kể cả khi lệnh đã được ghi là đóng |
 | `POST /real-trades/{id}/cancel` | | Thôi theo dõi lệnh đang chờ |
@@ -482,7 +486,7 @@ field lạ → `422`.
 | `GET /real-trades/find` | `?coin=` | Lệnh mà `/sua` nói tới: `{"trade", "message"}` khi coin chỉ có đúng một lệnh đang mở/chờ khớp, không thì `{"message"}` để chọn. `404 trade_not_found` |
 | `GET /real-trades/overview` | | `{"message"}`: mọi lệnh đang mở / chờ khớp kèm giá hiện tại (lệnh `/lenh`) |
 | `GET /real-trades/{id}/message` | | Chi tiết một lệnh kèm giá hiện tại; lệnh đã đóng thì là kết quả |
-| `POST /held-reviews` | `{"trade_id"?, "signal_id"?, "coin"?, "reply_to"?}` | `/review`: AI đọc lại chart cho một lệnh real đang mở, hoặc một tín hiệu chưa vào **ở giá hiện tại**; trả lời ngay, kết quả gửi bằng tin riêng sau khoảng 1 phút, trả lời vào tin tín hiệu gốc (`reply_to` chỉ dùng khi không có tin gốc). Không rõ lệnh nào → `{"message"}` để chọn. `409 wrong_state`/`busy`/`no_target`/`setup_over`, `404 trade_not_found`, `429 daily_limit`, `503 live_price_unavailable` |
+| `POST /held-reviews` | `{"trade_id"?, "signal_id"?, "coin"?, "reply_to"?}` | `/review`: AI đọc lại chart cho một lệnh real đang mở, một lệnh nháp (`trade_id`), hoặc một tín hiệu chưa vào **ở giá hiện tại**; trả lời ngay, kết quả gửi bằng tin riêng sau khoảng 1 phút, trả lời vào tin tín hiệu gốc (`reply_to` chỉ dùng khi không có tin gốc). Không rõ lệnh nào → `{"message"}` để chọn. `409 wrong_state`/`busy`/`no_target`/`setup_over`, `404 trade_not_found`, `429 daily_limit`, `503 live_price_unavailable` |
 | `GET /open-signals/message` | | `{"message"}`: tín hiệu còn mở mà trader chưa vào, kèm giá hiện tại (lệnh `/tinhieu`) |
 | `GET /signals/{id}/message` | | `{"message", "reply_to"}`: một tín hiệu lúc này, kèm nút Vào lệnh; `reply_to` = tin tín hiệu gốc |
 | `POST /scans` | `{"method", "found", "coins"}` | Agent lưu những gì lượt quét thấy (`toolkit/scan.py`), giữ 90 ngày |

@@ -573,10 +573,11 @@ def _odds(record, payload) -> list[str]:
     return lines
 
 
-def format_review_message(record, payload, now: list[str] | None = None) -> str:
+def format_review_message(record, payload, now: list[str] | None = None, title: str | None = None) -> str:
     """The Trade Reviewer's opinion, sent as a reply to the signal message.
     `now`: lines about the price, when it judged entering later than the signal
-    (`record.entry` is then that price).
+    (`record.entry` is then that price). `title`: the first line's own words for
+    a trade that is no scanner signal.
     Everything but the labels was written by an LLM: trimmed and escaped."""
     review = payload.review
     head, action = _VERDICT_HEAD[payload.verdict]
@@ -584,7 +585,7 @@ def format_review_message(record, payload, now: list[str] | None = None) -> str:
     comparison = _compared(review.get("comparison"))
     wait, wrong = _said(review.get("wait_for"), "chờ|đợi"), _said(review.get("wrong_if"), "nếu")
     blocks = [
-        [f"🧐 <b>REVIEW #{record.id}</b> · {html.escape(record.symbol.split('/')[0])} {direction}{' · theo giá hiện tại' if now else ''}",
+        [title or f"🧐 <b>REVIEW #{record.id}</b> · {html.escape(record.symbol.split('/')[0])} {direction}{' · theo giá hiện tại' if now else ''}",
          f"<b>{head}</b>: {action}"],
         now or [],
         _own_read(payload.read, record.entry) + ([f"So với lệnh: {comparison}"] if comparison else []),

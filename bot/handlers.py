@@ -11,15 +11,17 @@ import httpx
 from loguru import logger
 
 from bot.api import ServiceApi, Telegram
-from bot.parse import HELP, ParseError, is_keyword, parse_edit
+from bot.parse import HELP, NEW_HELP, ParseError, is_keyword, parse_close, parse_edit, parse_new
 
 _DOWN = "Hệ thống chưa phản hồi, thử lại sau ít phút."
 COMMANDS = {"lenh": "Các lệnh real đang mở", "tinhieu": "Tín hiệu còn mở mà bạn chưa vào",
+            "vao": "Nhập lệnh của bạn, AI review rồi mới vào",
             "sua": "Sửa lệnh real, ví dụ /sua xrp tp 0.818",
+            "dong": "Ghi nhận đã đóng lệnh real, ví dụ /dong xrp",
             "scan": "Coin đang chờ gì, hoặc /scan SOL",
             "review": "AI đọc lại lệnh hoặc tín hiệu đang mở, hoặc /review SOL"}  # shown in Telegram's "/" menu
 _COMMAND = re.compile(r"/([a-z]+)(?:@[a-z0-9_]+)?(?:\s+(\S{1,40}))?")  # a group's menu adds @<bot name>
-_EDIT = re.compile(r"/sua(?:@\w+)?(?:\s+(.*))?", re.IGNORECASE | re.DOTALL)
+_TYPED = re.compile(r"/(sua|vao|dong)(?:@\w+)?(?:\s+(.*))?", re.IGNORECASE | re.DOTALL)  # commands followed by numbers
 _COIN = re.compile(r"c:(\w{1,30}):scan")  # some coins have non-Latin names
 _BUTTON = re.compile(r"([sr]):(\d+):([a-z]+)", re.ASCII)
 
@@ -42,10 +44,11 @@ def handle_update(update: dict, api: ServiceApi, tg: Telegram, owner_id: int, ch
         message = update["message"]
         replied = message.get("reply_to_message")
         command = _COMMAND.fullmatch((message.get("text") or "").strip().lower())
-        edit = _EDIT.fullmatch((message.get("text") or "").strip())
-        if edit:
+        typed = _TYPED.fullmatch((message.get("text") or "").strip())
+        if typed:
             if _allowed(message.get("from") or {}, message.get("chat") or {}, owner_id, chat_id):
-                _edit_command(edit[1] or "", message["message_id"], api, tg)
+                run = {"sua": _edit_command, "vao": _new_command, "dong": _close_command}[typed[1].lower()]
+                run(typed[2] or "", message["message_id"], api, tg)
         elif command and command[1] in COMMANDS:
             if _allowed(message.get("from") or {}, message.get("chat") or {}, owner_id, chat_id):
                 if command[1] == "review":
@@ -84,7 +87,7 @@ def _button(data: str, message_id: int | None, api: ServiceApi, tg: Telegram) ->
                  {"signal_id": int(target)})
     elif kind == "s" and action == "edit":
         _request(api, tg, message_id, "GET", f"/signals/{target}/edit-prompt", link={"signal_id": int(target)})
-    elif kind == "r" and action in ("fill", "unfill", "cancel", "close"):
+    elif kind == "r" and action in ("enter", "skip", "fill", "unfill", "cancel", "close"):
         _request(api, tg, message_id, "POST", f"/real-trades/{target}/{action}", link={"real_trade_id": int(target)})
     elif kind == "r" and action in ("edit", "fix"):
         _request(api, tg, message_id, "GET", f"/real-trades/{target}/edit-prompt", link={"real_trade_id": int(target)})
@@ -116,6 +119,28 @@ def _edit_command(text: str, message_id: int, api: ServiceApi, tg: Telegram) -> 
         _say(api, tg, found["message"], message_id, None)
     else:
         _apply(numbers, message_id, {"signal_id": None, "real_trade_id": found["trade"]["id"]}, api, tg)
+
+
+def _new_command(text: str, message_id: int, api: ServiceApi, tg: Telegram) -> None:
+    """`/vao sol long sl 178.5 tp 188`: a trade of the trader's own, reviewed before they enter."""
+    if not text.strip():
+        _say(api, tg, {"text": html.escape(NEW_HELP)}, message_id, None)
+        return
+    try:
+        body = parse_new(text)
+    except ParseError as exc:
+        _say(api, tg, {"text": html.escape(exc.message)}, message_id, None)
+        return
+    _request(api, tg, message_id, "POST", "/real-trades", {**body, "message_id": message_id})
+
+
+def _close_command(text: str, message_id: int, api: ServiceApi, tg: Telegram) -> None:
+    try:
+        body = parse_close(text)
+    except ParseError as exc:
+        _say(api, tg, {"text": html.escape(exc.message)}, message_id, None)
+        return
+    _request(api, tg, message_id, "POST", "/real-trades/close", body)
 
 
 def _reply(text: str, message_id: int, replied_to: int, api: ServiceApi, tg: Telegram) -> None:

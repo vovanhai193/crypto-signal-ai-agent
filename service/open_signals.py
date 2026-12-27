@@ -14,7 +14,7 @@ from fastapi.responses import JSONResponse
 
 from service.deps import cfg, get_price_fetcher, get_store, require_api_token
 from service.real_api import _price_or_none, get_real_store
-from service.real_messages import _VIETNAM, _coin, binance_button, signal_keyboard
+from service.real_messages import _VIETNAM, _coin, binance_button, button_names, rows_of, signal_keyboard
 from service.real_models import ACTIVE_STATUSES
 from service.real_store import RealTradeStore
 from service.sizing import r_multiple
@@ -74,7 +74,7 @@ def list_message(rows: list[tuple], prices: dict[str, float | None], near_r: flo
                 "reply_markup": None}
     placed = sorted(((own is not None, *where(s, prices.get(s.symbol), near_r), -s.id, s, own) for s, own in rows),
                     key=lambda row: (row[0], row[1], row[3]))
-    blocks, keys = [], []
+    blocks = []
     for _, order, words, _, s, own in placed[:_LISTED]:
         price = prices.get(s.symbol)
         lines = [f"{_name(s)} · {s.method} · {_age(s, now)}", words[0].upper() + words[1:]]
@@ -83,10 +83,11 @@ def list_message(rows: list[tuple], prices: dict[str, float | None], near_r: flo
         if own is not None:
             lines.append(f"({_NOTES[own]})")
         blocks.append("\n".join(lines))
-        keys.append({"text": s.symbol.split("/")[0], "callback_data": f"s:{s.id}:show"})
+    shown = [row[4] for row in placed[:_LISTED]]
+    keys = [{"text": name, "callback_data": f"s:{s.id}:show"} for name, s in zip(button_names(shown, side=False), shown)]
     more = f"\n\nCòn {len(rows) - _LISTED} tín hiệu nữa, xem ở tab Signals trên Google Sheet." if len(rows) > _LISTED else ""
     return {"text": "\n\n".join([_scanner_head(f"{len(rows)} TÍN HIỆU CHƯA VÀO").rstrip(), *blocks]) + more,
-            "reply_markup": {"inline_keyboard": [keys[i:i + 4] for i in range(0, len(keys), 4)]}}
+            "reply_markup": {"inline_keyboard": rows_of(keys, 4)}}
 
 
 def detail_message(signal, own: str | None, price: float | None, near_r: float, hours: float | None, can_enter: bool,

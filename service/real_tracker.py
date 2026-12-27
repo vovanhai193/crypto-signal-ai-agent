@@ -27,7 +27,7 @@ from service.costs import fetch_funding, real_costs
 from service.management import Override, PathResult, to_r, trail_levels, walk_r
 from service.real_messages import late, progress_message, reminder_message, trade_message
 from service.real_models import ACTIVE_STATUSES
-from service.real_store import RealTradeStore
+from service.real_store import RealTradeStore, thread_of
 from service.sizing import r_multiple
 from service.store import SignalStore
 from shared.config import AppConfig
@@ -215,11 +215,10 @@ class _Run:
             self.real.drop_from_outbox(row.id)
             return
         trade = self.real.get(row.real_trade_id)
-        signal = self.store.get(trade.signal_id)
         message = {"text": row.text, "reply_markup": row.reply_markup}
         if age >= _LATE:
             message = late(message, row.created_at)
-        message_id = self.send(message, signal.telegram_message_id if signal else None)
+        message_id = self.send(message, thread_of(trade, self.store))
         if message_id is None:
             raise RuntimeError("not delivered")
         self.real.drop_from_outbox(row.id)
@@ -247,7 +246,7 @@ class _Run:
             return trade
         if event.kind == "FILL":
             values = rules.confirm_fill(trade, trade.entry, event.at, "candle", self.cfg,
-                                        self.store.get(trade.signal_id))
+                                        None if trade.signal_id is None else self.store.get(trade.signal_id))
         else:
             values = rules.cancel(trade, event.kind, event.at)
         return self.write(trade, values, [self.message(rules.with_values(trade, values))])

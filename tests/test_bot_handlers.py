@@ -73,6 +73,8 @@ ON_TRADE = {("GET", "/telegram-messages/11"): (200, {"signal_id": None, "real_tr
 @pytest.mark.parametrize("data, call", [
     ("s:57:enter", ("POST", "/signals/57/real", {"action": "enter"})),
     ("s:57:skip", ("POST", "/signals/57/real", {"action": "skip"})),
+    ("r:3:enter", ("POST", "/real-trades/3/enter", None)),
+    ("r:3:skip", ("POST", "/real-trades/3/skip", None)),
     ("r:3:fill", ("POST", "/real-trades/3/fill", None)),
     ("r:3:unfill", ("POST", "/real-trades/3/unfill", None)),
     ("r:3:cancel", ("POST", "/real-trades/3/cancel", None)),
@@ -144,7 +146,7 @@ def test_a_photo_as_reply_is_ignored():
     assert go(update, ON_TRADE)[1].sent == []
 
 
-@pytest.mark.parametrize("data", ["", "x", "s:57", "s:abc:enter", "r:3:nuke", "r:3:enter", "s:1/../2:enter", None])
+@pytest.mark.parametrize("data", ["", "x", "s:57", "s:abc:enter", "r:3:nuke", "r:3:buy", "s:1/../2:enter", None])
 def test_unknown_buttons_do_nothing(data):
     api, tg = go(tap(data))
     assert api.calls == [] and tg.sent == []
