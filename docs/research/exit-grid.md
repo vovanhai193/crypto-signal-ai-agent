@@ -98,7 +98,7 @@ Quá ít lệnh và chỉ 2 tuần nên không phân biệt được các cách 
 - [AdaptiveTrend](https://arxiv.org/html/2602.11708v1) (bản thảo, chưa bình duyệt): crypto khung 6 giờ, trailing ATR, không TP; tốt nhất trong khoảng 2–3.5 ATR. Bỏ trailing thì Sharpe giảm 2.41 → 1.68. Trùng vùng 2–4 ATR ở đây.
 - [Kaminski và Lo](https://ideas.repec.org/p/hhs/sifrwp/0063.html) (chỉ đọc tóm tắt): giá ngẫu nhiên thì stop-loss làm giảm lãi; có đà thì stop mới thêm giá trị. Khớp với việc breakout hợp trailing hơn trend-pullback.
 
-## Đề nghị (chờ trader quyết định)
+## Đề nghị (27/12/2026: trader đồng ý ghi lại, chưa làm; danh sách chung ở [`trend-entry-ideas.md`](./trend-entry-ideas.md))
 
 | Method | SL | Thoát lệnh | Vì sao |
 |---|---|---|---|
