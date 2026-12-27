@@ -476,7 +476,7 @@ private và không merge PR từ ngoài**.
    snapshot, agent). Cron có thể trễ, không bao giờ giả định "bây giờ là đúng lúc nến đóng".
    Ngoại lệ duy nhất: `service/tracker.py` xét chạm SL/TP trên nến `signals.tracker_timeframe`
    **kể cả nến đang chạy** (`fetch_ohlcv(..., include_open=True)`) — nó chỉ ghi nhận một lần chạm
-   đã xảy ra (high/low chỉ nới ra, không co lại), không quyết định gì. Hết hạn vẫn đếm nến LTF đã đóng.
+   đã xảy ra (high/low chỉ nới ra, không co lại), không quyết định gì. Nến chứa lúc ra tín hiệu chỉ tính từ phút kế tiếp (nến 1m, `_since_signal`): giá trước đó không thuộc về lệnh. Hết hạn vẫn đếm nến LTF đã đóng.
 5. **Indicator tự implement** trong `toolkit/indicators.py`; không thêm `pandas-ta` (0.3.14b vỡ với
    numpy≥2). Mỗi hàm có test với chuỗi giá biết trước.
 6. **Không thêm code đặt order**, không thêm API key có quyền trade.

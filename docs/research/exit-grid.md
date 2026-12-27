@@ -137,4 +137,7 @@ So cũ/mới bằng lệnh thật: shadow tạo trước và sau khi deploy, pla
 **Rà lại code (27/12/2026):** cho tracker thật chấm lại 20 lệnh breakout live cũ trên nến Binance và đếm lại bằng nến 1 phút. 19 lệnh khớp, 1 lệnh tracker ghi thấp hơn 0.08R: giá tốt nhất trong nến 15 phút mà tín hiệu ra đời không được tính,
 vì có thể nó có trước tín hiệu (bản đầu tính cả, làm 2 lệnh −1R thành −0.61 và −0.85R). Trên 20 lệnh này cách mới −10.0R, cách cũ −8.8R (chưa trừ phí): quá ít để kết luận.
 
+**Sửa tracker (28/12/2026):** shadow PUMP #282 bị ghi −1R vì đáy lúc 16:00, còn tín hiệu ra lúc 16:04; thật ra lệnh chạm 2R. Nến 15 phút chứa lúc ra tín hiệu giờ chỉ tính từ phút kế tiếp, cho cả SL, TP, khoá, trailing và MFE/MAE.
+Chấm lại 365 bản ghi (mọi method) bằng tracker cũ và mới trên cùng bộ nến: chỉ kết quả của #282 đổi, 44 bản ghi khác đổi MFE/MAE. Tracker lệnh real không có lỗi này.
+
 **Trước khi bật live lại:** (1) `/review` cho lệnh real đang mở vẫn hỏi "% chạm TP" với mốc 2R, vô nghĩa khi giá đã qua 2R; (2) scanner không nhắn mỗi lần SL dời, chỉ lệnh real mới có tin (giống trailing của trend-pullback).

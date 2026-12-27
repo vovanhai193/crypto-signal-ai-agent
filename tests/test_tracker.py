@@ -7,6 +7,8 @@ from shared.schemas import Direction, SignalPayload
 from service.store import SignalStore
 from service.tracker import check_signal
 
+pytestmark = pytest.mark.usefixtures("sent_as_a_candle_opens")
+
 
 def _record(store, **overrides):
     base = dict(
@@ -779,3 +781,90 @@ def test_scanner_message_is_dropped_only_while_a_real_trade_tells_it(status, clo
     assert told_by_real_trade([trade], 7, event) is told
     assert told_by_real_trade([trade], 7, event.replace(tzinfo=None)) is told  # as SQLite gives it back
     assert not told_by_real_trade([trade], 8, event) and not told_by_real_trade([], 7, event)
+
+
+# --- the candle the signal was sent in: only what came after it ---------------
+
+_M = 60_000
+
+
+def _sent_mid_candle(cfg, minutes, first, sent="16:04:44", now=None, direction="LONG", later=(), **plan):
+    """Evaluate a record sent at `sent` in the 16:00 candle `first` (high, low,
+    close); `minutes`: {minute: (high, low)} of its 1-minute candles."""
+    from types import SimpleNamespace
+
+    from service.management import resolve
+    from service.tracker import _evaluate
+    from shared.config import ManagementConfig
+
+    t0 = int(pd.Timestamp("2026-12-27 16:00", tz="UTC").timestamp() * 1000)
+    asked = []
+
+    class Exchange:
+        def fetch_ohlcv(self, symbol, timeframe, since=None, limit=None):
+            asked.append((timeframe, since, limit))
+            if timeframe == "1m":
+                return [[t0 + m * _M, lo, hi, lo, hi, 1.0] for m, (hi, lo) in sorted(minutes.items()) if t0 + m * _M >= since][:limit]
+            if timeframe == "15m":
+                return [[t0 + i * 15 * _M, c, h, lo, c, 1.0] for i, (h, lo, c) in enumerate([first, *later])]
+            return []
+
+    stop, tp = (95.0, 110.0) if direction == "LONG" else (105.0, 90.0)
+    record = SimpleNamespace(
+        id=1, symbol="PUMP/USDT:USDT", direction=direction, entry=100.0, stop_loss=stop, take_profits=[tp], ltf="1h",
+        method="breakout-volume", candle_ts=t0 // 1000 - 3600, tp1_hit_at=None, be_hit_at=None,
+        created_at=pd.Timestamp(f"2026-12-27 {sent}").to_pydatetime(),  # naive, as SQLite returns it
+        management=resolve(direction, 100.0, stop, [tp], ManagementConfig(**plan)).to_json())
+    return _evaluate(record, cfg, Exchange()), asked, t0
+
+
+@pytest.fixture
+def cfg():
+    from shared.config import load_config
+    return load_config("config/config.yaml")
+
+
+@pytest.mark.parametrize("direction, first, minutes", [
+    ("LONG", (103.0, 94.0, 102.0), {0: (95.0, 94.0), 4: (100.0, 94.5), 5: (101.0, 99.0), 14: (103.0, 101.0)}),
+    ("SHORT", (106.0, 97.0, 98.0), {0: (106.0, 105.0), 4: (105.5, 100.0), 5: (101.0, 99.0), 14: (99.0, 97.0)}),
+])
+def test_a_stop_touched_before_the_signal_does_not_close_it(cfg, direction, first, minutes):
+    # PUMP shadow #282 (2026-12-27): "stopped" by the 16:00 low, sent at 16:04.
+    ev, asked, t0 = _sent_mid_candle(cfg, minutes, first, direction=direction)
+    assert ev.outcome is None
+    assert (ev.mfe, ev.mae) == (pytest.approx(0.6), pytest.approx(0.2))
+    assert ("1m", t0 + 5 * _M, 10) in asked
+
+
+def test_a_stop_touched_after_the_signal_in_that_candle_still_closes_it(cfg):
+    ev, _, _ = _sent_mid_candle(cfg, {5: (101.0, 99.0), 9: (99.0, 94.9)}, (103.0, 94.0, 99.0))
+    assert (ev.outcome.close_reason, ev.outcome.outcome_rr) == ("STOP", pytest.approx(-1.0))
+
+
+def test_a_target_or_lock_reached_before_the_signal_does_not_count(cfg):
+    ev, _, _ = _sent_mid_candle(cfg, {0: (112.0, 100.0), 5: (101.0, 99.0)}, (112.0, 99.0, 100.0),
+                                lock_at_r=1.0)
+    assert ev.outcome is None and ev.be_hit_at is None and ev.mfe == pytest.approx(0.2)
+
+
+def test_the_trailing_stop_follows_the_best_price_since_the_signal(cfg):
+    trail = dict(one_tp_runner=True, trail="distance", trail_r=1.5)
+    later = [(100.0, 99.0, 99.5), (100.0, 99.0, 99.5), (100.0, 99.0, 99.5), (100.0, 98.0, 98.5)]
+    # 106 before the signal moves nothing; after it, the stop is 106 - 7.5 = 98.5.
+    before, _, _ = _sent_mid_candle(cfg, {0: (106.0, 100.0), 5: (101.0, 99.0)}, (106.0, 99.0, 100.0), later=later, **trail)
+    after, _, _ = _sent_mid_candle(cfg, {0: (100.0, 99.0), 5: (106.0, 99.0)}, (106.0, 99.0, 100.0), later=later, **trail)
+    assert before.outcome is None
+    assert after.outcome.outcome_rr == pytest.approx(-0.3)
+
+
+@pytest.mark.parametrize("sent", ["16:14:30", "16:04:44"])
+def test_a_signal_with_no_whole_minute_after_it_yet_is_only_its_close(cfg, sent):
+    ev, asked, _ = _sent_mid_candle(cfg, {}, (112.0, 94.0, 101.0), sent=sent)
+    assert ev.outcome is None and ev.last_price == 101.0
+    assert (ev.mfe, ev.mae) == (pytest.approx(0.2), pytest.approx(0.0))
+    assert ("1m" in {tf for tf, _, _ in asked}) == (sent == "16:04:44")
+
+
+def test_a_signal_sent_as_the_candle_opens_needs_no_minutes(cfg):
+    ev, asked, _ = _sent_mid_candle(cfg, {}, (101.0, 94.0, 99.0), sent="16:00:00")
+    assert ev.outcome.close_reason == "STOP" and "1m" not in {tf for tf, _, _ in asked}
