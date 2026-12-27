@@ -37,7 +37,7 @@
 
 ## Đề nghị, theo thứ tự
 
-1. **Vào bằng M15 tại vùng H1/H4, SL ngắn hơn (chưa đo).** Giá chạm vùng setup như luật hiện tại, nhưng thay vì đợi nến H1 đóng qua EMA50 thì đợi M15 đổi cấu trúc (CHoCH, dùng lại code của
+1. **Vào bằng M15 tại vùng H1/H4, SL ngắn hơn. ĐÃ ĐO, KHÔNG DÙNG** (−0.152R so với −0.087R của luật live, [`trend-m15-entry.md`](./trend-m15-entry.md)). Ý ban đầu: Giá chạm vùng setup như luật hiện tại, nhưng thay vì đợi nến H1 đóng qua EMA50 thì đợi M15 đổi cấu trúc (CHoCH, dùng lại code của
    liquidity-sweep), SL dưới đáy M15 vừa tạo. Vào sớm hơn và SL gần hơn, nên cùng một nhịp giá cho nhiều R hơn: đúng ý "lãi lớn hơn rủi ro". Rủi ro: phí và trượt giá tính theo R tăng, dễ bị quét SL, nhiều tín
    hiệu hơn. Dấu hiệu tham khảo: giữ điểm vào cũ mà SL còn một nửa thì không tệ hơn (+0.046 so với +0.007R khi trailing 3 ATR), nhưng thêm trượt giá 0.1% thì phần hơn gần như mất.
    Đo bằng replay, chốt trước: cả bốn giai đoạn hơn luật live, |t| ≥ 2, tính cả trượt giá. Không đạt thì bỏ.
@@ -45,7 +45,7 @@
 3. **Theo dõi LONG và SHORT riêng** trên lệnh live. Chưa chặn LONG: có thể chỉ do giai đoạn thị trường.
 4. **Nhận ra "nhịp hồi cuối" của xu hướng** (trader đã chọn để dành). Cần thống nhất cách định nghĩa trước khi đo.
 
-Nếu ý 1 cũng không đạt: các cách vào quanh xu hướng EMA H4 coi như đã thử hết. Lúc đó nên xem lại chính cách chọn xu hướng, hoặc đưa method về shadow, dựa trên kết quả live cuối tháng.
+Ý 1 đã không đạt: các cách vào quanh xu hướng EMA H4 coi như đã thử hết. Lúc đó nên xem lại chính cách chọn xu hướng, hoặc đưa method về shadow, dựa trên kết quả live cuối tháng.
 
 ## Các đề nghị đang chờ, chưa làm
 
@@ -55,4 +55,3 @@ Nếu ý 1 cũng không đạt: các cách vào quanh xu hướng EMA H4 coi nh�
 | Chốt 1/3 ở 3R, còn lại trailing 3 ATR, thay chốt 1R ở TP1 | trend-pullback (live) | như trên; kỳ vọng chỉ về hoà vốn |
 | Giữ nguyên SL/TP | liquidity-sweep | như trên |
 | Nhãn "giá nén" | trend-pullback | ý 2 ở trên |
-| Điểm vào M15 | trend-pullback | ý 1 ở trên, cần replay trước |
