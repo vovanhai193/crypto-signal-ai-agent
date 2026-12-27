@@ -272,7 +272,7 @@ def _exit_coin(job) -> pd.DataFrame:
     m = series(coin)
     ts, h, l, c = m.ts.to_numpy(np.int64), *(m[k].to_numpy(float) for k in ("high", "low", "close"))
     h1 = R._agg(m, H1)
-    end1, c1, hi1, lo1 = h1.ts.to_numpy(np.int64) + H1, *(h1[k].to_numpy(float) for k in ("close", "high", "low"))
+    end1, c1 = h1.ts.to_numpy(np.int64) + H1, h1.close.to_numpy(float)
     a1 = atr(h1, 14).to_numpy()
     middle = ((h1.high.rolling(20).max() + h1.low.rolling(20).min()) / 2).to_numpy()
     rows = []
@@ -293,7 +293,7 @@ def _exit_coin(job) -> pd.DataFrame:
                     res = sign * (level - entry) / risk
                     break
                 j = k + 1 + q
-                best = max(best, sign * (hi1[j] if sign > 0 else lo1[j]))
+                best = max(best, h[bars].max() if sign > 0 else -l[bars].min())
                 if name == "chandelier":
                     new = best - 3 * a1[k]
                     level = sign * max(sign * level, new)
