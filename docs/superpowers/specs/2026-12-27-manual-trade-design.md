@@ -1,6 +1,6 @@
 # Lệnh tự nhập (`/vao`)
 
-Trạng thái: **chờ trader duyệt** (27/12/2026). Chưa có code.
+Trạng thái: **trader duyệt 27/12/2026**, thêm lệnh `/dong`; 1R giữ $20.
 
 ## Mục đích
 
@@ -45,6 +45,12 @@ Bấm **Vào lệnh** rồi thì giống mọi lệnh real: chờ khớp, đã k
   thì không còn giá trị.
 - `/vao` không kèm gì: bot gửi mẫu để chép.
 
+### Đóng nhanh bằng `/dong`
+Cho **mọi** lệnh real, không riêng lệnh tự nhập. Như nút Đóng lệnh hiện có: **chỉ ghi nhận**, trader tự đóng trên Binance.
+- `/dong sol`: đóng ở giá hiện tại. `/dong sol 190`: đóng ở giá 190 (giá thoát thật).
+- `/dong`: danh sách lệnh đang mở kèm lãi/lỗ, mỗi lệnh một nút **Đóng SOL LONG**.
+- Coin có nhiều lệnh đang mở: hiện nút để chọn, không tự đoán. Coin mới chỉ chờ khớp: hiện lệnh đó kèm nút Huỷ.
+
 ## Các cách đã xét
 
 | Cách | Được | Mất |
@@ -64,6 +70,7 @@ Bấm **Vào lệnh** rồi thì giống mọi lệnh real: chờ khớp, đã k
 
 - `DRAFT` không được tracker theo dõi, không có trong `/lenh`, không tính vào thống kê lệnh.
 - **Bản nháp có hạn 4 giờ** tính từ lúc gõ hoặc lần sửa cuối. Quá hạn, bấm Vào lệnh thì bot bảo gõ lại, vì giá và review đã cũ. Không cần cron: chỉ kiểm lúc bấm.
+- Lúc bấm Vào lệnh hoặc Bỏ qua, lệnh ghi lại `review_id`: review khớp đúng số của lệnh lúc đó.
 - **Vào luôn** khi AI chưa đọc xong vẫn được. Review vẫn chạy nốt, vẫn gửi, không kèm nút vào lệnh.
 
 ### Lúc bấm Vào lệnh, đọc lại giá
@@ -98,10 +105,10 @@ Kiểm số gõ nhầm, SL/TP sai phía, cảnh báo RR thấp: dùng luật hi�
 
 **`real_trades`:**
 - `signal_id` cho phép trống. Lệnh tự nhập có `method = "manual"`, hiển thị "tự nhập".
-- Cột mới: `reason`, `source_message_id` (duy nhất: Telegram gửi lặp cùng một tin thì trả về lệnh đã có, không tạo lệnh hay review thứ hai), `entered_at`, `market_entry` (entry để trống).
+- Cột mới: `reason`, `source_message_id` (duy nhất: Telegram gửi lặp cùng một tin thì trả về lệnh đã có, không tạo lệnh hay review thứ hai), `entered_at`, `market_entry` (entry để trống), `review_id`.
 
 **Bảng mới `entry_reviews`**, cùng dạng `signal_rechecks`: `real_trade_id`, lúc chạy, trạng thái, kết luận, entry/SL/TP đã được review, nội dung, lỗi. Mỗi lần review một dòng. Chọn bảng thay cho hai
-cột trên `real_trades`, vì một lệnh có thể được review nhiều lần và lần lỗi cũng phải đếm vào hạn mức. Review "của lệnh" = lần xong gần nhất trước `entered_at`.
+cột trên `real_trades`, vì một lệnh có thể được review nhiều lần và lần lỗi cũng phải đếm vào hạn mức. Review "của lệnh" = `review_id`.
 
 **Lệnh bỏ qua vẫn lưu** đủ entry, SL, TP, giờ và review. Kết quả "nếu vào thì sao" chưa chấm ở đợt này: Coach tính lại được từ nến lịch sử, không mất gì.
 
@@ -138,4 +145,4 @@ Không gọi model trả tiền khi làm; lần review thật đầu tiên là d
 
 ## Tự quyết khi làm
 
-Tên hàm, chia file, câu chữ nhỏ trong tin. Bốn số do tôi chọn, đều nằm trong config: hạn nháp 4 giờ, chờ khớp 24 giờ, cảnh báo lệch giá 0.25R, lý do 300 ký tự.
+Tên hàm, chia file, câu chữ nhỏ trong tin. Ba số do tôi chọn nằm trong config: hạn nháp 4 giờ, chờ khớp 24 giờ, cảnh báo lệch giá 0.25R.
