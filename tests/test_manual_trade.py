@@ -46,6 +46,28 @@ def test_what_can_be_typed():
     assert parse_new("short btc sl 100 tp 90") == dict(coin="btc", direction="SHORT", stop_loss=100, take_profits=[90])
 
 
+def test_the_reason_may_come_without_its_name():
+    want = dict(coin="ena", direction="LONG", entry=0.1281, stop_loss=0.125, take_profits=[0.1337213], reason="hồi về giá nén tốt")
+    assert parse_new("ena long entry 0.1281 sl 0.125 tp 0.1337213 hồi về giá nén tốt ") == want
+    assert parse_new("ena long tp 0.1337213 entry 0.1281 sl 0.125, hồi về\ngiá nén tốt") == want
+    out = parse_new("1000pepe long sl 98 tp 104, 108 Đáy cũ")
+    assert (out["coin"], out["take_profits"], out["reason"]) == ("1000pepe", [104, 108], "Đáy cũ")
+    assert "reason" not in parse_new("sol long sl 98 tp 104")
+
+
+@pytest.mark.parametrize("text", ["sol long sl 98 tp 104 đáy 97", "sol long sl 98 tp 104 dời sl", "sol long sl 98 đáy cũ tp 104",
+                                  "sol long sl 98 tp 104 chờ khớp", "sol long sl 98 tp 104k", "sol long sl 98 tp 104 " + "x" * 301,
+                                  "sol long sl 98 tp 104 risk 40 đáy", "1000pepe long đáy cũ"])
+def test_words_that_could_be_a_price_are_not_guessed(text):
+    with pytest.raises(ParseError):
+        parse_new(text)
+
+
+def test_an_edit_still_takes_no_loose_words():
+    with pytest.raises(ParseError):
+        parse_edit("sl 97 đáy cũ")
+
+
 def test_the_reason_is_never_read_as_numbers():
     out = parse_new("sol long sl 98 tp 104 ly do SL 50 dưới đáy, tp 999 <b>x</b>")
     assert (out["stop_loss"], out["take_profits"], out["reason"]) == (98, [104], "SL 50 dưới đáy, tp 999 <b>x</b>")

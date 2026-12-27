@@ -21,9 +21,10 @@ _NUMBER = re.compile(r"\d+(\.\d+)?")
 NEW_EXAMPLE = "/vao sol long entry 181.5 sl 178.5 tp 188,194 lý do hồi về đáy cũ"
 NEW_HELP = (f"✍️ Nhập lệnh của bạn, ví dụ:\n{NEW_EXAMPLE}\n\n"
             "Bắt buộc: coin, long hoặc short, sl, tp (1 hoặc 2 mức).\n"
-            "Bỏ entry: vào theo giá lúc bấm nút. Lý do không bắt buộc, luôn ghi cuối cùng.\n"
+            "Bỏ entry: vào theo giá lúc bấm nút. Lý do không bắt buộc, luôn ghi cuối cùng; có số trong lý do thì ghi chữ lý do ở trước.\n"
             "Khối lượng do máy tính sẵn. AI đọc chart xong bạn mới quyết định vào hay không.")
 _REASON = re.compile(r"(?<!\w)l[ýyíi]\s+do(?!\w)\s*[:=]?\s*(.*)$", re.IGNORECASE | re.DOTALL)
+_BARE_REASON = re.compile(r"(.*\d)[\s,;:–-]+([^\W\d]\D*)", re.DOTALL)  # words after the last number
 _REASON_MAX = 300  # shared/schemas.py::RealEditPayload.reason
 
 
@@ -50,18 +51,27 @@ def _split_reason(text: str) -> tuple[str, dict]:
     match = _REASON.search(text)
     if match is None:
         return text, {}
-    reason = " ".join(match[1].split())
-    if not reason:
+    if not match[1].strip():
         raise ParseError("Bạn chưa ghi gì sau chữ lý do.")
+    return text[:match.start()], _reason(match[1])
+
+
+def _reason(words: str) -> dict:
+    reason = " ".join(words.split())
     if len(reason) > _REASON_MAX:
         raise ParseError(f"Lý do dài quá {_REASON_MAX} ký tự, bạn viết ngắn lại nhé.")
-    return text[:match.start()], {"reason": reason}
+    return {"reason": reason}
 
 
 def parse_new(text: str) -> dict:
     """What follows /vao: coin, direction, stop_loss, take_profits, and maybe
-    entry and reason. Names what is missing instead of guessing."""
+    entry and reason. Names what is missing instead of guessing. The reason may
+    come without "lý do" when it holds no number or keyword, which could be a
+    mistyped price."""
     numbers, reason = _split_reason(text)
+    bare = None if reason else _BARE_REASON.fullmatch(numbers.strip())
+    if bare and not _KEYWORD.search(bare[2].lower()):
+        numbers, reason = bare[1], _reason(bare[2])
     words = numbers.split(None, 2)
     if len(words) >= 2 and words[0].lower() in ("long", "short"):
         words[:2] = words[1], words[0]
