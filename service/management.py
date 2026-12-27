@@ -13,6 +13,10 @@ and the live tracker can never score the same path differently.
 
 Rules inside one bar (order unknown, so conservative):
 - the stop is checked first, against the stop in force at the bar's open;
+- a trailing level known only at a bar's close can already lie beyond that close;
+  no exchange takes such a stop, so the trade leaves at that close. The lock, the
+  entry and the trader's own stop rest there before the price comes back: they
+  fill at their level;
 - partial exits, the final target, the lock and the trailing stop are then
   checked on the favorable extreme; a stop they move takes effect from the
   NEXT bar;
@@ -204,7 +208,7 @@ class PathResult:
     r: float | None = None
     event: str | None = None   # "STOP" | "TP" | "INVALIDATED" | None (still open)
     at: int | None = None      # bar index of the closing event
-    stop: float = -1.0         # stop in force when it closed (R)
+    stop: float = -1.0         # stop in force (R); once stopped out, where it left
     exits_at: list[int] = field(default_factory=list)  # bar of each partial exit taken
     taken: list[tuple[float, float]] = field(default_factory=list)  # their (r, fraction)
     lock_at: int | None = None
@@ -232,7 +236,7 @@ def walk_r(plan: PlanR, fav, adv, close, closed=None, trail=None,
     way is only trailed again by a swing beyond the ones known by then.
     `trail_step`: smallest move worth trailing the stop for."""
     res = PathResult()
-    stop = -1.0
+    stop = fill = -1.0  # `fill`: what the stop pays, worse than the stop only when trailed past the price
     n = len(fav)
     pending = list(plan.exits)
     from_entry = plan.trail_width is not None
@@ -241,7 +245,7 @@ def walk_r(plan: PlanR, fav, adv, close, closed=None, trail=None,
         edit = overrides.get(j) if overrides else None
         if edit is not None:
             if edit.stop is not None:
-                stop = edit.stop
+                stop = fill = edit.stop
                 if trail is not None and j > 0 and not math.isnan(trail[j - 1]):
                     known_swing = float(trail[j - 1])
             if edit.exits is not None:
@@ -257,13 +261,13 @@ def walk_r(plan: PlanR, fav, adv, close, closed=None, trail=None,
                 res.taken.append((r, frac))
                 res.mfe = max(res.mfe, fav[j])
                 if plan.stop_to_entry:
-                    stop = max(stop, 0.0)
+                    fill = max(fill, 0.0)
             if plan.lock is not None and res.lock_at is None and seen_lock_bar == j:
                 res.lock_at = j
                 res.mfe = max(res.mfe, fav[j])
-                stop = max(stop, plan.lock[1])
-            res.r = res.banked + res.remaining * stop
-            res.event, res.at, res.stop = "STOP", j, stop
+                fill = max(fill, plan.lock[1])
+            res.r = res.banked + res.remaining * fill
+            res.event, res.at, res.stop = "STOP", j, fill
             return res
         res.mfe = max(res.mfe, fav[j])
         new = stop
@@ -291,9 +295,11 @@ def walk_r(plan: PlanR, fav, adv, close, closed=None, trail=None,
             res.r = res.banked + res.remaining * close[j]
             res.event, res.at, res.stop = "INVALIDATED", j, stop
             return res
+        fill = new
         if (from_entry or (plan.trail and trails and not pending)) and trail is not None and not math.isnan(trail[j]):
             level = float(trail[j])
             if level > known_swing and level >= new + trail_step:
+                fill = max(new, min(level, float(close[j])))
                 new = level
         stop = new
     res.stop = stop

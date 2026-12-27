@@ -366,9 +366,11 @@ def plan_text(trade: dict, ltf: str, hold_hours: float | None) -> str:
         stop = r(plan["lock_stop"])
         lines.append(f"- Chạm {r(plan['lock_trigger']):.1f}R thì dời SL về "
                      + ("entry" if abs(stop) < 0.005 else f"mức khoá {stop:+.2f}R"))
-    exits = plan.get("exits") or []
+    exits, lock = plan.get("exits") or [], plan.get("lock_trigger")
+    # After a lock the stop is already at the entry or beyond, and never goes back.
+    to_entry = plan.get("stop_to_entry_after_exit") and exits and not (lock and r(lock) < r(exits[0]["price"]))
     for i, e in enumerate(exits):
-        move = ", rồi SL về entry" if i == 0 and plan.get("stop_to_entry_after_exit") else ""
+        move = ", rồi SL về entry" if i == 0 and to_entry else ""
         lines.append(f"- Chốt {e['fraction']:.0%} ở {r(e['price']):.1f}R ({plain_number(e['price'])}){move}")
     if exits and 1 - sum(e["fraction"] for e in exits) > 1e-9:
         target = f"tới {r(plan['final']):.1f}R" if plan.get("final") is not None else "không đặt TP"

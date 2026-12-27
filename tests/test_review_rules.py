@@ -178,7 +178,7 @@ def test_the_plan_of_a_sweep():
         "- Lệnh dựa trên: đỉnh ngày trước 101 vừa bị quét, giá đã đóng lại",
         "- Thoát sớm nếu nến M15 đóng lại trên 101 trong 4 nến đầu",
         "- Chạm 1.3R thì dời SL về mức khoá +0.15R",
-        "- Chốt 59% ở 1.7R (96.6), rồi SL về entry",
+        "- Chốt 59% ở 1.7R (96.6)",
         "- Phần còn lại tới 3.0R",
         "- Giữ tối đa 24 giờ",
     ]

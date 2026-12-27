@@ -62,7 +62,7 @@ không bao giờ báo. Chỉ chứa số do service tính, không có text của
 `tp`, hoặc mức R), SL về entry sau lần chốt đầu, **khoá** (chạm `lock_at_r` → SL về entry +
 `lock_stop_r`), **trailing** phần còn lại theo swing LTF đã xác nhận, và **thoát sớm** khi một nến đã
 đóng quay lại vượt `invalidation_level` trong `invalidation_bars` nến đầu. Lõi chấm theo R `walk_r`
-dùng chung cho tracker và replay; trong 1 nến SL được xét trước, mọi thay đổi SL có hiệu lực từ nến kế.
+dùng chung cho tracker và replay; trong 1 nến SL được xét trước, mọi thay đổi SL có hiệu lực từ nến kế; SL trailing mà lúc dời giá đã qua mức đó thì tính thoát ở giá đóng nến (28/12/2026), còn SL khoá / về entry / trader tự đặt thì khớp đúng mức.
 Kết quả theo R (`status_of`): WIN khi ≥ `signals.min_win_r` (0.5R, 26/12/2026, trader yêu cầu) / LOSS khi âm / `CLOSED_BE` = HÒA ở giữa (ngoài
 winrate/expectancy, nhưng R và tiền vẫn cộng vào tổng). Hết giờ giữ = đóng ở giá cuối, xếp WIN/LOSS/HÒA theo R như
 mọi lệnh, chỉ `close_reason` = `EXPIRED` (26/12/2026; trước đó là một `status` riêng, `relabel_closed` xếp lại lệnh cũ; cột `expired` trong thống kê đếm chồng lên ba nhóm kia). Lệnh real cùng ngưỡng, theo `net_r`. Đổi ngưỡng thì lượt tracker kế

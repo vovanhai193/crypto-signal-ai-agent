@@ -31,7 +31,7 @@ Replay cơ học 2 năm, 62 coin, phí 0.1% (`docs/research/breakout-structure.m
 - **+0.04R/lệnh** (7/2024–6/2025) và **+0.14R/lệnh** (7/2025–6/2026) sau phí, winrate 39–44%. Dương ở cả
   hai giai đoạn nhưng còn trong sai số, không phải lời hứa thắng.
 - Các số trên là khi đóng hết ở 2R. Từ 27/12/2026 lệnh không chốt ở 2R mà dời SL theo giá, cách 3 ATR
-  (`docs/research/exit-grid.md`): 7/2022–12/2026 được +0.055R/lệnh so với +0.006R của cách cũ, chưa chắc chắn.
+  (`docs/research/exit-grid.md`): 7/2022–12/2026 được +0.019R/lệnh so với +0.006R của cách cũ (chênh +0.013 ± 0.016), chưa chứng minh là hơn.
 - Khoảng 6 trong 10 lệnh lỗ; lãi đến từ số ít lệnh chạy xa (≥ 3R: khoảng 6% số lệnh).
 - Cú phá yếu (không đủ volume, vượt ít) thì lỗ: **cú phá phải mạnh**.
 

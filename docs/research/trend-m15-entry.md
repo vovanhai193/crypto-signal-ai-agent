@@ -15,25 +15,25 @@
 
 ## Kết quả
 
-Cách thoát chính: 1/3 chốt ở 3R, còn lại trailing 3 ATR.
+Cách thoát chính: 1/3 chốt ở 3R, còn lại trailing 3 ATR. (Số trailing đã sửa 28/12/2026, xem đầu [`exit-grid.md`](./exit-grid.md); kết luận không đổi.)
 
 | Cách vào | Lệnh | SL (% giá) | Chi phí | Trước chi phí | **Sau chi phí** | old / dev / val / rec |
 |---|---|---|---|---|---|---|
 | Luật live, cách thoát live | 3.249 | 3.25% | 0.062R | −0.017 | −0.087 ± 0.029 | −0.15 / −0.12 / −0.02 / +0.02 |
-| Điểm vào live, cách thoát mới | 3.249 | 3.25% | 0.062R | +0.030 | **−0.040 ± 0.035** | −0.08 / −0.11 / +0.03 / +0.09 |
-| **M15, SL ngắn** | 19.174 | 1.97% | 0.101R | −0.035 | −0.152 ± 0.027 | −0.17 / −0.19 / −0.14 / −0.01 |
-| M15, bỏ vùng chỉ có EMA50 | 14.583 | 2.03% | 0.099R | −0.036 | −0.148 ± 0.028 | −0.19 / −0.20 / −0.08 / −0.01 |
-| M15, SL rộng hơn | 17.220 | 2.66% | 0.075R | −0.024 | −0.107 ± 0.024 | −0.13 / −0.15 / −0.10 / +0.08 |
-| Đối chứng: vào ngay khi chạm vùng | 27.817 | 1.04% | 0.193R | +0.010 | −0.205 ± 0.030 | −0.24 / −0.22 / −0.19 / −0.05 |
+| Điểm vào live, cách thoát mới | 3.249 | 3.25% | 0.062R | +0.018 | **−0.051 ± 0.034** | −0.09 / −0.12 / +0.02 / +0.08 |
+| **M15, SL ngắn** | 19.174 | 1.97% | 0.101R | −0.046 | −0.162 ± 0.026 | −0.18 / −0.20 / −0.15 / −0.02 |
+| M15, bỏ vùng chỉ có EMA50 | 14.583 | 2.03% | 0.099R | −0.046 | −0.158 ± 0.027 | −0.20 / −0.21 / −0.09 / −0.02 |
+| M15, SL rộng hơn | 17.220 | 2.66% | 0.075R | −0.033 | −0.116 ± 0.024 | −0.14 / −0.15 / −0.11 / +0.07 |
+| Đối chứng: vào ngay khi chạm vùng | 27.817 | 1.04% | 0.193R | −0.002 | −0.217 ± 0.029 | −0.26 / −0.23 / −0.20 / −0.06 |
 
-"Chi phí" là phí + trượt giá, trung vị; cột "trước chi phí" vẫn trừ funding. Đổi cách thoát (TP 2R, TP 3R, trailing 3 ATR) không đổi kết luận: M15 SL ngắn từ −0.146 tới −0.170R.
+"Chi phí" là phí + trượt giá, trung vị; cột "trước chi phí" vẫn trừ funding. Đổi cách thoát (TP 2R, TP 3R, trailing 3 ATR) không đổi kết luận: M15 SL ngắn từ −0.162 tới −0.170R.
 
 ## Vì sao không được
 
-- **Vùng không tạo ra lợi thế về hướng.** Vào ngay khi chạm vùng được +0.010R trước chi phí: gần như ngẫu nhiên. CHoCH M15 không làm nó tốt hơn (−0.035R); nó chỉ có vẻ hơn sau chi phí vì SL rộng hơn nên phí nhẹ hơn.
-- **SL càng gần, chi phí càng nặng.** SL dưới 1 ATR: −0.214R; từ 2 ATR: −0.045R. Đây là chỗ hại của "SL ngắn để được nhiều R".
-- **Nhiều vùng trùng nhau không cứu được:** −0.168R.
-- Nến xác nhận H1 hiện tại **có ích**: cùng cách thoát, điểm vào live hơn M15 0.112 ± 0.030R (t = 3.7). Đừng nới nó.
+- **Vùng không tạo ra lợi thế về hướng.** Vào ngay khi chạm vùng được −0.002R trước chi phí: gần như ngẫu nhiên. CHoCH M15 không làm nó tốt hơn (−0.046R); nó chỉ có vẻ hơn sau chi phí vì SL rộng hơn nên phí nhẹ hơn.
+- **SL càng gần, chi phí càng nặng.** SL dưới 1 ATR: −0.220R; từ 2 ATR: −0.061R. Đây là chỗ hại của "SL ngắn để được nhiều R".
+- **Nhiều vùng trùng nhau không cứu được:** −0.177R.
+- Nến xác nhận H1 hiện tại **có ích**: cùng cách thoát, điểm vào live hơn M15 0.111 ± 0.029R (t = 3.8). Đừng nới nó.
 
 Kiểm tra code: 300 lệnh tính lại từ nến gốc bằng vòng lặp riêng, khớp hết.
 

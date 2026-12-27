@@ -377,18 +377,28 @@ def _management_lines(payload, plan: Plan | None = None, ltf: str | None = None,
     if plan.trail_distance and plan.final is None:
         width = plan.trail_distance / abs(payload.entry - payload.stop_loss)
         lines += (f"Không chốt ở TP, đó chỉ là mốc tham khảo. Mỗi giờ dời SL theo giá {'cao' if long else 'thấp'} nhất, "
-                  f"cách {width:g}R ({_price(plan.trail_distance)})"
+                  f"cách {_price(plan.trail_distance)} ({width:g}R)"
                   + (f", giữ tối đa {expire_hours:g}h" if expire_hours else "") + "\n")
     rest = 1 - sum(e.fraction for e in plan.exits)
-    if plan.exits and rest > 1e-9 and plan.trail:
-        swing = "đáy" if long else "đỉnh"
-        where = ("tới TP cuối" if plan.final is not None
-                 else f"giữ tối đa {expire_hours:g}h" if expire_hours else "tới khi hết hạn")
-        lines += f"{rest:.0%} còn lại: kéo SL theo {swing} swing {ltf or 'LTF'}, {where}\n"
+    if plan.exits and rest > 1e-9:
+        runs = [_trailing(long, ltf)] if plan.trail else []
+        runs += [f"chạy tới {_final_name(payload, plan)}"] if plan.final is not None else []
+        runs += [f"giữ tối đa {expire_hours:g}h"] if expire_hours else []
+        lines += f"{rest:.0%} còn lại: {', '.join(runs or ['chạy tới khi hết hạn'])}\n"
     if plan.invalidation_level is not None:
-        lines += (f"Thoát sớm nếu nến 15' đóng lại vượt {_price(plan.invalidation_level)} "
+        lines += (f"Thoát sớm nếu nến 15' đóng lại {'dưới' if long else 'trên'} {_price(plan.invalidation_level)} "
                   f"trong {plan.invalidation_bars} nến đầu\n")
     return lines
+
+
+def _trailing(long: bool, ltf: str | None) -> str:
+    return f"kéo SL theo {'đáy' if long else 'đỉnh'} swing {ltf or 'LTF'}"
+
+
+def _final_name(record, plan: Plan) -> str:
+    """The TP the plan ends at, as the signal message lists it."""
+    tps = record.take_profits
+    return "TP" if len(tps) == 1 else f"TP{tps.index(plan.final) + 1}" if plan.final in tps else "TP cuối"
 
 
 def format_be_message(record) -> str:
@@ -403,7 +413,7 @@ def format_be_message(record) -> str:
     ]
     for e in plan.exits:
         lines.append(f"Chạm {_exit_at(record, e)}: chốt {e.fraction:.0%}")
-    lines.append(f"TP cuối {_at(record, _final(record, plan))}")
+    lines.append(f"Chạm {_final_name(record, plan)} {_at(record, _final(record, plan))}: đóng {'phần còn lại' if plan.exits else 'hết'}")
     return "\n".join(lines)
 
 
@@ -414,14 +424,17 @@ def format_tp1_message(record, risk_per_trade_usd: float) -> str:
     first = plan.exits[0]
     banked = first.fraction * _rr_at(record, first.price)
     lock_first = plan.lock_trigger is not None and _rr_at(record, plan.lock_trigger) < _rr_at(record, first.price)
-    # With a lock stage before it the stop should already be moved, but its
+    # With a lock stage before it the stop should already be there, but its
     # message is skipped when both levels are crossed between two tracker runs.
-    move_stop = ("" if not plan.stop_to_entry_after_exit
-                 else f"SL dời về entry {_price(record.entry)}" if not lock_first
-                 else f"Dời SL về entry {_price(record.entry)} nếu chưa dời")
+    # The stop never goes back from the lock to the entry (walk_r).
+    at_entry = plan.lock_stop is None or abs(plan.lock_stop - record.entry) < 1e-12
+    where = f"entry {_price(record.entry)}" if at_entry else _stop_text(record, plan, plan.lock_stop)
+    move_stop = (f"Dời SL về {where} nếu chưa dời" if lock_first
+                 else f"SL dời về entry {_price(record.entry)}" if plan.stop_to_entry_after_exit else "")
     rest = 1 - first.fraction
     if plan.final is not None:
-        tail = f"{rest:.0%} còn lại chạy tới TP {_at(record, _final(record, plan))}"
+        trail = f"{_trailing(str(_levels(record)[0]) == 'LONG', getattr(record, 'ltf', None))}, " if plan.trail else ""
+        tail = f"{rest:.0%} còn lại: {trail}chạy tới {_final_name(record, plan)} {_at(record, _final(record, plan))}"
     else:
         tail = f"{rest:.0%} còn lại chạy tiếp, SL kéo theo swing"
     if len(plan.exits) > 1:
@@ -465,7 +478,7 @@ def format_close_message(record, risk_per_trade_usd: float) -> str:
     left_at = (record.outcome_rr - banked) / rest if rest > 1e-9 else 0.0
     level = getattr(record, "invalidation_level", None)
     if reason == "INVALIDATED":
-        early = f"nến 15' đóng lại vượt {_price(level)}: thoát sớm" if level is not None else "thoát sớm"
+        early = f"nến 15' đóng lại {'dưới' if _levels(record)[0] == 'LONG' else 'trên'} {_price(level)}: thoát sớm" if level is not None else "thoát sớm"
         how = (", ".join(f"chốt {e.fraction:.0%} ở {_exit_at(record, e)}" for e in taken) + f", {rest:.0%} còn lại: "
                + early) if taken else early
     elif taken:
@@ -474,12 +487,12 @@ def format_close_message(record, risk_per_trade_usd: float) -> str:
             how = f"{part}, {rest:.0%} còn lại đóng theo giá lúc hết giờ"
         elif rest <= 1e-9 or (reason in (None, "TP") and hit_final):
             how = "chạm " + " + ".join(_exit_at(record, e) for e in taken) + (
-                f" + TP cuối {_at(record, final)}" if rest > 1e-9 else "")
+                f" + {_final_name(record, plan)} {_at(record, final)}" if rest > 1e-9 else "")
         elif abs(left_at) < 0.01:
             how = f"{part}, {rest:.0%} còn lại về entry"
         else:
             how = f"{part}, {rest:.0%} còn lại dừng ở SL đã dời ({_signed_r(left_at)})"
-    elif plan.trail_distance and reason == "STOP" and record.outcome_rr > -1 + 1e-3:
+    elif reason == "STOP" and record.outcome_rr > -1 + 1e-3 and (plan.trail_distance or record.outcome_rr < -1e-9):
         how = f"dừng ở SL đã dời ({_signed_r(record.outcome_rr)})"
     elif plan.trail_distance and plan.final is None and reason == "EXPIRED":
         how = "không chạm SL, đóng theo giá lúc hết giờ"

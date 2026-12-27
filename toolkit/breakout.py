@@ -42,7 +42,7 @@ REPLAY_NOTE = (
     "Replay 2 năm, 62 coin, phí 0.1% (docs/research/breakout-structure.md): luật này (phá đỉnh/đáy gần nhất của "
     "sóng ngược hoặc biên vùng đi ngang ≥ 0.5 ATR, volume ≥ 2×, thân nến ≥ 1.5 ATR, thuận xu hướng H4, SL 2 ATR, đóng hết ở 2R trong 24h) "
     "+0.04R/lệnh ở dev, +0.14R ở validation, winrate 39–44%: dương nhưng còn trong sai số. Từ 27/12/2026 không chốt ở 2R mà dời SL "
-    "theo giá, cách 3 ATR (docs/research/exit-grid.md): 7/2022–12/2026 +0.055R so với +0.006R của cách cũ, chưa chắc chắn."
+    "theo giá, cách 3 ATR (docs/research/exit-grid.md): 7/2022–12/2026 +0.019R so với +0.006R của cách cũ, chưa chứng minh là hơn."
 )
 
 
