@@ -158,8 +158,9 @@ def _edit_trade(trade_id: int, edit: Edit, store: SignalStore, real: RealTradeSt
     def answer(t):
         if t.status != "DRAFT":
             return _answer(t)
-        return _answer(t, price=price, review=("Số đã đổi nên review trước đó không còn đúng. Bấm Review lại nếu muốn AI đọc lại."
-                                               if moved else None))
+        return _answer(t, price=price, review=(
+            "Số đã đổi nên review trước đó không còn đúng. Bấm Review lại nếu muốn AI đọc lại." if moved
+            else "Bấm Review lại nếu muốn AI đánh giá lý do này."))
 
     return _change(real, trade_id, lambda t: rules.edit_trade(t, edit, price, cfg, _signal_of(store, t), _now()), answer)
 

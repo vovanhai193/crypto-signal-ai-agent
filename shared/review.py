@@ -96,6 +96,15 @@ HOLD_SCHEMA = _tool("submit_hold", "Nộp ý kiến về lệnh đang giữ.", {
 })
 
 
+REASON_FITS = ["RIGHT", "PARTLY", "WRONG", "UNCLEAR"]
+_REASON = _evidence(with_side=False)["properties"]
+REASON_SCHEMA = _tool("submit_reason", "Nộp nhận xét về lý do vào lệnh của trader.", {
+    "fit": {"type": "string", "enum": REASON_FITS, "description": "điều trader nói có thấy trên chart không"},
+    **{k: _REASON[k] for k in ("timeframe", "bars", "price")},
+    "text": {**_TEXT, "description": "một hai câu ngắn cho trader, không nhắc số thứ tự nến"},
+}, optional=("timeframe", "bars", "price"))
+
+
 @dataclass
 class Problems:
     """`hard`: the answer cannot be used. `soft`: code can repair it."""
@@ -268,6 +277,16 @@ def check_review(review: dict, read: dict, trade: dict, frames: dict) -> Problem
                              "xem lại con số hoặc kết luận")
     if review["verdict"] == "CAUTION" and not (review.get("wait_for") or "").strip():
         problems.hard.append("CAUTION thì phải ghi wait_for; không có gì cụ thể để chờ thì chọn CONFIRM hoặc REJECT")
+    return problems
+
+
+def check_reason(answer: dict, frames: dict) -> Problems:
+    """Whatever is said to be, or not be, on the chart points at candles."""
+    problems = Problems()
+    if not answer["text"].strip():
+        problems.hard.append("thiếu text")
+    if answer["fit"] != "UNCLEAR" and not ({"timeframe", "bars", "price"} <= answer.keys() and points_at_candle(answer, frames)):
+        problems.hard.append("timeframe, bars, price phải có đủ và khớp với bảng nến, trừ khi fit là UNCLEAR")
     return problems
 
 

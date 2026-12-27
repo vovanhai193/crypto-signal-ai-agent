@@ -32,7 +32,7 @@ from service.real_models import EntryReviewRecord, HeldReviewRecord, SignalReche
 from service.real_store import RealTradeStore, same_levels, thread_of
 from service.real_trades import RealTradeError, _marketable, _rules, _still_ahead, final_target, open_targets
 from service.store import SignalStore, with_utc
-from service.telegram import _pct, _price, format_review_message, send_telegram
+from service.telegram import _pct, _price, format_review_message, reason_lines, send_telegram
 from shared.schemas import HeldReviewPayload
 
 router = APIRouter(dependencies=[Depends(require_api_token)])
@@ -69,12 +69,13 @@ def signal_facts(signal, price: float, now: datetime) -> dict:
 
 def entry_facts(trade, price: float, now: datetime) -> dict:
     """The typed trade as scripts/chart_review.py::review_signal reads it. The
-    trader's reason, the money and where the trade came from stay out."""
+    money stays out; the reason is asked about only once the verdict is given."""
     entry = price if trade.market_entry else trade.entry
     plan = resolve(trade.direction, entry, trade.stop_loss, list(trade.take_profits), _rules(cfg, trade.method))
     return {"symbol": trade.symbol, "direction": trade.direction, "method": trade.method, "ltf": trade.ltf, "entry": entry,
             "stop_loss": trade.stop_loss, "take_profits": list(trade.take_profits), "management": plan.to_json(),
-            "created_at": now.isoformat(), "waiting": not _marketable(trade.direction, entry, price)}
+            "created_at": now.isoformat(), "waiting": not _marketable(trade.direction, entry, price),
+            "trader_reason": trade.reason}
 
 
 def _ask_model(review: Callable, facts: dict) -> dict:
@@ -257,7 +258,8 @@ def _entry_review_message(trade, result: dict) -> dict:
     record = SimpleNamespace(id=trade.id, symbol=trade.symbol, direction=trade.direction, entry=entry,
                              take_profits=result["take_profits"])
     title = f"🧐 <b>REVIEW</b> · {coin} {trade.direction} · lệnh tự nhập"
-    return {"text": format_review_message(record, SimpleNamespace(**result), now=lines, title=title), "reply_markup": keys}
+    return {"text": format_review_message(record, SimpleNamespace(**result), now=lines, title=title,
+                                          more=reason_lines(result)), "reply_markup": keys}
 
 
 def start_entry_review(trade, price: float, tasks: BackgroundTasks, store: SignalStore, real: RealTradeStore,
@@ -267,14 +269,15 @@ def start_entry_review(trade, price: float, tasks: BackgroundTasks, store: Signa
     facts = entry_facts(trade, price, datetime.now(timezone.utc))
     levels = {k: facts[k] for k in ("entry", "stop_loss", "take_profits")}
     begun = _begin(store, EntryReviewRecord(real_trade_id=trade.id, **levels),
-                   lambda r: r["version"] == VERSION and same_levels(trade, SimpleNamespace(**r)))
+                   lambda r: (r["version"] == VERSION and same_levels(trade, SimpleNamespace(**r))
+                              and r.get("reason") == trade.reason and (trade.reason is None or r.get("reason_check") is not None)))
     if isinstance(begun, JSONResponse):
         return json.loads(begun.body)["message"]
     if isinstance(begun, dict):
         return begun
 
     def finish(result: dict) -> tuple[dict, dict]:
-        result.update(levels, price=price)
+        result.update(levels, price=price, reason=trade.reason)
         return dict(verdict=result["verdict"]), _entry_review_message(real.get(trade.id), result)
 
     tasks.add_task(_run, EntryReviewRecord, begun, lambda: read(facts), finish, store, real, trade.source_message_id,

@@ -103,8 +103,8 @@ gõ `/lenh` để xem mọi lệnh đang mở/chờ khớp kèm giá hiện tạ
   đã vào / bỏ qua / không trả lời theo `net_r` của **tín hiệu gốc**).
 
 **Lệnh tự nhập `/vao`** (27/12/2026; [thiết kế](./docs/superpowers/specs/2026-12-27-manual-trade-design.md)): lệnh của riêng trader, không từ scanner: `/vao sol long entry 181.5 sl 178.5 tp 188,194
-lý do ...` (`entry`, `lý do` không bắt buộc). Lưu trong `real_trades` với `signal_id` trống, `method = "manual"`, trạng thái `DRAFT` (không theo dõi, không vào thống kê) → Reviewer đọc
-**trước** (`held_review.start_entry_review`, bảng `entry_reviews`, chung hạn mức và khoá với `/review`; AI không thấy lý do, tiền, hay việc lệnh do trader gõ) → trader bấm Vào lệnh / Bỏ qua → theo dõi như mọi
+lý do ...` (`entry`, `lý do` không bắt buộc; lý do không chứa số hay từ khoá thì bỏ được chữ `lý do`). Lưu trong `real_trades` với `signal_id` trống, `method = "manual"`, trạng thái `DRAFT` (không theo dõi, không vào thống kê) → Reviewer đọc
+**trước** (`held_review.start_entry_review`, bảng `entry_reviews`, chung hạn mức và khoá với `/review`; AI không thấy tiền; lý do chỉ được hỏi ở câu 3, `## PHẦN 4` của SKILL, **sau khi** đã chốt kết luận: lời trader có thấy trên chart không, `reason_check` RIGHT/PARTLY/WRONG/UNCLEAR, lỗi thì bỏ câu này, review vẫn giữ) → trader bấm Vào lệnh / Bỏ qua → theo dõi như mọi
 lệnh real. Review không bao giờ khoá nút. `review_id` = review khớp đúng số lúc quyết định; sửa số thì review cũ không tính. Không nhập được `risk` (`real_trades.risk_usd`, sau này Risk Engine thay).
 Route ở `service/manual_api.py`, số ở `real.manual`. Không đụng `signals`, trần, Desk, prompt của tín hiệu. Kết quả theo review: `GET /stats?source=real` (`typed_by_review`), tab `Real Summary`.
 **`/dong`**: `/dong sol [190]` ghi nhận đã đóng lệnh real (mọi loại); không rõ lệnh nào thì hiện nút chọn. Chỉ ghi nhận, không đóng gì trên sàn.

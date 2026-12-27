@@ -80,7 +80,7 @@ Cho **mọi** lệnh real, không riêng lệnh tự nhập. Như nút Đóng l�
 
 ### Sửa bản nháp
 Sửa entry, SL hoặc TP thì review cũ không còn đúng: tin mới ghi rõ "review trước đó theo số cũ" và có nút **🧐 Review lại**. Không tự chạy lại, để không tốn lượt vì sửa nhiều lần.
-Sửa trong lúc AI đang đọc: kết quả vẫn gửi, ghi rõ là theo số cũ. Chỉ sửa `lý do` thì review vẫn giữ nguyên.
+Sửa trong lúc AI đang đọc: kết quả vẫn gửi, ghi rõ là theo số cũ. Chỉ sửa `lý do` thì kết luận vẫn giữ nguyên; muốn AI xét lý do mới thì bấm Review lại.
 
 ## Quản lý lệnh
 
@@ -97,7 +97,8 @@ Kiểm số gõ nhầm, SL/TP sai phía, cảnh báo RR thấp: dùng luật hi�
 - Dùng lại `review_signal`: câu 1 đọc chart mù, câu 2 mới thấy lệnh. Kết luận CONFIRM / CAUTION / REJECT.
 - **Không đổi SKILL, không đổi câu hỏi của tín hiệu scanner**, nên số liệu review đang đếm không bị ảnh hưởng.
 - Lệnh tự nhập có thêm một dòng khi entry chưa tới: "Lệnh chờ: chỉ vào khi giá về entry; ước lượng % tính từ lúc khớp".
-- AI **không được xem**: lý do của trader, số tiền rủi ro, việc đây là lệnh tự nhập.
+- AI **không được xem** khi đọc chart và khi kết luận: lý do của trader, số tiền rủi ro, việc đây là lệnh tự nhập.
+- Bổ sung 27/12/2026 (trader yêu cầu): có lý do thì hỏi thêm câu 3 **sau khi** đã chốt kết luận: điều trader nói có thấy trên chart không. Không đổi kết luận; lỗi thì review vẫn gửi.
 - Dùng chung hạn mức `reviewer.held_max_per_day` (20/ngày) và luật "một lượt một lúc" với `/review`. Bận, hết lượt, hoặc lỗi: nói rõ, kèm nút Review lại; nút Vào lệnh vẫn dùng được.
 - Chỉ tư vấn: PHẢN ĐỐI không khoá nút Vào lệnh.
 
@@ -138,7 +139,7 @@ deploy phải sao lưu `signals.db`. Quay về code cũ sau khi đã có lệnh 
 - Sửa số trong lúc AI đang đọc.
 - Trọn đường đi: nháp → review → chờ khớp → khớp → TP1 → SL về entry → đóng → `net_r`.
 - Chuyển DB cũ có dữ liệu: đủ dòng, đúng `id`, chỉ mục còn, mở nhiều tiến trình cùng lúc.
-- AI không nhận được lý do, tiền, hay chữ "tự nhập"; prompt cho tín hiệu scanner không đổi một chữ.
+- Trước khi kết luận, AI không nhận được lý do, tiền, hay chữ "tự nhập"; prompt cho tín hiệu scanner không đổi một chữ.
 - Toàn bộ test cũ vẫn đạt.
 
 Không gọi model trả tiền khi làm; lần review thật đầu tiên là do trader gõ sau khi deploy.
