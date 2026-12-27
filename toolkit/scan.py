@@ -30,6 +30,7 @@ def trend_view(snapshot: dict, cfg: AppConfig) -> dict[str, Any]:
         "gap": trend["htf_ema_gap_atr"], "min_gap": trend["min"],
         "stretch": trend["close_to_htf_ema_fast_atr"], "max_stretch": trend["max"],
         "bars": leg.get("bars_since_trend_extreme"), "min_bars": params["min_pullback_bars"],
+        "leg_window": params["leg_lookback_bars"],
         "zones": _zone_names(zone, direction), "zone": [touched["low"], touched["high"]] if touched else None,
         "to_zone": zone.get("entry_to_zone_atr"), "max_to_zone": params["max_entry_to_zone_atr"],
         "depth": fib.get("pullback_depth"), "min_depth": need_depth, "deep_level": deep,

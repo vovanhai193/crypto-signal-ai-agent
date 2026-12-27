@@ -32,7 +32,7 @@ CHECKS = ("trend_strength", "pullback_age", "setup_zone", "pullback_depth", "con
 def view(symbol="XMR", *missing, **changes):
     return dict(symbol=f"{symbol}/USDT:USDT", direction="LONG", candle_ts=OPEN_TS, price=394.94,
                 checks={c: c not in missing for c in CHECKS}, gap=0.925, min_gap=0.7, stretch=0.7, max_stretch=2.2,
-                bars=15, min_bars=3, zones=["đỉnh sóng trước"], zone=[396.53, 396.53], to_zone=0.27, max_to_zone=1.0,
+                bars=15, min_bars=3, leg_window=30, zones=["đỉnh sóng trước"], zone=[396.53, 396.53], to_zone=0.27, max_to_zone=1.0,
                 depth=0.418, min_depth=0.382, deep_level=398.2281, pattern=None, volume=1.295, min_volume=1.4,
                 beyond_ema50=True, ema50=392.123456, to_ema50=0.8, max_to_ema50=4.0, atr_pct=1.505, atr_band=[0.8, 2.8],
                 funding=0.0001, d1_blocked=False) | changes
@@ -143,6 +143,15 @@ def test_one_coin_edge_cases():
     assert "≈ 0.78% (cần 0.8–2.8%)" in one(view("XMR", "volatility", atr_pct=0.78))
     assert "nhưng đã cũ" in one(flat, sweep(fresh=False))
     assert "KEPT" in one(view("XMR"), fates={("trend-pullback", "XMR/USDT:USDT"): "KEPT"})
+
+
+@pytest.mark.parametrize("direction, extreme", [("LONG", "đỉnh cao nhất"), ("SHORT", "đáy thấp nhất")])
+def test_no_pullback_to_measure_is_one_line(direction, extreme):
+    """PUMP 2026-12-27: the last candle was the 30-bar high, said as "Mới hồi 0 nến"."""
+    t = one(view("XMR", "pullback_age", "pullback_depth", "setup_zone", "near_zone", direction=direction, bars=None,
+                 depth=None, deep_level=None, zone=None, zones=[], to_zone=None))
+    assert f"⬜ Chưa có nhịp hồi mới: nến vừa rồi là {extreme} 30 nến H1" in t
+    assert "Mới hồi" not in t and "Hồi nông" not in t and "đạt 5/9" in t
 
 
 @pytest.mark.parametrize("typed, found", [
