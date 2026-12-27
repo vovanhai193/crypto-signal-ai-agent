@@ -331,3 +331,26 @@ def breakout_volume(facts: dict | None) -> str | None:
         lines.append(_line(*trend))
     lines.append(_d1_line(facts.get("d1_zone"), facts.get("direction")))
     return "\n".join(lines)
+
+
+def _daily_lines(facts: dict) -> list[str]:
+    side = "tăng" if facts["direction"] == "LONG" else "giảm"
+    checks = facts["checks"]
+    return [
+        _line(OK if checks["range_break"] else WEAK,
+              f"Nến ngày đóng {side} {facts['break_ratio']:.2f} lần biên độ hôm trước"),
+        _line(OK if checks["volume"] else WEAK, f"Volume ngày {facts['rel_volume']:.1f}× trung bình {facts['volume_days']} ngày"),
+    ]
+
+
+def daily_breakout(facts: dict | None) -> str | None:
+    """`facts`: toolkit.daily_breakout.daily_facts. No ⭐ for this method."""
+    return "\n".join(_daily_lines(facts)) if facts else None
+
+
+def daily_watch(facts: dict | None, hold_days: int) -> str | None:
+    """The body of the THEO DÕI note of a daily-breakout shadow; None unless
+    every check holds."""
+    if not facts or not all(facts["checks"].values()):
+        return None
+    return "\n".join([*_daily_lines(facts), _line(INFO, f"Theo dõi tối đa {hold_days} ngày")])
