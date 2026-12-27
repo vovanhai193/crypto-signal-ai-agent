@@ -230,6 +230,15 @@ real:                          # ===== lệnh trader thật sự vào, theo dõi
   max_tp_distance_pct: 50      # như trên, cho TP
   trail_notify_r: 0.25         # SL kéo theo đổi ít nhất chừng này R mới nhắn
   near_entry_r: 0.25           # /tinhieu: giá cách entry trong mức này (R) = còn gần entry
+  manual:                      # lệnh trader tự nhập bằng /vao (27/12/2026), không có tín hiệu gốc
+    draft_hours: 4             # gõ rồi mà quá chừng này giờ chưa bấm Vào lệnh thì phải gõ lại (giá và review đã cũ)
+    pending_hours: 24          # chờ khớp tối đa
+    drift_warn_r: 0.25         # vào theo giá hiện tại mà giá đã lệch từ mức này (R) so với lúc review thì cảnh báo
+    management:                # khối lượng luôn tính từ risk.risk_per_trade_usd, không nhập được
+      partials_two_tp: [[tp1, 0.5]]   # tỷ lệ này bị tp1_bank_r thay
+      tp1_bank_r: 1.0                 # 2 TP: chốt ở TP1 đủ lời 1R, SL về entry, còn lại tới TP2
+      partials_one_tp: []             # 1 TP: đóng hết ở đó
+      lock_at_r: null
 
 costs:                         # ===== phí để tính net_r (service/costs.py) — % giá trị lệnh, mức USDT-M thường của Binance =====
   maker_pct: 0.02              # lệnh chờ

@@ -46,10 +46,11 @@ def _json(record) -> dict:
     return {k: v.isoformat() if isinstance(v, datetime) else v for k, v in out.items()}
 
 
-def _answer(trade, status: int = 200) -> JSONResponse:
-    notes = rules.warnings(trade, cfg) if trade.status in ("PENDING", "OPEN") else []
+def _answer(trade, status: int = 200, notes: list[str] = (), **about) -> JSONResponse:
+    """`notes`: warnings of the caller's own; `about`: trade_message's words on a draft."""
+    own = rules.warnings(trade, cfg) if trade.status in ("DRAFT", "PENDING", "OPEN") else []
     return JSONResponse(status_code=status, content={
-        "trade": _json(trade), "message": trade_message(trade, notes, cfg.signals.min_win_r)})
+        "trade": _json(trade), "message": trade_message(trade, [*own, *notes], cfg.signals.min_win_r, **about)})
 
 
 def _handled(work: Callable[[], JSONResponse]) -> JSONResponse:
@@ -87,6 +88,11 @@ def _signal(store: SignalStore, signal_id: int):
     return signal
 
 
+def _signal_of(store: SignalStore, trade):
+    """None for a trade the trader typed."""
+    return None if trade.signal_id is None else _signal(store, trade.signal_id)
+
+
 def _trade(real: RealTradeStore, trade_id: int):
     trade = real.get(trade_id)
     if trade is None:
@@ -94,17 +100,17 @@ def _trade(real: RealTradeStore, trade_id: int):
     return trade
 
 
-def _change(real: RealTradeStore, trade_id: int, compute: Callable) -> JSONResponse:
+def _change(real: RealTradeStore, trade_id: int, compute: Callable, answer: Callable = _answer) -> JSONResponse:
     """Apply `compute(trade) -> values` (None = already so) to the trade as it
     is now, again from a fresh read when someone else wrote in between."""
     for _ in range(_TRIES):
         trade = _trade(real, trade_id)
         values = compute(trade)
         if values is None:
-            return _answer(trade)
+            return answer(trade)
         updated = real.update(trade_id, trade.version, **values)
         if updated is not None:
-            return _answer(updated)
+            return answer(updated)
     raise _Refused(409, "busy", "Lệnh đang được cập nhật, bạn thử lại nhé.")
 
 
@@ -147,7 +153,15 @@ def take_signal(signal_id: int, payload: RealEntryPayload, store: SignalStore = 
 
 def _edit_trade(trade_id: int, edit: Edit, store: SignalStore, real: RealTradeStore, fetch) -> JSONResponse:
     price = _price(fetch, _trade(real, trade_id).symbol)
-    return _change(real, trade_id, lambda t: rules.edit_trade(t, edit, price, cfg, _signal(store, t.signal_id), _now()))
+    moved = any(v is not None for v in (edit.entry, edit.stop_loss, edit.take_profits))
+
+    def answer(t):
+        if t.status != "DRAFT":
+            return _answer(t)
+        return _answer(t, price=price, review=("Số đã đổi nên review trước đó không còn đúng. Bấm Review lại nếu muốn AI đọc lại."
+                                               if moved else None))
+
+    return _change(real, trade_id, lambda t: rules.edit_trade(t, edit, price, cfg, _signal_of(store, t), _now()), answer)
 
 
 @router.patch("/real-trades/{trade_id}")
@@ -165,7 +179,7 @@ def fill_trade(trade_id: int, payload: PricePayload | None = None, store: Signal
     def compute(t):
         if t.status == "OPEN" and price is None:
             return None
-        return rules.confirm_fill(t, price or t.entry, _now(), "user", cfg, _signal(store, t.signal_id))
+        return rules.confirm_fill(t, price or t.entry, _now(), "user", cfg, _signal_of(store, t))
 
     return _handled(lambda: _change(real, trade_id, compute))
 

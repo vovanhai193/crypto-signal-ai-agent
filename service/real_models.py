@@ -1,18 +1,20 @@
 """Tables of the trader's real trades (service/real_trades.py).
 
-A real trade starts as a copy of a signal and lives on its own from then on:
-nothing here ever writes back to `signals`."""
+A real trade starts as a copy of a signal, or as numbers the trader typed
+(/vao: no signal, method "manual"), and lives on its own from then on: nothing
+here ever writes back to `signals`."""
 
 from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import JSON, DateTime, Float, Index, Integer, String, text
+from sqlalchemy import JSON, Boolean, DateTime, Float, Index, Integer, String, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from service.models import Base, _utcnow
 
 ACTIVE_STATUSES = ("PENDING", "OPEN")
+MANUAL = "manual"  # `method` of a trade that came from no scanner
 
 
 class RealTradeRecord(Base):
@@ -22,11 +24,13 @@ class RealTradeRecord(Base):
         # may start. Also what stops a double tap from making two.
         Index("uq_real_active_signal", "signal_id", unique=True,
               sqlite_where=text("status IN ('PENDING', 'OPEN')")),
+        # Telegram may deliver one /vao twice: still one trade.
+        Index("uq_real_source_message", "source_message_id", unique=True),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    signal_id: Mapped[int] = mapped_column(Integer, nullable=False)
-    status: Mapped[str] = mapped_column(String, nullable=False)  # SKIPPED | PENDING | OPEN | CLOSED | CANCELLED
+    signal_id: Mapped[int | None] = mapped_column(Integer, nullable=True, default=None)  # None = typed by the trader
+    status: Mapped[str] = mapped_column(String, nullable=False)  # DRAFT (typed, not entered) | SKIPPED | PENDING | OPEN | CLOSED | CANCELLED
     symbol: Mapped[str] = mapped_column(String, nullable=False)
     direction: Mapped[str] = mapped_column(String, nullable=False)
     method: Mapped[str] = mapped_column(String, nullable=False)
@@ -65,6 +69,12 @@ class RealTradeRecord(Base):
     net_r: Mapped[float | None] = mapped_column(Float, nullable=True, default=None)
     notified: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)  # one-time notes already sent
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)  # +1 per write (RealTradeStore.update)
+    # Of a trade the trader typed. `expires_at` is the draft's deadline until it is entered.
+    reason: Mapped[str | None] = mapped_column(String, nullable=True, default=None)  # why, in their words; never shown to an AI
+    source_message_id: Mapped[int | None] = mapped_column(Integer, nullable=True, default=None)  # the /vao message
+    market_entry: Mapped[bool | None] = mapped_column(Boolean, nullable=True, default=None)  # no entry typed: the price when entered
+    entered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
+    review_id: Mapped[int | None] = mapped_column(Integer, nullable=True, default=None)  # entry_reviews: of these very numbers
 
 
 class TelegramMessageRecord(Base):
@@ -107,6 +117,24 @@ class SignalRecheckRecord(Base):
     status: Mapped[str] = mapped_column(String, nullable=False, default="RUNNING")  # RUNNING | DONE | FAILED
     verdict: Mapped[str | None] = mapped_column(String, nullable=True, default=None)  # CONFIRM | CAUTION | REJECT
     price: Mapped[float] = mapped_column(Float, nullable=False)  # the entry that was judged
+    result: Mapped[dict | None] = mapped_column(JSON, nullable=True, default=None)
+    error: Mapped[str | None] = mapped_column(String, nullable=True, default=None)
+
+
+class EntryReviewRecord(Base):
+    """One review of a trade the trader typed, before entering. The levels are
+    the ones that were judged: an edit afterwards leaves the review behind."""
+
+    __tablename__ = "entry_reviews"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    real_trade_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    status: Mapped[str] = mapped_column(String, nullable=False, default="RUNNING")  # RUNNING | DONE | FAILED
+    verdict: Mapped[str | None] = mapped_column(String, nullable=True, default=None)  # CONFIRM | CAUTION | REJECT
+    entry: Mapped[float] = mapped_column(Float, nullable=False)
+    stop_loss: Mapped[float] = mapped_column(Float, nullable=False)
+    take_profits: Mapped[list] = mapped_column(JSON, nullable=False)
     result: Mapped[dict | None] = mapped_column(JSON, nullable=True, default=None)
     error: Mapped[str | None] = mapped_column(String, nullable=True, default=None)
 

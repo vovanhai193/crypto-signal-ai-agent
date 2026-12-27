@@ -9,12 +9,27 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from service.models import SignalRecord
-from service.real_models import ACTIVE_STATUSES, RealOutboxRecord, RealTradeRecord, TelegramMessageRecord
+from service.real_models import ACTIVE_STATUSES, EntryReviewRecord, RealOutboxRecord, RealTradeRecord, TelegramMessageRecord
 from service.store import with_utc
 
 
 class ActiveTradeExists(Exception):
     """The signal already has a PENDING or OPEN real trade."""
+
+
+def same_levels(trade, review) -> bool:
+    """Whether `review` (entry_reviews) judged the trade's present levels."""
+    return (trade.stop_loss == review.stop_loss and list(trade.take_profits) == list(review.take_profits)
+            and (bool(trade.market_entry) or trade.entry == review.entry))
+
+
+def thread_of(trade, signals) -> int | None:
+    """The message every message about the trade answers: the signal's, or the
+    one the trader typed the trade in. `signals`: SignalStore."""
+    if trade.signal_id is None:
+        return trade.source_message_id
+    signal = signals.get(trade.signal_id)
+    return signal.telegram_message_id if signal else None
 
 
 class RealTradeStore:
@@ -45,6 +60,31 @@ class RealTradeStore:
 
     def active_for(self, signal_id: int) -> RealTradeRecord | None:
         return next((t for t in self.list(ACTIVE_STATUSES) if t.signal_id == signal_id), None)
+
+    def by_source(self, message_id: int) -> RealTradeRecord | None:
+        """The trade typed in that message."""
+        with Session(self._engine) as session:
+            record = session.query(RealTradeRecord).filter_by(source_message_id=message_id).first()
+            if record is None:
+                return None
+            session.expunge(record)
+        return with_utc(record)
+
+    def entry_review_for(self, trade) -> EntryReviewRecord | None:
+        """The newest review, done or still running, of the trade's levels as
+        they are now. An entry left open is judged at whatever the price was."""
+        with Session(self._engine) as session:
+            rows = (session.query(EntryReviewRecord)
+                    .filter(EntryReviewRecord.real_trade_id == trade.id, EntryReviewRecord.status != "FAILED")
+                    .order_by(EntryReviewRecord.id.desc()).all())
+            session.expunge_all()
+        return next((with_utc(r) for r in rows if same_levels(trade, r)), None)
+
+    def entry_verdicts(self) -> dict[int, str]:
+        """{entry review id: verdict} of the ones that are done."""
+        with Session(self._engine) as session:
+            return dict(session.query(EntryReviewRecord.id, EntryReviewRecord.verdict)
+                        .filter(EntryReviewRecord.status == "DONE").all())
 
     def list(self, statuses: tuple[str, ...] | None = None) -> list[RealTradeRecord]:
         with Session(self._engine) as session:

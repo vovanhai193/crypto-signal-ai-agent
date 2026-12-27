@@ -86,6 +86,8 @@ def trade_text(signal: dict, read: dict, price: float, cfg) -> str:
     if found := signal.get("found"):  # a signal looked at again later (service/held_review.py)
         plan = (f"- Setup được tìm thấy {found['ago']}, khi giá ở {plain_number(found['price'])}. Entry ở trên là giá lúc này: "
                 f"hãy xem setup còn đúng không\n{plan}")
+    if signal.get("waiting"):  # typed by the trader, the price is not there yet
+        plan = f"- Lệnh chờ: chỉ vào khi giá về entry; các % ước lượng tính từ lúc khớp\n{plan}".rstrip("\n")
     return (f"### Lệnh được đề xuất\n- Coin: {signal['symbol'].split('/')[0]}\n- Hướng: {signal['direction']}\n{style}"
             f"- Entry {plain_number(signal['entry'])} · SL {plain_number(signal['stop_loss'])} · TP {tps}\n"
             f"{plan}{chr(10) if plan else ''}\n"

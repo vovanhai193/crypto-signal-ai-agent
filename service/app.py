@@ -26,10 +26,11 @@ from service.desk import blocked_by, week_start
 from service.held_review import router as held_review_router
 from service.management import Plan, open_r, resolve
 from service.open_signals import router as open_signals_router
+from service.manual_api import router as manual_router
 from service.real_api import router as real_router
 from service.scan_api import router as scan_router
 from service.real_messages import binance_button, signal_keyboard
-from service.real_stats import choice_stats, compute_real_stats
+from service.real_stats import choice_stats, compute_real_stats, typed_by_review
 from service.real_store import RealTradeStore
 from service.repeat import compare_repeat
 from service.sizing import suggested_notional_usdt, suggested_volume
@@ -46,6 +47,7 @@ from shared.schemas import AgentRunPayload, ReviewPayload, ShadowSetupPayload, S
 
 app = FastAPI()
 app.include_router(real_router)
+app.include_router(manual_router)
 app.include_router(scan_router)
 app.include_router(held_review_router)
 app.include_router(open_signals_router)
@@ -516,6 +518,7 @@ def get_stats(
             trades = [t for t in trades if getattr(t, name) == wanted]
     if source == "real":
         return {"trades": compute_real_stats(trades, cfg.signals.min_win_r),
-                "choice": choice_stats(records, trades, cfg.signals.min_win_r)}
+                "choice": choice_stats(records, trades, cfg.signals.min_win_r),
+                "typed_by_review": typed_by_review(trades, RealTradeStore(store.engine).entry_verdicts(), cfg.signals.min_win_r)}
     stats = compute_shadow_stats(records) if source == "shadow" else compute_stats(records)
     return stats

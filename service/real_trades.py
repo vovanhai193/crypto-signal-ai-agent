@@ -5,6 +5,7 @@ Pure functions: each takes a trade (service/real_models.py) and returns the
 values to write, or raises RealTradeError with a message for the trader. They
 never touch the signal, which keeps its own numbers and its own result.
 
+  /vao ----> DRAFT --skip--> SKIPPED, --enter-> as below (no signal behind it)
   signal --skip--> SKIPPED
          --enter-> PENDING --fill--> OPEN --SL/TP/by hand--> CLOSED
                       |  ^--unfill-----'
@@ -21,6 +22,7 @@ from datetime import datetime, timedelta
 from types import SimpleNamespace
 
 from service.management import Plan, resolve
+from service.real_models import MANUAL
 from service.sizing import plain_number, r_multiple, suggested_volume
 from service.validate import geometry_errors
 from shared.config import ConfigError, ManagementConfig
@@ -46,6 +48,7 @@ class Edit:
     take_profits: list[float] | None = None
     risk_usd: float | None = None
     fill_price: float | None = None  # what the exchange really filled at
+    reason: str | None = None  # why, for a trade the trader typed
 
     def is_empty(self) -> bool:
         return all(value is None for value in vars(self).values())
@@ -98,6 +101,8 @@ def _method(cfg, name: str):
 
 
 def _rules(cfg, name: str) -> ManagementConfig:
+    if name == MANUAL:
+        return cfg.real.manual.management
     method = _method(cfg, name)
     return method.management if method else ManagementConfig()
 
@@ -124,6 +129,7 @@ def with_values(trade, values: dict) -> SimpleNamespace:
 def new_trade(signal, edit: Edit, price: float, cfg, now: datetime) -> dict:
     if signal.status != "ACTIVE":
         raise RealTradeError("signal_closed", "Tín hiệu này đã đóng, không vào lệnh được nữa.")
+    _refuse_reason(edit)
     _check_distance(edit, price, cfg)
     v = _copy_of(signal, now)
     v["risk_usd"] = cfg.risk.risk_per_trade_usd
@@ -157,6 +163,102 @@ def skipped(signal, now: datetime) -> dict:
     return {**_copy_of(signal, now), "status": "SKIPPED", "risk_usd": 0.0, "qty": 0.0}
 
 
+# ------------------------------------------------------- typed by the trader
+
+def risk_usd(cfg) -> float:
+    """What a trade the trader typed may lose. The one place it comes from:
+    never typed (2026-12-27), later 1% of the capital from the Risk Engine."""
+    return cfg.risk.risk_per_trade_usd
+
+
+def _refuse_typed_risk(edit: Edit) -> None:
+    if edit.risk_usd is not None:
+        raise RealTradeError("risk_fixed", "Lệnh tự nhập không chỉnh rủi ro bằng tay: khối lượng do máy tính sẵn. Bạn bỏ phần risk rồi gửi lại nhé.")
+
+
+def _refuse_reason(edit: Edit) -> None:
+    if edit.reason is not None:
+        raise RealTradeError("no_reason_here", "Lý do chỉ ghi được cho lệnh tự nhập, trước khi bấm Vào lệnh.")
+
+
+def _still_ahead(trade, price: float) -> None:
+    """A trade whose stop or first target the price already passed is over."""
+    first = _nearest_first(trade.direction, list(trade.take_profits))[0]
+    for name, level, passed in (
+            ("SL", trade.stop_loss, _marketable(trade.direction, trade.stop_loss, price)),
+            ("TP1" if len(trade.take_profits) > 1 else "TP", first, _marketable(_other(trade.direction), first, price))):
+        if passed:
+            raise RealTradeError("setup_over", f"Giá hiện tại {plain_number(price)} đã qua {name} {plain_number(level)}, "
+                                               "lệnh này không còn vào được.")
+
+
+def _other(direction: str) -> str:
+    return "SHORT" if direction == "LONG" else "LONG"
+
+
+def _drafted(v: dict, edit: Edit, price: float, cfg, now: datetime) -> dict:
+    """The draft `v` with what was typed, checked against the price now, and
+    its time to be entered counted again."""
+    _refuse_typed_risk(edit)
+    if edit.fill_price is not None:
+        raise _wrong_state("Lệnh này chưa vào. Bấm Vào lệnh trước, rồi mới ghi giá khớp.")
+    _check_distance(edit, price, cfg)
+    v = dict(v)
+    if edit.entry is not None:
+        v.update(entry=edit.entry, market_entry=False)
+    elif v["market_entry"]:
+        v["entry"] = price
+    if edit.stop_loss is not None:
+        v["stop_loss"] = edit.stop_loss
+    if edit.take_profits is not None:
+        if len(edit.take_profits) > 2:
+            raise RealTradeError("too_many_targets", "Lệnh tự nhập chỉ nhận 1 hoặc 2 mức TP.")
+        v["take_profits"] = _nearest_first(v["direction"], edit.take_profits)
+    if edit.reason is not None:
+        v["reason"] = edit.reason
+    _check_sides(v["direction"], v["entry"], v["stop_loss"], v["take_profits"],
+                 "giá hiện tại" if v["market_entry"] else "entry")
+    _still_ahead(with_values(v, {}), price)
+    v["risk_usd"] = risk_usd(cfg)
+    v["qty"] = suggested_volume(v["entry"], v["stop_loss"], v["risk_usd"])
+    v["expires_at"] = now + timedelta(hours=cfg.real.manual.draft_hours)
+    return v
+
+
+def draft(symbol: str, direction: str, edit: Edit, price: float, cfg, now: datetime, message_id: int | None = None) -> dict:
+    """A trade the trader is thinking about: stored, reviewed, not followed."""
+    v = dict(signal_id=None, symbol=symbol, direction=direction, method=MANUAL, ltf="1h", status="DRAFT", created_at=now,
+             source_message_id=message_id, market_entry=edit.entry is None, entry=price, reason=None)
+    return _drafted(v, edit, price, cfg, now)
+
+
+def enter(trade, price: float, cfg, now: datetime, review_id: int | None = None) -> dict:
+    """The trader decided to take their draft, at the price now."""
+    if trade.status not in ("DRAFT", "SKIPPED") or trade.method != MANUAL:
+        raise _wrong_state("Lệnh này đã vào hoặc đã kết thúc rồi.")
+    if now >= trade.expires_at:
+        raise RealTradeError("draft_expired", f"Lệnh gõ đã quá {cfg.real.manual.draft_hours:g} giờ, giá và review đều cũ. "
+                                              "Bạn gõ lại /vao nhé.")
+    _still_ahead(trade, price)
+    order = dict(direction=trade.direction, method=trade.method, stop_loss=trade.stop_loss, risk_usd=risk_usd(cfg),
+                 take_profits=list(trade.take_profits), entry=price if trade.market_entry else trade.entry, status="PENDING",
+                 entered_at=now, fill_scan_from=now, expires_at=now + timedelta(hours=cfg.real.manual.pending_hours),
+                 review_id=review_id)
+    values = _set_order(order, Edit(), price, cfg, None, now, entry_changed=True)
+    return {k: v for k, v in values.items() if k not in ("direction", "method")}
+
+
+def drift_r(trade, reviewed: float, price: float) -> float:
+    """How far the price went since it was `reviewed`, in R of the trade then."""
+    return abs(price - reviewed) / abs(reviewed - trade.stop_loss)
+
+
+def skip_draft(trade, review_id: int | None = None) -> dict:
+    if trade.status != "DRAFT":
+        raise _wrong_state("Lệnh này đã vào hoặc đã kết thúc rồi.")
+    return dict(status="SKIPPED", review_id=review_id)
+
+
 def cancel(trade, reason: str, now: datetime) -> dict:
     if trade.status != "PENDING":
         raise _wrong_state("Lệnh này không còn ở trạng thái chờ khớp.")
@@ -175,7 +277,7 @@ def confirm_fill(trade, price: float, at: datetime, source: str, cfg, signal) ->
     if source == "user":  # against the entry: the market may have moved far since
         _check_typo("Giá khớp", price, trade.entry, "entry", cfg.real.max_edit_distance_pct)
     _check_sides(trade.direction, price, stop, list(trade.take_profits), "giá khớp")
-    level = signal.invalidation_level
+    level = signal.invalidation_level if signal is not None else None
     if level is not None and not min(price, stop) < level < max(price, stop):
         level = None
     plan = resolve(trade.direction, price, stop, list(trade.take_profits), _rules(cfg, trade.method), level)
@@ -258,6 +360,12 @@ def _exits_from_now(trade, tps: list[float], price: float, cfg) -> dict:
 def edit_trade(trade, edit: Edit, price: float, cfg, signal, now: datetime) -> dict:
     if edit.is_empty():
         raise RealTradeError("nothing_to_change", "Chưa thấy số nào để sửa.")
+    if trade.status == "DRAFT":
+        order = {k: getattr(trade, k) for k in ("direction", "entry", "market_entry", "stop_loss", "take_profits", "reason")}
+        return {k: v for k, v in _drafted(order, edit, price, cfg, now).items() if k != "direction"}
+    _refuse_reason(edit)
+    if trade.method == MANUAL:
+        _refuse_typed_risk(edit)
     _check_distance(edit, price, cfg)
     if trade.status == "PENDING":
         order = dict(entry=trade.entry, stop_loss=trade.stop_loss, take_profits=list(trade.take_profits),

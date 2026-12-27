@@ -4,6 +4,7 @@ For the trader (GET /stats?source=real, the Sheet); no agent tool reads it."""
 from __future__ import annotations
 
 from service.management import status_of
+from service.real_models import MANUAL
 
 
 def net_usd(trade) -> float | None:
@@ -39,6 +40,7 @@ def _group(trades: list, min_win_r: float) -> dict:
 
 def compute_real_stats(trades: list, min_win_r: float = 0.0) -> dict:
     """Win / breakeven / loss by net_r (config signals.min_win_r). USD at the size each trade really had."""
+    trades = [t for t in trades if t.status != "DRAFT"]  # typed, never decided
     methods = sorted({t.method for t in trades})
     return {**_group(trades, min_win_r), "by_method": {m: _group([t for t in trades if t.method == m], min_win_r) for m in methods}}
 
@@ -48,6 +50,7 @@ def choice_stats(signals: list, trades: list, min_win_r: float = 0.0) -> dict[st
     the signal's own net_r: whether the choice was good, apart from how the
     trade was then run. Starts at the first signal ever answered; older ones
     were never put to the trader."""
+    trades = [t for t in trades if t.signal_id is not None]  # not the trader's own ideas
     entered = {t.signal_id for t in trades if t.status != "SKIPPED"}
     answered = {t.signal_id for t in trades}
     groups: dict[str, list] = {"entered": [], "skipped": [], "no_answer": []}
@@ -57,3 +60,16 @@ def choice_stats(signals: list, trades: list, min_win_r: float = 0.0) -> dict[st
     return {name: {"count": len(group), "closed": sum(s.status != "ACTIVE" for s in group),
                    **_net([s.net_r for s in group if s.net_r is not None], min_win_r)}
             for name, group in groups.items()}
+
+
+def typed_by_review(trades: list, verdicts: dict[int, str], min_win_r: float = 0.0) -> dict[str, dict]:
+    """The trades the trader typed, by what the Reviewer said of the numbers
+    they decided on (`verdicts`: {entry review id: verdict}); NONE = no review of those."""
+    groups: dict[str, list] = {"CONFIRM": [], "CAUTION": [], "REJECT": [], "NONE": []}
+    for t in trades:
+        if t.method == MANUAL and t.status != "DRAFT":
+            groups[verdicts.get(t.review_id) or "NONE"].append(t)
+    return {name: {"entered": sum(t.status != "SKIPPED" for t in group), "skipped": sum(t.status == "SKIPPED" for t in group),
+                   "closed": sum(t.status == "CLOSED" for t in group),
+                   **_net([t.net_r for t in group if t.net_r is not None], min_win_r)}
+            for name, group in groups.items() if group}

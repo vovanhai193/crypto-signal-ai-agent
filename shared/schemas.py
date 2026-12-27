@@ -257,6 +257,26 @@ class RealEditPayload(BaseModel):
         default=None, min_length=1, max_length=5)
     risk_usd: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     fill_price: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    reason: str | None = Field(default=None, min_length=1, max_length=300)  # only for a trade the trader typed
+
+
+class ManualTradePayload(RealEditPayload):
+    """/vao: a trade of the trader's own."""
+
+    coin: str = Field(min_length=1, max_length=40)
+    direction: Direction
+    stop_loss: float = Field(gt=0, allow_inf_nan=False)
+    take_profits: list[Annotated[float, Field(gt=0, allow_inf_nan=False)]] = Field(min_length=1, max_length=5)
+    message_id: int  # the message it was typed in; the same one twice is one trade
+
+
+class CloseCoinPayload(BaseModel):
+    """/dong: the open real trade on `coin`, or a choice."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    coin: str | None = Field(default=None, max_length=40)
+    price: float | None = Field(default=None, gt=0, allow_inf_nan=False)
 
 
 class RealEntryPayload(RealEditPayload):

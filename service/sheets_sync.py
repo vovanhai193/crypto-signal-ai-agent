@@ -19,7 +19,7 @@ from datetime import datetime, timedelta, timezone
 from service.management import open_r, plan_for, status_of
 from service.sizing import suggested_notional_usdt, suggested_volume
 from shared.config import ManagementConfig
-from service.real_stats import choice_stats, compute_real_stats, net_usd
+from service.real_stats import choice_stats, compute_real_stats, net_usd, typed_by_review
 from service.stats import compute_shadow_stats, compute_stats, fib_label, review_label, weekly_stats
 
 _SIGNALS_HEADER = [
@@ -416,6 +416,7 @@ _REAL_HEADER = [
     "signal_entry", "entry", "fill_price", "signal_stop_loss", "initial_stop", "stop_loss",
     "signal_take_profits", "take_profits", "risk_usd", "qty", "filled_at", "fill_source", "closed_at", "exit_price",
     "reason", "partials_hit", "mfe_r", "mae_r", "gross_r", "fee_r", "funding_r", "net_r", "net_usd", "signal_net_r",
+    "review", "ly_do",  # of the trades the trader typed
 ]
 _CHOICE_LABELS = {"entered": "Đã vào", "skipped": "Bỏ qua", "no_answer": "Không trả lời"}
 
@@ -429,10 +430,12 @@ def _real_color(trade, min_win_r: float = 0.0) -> str:
 
 
 def sync_real_to_sheet(spreadsheet_id: str, signals: list, trades: list, client=None, max_rows: int = 500,
-                       min_win_r: float = 0.0) -> None:
+                       min_win_r: float = 0.0, verdicts: dict[int, str] | None = None) -> None:
     """The trader's real trades: "Real" (one row each, the signal's own
     numbers beside the traded ones) and "Real Summary" (totals per method,
-    then the signals entered / skipped / left alone by the signals' own net_r)."""
+    then the signals entered / skipped / left alone by the signals' own net_r,
+    then the trades the trader typed by the Reviewer's verdict, `verdicts`)."""
+    trades, verdicts = [t for t in trades if t.status != "DRAFT"], verdicts or {}
     client = client or _get_client()
     sh = client.open_by_key(spreadsheet_id)
     by_id = {s.id: s for s in signals}
@@ -450,6 +453,7 @@ def sync_real_to_sheet(spreadsheet_id: str, signals: list, trades: list, client=
             _round_r(t.mfe_r), _round_r(t.mae_r), _round_r(t.gross_r),
             "" if t.fee_r is None else round(t.fee_r, 3), "" if t.funding_r is None else round(t.funding_r, 3),
             _round_r(t.net_r), "" if usd is None else round(usd, 2), _round_r(s.net_r if s else None),
+            verdicts.get(t.review_id, ""), t.reason or "",
         ]
 
     display = trades[-max_rows:]
@@ -467,6 +471,10 @@ def sync_real_to_sheet(spreadsheet_id: str, signals: list, trades: list, client=
     rows += [[], ["Tín hiệu gốc", *fields]]
     rows += [[_CHOICE_LABELS[name], *(_round_stat(f, g[f]) for f in fields)]
              for name, g in choice_stats(signals, trades, min_win_r).items()]
+    if typed := typed_by_review(trades, verdicts, min_win_r):
+        fields = ["entered", "skipped", "closed", "breakeven", "win_rate", "total_net_r", "avg_net_r"]
+        rows += [[], ["Lệnh tự nhập, theo review", *fields]]
+        rows += [[{"NONE": "Chưa có review"}.get(name, name), *(_round_stat(f, g[f]) for f in fields)] for name, g in typed.items()]
     width = max(len(r) for r in rows)
     rows = [["" if v is None else v for v in r] + [""] * (width - len(r)) for r in rows]
     ws = _worksheet(sh, "Real Summary")
@@ -502,10 +510,11 @@ def sync_all(cfg, store) -> bool:
     try:
         from service.real_store import RealTradeStore
 
-        trades = RealTradeStore(store.engine).list()
+        real = RealTradeStore(store.engine)
+        trades = real.list()
         if trades:
             sync_real_to_sheet(cfg.sheets.spreadsheet_id, store.list_all(), trades, max_rows=cfg.sheets.max_rows,
-                               min_win_r=cfg.signals.min_win_r)
+                               min_win_r=cfg.signals.min_win_r, verdicts=real.entry_verdicts())
     except Exception as exc:
         logger.error("Google Sheets real-trade sync failed: {}", exc)
         ok = False

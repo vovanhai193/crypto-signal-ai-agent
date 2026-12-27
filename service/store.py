@@ -6,19 +6,21 @@ construct per request (one engine per instance, SQLite-friendly).
 
 from __future__ import annotations
 
+import re
 import sqlite3
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from typing import Callable
 
 from sqlalchemy import MetaData, create_engine, event, select, update
 from sqlalchemy.exc import OperationalError
-from sqlalchemy.schema import CreateTable
+from sqlalchemy.schema import CreateIndex, CreateTable
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import set_committed_value
 
-import service.real_models  # noqa: F401 — registers its tables for create_all
 from service.management import status_of
 from service.models import AgentRunRecord, Base, ScanRunRecord, ShadowSignalRecord, SignalRecord
+from service.real_models import RealTradeRecord  # also registers its module's tables for create_all
 from shared.schemas import Direction, ShadowSetupPayload, SignalPayload
 
 
@@ -42,7 +44,6 @@ def _add_column_if_missing(conn, table: str, column: str, col_type: str) -> None
 
 
 _SCANS_KEPT = timedelta(days=90)
-_SIGNALS_DDL_SQL = "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'signals'"
 
 
 def _copy_expr(column) -> str:
@@ -87,6 +88,7 @@ class SignalStore:
         self._create_tables()
         self._ensure_columns()
         self._migrate_candle_key()
+        self._migrate_real_signal_id()
 
     @property
     def engine(self):
@@ -128,44 +130,55 @@ class SignalStore:
 
     def _migrate_candle_key(self) -> None:
         """Older databases key `signals` on (symbol, direction, candle_ts); it
-        is now per method (models.py). SQLite cannot alter a constraint, so
-        the table is rebuilt once: create the new table, copy, drop, rename.
-        BEGIN IMMEDIATE takes the write lock before re-checking, so stores
-        opened concurrently (one per request, plus the tracker and the Sheet
-        sync in other processes) never run it twice or see half a table."""
-        if self._engine.dialect.name != "sqlite" or not self._has_old_candle_key():
+        is now per method (models.py)."""
+        self._rebuild(SignalRecord.__table__, lambda ddl: "uq_signal_candle_method" not in ddl)
+
+    def _migrate_real_signal_id(self) -> None:
+        """Older databases require a signal behind every real trade."""
+        self._rebuild(RealTradeRecord.__table__, lambda ddl: re.search(r"\bsignal_id INTEGER NOT NULL", ddl) is not None)
+
+    def _rebuild(self, table, is_old: Callable[[str], bool]) -> None:
+        """SQLite cannot alter a constraint, so the table is rebuilt once:
+        create the new table, copy, drop, rename. BEGIN IMMEDIATE takes the
+        write lock before re-checking, so stores opened concurrently (one per
+        request, plus the tracker and the Sheet sync in other processes) never
+        run it twice or see half a table."""
+        if self._engine.dialect.name != "sqlite":
             return
-        new = SignalRecord.__table__.to_metadata(MetaData(), name="signals_new")
+        name = table.name
+        ddl_sql = f"SELECT sql FROM sqlite_master WHERE type = 'table' AND name = '{name}'"
+
+        def outdated(row) -> bool:
+            return row is not None and is_old(row[0] or "")
+
+        with self._engine.connect() as conn:
+            if not outdated(conn.exec_driver_sql(ddl_sql).fetchone()):
+                return
+        new = table.to_metadata(MetaData(), name=f"{name}_new")
         ddl = str(CreateTable(new).compile(self._engine))
-        cols = SignalRecord.__table__.columns
-        columns = ", ".join(c.name for c in cols)
-        values = ", ".join(_copy_expr(c) for c in cols)
+        indexes = [str(CreateIndex(index).compile(self._engine)) for index in table.indexes]
+        columns = ", ".join(c.name for c in table.columns)
+        values = ", ".join(_copy_expr(c) for c in table.columns)
         raw = self._engine.raw_connection()
         try:
             db = raw.driver_connection
             db.isolation_level = None  # explicit BEGIN/COMMIT below
             db.execute("BEGIN IMMEDIATE")
             try:
-                if self._old_key_in(db.execute(_SIGNALS_DDL_SQL).fetchone()):
-                    db.execute("DROP TABLE IF EXISTS signals_new")
+                if outdated(db.execute(ddl_sql).fetchone()):
+                    db.execute(f"DROP TABLE IF EXISTS {name}_new")
                     db.execute(ddl)
-                    db.execute(f"INSERT INTO signals_new ({columns}) SELECT {values} FROM signals")
-                    db.execute("DROP TABLE signals")
-                    db.execute("ALTER TABLE signals_new RENAME TO signals")
+                    db.execute(f"INSERT INTO {name}_new ({columns}) SELECT {values} FROM {name}")
+                    db.execute(f"DROP TABLE {name}")  # and its indexes
+                    db.execute(f"ALTER TABLE {name}_new RENAME TO {name}")
+                    for index in indexes:
+                        db.execute(index)
                 db.execute("COMMIT")
             except Exception:
                 db.execute("ROLLBACK")
                 raise
         finally:
             raw.close()
-
-    def _has_old_candle_key(self) -> bool:
-        with self._engine.connect() as conn:
-            return self._old_key_in(conn.exec_driver_sql(_SIGNALS_DDL_SQL).fetchone())
-
-    @staticmethod
-    def _old_key_in(row) -> bool:
-        return row is not None and "uq_signal_candle_method" not in (row[0] or "")
 
     def save(self, payload: SignalPayload, management: dict | None = None) -> SignalRecord:
         record = SignalRecord(

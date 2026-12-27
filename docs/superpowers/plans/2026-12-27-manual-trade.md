@@ -22,11 +22,11 @@ review đầu vào thêm vào `service/held_review.py` (cùng hạn mức, cùng
 5. Sửa số khi AI đang đọc → kết quả ghi rõ theo số cũ, không gắn vào lệnh.
 
 ## Tasks
-- [ ] **1. Dữ liệu.** `real_models.py` (cột mới, `EntryReviewRecord`), `store.py` (`_rebuild` chung cho hai bảng), `real_store.py` (`by_source`, `entry_review_for(trade)`, `entry_verdicts()`, `anchor(trade, signals)`), `RealConfig.manual`. Test: DB cũ → mới, hai tiến trình, chỉ mục.
-- [ ] **2. Luật.** `real_trades.py`: `draft(...)`, `enter(trade, price, cfg, now)`, `skip_draft`, nhánh `DRAFT` của `edit_trade`, `Edit.reason`, từ chối `risk`, `drift_r`. Test từng nhánh.
-- [ ] **3. Tin.** `real_messages.py`: nháp, danh sách `/dong`, ngày trong "Tự huỷ lúc", nút theo lệnh, mẫu sửa không có `risk`.
-- [ ] **4. Review.** `chart_review.trade_text` (dòng lệnh chờ), `held_review` (`start_entry_review`, kết quả, lỗi có nút Review lại). Test: AI không thấy lý do/tiền/"tự nhập"; prompt tín hiệu không đổi.
-- [ ] **5. Route.** `manual_api.py`: `POST /real-trades`, `/{id}/enter`, `/{id}/skip`, `POST /real-trades/close`; `real_api`, `real_tracker` bỏ giả định có tín hiệu.
-- [ ] **6. Bot.** `parse_new`, `lý do` trong `parse_edit`, `/vao`, `/dong`, nút `r:<id>:enter|skip`.
-- [ ] **7. Thống kê, Sheet, tài liệu.** `real_stats`, `sheets_sync`, `CLAUDE.md`, `docs/api.md`. 
-- [ ] **8. Trọn đường đi** trong một test, toàn bộ test, tự rà lại.
+- [x] **1. Dữ liệu.** `real_models.py` (cột mới, `EntryReviewRecord`), `store.py` (`_rebuild` chung cho hai bảng), `real_store.py` (`by_source`, `entry_review_for(trade)`, `entry_verdicts()`, `anchor(trade, signals)`), `RealConfig.manual`. Test: DB cũ → mới, hai tiến trình, chỉ mục.
+- [x] **2. Luật.** `real_trades.py`: `draft(...)`, `enter(trade, price, cfg, now)`, `skip_draft`, nhánh `DRAFT` của `edit_trade`, `Edit.reason`, từ chối `risk`, `drift_r`. Test từng nhánh.
+- [x] **3. Tin.** `real_messages.py`: nháp, danh sách `/dong`, ngày trong "Tự huỷ lúc", nút theo lệnh, mẫu sửa không có `risk`.
+- [x] **4. Review.** `chart_review.trade_text` (dòng lệnh chờ), `held_review` (`start_entry_review`, kết quả, lỗi có nút Review lại). Test: AI không thấy lý do/tiền/"tự nhập"; prompt tín hiệu không đổi.
+- [x] **5. Route.** `manual_api.py`: `POST /real-trades`, `/{id}/enter`, `/{id}/skip`, `POST /real-trades/close`; `real_api`, `real_tracker` bỏ giả định có tín hiệu.
+- [x] **6. Bot.** `parse_new`, `lý do` trong `parse_edit`, `/vao`, `/dong`, nút `r:<id>:enter|skip`.
+- [x] **7. Thống kê, Sheet, tài liệu.** `real_stats`, `sheets_sync`, `CLAUDE.md`, `docs/api.md`. 
+- [x] **8. Trọn đường đi** trong một test, toàn bộ test, tự rà lại.

@@ -11,6 +11,7 @@ from datetime import timedelta, timezone
 from typing import Literal
 
 from service.management import Plan, status_of
+from service.real_models import MANUAL
 from service.real_trades import final_target, open_targets
 from service.sizing import plain_number, r_multiple
 from service.telegram import _REGIME, _code, _compared, _factor_lines, _held, _move, _pct, _said, _side_reasons, _signed_r, _signed_usd, side_icon
@@ -89,9 +90,48 @@ def _usd(trade, r: float) -> float:
 
 def _waiting(trade) -> str:
     text = f"{_head('⏳ CHỜ KHỚP', trade)}\nEntry {_num(trade.entry)}\n{_levels(trade)}\n{_size(trade)}"
-    if trade.expires_at is not None:
-        text += f"\nTự huỷ lúc {trade.expires_at.astimezone(_VIETNAM):%H:%M} nếu chưa khớp"
-    return text
+    return text + _deadline(trade)
+
+
+def _deadline(trade) -> str:
+    if trade.expires_at is None:
+        return ""
+    # A trade the trader typed may wait until tomorrow.
+    return f"\nTự huỷ lúc {trade.expires_at.astimezone(_VIETNAM):{'%H:%M ngày %d/%m' if _typed(trade) else '%H:%M'}} nếu chưa khớp"
+
+
+def _typed(trade) -> bool:
+    return getattr(trade, "method", None) == MANUAL
+
+
+def _reason(trade) -> str:
+    reason = getattr(trade, "reason", None)
+    return f"\nLý do: {html.escape(reason)}" if reason else ""
+
+
+def _draft(trade, price: float | None) -> str:
+    if trade.market_entry:
+        entry = f"Entry: giá lúc bấm nút (đang {_num(price if price is not None else trade.entry)})"
+    else:
+        entry = f"Entry {_num(trade.entry)}" + (
+            f" · giá hiện tại {_num(price)}" if price is not None else "")
+    return f"{_head('✍️ ĐANG CÂN NHẮC', trade)}\n{entry}\n{_levels(trade)}\n{_size(trade)}{_reason(trade)}{_ends_at_first(trade)}"
+
+
+def _ends_at_first(trade) -> str:
+    """Two TPs, the first too near to bank 1R with a part of it."""
+    risk = abs(trade.entry - trade.stop_loss)
+    first = abs(trade.take_profits[0] - trade.entry) / risk
+    return "\nTP1 chưa tới 1R nên chạm TP1 là đóng hết, không chờ TP2" if len(trade.take_profits) > 1 and first <= 1 + 1e-9 else ""
+
+
+def draft_keyboard(trade, enter: str = "Vào lệnh", again: bool = True) -> dict:
+    """`again`: offer another review."""
+    keys = _keyboard((enter, f"r:{trade.id}:enter"), ("✏️ Sửa", f"r:{trade.id}:edit"), ("Bỏ qua", f"r:{trade.id}:skip"),
+                     open_symbol=trade.symbol)
+    if again:
+        keys["inline_keyboard"][-1].insert(0, {"text": "🧐 Review lại", "callback_data": f"r:{trade.id}:review"})
+    return keys
 
 
 def _filled(trade) -> str:
@@ -116,7 +156,8 @@ def _cancelled(trade) -> str:
     entry = _num(trade.entry)
     why = ""
     if trade.cancel_reason == "TIMEOUT":
-        hours = (trade.expires_at - trade.created_at).total_seconds() / 3600
+        since = getattr(trade, "entered_at", None) or trade.created_at
+        hours = (trade.expires_at - since).total_seconds() / 3600
         why = f"sau {hours:g} giờ giá chưa về {entry}"
     elif trade.cancel_reason == "TP_BEFORE_FILL":
         first = "TP1" if len(trade.take_profits) > 1 else "TP"
@@ -185,13 +226,18 @@ def _why_closed(trade) -> str:
     return "bạn đóng phần còn lại" if trade.exits else "bạn đóng tay"
 
 
-def trade_message(trade, warnings: list[str] = (), min_win_r: float = 0.0) -> dict:
+def trade_message(trade, warnings: list[str] = (), min_win_r: float = 0.0, price: float | None = None,
+                  review: str | None = None, reading: bool = False) -> dict:
     """Where the trade stands now, with what can be done about it. `min_win_r`:
-    config signals.min_win_r, a smaller profit reads as a breakeven."""
+    config signals.min_win_r, a smaller profit reads as a breakeven. For a
+    draft: `price` now, a line about its `review`, `reading`: one is on its way."""
     def button(label: str, action: str) -> tuple[str, str]:
         return label, f"r:{trade.id}:{action}"
 
-    if trade.status == "PENDING":
+    if trade.status == "DRAFT":
+        text = _draft(trade, price)
+        keys = draft_keyboard(trade, "Vào luôn" if reading else "Vào lệnh", again=not reading)
+    elif trade.status == "PENDING":
         text = _waiting(trade)
         keys = _keyboard(button("Đã khớp", "fill"), button("✏️ Sửa", "edit"), button("Huỷ", "cancel"), open_symbol=trade.symbol)
     elif trade.status == "OPEN":
@@ -203,9 +249,13 @@ def trade_message(trade, warnings: list[str] = (), min_win_r: float = 0.0) -> di
     elif trade.status == "CLOSED":
         text, keys = _closed(trade, min_win_r), _keyboard(button("✏️ Sửa kết quả", "fix"))
     else:  # SKIPPED
-        text = _head("⏭ ĐÃ BỎ QUA", trade) + "\nĐổi ý thì bấm Vào lệnh, khi tín hiệu còn mở."
-        keys = _keyboard(("Vào lệnh", f"s:{trade.signal_id}:enter"))
-    return {"text": text + "".join(f"\n⚠️ {html.escape(w)}" for w in warnings), "reply_markup": keys}
+        typed = _typed(trade)
+        text = _head("⏭ ĐÃ BỎ QUA", trade) + (
+            f"\nĐổi ý thì bấm Vào lệnh, trước {trade.expires_at.astimezone(_VIETNAM):%H:%M}." if typed
+            else "\nĐổi ý thì bấm Vào lệnh, khi tín hiệu còn mở.")
+        keys = _keyboard(("Vào lệnh", f"r:{trade.id}:enter" if typed else f"s:{trade.signal_id}:enter"))
+    text += "".join(f"\n⚠️ {html.escape(w)}" for w in warnings)
+    return {"text": text + (f"\n🧐 {html.escape(review)}" if review else ""), "reply_markup": keys}
 
 
 _LISTED = 15  # a message holds 4,096 characters
@@ -260,7 +310,7 @@ def detail_message(trade, price: float | None, now) -> dict:
     /lenh, with the buttons its own message has. `price`: None = not read."""
     keys = trade_message(trade)["reply_markup"]
     if trade.status == "PENDING":
-        text = f"💼 <b>LỆNH REAL</b>\n{_waiting_short(trade, price)}\n\n{_levels(trade)}\n{_size(trade)}"
+        text = f"💼 <b>LỆNH REAL</b>\n{_waiting_short(trade, price)}\n\n{_levels(trade)}\n{_size(trade)}{_reason(trade)}"
         return {"text": text, "reply_markup": keys}
 
     def level(label: str, at: float, side: int) -> str:
@@ -279,7 +329,7 @@ def detail_message(trade, price: float | None, now) -> dict:
     lines += [level(f"TP{i}" if many else "TP", tp, up) for i, tp in enumerate(trade.take_profits, 1) if tp in ahead]
     text = (f"💼 <b>LỆNH REAL</b> · 📊 ĐANG MỞ\n{_result_now(trade, price)}\n"
             f"Vào {_num(trade.fill_price)} · {_held(trade.filled_at, now)}\n\n"
-            f"{taken}{chr(10).join(lines)}{_ends_early(trade)}\n{_size(trade)}")
+            f"{taken}{chr(10).join(lines)}{_ends_early(trade)}\n{_size(trade)}{_reason(trade)}")
     # Beside the Binance link, which is always the last row.
     keys["inline_keyboard"][-1].insert(0, {"text": "🧐 Review", "callback_data": f"r:{trade.id}:review"})
     return {"text": text, "reply_markup": keys}
@@ -297,6 +347,18 @@ def edit_choice(trades) -> dict:
     return {"text": f"✏️ <b>SỬA LỆNH</b>\nGhi kèm tên coin và số muốn đổi, ví dụ:\n{_code(f'/sua {_coin(trades[0]).lower()} tp {_example(trades[0])}')}\n"
                     "Hoặc chọn lệnh muốn sửa:",
             "reply_markup": {"inline_keyboard": [keys[i:i + 3] for i in range(0, len(keys), 3)]}}
+
+
+def close_choice(trades, prices: dict[str, float | None]) -> dict:
+    """/dong without a coin, or with one that has several open trades. Every
+    button names what it closes: one tap does it."""
+    head = "✋ <b>ĐÓNG LỆNH REAL</b>\n"
+    if not trades:
+        return {"text": head + "Không có lệnh real nào đang mở.", "reply_markup": None}
+    lines = [_result_now(t, prices.get(t.symbol)) for t in trades]
+    keys = [[{"text": f"Đóng {t.symbol.split('/')[0]} {t.direction}", "callback_data": f"r:{t.id}:close"}] for t in trades]
+    return {"text": f"{head}Bấm để ghi nhận đã đóng ở giá hiện tại. Bạn tự đóng lệnh trên Binance.\n\n" + "\n\n".join(lines),
+            "reply_markup": {"inline_keyboard": keys}}
 
 
 def review_choice(trades, signals=()) -> dict:
@@ -367,9 +429,7 @@ def _waiting_short(trade, price: float | None) -> str:
     text = f"{_name(trade)} · ⏳ chờ khớp\n"
     text += "Giá hiện tại: chưa lấy được" if price is None else f"Giá hiện tại <b>{_num(price)}</b>"
     text += f"\nEntry chờ {_num(trade.entry)}" + (f" ({_pct(price, trade.entry)} so với giá hiện tại)" if price else "")
-    if trade.expires_at is not None:
-        text += f"\nTự huỷ lúc {trade.expires_at.astimezone(_VIETNAM):%H:%M} nếu chưa khớp"
-    return text
+    return text + _deadline(trade)
 
 
 def edit_prompt(target, risk_usd: float) -> dict:
@@ -391,7 +451,13 @@ def edit_prompt(target, risk_usd: float) -> dict:
         sample, note = f"khớp {plain_number(target.entry)}", "Ghi giá khớp thật trên sàn."
     else:
         risk = target.risk_usd if is_trade and target.risk_usd else risk_usd
-        sample = f"entry {plain_number(target.entry)} {levels} risk {risk:g}"
+        sample = f"{levels} risk {risk:g}"
+        if _typed(target):  # the size of those is not typed
+            sample = levels
+        if status != "DRAFT" or not target.market_entry:
+            sample = f"entry {plain_number(target.entry)} {sample}"
+        if status == "DRAFT":
+            note += f"\nGhi lý do vào lệnh: {_code('lý do ...')}"
     return {"text": _head("✏️ SỬA LỆNH", target) + f"\nGõ số mới rồi gửi, chạm dòng dưới để chép:\n{_code(sample)}\n{note}",
             "reply_markup": {"force_reply": True, "input_field_placeholder": sample[:64]}}
 
