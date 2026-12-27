@@ -258,3 +258,16 @@ def test_the_daily_report_covers_a_whole_day():
     assert load_config().monitor.window_hours == 24
     assert monitor.REAL_TRACKER_TAIL >= 24 * 60 * len("2026-12-23T18:03:03Z real tracker: pending=10 open=10 closed=10 errors=0\n")
     assert monitor.TRACKER_TAIL >= 24 * 12 * 200  # a run every 5 minutes, two lines naming what it closed
+
+
+def test_a_daily_cron_is_stale_only_after_a_missed_day():
+    from scripts.monitor import agent_stale_minutes
+
+    assert agent_stale_minutes("2 * * * *", CFG) == agent_stale_minutes("1,16 * * * *", CFG) == 90
+    daily = agent_stale_minutes("8 0 * * *", CFG)
+    assert daily == 90 + 24 * 60
+    log = "2026-12-14T00:08:01Z bắt đầu lượt agent\n(ok)\n"
+    day = timedelta(hours=24)
+    assert evaluate_agent_log(log, NOW, day, CFG, stale_minutes=daily).level == "ok"
+    assert evaluate_agent_log(log, NOW, day, CFG).level == "fail"
+    assert evaluate_agent_log(log, NOW + timedelta(hours=9, minutes=30), day, CFG, stale_minutes=daily).level == "fail"

@@ -67,7 +67,8 @@ def test_config_resolves_each_method():
     bv = cfg.resolve_method("breakout-volume")
     assert (bv.mode, bv.preset.htf, bv.preset.ltf, bv.cron, bv.log_file) == (
         "shadow", "4h", "1h", "4 * * * *", "agent_breakout-volume.log")
-    assert [m.name for m in cfg.resolved_methods()] == ["trend-pullback", "liquidity-sweep", "breakout-volume"]
+    assert [m.name for m in cfg.resolved_methods()] == [
+        "trend-pullback", "liquidity-sweep", "breakout-volume", "daily-breakout"]
     with pytest.raises(ConfigError):
         cfg.resolve_method("nope")
 
@@ -230,3 +231,19 @@ def test_candle_ts_in_milliseconds_is_rejected_by_the_schema():
     with pytest.raises(ValidationError):
         ShadowSetupPayload(**base, skip_reason="other", candle_ts=1_766_131_200_000)
     assert SignalPayload(**base, rr=3.0, confidence=0.6, candle_ts=1_766_131_200).candle_ts == 1_766_131_200
+
+
+@respx.mock
+def test_daily_breakout_is_stored_as_a_shadow_with_one_note(client, store):
+    import json
+
+    telegram = respx.post(url__regex=r"https://api\.telegram\.org/.*").respond(200, json={"ok": True, "result": {"message_id": 1}})
+    daily = dict(symbol="ETH/USDT:USDT", direction="SHORT", entry=3000.0, stop_loss=3045.0, take_profits=[2554.5], rr=9.9,
+                 confidence=0.5, reasons=["lời của AI"], method="daily-breakout", htf="1d", ltf="1d",
+                 candle_ts=1_699_920_000, watch_note="✅ Nến ngày đóng giảm 0.45 lần biên độ hôm trước")
+    r = client.post("/signals", json=daily, headers=AUTH)
+    assert r.status_code == 201 and (r.json()["mode"], r.json()["notified"]) == ("shadow", True)
+    text = json.loads(telegram.calls[0].request.content)["text"]
+    assert "THEO DÕI · ETH SHORT" in text and "3045" not in text and "2554" not in text and "lời của AI" not in text
+    (shadow,) = store.list_open_shadows()
+    assert (shadow.skip_reason, shadow.ltf, store.list_open()) == ("method_shadow_mode", "1d", [])

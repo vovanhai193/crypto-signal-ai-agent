@@ -91,6 +91,9 @@ STRATEGIES: dict[str, Strategy] = {
         Strategy("breakout-volume", "toolkit.breakout:run_screener", "toolkit.breakout:build_snapshot",
                  "theo đà ngay sau khi phá một đỉnh/đáy (vốn vào sau một nến mạnh)",
                  "toolkit.breakout:computed_setup", facts="breakout"),  # its screener already applies the checks
+        Strategy("daily-breakout", "toolkit.daily_breakout:run_screener", "toolkit.daily_breakout:build_snapshot",
+                 "theo đà sau một nến ngày mạnh, giữ vài ngày (SL gần, thua nhiều lần, lãi ở vài lệnh chạy xa)",
+                 "toolkit.daily_breakout:computed_setup", facts="daily_breakout"),  # as above
     )
 }
 

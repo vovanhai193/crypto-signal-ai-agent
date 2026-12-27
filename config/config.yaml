@@ -24,6 +24,7 @@ timeframes:                    # ===== cặp khung giờ theo dõi =====
     scalp:    { htf: 15m, ltf: 5m,  htf_bars: 500, ltf_bars: 600 }
     position: { htf: 1d,  ltf: 4h,  htf_bars: 400, ltf_bars: 500 }
     sweep:    { htf: 4h,  mid: 1h, ltf: 15m, htf_bars: 400, mid_bars: 500, ltf_bars: 300 }   # liquidity-sweep: H4 pool, H1 cú quét, M15 CHoCH
+    daily:    { htf: 1d,  ltf: 1d,  htf_bars: 60,  ltf_bars: 60 }    # daily-breakout: chỉ đọc nến ngày
 
 method:                        # ===== phương pháp trade =====
   active: trend-pullback       # trỏ tới .claude/skills/<tên>/SKILL.md
@@ -75,6 +76,17 @@ method:                        # ===== phương pháp trade =====
       expire_after_bars: 24    # 24 × 1h = 24h, như replay
       max_active: 5
       management:              # như replay: đóng hết ở TP 2R, không chốt từng phần, không dời SL
+        partials_one_tp: []
+        lock_at_r: null
+    daily-breakout:            # docs/research/daily-breakout.md — nến ngày phá xa giá đóng hôm trước + volume lớn, chỉ BTC và ETH
+      mode: shadow             # chỉ chấm điểm (27/12/2026); bật live chỉ khi trader đồng ý
+      shadow_watch: true       # mỗi shadow mới gửi 1 tin THEO DÕI
+      timeframes: daily
+      cron: "8 0 * * *"        # 1 lần/ngày, 0h08 UTC = 7h08 giờ VN, ngay sau khi nến ngày đóng
+      d1_zone_check: false     # method này không có fact vùng D1
+      max_candidates_per_run: 2
+      expire_after_bars: 5     # 5 nến ngày kể từ ngày vào lệnh
+      management:              # như replay: không chốt từng phần, không dời SL
         partials_one_tp: []
         lock_at_r: null
 
@@ -178,6 +190,16 @@ breakout:                      # ===== fact của breakout-volume (toolkit/break
   sl_atr: 2.0                  # SL = entry ∓ 2 ATR H1
   tp_r: 2.0                    # 1 TP ở 2R, đóng hết
   confidence: 0.6              # replay không tìm được yếu tố xếp hạng trong luật này → 1 mức cố định
+
+daily_breakout:                # ===== daily-breakout (toolkit/daily_breakout.py) =====
+  symbols: ["BTC/USDT:USDT", "ETH/USDT:USDT"]   # chỉ đọc các coin này, không quét universe (replay: coin khác không có lợi thế)
+  break_ratio: 0.4             # |đóng − đóng hôm trước| > 0.4 × biên độ (high − low) hôm trước
+  min_rel_volume: 1.2          # volume > 1.2 × trung bình...
+  volume_mean_bars: 20         # ...20 ngày, tính cả ngày phá
+  sl_pct: 1.5                  # SL cách entry 1.5%
+  tp_r: 9.9                    # luật gốc không có TP; đặt sát risk.max_rr để không cắt lệnh chạy xa
+  max_delay_minutes: 60        # chạy trễ hơn sau khi nến ngày đóng thì không ghi gì (vào trễ 1 giờ: +0.43R còn +0.29R)
+  confidence: 0.5              # cố định
 
 d1_zones:                      # ===== fact D1 cho cả hai method; `d1_zone_check` của từng method quyết định có chặn không (hiện tắt: chỉ fact + dòng ❗) (toolkit/htf_zones.py) =====
   bars: 150                    # số nến D1 lấy về (EMA50 + lookback)

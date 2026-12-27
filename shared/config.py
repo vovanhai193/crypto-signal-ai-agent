@@ -108,7 +108,7 @@ class MethodSettings(BaseModel):
     # counted against the live caps/dedupe.
     mode: Literal["live", "shadow"] = "live"
     # mode: shadow only — one THEO DÕI message (no entry/SL/TP) per shadow
-    # stored. Needs a `watch_note` in the method's snapshot (breakout-volume).
+    # stored. Needs a `watch_note` in the method's snapshot (breakout-volume, daily-breakout).
     shadow_watch: bool = False
     timeframes: str | None = None  # a preset name in timeframes.presets
     max_candidates_per_run: int | None = Field(default=None, gt=0)
@@ -537,6 +537,26 @@ class BreakoutConfig(BaseModel):
     confidence: float = Field(default=0.6, ge=0, le=1)
 
 
+class DailyBreakoutConfig(BaseModel):
+    """daily-breakout (toolkit/daily_breakout.py): a D1 close further than
+    break_ratio x the previous day's range from the previous close, on more
+    than min_rel_volume x the mean volume. docs/research/daily-breakout.md."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    # The only coins read: the rule fails on the rest of the universe.
+    symbols: list[str] = Field(default_factory=lambda: ["BTC/USDT:USDT", "ETH/USDT:USDT"], min_length=1)
+    break_ratio: float = Field(default=0.4, gt=0)
+    min_rel_volume: float = Field(default=1.2, gt=0)
+    volume_mean_bars: int = Field(default=20, gt=1)     # the breakout day included
+    sl_pct: float = Field(default=1.5, gt=0, lt=100)
+    # The rule has no target; one is required, and risk.max_rr caps it.
+    tp_r: float = Field(default=9.9, gt=0)
+    # Later than this after the daily close, nothing is recorded: a late entry is another trade.
+    max_delay_minutes: float = Field(default=60, gt=0)
+    confidence: float = Field(default=0.5, ge=0, le=1)
+
+
 class D1ZonesConfig(BaseModel):
     """D1 zone facts (toolkit/htf_zones.py): counter-trend D1 + a strong D1 zone at entry."""
 
@@ -637,6 +657,7 @@ class AppConfig(BaseModel):
     liquidity: LiquidityConfig = Field(default_factory=LiquidityConfig)
     filters: FiltersConfig = Field(default_factory=FiltersConfig)
     breakout: BreakoutConfig = Field(default_factory=BreakoutConfig)
+    daily_breakout: DailyBreakoutConfig = Field(default_factory=DailyBreakoutConfig)
     d1_zones: D1ZonesConfig = Field(default_factory=D1ZonesConfig)
     monitor: MonitorConfig = Field(default_factory=MonitorConfig)
     reviewer: ReviewerConfig = Field(default_factory=ReviewerConfig)

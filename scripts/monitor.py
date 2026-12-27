@@ -91,7 +91,14 @@ def evaluate_host(disk_used_pct: float, disk_free_gb: float, mem_available_mb: f
     return checks
 
 
-def evaluate_agent_log(text: str, now: datetime, window: timedelta, cfg, name: str = "Agent cron") -> Check:
+def agent_stale_minutes(cron: str, cfg) -> float:
+    """How old a method's last run may be. The config value is for crons that
+    run every hour; one at fixed hours may wait a day longer."""
+    return cfg.agent_stale_minutes + (0 if cron.split()[1].startswith("*") else 24 * 60)
+
+
+def evaluate_agent_log(text: str, now: datetime, window: timedelta, cfg, name: str = "Agent cron",
+                       stale_minutes: float | None = None) -> Check:
     """Freshness + errors of the agent cron, from agent_run.log. Only run
     start/skip lines carry timestamps, so errors are counted in the sections
     of runs that started inside the window."""
@@ -111,7 +118,7 @@ def evaluate_agent_log(text: str, now: datetime, window: timedelta, cfg, name: s
         detail += f", {skipped} lượt bị bỏ vì chồng lượt"
     if errors:
         detail += f", {errors} dòng lỗi"
-    if last_age > timedelta(minutes=cfg.agent_stale_minutes):
+    if last_age > timedelta(minutes=stale_minutes or cfg.agent_stale_minutes):
         return Check(name, "fail", detail)
     return Check(name, "warn" if errors or skipped else "ok", detail)
 
@@ -379,7 +386,8 @@ def gather(cfg, now: datetime) -> list[Check]:
     for m in cfg.resolved_methods():
         if m.cron:
             log = _tail(_REPO_ROOT / m.log_file, 8_000_000)
-            checks.append(evaluate_agent_log(log, now, window, mcfg, name=f"Agent cron ({m.name})"))
+            checks.append(evaluate_agent_log(log, now, window, mcfg, name=f"Agent cron ({m.name})",
+                                             stale_minutes=agent_stale_minutes(m.cron, mcfg)))
     tracker_log = _REPO_ROOT / "tracker.log"
     mtime = (datetime.fromtimestamp(tracker_log.stat().st_mtime, tz=timezone.utc)
              if tracker_log.exists() else None)

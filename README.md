@@ -36,6 +36,7 @@ Quy tắc, chi tiết từng phần và cách thêm chiến lược nằm ở [`
 | [`trend-pullback`](./.claude/skills/trend-pullback/SKILL.md): thuận xu hướng, vào khi nhịp hồi phản ứng tại vùng | live | H4 / H1 | mỗi giờ | 48h |
 | [`liquidity-sweep`](./.claude/skills/liquidity-sweep/SKILL.md): đảo chiều sau khi giá quét thanh khoản | live | H4 / H1 / M15 | mỗi 15 phút | 24h |
 | [`breakout-volume`](./.claude/skills/breakout-volume/SKILL.md): nến mạnh phá mốc cấu trúc, volume lớn | shadow, chỉ gửi tin THEO DÕI | H4 / H1 | mỗi giờ | 24h |
+| [`daily-breakout`](./.claude/skills/daily-breakout/SKILL.md): nến ngày phá mạnh kèm volume, chỉ BTC và ETH | shadow, chỉ gửi tin THEO DÕI | D1 | 7h08 sáng (giờ VN) mỗi ngày | 5 ngày |
 
 Trạng thái, lịch và các ngưỡng nằm ở `method.methods` trong [`config/config.yaml`](./config/config.yaml); bảng trên chỉ để đọc nhanh.
 
