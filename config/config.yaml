@@ -73,7 +73,7 @@ method:                        # ===== phương pháp trade =====
       d1_zone_check: false     # docs/research/d1-zone.md: replay 21/12 — luật làm mất R ở cả hai method; chỉ còn fact + dòng ❗ trên Telegram
       max_candidates_per_run: 3
       real_pending_hours: 1    # lệnh real chờ khớp tối đa 1h
-      expire_after_bars: 48    # 48 × 1h (27/12/2026, cùng lúc bỏ TP): 24h cắt mất ~1/5 phần lãi thêm, giữ 5 ngày không hơn 48h
+      expire_after_bars: 48    # 48 × 1h (27/12/2026, cùng lúc bỏ TP): để SL có chỗ dời theo; 24h +0.011R, 48h +0.019R, 5 ngày +0.021R
       max_active: 5
       management:              # 27/12/2026 (docs/research/exit-grid.md): không chốt ở TP, SL dời theo giá cách 3 ATR H1 từ lúc vào
         partials_one_tp: []

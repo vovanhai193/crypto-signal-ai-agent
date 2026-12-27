@@ -329,7 +329,7 @@ def test_close_message_after_tp1_explains_both_halves():
     from service.telegram import format_close_message
 
     full = format_close_message(_two_tp_record("CLOSED_WIN", 0.5 * 1.13 / 1.11 + 0.5 * 5.32 / 1.11), 20.0)
-    assert "Chạm TP1 <code>55.93</code> (+1.02R) + TP cuối <code>51.74</code> (+4.79R)" in full
+    assert "Chạm TP1 <code>55.93</code> (+1.02R) + TP2 <code>51.74</code> (+4.79R)" in full
     be = format_close_message(_two_tp_record("CLOSED_WIN", 0.509), 20.0)
     assert "Chốt 50% ở TP1 <code>55.93</code> (+1.02R), 50% còn lại về entry" in be
     exp = format_close_message(_two_tp_record("EXPIRED", 0.8), 20.0)
@@ -359,7 +359,7 @@ def test_2r_message():
     text = format_be_message(_single_tp())
     assert text.splitlines()[:2] == ["📡 <b>SCANNER</b> · 🛡 DỜI SL #10", "🔴 <b>TAO SHORT</b> · chạm 2R <code>90</code>"]
     assert "Dời SL về entry <code>100</code>" in text
-    assert "3R <code>85</code>: chốt 50%" in text and "TP cuối <code>76</code> (+4.80R)" in text
+    assert "3R <code>85</code>: chốt 50%" in text and "Chạm TP <code>76</code> (+4.80R): đóng phần còn lại" in text
     assert "3R" not in format_be_message(_single_tp(take_profits=[88.0]))
 
 
@@ -391,7 +391,7 @@ def test_close_messages_for_a_managed_single_tp():
     half = format_close_message(_single_tp("CLOSED_WIN", 1.5, tp1_hit_at=1), 20.0)
     assert "(giả định +$30.00)" in half and "Chốt 50% ở 3R <code>85</code>, 50% còn lại về entry" in half
     full = format_close_message(_single_tp("CLOSED_WIN", 3.9, tp1_hit_at=1), 20.0)
-    assert "3R <code>85</code> + TP cuối <code>76</code> (+4.80R)" in full
+    assert "3R <code>85</code> + TP <code>76</code> (+4.80R)" in full
 
 
 def test_signal_message_states_the_single_tp_rule():
@@ -522,7 +522,7 @@ def test_signal_message_describes_each_method_plan():
 
     trend = message("trend-pullback", [107.5, 115.0], tier="high_q")
     assert "⭐ High-Q" in trend and "Chạm TP1: chốt 67%, dời SL về entry" in trend
-    assert "33% còn lại: kéo SL theo đáy swing 1h, tới TP cuối" in trend
+    assert "33% còn lại: kéo SL theo đáy swing 1h, chạy tới TP2" in trend
     single = message("trend-pullback", [107.5])
     assert "chốt" not in single and "còn lại" not in single  # all of it closes at the TP
     assert "Chạm TP1: đóng hết\n" in message("trend-pullback", [104.0, 115.0])  # 0.8R: too near to bank 1R
@@ -535,9 +535,9 @@ def test_signal_message_describes_each_method_plan():
     assert "Chạm TP: chốt 70%" in short and "• 30% còn lại: kéo SL theo đỉnh swing 1h, giữ tối đa 24h\n" in short
     sweep = message("liquidity-sweep", [108.5, 115.0], inv=97.0)
     assert "dời SL về <code>100.75</code> (entry +0.15R)" in sweep and "Chạm TP1: chốt 59%\n" in sweep
-    assert "Thoát sớm nếu nến 15' đóng lại vượt <code>97</code> trong 4 nến đầu" in sweep
+    assert "Thoát sớm nếu nến 15' đóng lại dưới <code>97</code> trong 4 nến đầu" in sweep
     breakout = message("breakout-volume", [110.0])
-    assert ("Không chốt ở TP, đó chỉ là mốc tham khảo. Mỗi giờ dời SL theo giá cao nhất, cách 1.5R (<code>7.5</code>)"
+    assert ("Không chốt ở TP, đó chỉ là mốc tham khảo. Mỗi giờ dời SL theo giá cao nhất, cách <code>7.5</code> (1.5R)"
             in breakout) and "đóng hết" not in breakout
 
 
@@ -593,7 +593,7 @@ def test_messages_name_the_target_the_plan_ends_at():
     assert "Chạm TP <code>105" in text and "115" not in text
     locked = resolve("LONG", 100.0, 95.0, [105.0, 115.0], load_config().resolve_method("liquidity-sweep").management)
     r.management = locked.to_json()
-    assert "TP cuối <code>105" in format_be_message(r)
+    assert "Chạm TP1 <code>105</code> (+1.00R): đóng hết" in format_be_message(r)
 
 
 @pytest.mark.parametrize("status, r, reason, how", [
@@ -612,3 +612,19 @@ def test_close_message_of_a_trade_without_a_target(status, r, reason, how):
                                 load_config().resolve_method("breakout-volume").management).to_json()
     text = format_close_message(record, 20.0)
     assert text.splitlines()[2] == how and "None" not in text and "Chạm TP" not in text
+
+
+def test_after_a_lock_the_tp1_message_keeps_the_locked_stop():
+    """liquidity-sweep: the stop is at entry +0.15R by then and never goes back to the entry."""
+    from types import SimpleNamespace
+
+    from service.management import resolve
+    from service.telegram import format_tp1_message
+    from shared.config import load_config
+
+    plan = resolve("SHORT", 100.0, 102.0, [96.6, 93.0], load_config().resolve_method("liquidity-sweep").management)
+    r = SimpleNamespace(id=1, symbol="SOL/USDT:USDT", direction="SHORT", entry=100.0, stop_loss=102.0, take_profits=[96.6, 93.0],
+                        management=plan.to_json(), ltf="15m", invalidation_level=None)
+    text = format_tp1_message(r, 20.0)
+    assert "Dời SL về <code>99.7</code> (entry +0.15R) nếu chưa dời" in text
+    assert "chạy tới TP2 <code>93</code> (+3.50R)" in text

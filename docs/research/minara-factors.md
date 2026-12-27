@@ -99,6 +99,8 @@ Riêng liquidity-sweep có nhiều lệnh, nên kết quả "không giúp" chắ
 
 SL gốc, bỏ TP, dời SL theo đỉnh/đáy trừ 3 ATR H1, giữ tối đa 5 ngày. Đã trừ phí và funding.
 
+> **28/12/2026: cột trailing trong bảng này quá đẹp.** Script cho SL khớp ở mức vừa dời tới dù giá đã qua mức đó. Số đã sửa ở [`exit-grid.md`](./exit-grid.md): breakout +0.070 (không phải +0.149), trend −0.008, sweep −0.046.
+
 | Method | Live | Trailing 3 ATR | Thay đổi | dev / val / old / rec | Lệnh ≥ 0.5R |
 |---|---|---|---|---|---|
 | breakout-volume | +0.040 | +0.149 | +0.110 ± 0.061 | +0.06 / +0.23 / +0.07 / 0.00 | 34% → 27% |

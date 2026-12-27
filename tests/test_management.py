@@ -345,3 +345,27 @@ def test_a_high_from_before_the_signal_moves_no_stop():
 def test_trail_distance_needs_its_width():
     with pytest.raises(ValueError):
         ManagementConfig(trail="distance")
+
+
+def test_a_stop_trailed_past_the_price_pays_the_price():
+    """An hour that ran to +4R and closed at +1R puts the 1.5R trailing stop at
+    +2.5R, where the price no longer is: the trade leaves at +1R."""
+    path = walk_r(PlanR((), None, False, None, False, None, 1.5), np.array([4.0, 1.2]), np.array([-0.2, 0.8]), np.array([1.0, 1.1]),
+                  trail=np.array([2.5, 2.5]))
+    assert (path.event, path.at) == ("STOP", 1)
+    assert path.r == pytest.approx(1.0) and path.stop == pytest.approx(1.0)
+    # A level the price is still above is paid in full.
+    path = walk_r(PlanR((), None, False, None, False, None, 1.5), np.array([4.0, 3.2]), np.array([-0.2, 2.0]), np.array([3.0, 2.1]),
+                  trail=np.array([2.5, 2.5]))
+    assert path.r == pytest.approx(2.5)
+
+
+def test_stops_resting_before_the_price_came_back_fill_at_their_level():
+    # The lock is placed when 1.3R is touched, whatever the bar closes at.
+    lock = PlanR((), 3.0, False, (1.3, 0.15), False, None)
+    path = walk_r(lock, np.array([1.4, 0.1]), np.array([-0.2, -0.5]), np.array([0.05, -0.4]))
+    assert path.event == "STOP" and path.r == pytest.approx(0.15)
+    # So is the stop the trader typed, touched within the minute that follows.
+    path = walk_r(PlanR((), 3.0, False, None, False, None), np.array([1.0, 1.0]), np.array([0.2, 0.3]), np.array([0.4, 0.5]),
+                  overrides={1: Override(stop=0.6)})
+    assert path.event == "STOP" and path.r == pytest.approx(0.6)

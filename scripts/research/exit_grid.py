@@ -59,6 +59,8 @@ def _paths(up, down, close, best, a):
     def leave(level, target=np.inf):
         """R and bar of the exit, before the holding limit."""
         s = _first(down <= level)
+        if s < BARS and not np.isscalar(level) and s:
+            level = np.minimum(level, np.r_[np.inf, close[:-1]])  # a stop moved beyond the price: out at the price
         t = _first(up >= target) if target < np.inf else BARS
         return (target, t) if t < s else (level if np.isscalar(level) else level[min(s, BARS - 1)], s)
 
