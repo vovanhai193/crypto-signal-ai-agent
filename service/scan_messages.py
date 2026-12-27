@@ -258,12 +258,17 @@ def _trend_detail(v: dict, fates: dict, in_last_scan: bool) -> str:
         away = f"Giá đã rời vùng vào: cách {v['to_zone']:.1f} ATR (tối đa {v['max_to_zone']:g})"
     else:
         away = f"Giá đã quay lại {'dưới' if long else 'trên'} EMA50 H1"
+    # No leg to measure (toolkit/market.py::pullback_leg): one line for both checks.
+    no_pullback = (f"⬜ Chưa có nhịp hồi mới: nến vừa rồi là {'đỉnh cao' if long else 'đáy thấp'} nhất "
+                   f"{v['leg_window']} nến H1")
     lines = [
         f"{_name(v)} · đạt {sum(map(bool, ok.values()))}/{len(ok)} điều kiện",
         line("trend_strength", f"Xu hướng H4 rõ (EMA20–EMA50 cách {v['gap']:.2f} ATR)", weak),
-        line("pullback_age", f"Đã hồi {v['bars']} nến H1", f"Mới hồi {v['bars'] or 0} nến H1 (cần {v['min_bars']})"),
+        *([no_pullback] if v["bars"] is None else [
+            line("pullback_age", f"Đã hồi {v['bars']} nến H1", f"Mới hồi {v['bars']} nến H1 (cần {v['min_bars']})")]),
         line("setup_zone", f"Đã chạm {zone}", "Chưa chạm vùng vào nào (OB, đỉnh/đáy sóng trước, EMA50)"),
-        line("pullback_depth", f"Hồi {depth}", f"Hồi nông: {depth} (cần {v['min_depth']:.1%}{deep})"),
+        *([] if v["bars"] is None else [
+            line("pullback_depth", f"Hồi {depth}", f"Hồi nông: {depth} (cần {v['min_depth']:.1%}{deep})")]),
         line("confirmation", f"Nến xác nhận: {_last_candle(v)}",
              f"Chưa có nến xác nhận: {_last_candle(v)} (cần mẫu nến, ≥ {v['min_volume']:g}×, đóng {'trên' if long else 'dưới'} EMA50)"),
         line("near_zone", "Giá còn sát vùng vào", away),
