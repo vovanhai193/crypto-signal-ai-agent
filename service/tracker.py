@@ -15,7 +15,6 @@ import os
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
-import numpy as np
 import pandas as pd
 from loguru import logger
 
@@ -99,11 +98,7 @@ def _walk(record, scan: pd.DataFrame, plan: Plan | None = None, closed=None, tra
         fav, adv, cl = (record.entry - low) / risk, (record.entry - high) / risk, (record.entry - close) / risk
     in_r = to_r(plan, direction, record.entry, record.stop_loss)
     if in_r.trail_width is not None and bar_ends is not None and ltf_ms is not None:
-        # The candle the signal was sent in: its best price may be from before.
-        since, created = fav.copy(), getattr(record, "created_at", None)
-        if len(since) and created is not None and scan["timestamp"].iloc[0] < _aware(created):
-            since[0] = -np.inf
-        trail = distance_levels(since, bar_ends, ltf_ms, in_r.trail_width)
+        trail = distance_levels(fav, bar_ends, ltf_ms, in_r.trail_width)
     path = walk_r(
         in_r, fav, adv, cl, closed=closed, trail=trail,
         seen_exit_bar=_seen_index(scan, getattr(record, "tp1_hit_at", None)),
@@ -229,6 +224,19 @@ def _preset_ltf(cfg: AppConfig, method: str) -> str:
         return cfg.resolve_method().preset.ltf
 
 
+def _since_signal(hit: pd.DataFrame, minutes: pd.DataFrame, start: pd.Timestamp, end: pd.Timestamp) -> pd.DataFrame:
+    """`hit` with its first candle, the one the signal was sent in, cut to the
+    1-minute candles that open in [start, end): what the price did before the
+    signal is not the trade's. Its close is later than the signal and stays, so
+    with no such minute yet the candle is that one price."""
+    inside = minutes[(minutes["timestamp"] >= start) & (minutes["timestamp"] < end)]
+    out, close = hit.copy(), float(hit["close"].iloc[0])
+    row = out.index[0]
+    out.loc[row, "high"] = max([close, *inside["high"]])
+    out.loc[row, "low"] = min([close, *inside["low"]])
+    return out
+
+
 def _evaluate(record, cfg: AppConfig, exchange) -> Evaluation:
     """Fetch the candles one open record needs and score it. Works on live
     signals and shadow setups alike (same fields, same rules). Also returns
@@ -256,13 +264,25 @@ def _evaluate(record, cfg: AppConfig, exchange) -> Evaluation:
     # SL/TP touches: finer candles from the one containing created_at
     # (not from candle_ts — the first LTF bar after it also holds
     # price action from before the signal existed), forming one included.
-    created_ms = int(record.created_at.timestamp() * 1000)
+    created_ms = int(_aware(record.created_at).timestamp() * 1000)
     hit_since_ms = (created_ms // hit_tf_ms) * hit_tf_ms
     hit_limit = min(1500, max(1, (window_end_ms - hit_since_ms) // hit_tf_ms + 2))
     hit_candles = fetch_ohlcv(
         exchange, record.symbol, hit_tf,
         limit=hit_limit, since=hit_since_ms, include_open=True,
     )
+    # That first candle began before the signal (PUMP shadow #282: "stopped" by
+    # a low four minutes older than itself). The minute it was sent in is left
+    # out too: its low may be from before.
+    minute = 60_000
+    start_ms, end_ms = -(-created_ms // minute) * minute, hit_since_ms + hit_tf_ms
+    first = pd.Timestamp(hit_since_ms, unit="ms", tz="UTC")
+    if hit_tf_ms > minute and start_ms > hit_since_ms and len(hit_candles) and hit_candles["timestamp"].iloc[0] == first:
+        minutes = fetch_ohlcv(
+            exchange, record.symbol, "1m", limit=(end_ms - start_ms) // minute, since=start_ms, include_open=True,
+        ) if start_ms < end_ms else hit_candles.iloc[:0]
+        hit_candles = _since_signal(hit_candles, minutes, pd.Timestamp(start_ms, unit="ms", tz="UTC"),
+                                    pd.Timestamp(end_ms, unit="ms", tz="UTC"))
 
     since_ms = record.candle_ts * 1000
     candles = fetch_ohlcv(

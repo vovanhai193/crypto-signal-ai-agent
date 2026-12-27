@@ -15,6 +15,8 @@ from service.app import app, get_atr_fetcher, get_price_fetcher, get_store
 from service.store import SignalStore
 from shared.schemas import ShadowSetupPayload, SignalPayload
 
+pytestmark = pytest.mark.usefixtures("sent_as_a_candle_opens")
+
 AUTH = {"Authorization": "Bearer test-token"}
 
 SHADOW = dict(
