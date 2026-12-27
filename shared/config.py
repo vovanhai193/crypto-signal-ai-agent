@@ -243,7 +243,7 @@ class ManualTradeConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     draft_hours: float = Field(default=4, gt=0)  # typed but not entered for longer: type it again
-    pending_hours: float = Field(default=24, gt=0)
+    pending_hours: float = Field(default=12, gt=0)
     drift_warn_r: float = Field(default=0.25, gt=0)  # price moved this far since the review: say so when entering
     management: ManagementConfig = Field(default_factory=_manual_management)
 

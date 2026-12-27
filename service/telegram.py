@@ -557,7 +557,7 @@ def _compared(value) -> str:
     return re.sub(r"\blean\b", "hướng", _said(value), flags=re.IGNORECASE)
 
 
-def _own_read(read: dict, entry: float) -> list[str]:
+def _own_read(read: dict, price_now: float) -> list[str]:
     """What the reviewer would do, decided before it saw the signal."""
     def price(value) -> str:
         return plain_number(_round_price(value))
@@ -565,7 +565,7 @@ def _own_read(read: dict, entry: float) -> list[str]:
     side, low, high = read["lean"], read["entry_low"], read["entry_high"]
     zone = price(low) if low == high else f"{price(low)}–{price(high)}"
     verb = "mua" if side == "LONG" else "bán"
-    trade = (f"{'' if low <= entry <= high else 'chờ '}{verb} {zone}, SL {price(read['stop_loss'])}, "
+    trade = (f"{'' if low <= price_now <= high else 'chờ '}{verb} {zone}, SL {price(read['stop_loss'])}, "
              f"TP {', '.join(price(tp) for tp in read['take_profits'])}")
     market = f"Tự đọc chart: thị trường {_REGIME[read['regime']]}"
     if read["decision"] != "NONE":
@@ -626,7 +626,7 @@ def format_review_message(record, payload, now: list[str] | None = None, title: 
         [title or f"🧐 <b>REVIEW #{record.id}</b> · {html.escape(record.symbol.split('/')[0])} {direction}{' · theo giá hiện tại' if now else ''}",
          f"<b>{head}</b>: {action}"],
         now or [],
-        _own_read(payload.read, record.entry) + ([f"So với lệnh: {comparison}"] if comparison else []),
+        _own_read(payload.read, getattr(payload, "price", None) or record.entry) + ([f"So với lệnh: {comparison}"] if comparison else []),
         _odds(record, payload),
         _factor_lines(review["factors"]),
         ([f"Chờ: {wait}"] if wait and payload.verdict == "CAUTION" else []) + ([f"Dấu hiệu xấu: {wrong}"] if wrong else []),

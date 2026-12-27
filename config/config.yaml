@@ -257,7 +257,7 @@ real:                          # ===== lệnh trader thật sự vào, theo dõi
   near_entry_r: 0.25           # /tinhieu: giá cách entry trong mức này (R) = còn gần entry
   manual:                      # lệnh trader tự nhập bằng /vao (27/12/2026), không có tín hiệu gốc
     draft_hours: 4             # gõ rồi mà quá chừng này giờ chưa bấm Vào lệnh thì phải gõ lại (giá và review đã cũ)
-    pending_hours: 24          # chờ khớp tối đa
+    pending_hours: 12          # chờ khớp tối đa: 92–95% lệnh limit khớp được đã khớp trước mốc này (docs/research/limit-wait.md)
     drift_warn_r: 0.25         # vào theo giá hiện tại mà giá đã lệch từ mức này (R) so với lúc review thì cảnh báo
     management:                # khối lượng luôn tính từ risk.risk_per_trade_usd, không nhập được
       partials_two_tp: [[tp1, 0.5]]   # tỷ lệ này bị tp1_bank_r thay
