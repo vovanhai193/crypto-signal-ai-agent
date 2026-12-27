@@ -14,7 +14,7 @@ nên Reviewer nói trước, trader quyết sau.
 ## Trader thấy gì
 
 ```
-/vao sol long entry 181.5 sl 178.5 tp 188,194 risk 20 lý do hồi về đáy cũ H4
+/vao sol long entry 181.5 sl 178.5 tp 188,194 lý do hồi về đáy cũ H4
 
 💼 LỆNH REAL · ✍️ ĐANG CÂN NHẮC
 🟢 SOL LONG
@@ -38,7 +38,9 @@ Bấm **Vào lệnh** rồi thì giống mọi lệnh real: chờ khớp, đã k
 
 ### Cách gõ
 - Bắt buộc: coin, `long`/`short`, `sl`, `tp` (1 hoặc 2 mức). Thiếu thì bot nói thiếu gì, không đoán.
-- `entry`: bỏ trống = vào theo giá lúc bấm nút. `risk`: bỏ trống = `risk.risk_per_trade_usd`.
+- `entry`: bỏ trống = vào theo giá lúc bấm nút.
+- **Không nhập được rủi ro** (trader, 27/12): khối lượng do máy tính từ `risk.risk_per_trade_usd`. Gõ `risk` khi nhập hay khi sửa lệnh tự nhập đều bị từ chối, kèm lời giải thích. Sau này Risk Engine
+  thay con số này bằng 1% vốn, tính lại mỗi tuần ([Risk & Execution](./2026-12-27-risk-execution-design.md)); chỗ lấy số là một hàm duy nhất để thay được. Lệnh theo tín hiệu scanner chưa đổi.
 - `lý do` (hoặc `ly do`): không bắt buộc, luôn đứng cuối, lấy nguyên văn tới hết tin, tối đa 300 ký tự. Bổ sung hoặc sửa bằng cách trả lời tin, **chỉ tới khi bấm Vào lệnh**: viết sau khi biết kết quả
   thì không còn giá trị.
 - `/vao` không kèm gì: bot gửi mẫu để chép.
@@ -71,7 +73,7 @@ Bấm **Vào lệnh** rồi thì giống mọi lệnh real: chờ khớp, đã k
 
 ### Sửa bản nháp
 Sửa entry, SL hoặc TP thì review cũ không còn đúng: tin mới ghi rõ "review trước đó theo số cũ" và có nút **🧐 Review lại**. Không tự chạy lại, để không tốn lượt vì sửa nhiều lần.
-Sửa trong lúc AI đang đọc: kết quả vẫn gửi, ghi rõ là theo số cũ. Chỉ sửa `risk` hoặc `lý do` thì review vẫn giữ nguyên.
+Sửa trong lúc AI đang đọc: kết quả vẫn gửi, ghi rõ là theo số cũ. Chỉ sửa `lý do` thì review vẫn giữ nguyên.
 
 ## Quản lý lệnh
 
@@ -122,6 +124,7 @@ deploy phải sao lưu `signals.db`. Quay về code cũ sau khi đã có lệnh 
 
 ## Kiểm
 
+- Gõ `risk` khi nhập, khi sửa nháp, khi sửa lệnh đang chờ hoặc đang mở: đều bị từ chối, không đổi gì.
 - Cách gõ: thiếu SL, sai coin, 3 TP, số có dấu phẩy, `lý do` chứa chữ "sl"/"tp", ký tự HTML trong lý do.
 - Gõ một lần nhưng tin tới hai lần; bấm Vào lệnh hai lần.
 - Bấm vào khi: AI đang đọc, review lỗi, hết lượt, bản nháp quá 4 giờ, giá đã vượt SL/TP1, không lấy được giá.
