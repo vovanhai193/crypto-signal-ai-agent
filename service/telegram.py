@@ -479,6 +479,10 @@ def format_close_message(record, risk_per_trade_usd: float) -> str:
             how = f"{part}, {rest:.0%} còn lại về entry"
         else:
             how = f"{part}, {rest:.0%} còn lại dừng ở SL đã dời ({_signed_r(left_at)})"
+    elif plan.trail_distance and reason == "STOP" and record.outcome_rr > -1 + 1e-3:
+        how = f"dừng ở SL đã dời ({_signed_r(record.outcome_rr)})"
+    elif plan.trail_distance and plan.final is None and reason == "EXPIRED":
+        how = "không chạm SL, đóng theo giá lúc hết giờ"
     elif record.status == "EXPIRED" or reason == "EXPIRED":
         how = "không chạm SL/TP, đóng theo giá lúc hết giờ"
     elif record.status == "CLOSED_WIN" and (reason == "TP" or hit_final):

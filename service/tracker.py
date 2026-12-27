@@ -15,6 +15,7 @@ import os
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
+import numpy as np
 import pandas as pd
 from loguru import logger
 
@@ -62,6 +63,12 @@ def _seen_on(candle_ts, hit_at) -> bool:
     return (seen.tz_localize("UTC") if seen.tzinfo is None else seen) == candle_ts
 
 
+def _aware(at) -> pd.Timestamp:
+    """SQLite returns the stored UTC time without tz."""
+    at = pd.Timestamp(at)
+    return at.tz_localize("UTC") if at.tzinfo is None else at
+
+
 def _seen_index(scan: pd.DataFrame, hit_at) -> int | None:
     if hit_at is None:
         return None
@@ -92,7 +99,11 @@ def _walk(record, scan: pd.DataFrame, plan: Plan | None = None, closed=None, tra
         fav, adv, cl = (record.entry - low) / risk, (record.entry - high) / risk, (record.entry - close) / risk
     in_r = to_r(plan, direction, record.entry, record.stop_loss)
     if in_r.trail_width is not None and bar_ends is not None and ltf_ms is not None:
-        trail = distance_levels(fav, bar_ends, ltf_ms, in_r.trail_width)
+        # The candle the signal was sent in: its best price may be from before.
+        since, created = fav.copy(), getattr(record, "created_at", None)
+        if len(since) and created is not None and scan["timestamp"].iloc[0] < _aware(created):
+            since[0] = -np.inf
+        trail = distance_levels(since, bar_ends, ltf_ms, in_r.trail_width)
     path = walk_r(
         in_r, fav, adv, cl, closed=closed, trail=trail,
         seen_exit_bar=_seen_index(scan, getattr(record, "tp1_hit_at", None)),

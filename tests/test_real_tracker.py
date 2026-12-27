@@ -5,6 +5,7 @@ import pandas as pd
 import pytest
 
 from service import real_trades as rules
+from service.real_messages import trade_message
 from service.real_store import RealTradeStore
 from service.real_tracker import PendingEvent, check_open, check_pending, invalidated, run_real_tracker
 from service.real_trades import Edit
@@ -555,3 +556,4 @@ def test_the_stop_of_a_breakout_trade_follows_every_closed_hour(store, real):
     done = real.get(trade.id)
     assert (done.status, done.close_reason) == ("CLOSED", "STOP") and done.exit_price == pytest.approx(106 - 1.5 * risk)
     assert len(chat.sent) == 3  # two stop moves, one close
+    assert "TP chỉ là mốc tham khảo" in trade_message(moved)["text"] and "TP chỉ là" not in trade_message(done)["text"]

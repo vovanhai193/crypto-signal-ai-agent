@@ -130,3 +130,8 @@ Khi làm: `service/management.py` cần thêm trailing theo ATR (hiện chỉ th
 
 48h chọn sau khi thấy số: gần như đủ phần hơn mà mỗi lệnh không chiếm chỗ lâu. 37% lệnh có lãi, chỉ 27% lãi ≥ 0.5R nên winrate trên Sheet sẽ thấp hơn trước; hãy đọc tổng R. Trượt giá 0.1% nữa thì R/lệnh còn khoảng +0.024R (giữ 120h, `big-coins.md`).
 So cũ/mới bằng lệnh thật: shadow tạo trước và sau khi deploy, plan lưu theo từng lệnh.
+
+**Rà lại code (27/12/2026):** cho tracker thật chấm lại 20 lệnh breakout live cũ trên nến Binance và đếm lại bằng nến 1 phút. 19 lệnh khớp, 1 lệnh tracker ghi thấp hơn 0.08R: giá tốt nhất trong nến 15 phút mà tín hiệu ra đời không được tính,
+vì có thể nó có trước tín hiệu (bản đầu tính cả, làm 2 lệnh −1R thành −0.61 và −0.85R). Trên 20 lệnh này cách mới −10.0R, cách cũ −8.8R (chưa trừ phí): quá ít để kết luận.
+
+**Trước khi bật live lại:** (1) `/review` cho lệnh real đang mở vẫn hỏi "% chạm TP" với mốc 2R, vô nghĩa khi giá đã qua 2R; (2) scanner không nhắn mỗi lần SL dời, chỉ lệnh real mới có tin (giống trailing của trend-pullback).

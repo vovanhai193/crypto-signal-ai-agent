@@ -328,6 +328,20 @@ def test_tracker_scores_the_trailing_stop_on_15_minute_candles():
     assert got.outcome_rr == pytest.approx(1.1)
 
 
+def test_a_high_from_before_the_signal_moves_no_stop():
+    ts = pd.date_range("2026-12-27 10:00", periods=5, freq="15min", tz="UTC")
+    candles = pd.DataFrame({"timestamp": ts, "open": 100.0, "high": [106, 101, 101, 101, 101],
+                            "low": [99, 99, 99, 99, 97], "close": 100.0, "volume": 1.0})
+    plan = resolve("LONG", 100.0, 95.0, [110.0], BREAKOUT).to_json()
+
+    def score(created):
+        return check_signal(_rec(management=plan, created_at=created), candles, expire_after_bars=48, hit_tf_ms=900_000,
+                            ltf_ms=HOUR, closed_until=ts[-1] + pd.Timedelta("15min"))
+
+    assert score(ts[0].to_pydatetime()).outcome_rr == pytest.approx(-0.3)   # 106 - 7.5 = 98.5
+    assert score(pd.Timestamp("2026-12-27 10:04").to_pydatetime()) is None  # 106 may have come first; naive as SQLite
+
+
 def test_trail_distance_needs_its_width():
     with pytest.raises(ValueError):
         ManagementConfig(trail="distance")
