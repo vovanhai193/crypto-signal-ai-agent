@@ -32,6 +32,12 @@ Chênh lệch **+0.125 ± 0.047R** (2.6 lần sai số), dương ở cả 4 giai
 Thử cùng đợt, không đạt: volume cạn dần khi hồi (−0.063 ± 0.058), hai đáy/đỉnh (−0.049 ± 0.051), xu hướng H4 bằng cấu trúc hoặc EMA50/200
 (đoán đúng hướng ~48–50%, như EMA20/50), D1/H4, H1/M15 (tệ hơn), chỉ chạy coin top (tệ hơn).
 
+## Đưa vào nhãn ⭐ High-Q (29/12/2026, trader yêu cầu)
+
+High-Q của trend-pullback cần thêm `at_poc` (`review.high_q.poc`; không đo được = không có ⭐). Không chặn lệnh nào. Chưa đo riêng nhóm
+"đủ điều kiện ⭐ cũ + trùng PoC". Lúc đổi, live có 4 lệnh ⭐ đã đóng, thua cả 4 (−4.2R): quá ít để kết luận, và là ⭐ theo luật cũ,
+nên khi xem `by_quality_tier` phải tách trước/sau ngày deploy.
+
 ## Theo dõi
 
 `GET /stats` → `by_poc_zone`; Sheet: cột `poc_zone`, cột Summary `PoC ✓` / `PoC ✗`, nhóm `poc_zone` ở Shadow Summary. Tín hiệu cũ không có nhãn.

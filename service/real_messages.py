@@ -14,7 +14,7 @@ from service.management import Plan, status_of
 from service.real_models import MANUAL
 from service.real_trades import final_target, open_targets
 from service.sizing import plain_number, r_multiple
-from service.telegram import _REGIME, _code, _compared, _factor_lines, _held, _move, _pct, _said, _side_reasons, _signed_r, _signed_usd, side_icon
+from service.telegram import _REGIME, _code, _factor_lines, _held, _move, _pct, _said, _side_reasons, _signed_r, _signed_usd, side_icon
 
 _VIETNAM = timezone(timedelta(hours=7))
 
@@ -427,7 +427,7 @@ def held_review_message(trade, result: dict, price: float | None) -> dict:
     chance = f"Khả năng tới {result['target_name']} {_num(float(f'{result["target"]:.7g}'))}: <b>{hold['target_chance']:.0f}%</b> · chạm SL: <b>{hold['sl_chance']:.0f}%</b>"
     blocks = [f"🧐 <b>REVIEW LỆNH ĐANG MỞ</b>\n{_result_now(trade, price)}",
               f"<b>{_HOLD_HEAD[hold['verdict']]}</b>",
-              _own_side(read), f"So với lệnh của bạn: {_compared(hold['comparison'])}",
+              _own_side(read),
               chance, "\n".join(_factor_lines(hold["factors"])), f"Nên thoát nếu: {_said(hold['exit_if'], _EXIT_OPENING)}",
               "<i>Ý kiến tham khảo của AI, chưa đo được đúng bao nhiêu. Bạn quyết định.</i>"]
     return {"text": "\n\n".join(b for b in blocks if b),

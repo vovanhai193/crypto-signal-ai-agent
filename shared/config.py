@@ -275,6 +275,9 @@ class SignalsConfig(BaseModel):
     # A closed trade that made less than this many R is a breakeven, not a win
     # (service/management.py::status_of). 0 = any profit is a win.
     min_win_r: float = Field(default=0.0, ge=0)
+    # Telegram when a scanner signal hits TP1, moves its stop or closes. False =
+    # only new signals; real trades always report (service/real_tracker.py).
+    notify_updates: bool = True
 
 
 class DeskConfig(BaseModel):
@@ -387,7 +390,7 @@ class SetupGeometryConfig(BaseModel):
     # LTF bars before the trend extreme to the trend extreme.
     fib_impulse_bars: int = Field(default=48, ge=2)
     fib_zone: tuple[float, float] = (0.5, 0.618)
-    # Volume PoC of that impulse (review.poc, docs/research/trend-poc.md): label only.
+    # Volume PoC of that impulse (review.poc, docs/research/trend-poc.md): a label and a High-Q condition, never a bar.
     poc_bin_atr: float = Field(default=0.1, gt=0)   # price bin of the M15 volume profile
     poc_tol_atr: float = Field(default=0.25, ge=0)  # a wick this near the PoC touched it
     order_block_breakers: bool = False   # breaker blocks count as touched blocks too

@@ -154,7 +154,8 @@ def test_a_failed_m15_fetch_only_loses_the_poc_label():
     now = datetime(2026, 1, 10, tzinfo=timezone.utc)
     rows = _rows(120, int(now.timestamp() * 1000) - 120 * 3_600_000, 3_600_000)
     snap = build_snapshot(NoM15(rows), "BTC/USDT:USDT", load_config("config/config.yaml"), now=now)
-    assert snap["review"]["poc"] is None and "PoC" not in snap["scorecard"]
+    assert snap["review"]["poc"] is None and "PoC:" not in snap["scorecard"]
+    assert "không đo được PoC" in snap["scorecard"] and snap["review"]["high_q"]["poc"] is False
     assert snap["setup_geometry"]["direction"] == "LONG"
 
 

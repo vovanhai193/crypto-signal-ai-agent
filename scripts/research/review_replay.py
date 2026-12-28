@@ -319,7 +319,10 @@ def _trend_at(coin, d, side, end, htf_df, ltf_df, arr, hold, method, trail_src, 
     oi4 = _oi_pct(d, end - 4 * L.H1_MS, end)
     oi = None if oi4 is None else {"1h": _oi_pct(d, end - L.H1_MS, end), "4h": oi4}
     htf_n, ltf_n, _ = out["new"]
-    rv = review_facts(htf_n, ltf_n, htf_df, ltf_df, g_new, CFG, preset, funding, oi)
+    # The M15 candles closed by `end`, for the PoC (a High-Q condition): as many as trend_poc.py reads.
+    cut = int(np.searchsorted(arr["ts"], end))
+    rv = review_facts(htf_n, ltf_n, htf_df, ltf_df, g_new, CFG, preset, funding, oi,
+                      m15=_with_timestamp(d["m15"].iloc[max(0, cut - 320):cut]))
     rq = reaction_quality(ltf_df, side, ltf_n["atr"], ltf_n["ema_fast"], leg["bars_since_trend_extreme"],
                           CFG.setup_geometry)
     zone = g_new.get("setup_zone") or {}

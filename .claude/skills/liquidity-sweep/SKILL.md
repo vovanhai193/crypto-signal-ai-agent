@@ -270,8 +270,8 @@ Chép nguyên, không thêm, bớt hay đổi mức.
 
 
 Tin Telegram do service in sẵn, **từ số của bạn và của code**: chiến lược + High-Q, coin + hướng +
-`confidence`, Entry · SL, các TP kèm R, khối lượng, khối điểm ✅/⚠️ (`scorecard`), các bước quản lý lệnh
-(chốt từng phần, dời SL, thoát sớm). `reasons` nằm cuối tin, nên **không lặp lại** bất cứ thứ gì ở trên:
+`confidence`, Entry · SL, các TP kèm R, khối lượng, khối "Phân tích" ✅/⚠️ (`scorecard`). Các bước quản lý lệnh
+(chốt từng phần, dời SL, thoát sớm) không in và cũng không viết trong `reasons`. `reasons` nằm cuối tin, nên **không lặp lại** bất cứ thứ gì ở trên:
 không chép giá entry/SL/TP, RR, khối lượng, điểm số, không viết "sai nếu chạm SL", không câu chung chung
 đúng với mọi lệnh. Mỗi ý phải là điều người đọc **chưa thấy** trong các con số.
 
@@ -283,12 +283,12 @@ Cách viết, áp cho mọi ý:
   code đã in đúng các số đó ở khối ✅/⚠️ (pool, lần quét, râu, mức CHoCH, hỗ trợ/kháng cự gần), chép lại dễ nhầm.
 - Không viết tắt, không tên field kỹ thuật (`swallow50`, `ema_gap_atr`...).
 
-`reasons`: **1–2 ý**, mỗi ý một câu ngắn (dưới ~90 ký tự), tiếng Việt dễ hiểu. Volume nến quét, râu, FVG, OI
-và mức cản gần đã có dòng riêng ở khối điểm: không viết lại.
+`reasons`: **1–2 ý**, mỗi ý một câu ngắn (dưới ~90 ký tự), tiếng Việt dễ hiểu. Volume nến quét, râu, độ mạnh nhịp
+đảo chiều (FVG) , OI tăng sau cú quét, funding lệch và mức cản gần đã có dòng riêng ở khối "Phân tích": không viết lại.
 1. **Rủi ro chính** theo bảng thống kê, vd "⚠️ SL sát, dễ bị quét lần hai"; "⚠️ TP2 xa".
 2. **Vì sao tin cậy cao/thấp** — một mục cộng/trừ của `review.confidence.parts` **chưa** có dòng riêng, bằng
    lời. Không còn mục nào thì bỏ ý này.
-Dòng thoát sớm (nến M15 đóng lại vượt pool) service đã tự in, không viết lại.
+Luật thoát sớm (nến M15 đóng lại vượt pool): không viết.
 
 ## Ghi lại setup bị bỏ (shadow)
 

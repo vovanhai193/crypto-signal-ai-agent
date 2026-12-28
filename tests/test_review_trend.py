@@ -210,8 +210,8 @@ def test_scorecard_names_the_zone_depth_and_what_the_confirmation_lacks():
                                "entry_to_zone_atr": 1.6, "pullback_fib": {"pullback_depth": 0.274}}}
     lines = scorecard.trend_pullback(review, geometry).splitlines()
     assert "⚠️ Vùng vào: đáy sóng trước — entry đã cách vùng 1.6 ATR" in lines
-    assert "⚠️ Hồi nông: mới 27% sóng đẩy (cần ≥ 38.2%)" in lines
-    assert "⚠️ Nến xác nhận chưa đủ: nến nhấn chìm, volume 0.9× (cần 1.4×), đóng dưới EMA50" in lines
+    assert "⚠️ Nhịp hồi: nông, mới 27% sóng đẩy (cần ≥ 38.2%)" in lines
+    assert "⚠️ Phản ứng: chưa đủ, nến nhấn chìm, volume 0.9× (cần 1.4×), đóng dưới EMA50" in lines
     no_zone = scorecard.trend_pullback(review, {"direction": "LONG", "setup_zone": None})
     assert "⚠️ Không có vùng vào (OB, đỉnh/đáy sóng trước, EMA50)" in no_zone.splitlines()
 
@@ -293,6 +293,6 @@ def test_impulse_poc_is_none_without_a_leg_or_candles_for_the_whole_impulse():
 def test_poc_line_in_the_scorecard():
     from toolkit.scorecard import poc_line
 
-    assert poc_line({"level": 28.36, "at_poc": True}) == "✅ Trùng vùng PoC 28.36"
-    assert poc_line({"level": 28.36, "at_poc": False}) == "➖ Không trùng PoC"
+    assert poc_line({"level": 28.36, "at_poc": True}) == "✅ PoC: trùng 28.36"
+    assert poc_line({"level": 28.36, "at_poc": False}) == "➖ PoC: không trùng"
     assert poc_line(None) is None

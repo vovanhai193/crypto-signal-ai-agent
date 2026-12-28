@@ -75,7 +75,7 @@ def test_review_is_stored_and_sent_as_reply(ctx):
     assert r.status_code == 200 and r.json() == {"stored": True, "notified": True}
     body = json.loads(route.calls[0].request.content)
     assert body["reply_parameters"]["message_id"] == 77
-    assert "THẬN TRỌNG" in body["text"] and "&lt;nhưng&gt;" in body["text"]
+    assert "THẬN TRỌNG" in body["text"] and "dài &amp; khối" in body["text"]
     rec = store.get(sid)
     assert rec.review_verdict == "CAUTION" and rec.review["version"] == 4
     assert rec.review["read"]["entry_low"] == 49000.0 and rec.review["model"] == "a/m"
@@ -140,29 +140,23 @@ def test_the_message():
         "🧐 <b>REVIEW #61</b> · SOL LONG",
         "<b>⚠️ THẬN TRỌNG</b>: chờ thêm rồi hãy vào",
         "",
-        "Tự đọc chart: thị trường đang tăng, chọn LONG",
+        "Thị trường đang tăng, chọn LONG",
         "• a",
         "Lệnh của AI: chờ mua 49000–49500, SL 48000, TP 52000, 53000",
-        "So với lệnh: Cùng hướng &lt;nhưng&gt; entry đang đuổi giá",
-        "",
         "<b>Khả năng chạm TP: 45%</b> · chạm SL: <b>40%</b>",
-        "Cản gần nhất: 50400, cách entry 0.4R",
         "",
         "✅ Xu hướng: H4 tăng, nhịp hồi khối lượng giảm dần",
         "⚠️ Phản ứng: Nến H1 râu trên dài &amp; khối lượng cao",
         "➖ BTC: đi ngang",
         "",
         "Chờ: nến H1 đóng trên 50500",
-        "Dấu hiệu xấu: nến H1 đóng dưới 48900",
-        "",
-        "<i>Ý kiến tham khảo của AI, bạn quyết định.</i>",
     ]
 
 
 def test_the_message_of_a_reviewer_who_would_stand_aside():
     lines = message(verdict="REJECT", read=ASIDE, review=dict(OPINION, verdict="REJECT", wait_for="")).splitlines()
     assert lines[1] == "<b>⛔ PHẢN ĐỐI</b>: nên bỏ qua lệnh này"
-    assert lines[3:6] == ["Tự đọc chart: thị trường đang chuyển hướng, chưa vào lệnh, nghiêng SHORT",
+    assert lines[3:6] == ["Thị trường đang chuyển hướng, chưa vào lệnh, nghiêng SHORT",
                           "Nếu vào SHORT: chờ bán 50500–51000, SL 52000, TP 47000",
                           "Điều kiện để vào: H1 đóng dưới 49000"]
     assert not any(l.startswith("Chờ:") for l in lines)
@@ -170,7 +164,7 @@ def test_the_message_of_a_reviewer_who_would_stand_aside():
 
 def test_empty_parts_leave_no_blank_blocks():
     text = message(verdict="CONFIRM", review=dict(OPINION, verdict="CONFIRM", factors=[], wait_for="", wrong_if=""))
-    assert "<b>✅ ỦNG HỘ</b>: có thể vào" in text and "\n\n\n" not in text and "Dấu hiệu xấu" not in text
+    assert "<b>✅ ỦNG HỘ</b>: có thể vào" in text and "\n\n\n" not in text
 
 
 def test_an_entry_inside_the_own_zone_is_not_something_to_wait_for():
@@ -222,11 +216,6 @@ def test_the_reviewers_odds_are_checked_against_what_happened():
                     "<30%": {"total": 1, "predicted_pct": 12.0, "reached_pct": 0.0}}
 
 
-def test_a_level_right_at_the_entry_or_none_at_all():
-    assert "Cản gần nhất: 50400, ngay tại entry" in message(barrier_r=0.0)
-    assert "gần nhất" not in message(barrier_r=None)
-
-
 def test_sheet_has_a_review_read_tab():
     from service.sheets_sync import sync_to_sheet
     from tests.test_sheets_sync import _FakeClient, _FakeRecord, _FakeWorksheet
@@ -268,7 +257,5 @@ def test_reviewer_never_sees_shadows(ctx):
 def test_the_message_gives_only_the_reasons_for_the_side_the_reviewer_took():
     said = [{"timeframe": "1h", "bars": [-1], "price": 1.0, "side": side, "text": text} for side, text in (
         ("for_long", "mua 1"), ("for_short", "bán 1"), ("for_short", "bán 2"), ("for_short", "bán 3"))]
-    lines = message(read=dict(ASIDE, observations=said),
-                    review=dict(OPINION, comparison="ngược với lean SHORT của tôi")).splitlines()
+    lines = message(read=dict(ASIDE, observations=said)).splitlines()
     assert [l for l in lines if l.startswith("•")] == ["• bán 1", "• bán 2"]
-    assert "So với lệnh: ngược với hướng SHORT của tôi" in lines

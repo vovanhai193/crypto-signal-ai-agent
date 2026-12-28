@@ -24,7 +24,7 @@ from loguru import logger
 from service.deps import cfg, get_price_fetcher, get_store, require_api_token
 from service.desk import blocked_by, week_start
 from service.held_review import router as held_review_router
-from service.management import Plan, open_r, resolve
+from service.management import open_r, resolve
 from service.open_signals import router as open_signals_router
 from service.manual_api import router as manual_router
 from service.real_api import router as real_router
@@ -41,7 +41,6 @@ from service.telegram import (
     send_signal, send_telegram,
 )
 from service.validate import geometry_errors, geometry_rr, validate_signal
-from toolkit.binance_client import _timeframe_to_ms
 from shared.config import ConfigError, ManagementConfig
 from shared.schemas import AgentRunPayload, ReviewPayload, ShadowSetupPayload, SignalPayload, SkipReason
 
@@ -58,15 +57,6 @@ app.include_router(open_signals_router)
 # dedupe. One uvicorn process (service/Dockerfile), so a process lock is
 # enough. Network calls (Binance, Telegram) stay outside it.
 _SIGNAL_WRITE_LOCK = threading.Lock()
-
-
-def _expire_hours(cfg, payload: SignalPayload) -> float | None:
-    """How long the tracker keeps this signal open (the method's
-    expire_after_bars LTF bars), for the Telegram message. None if unknown."""
-    try:
-        return cfg.resolve_method(payload.method).expire_after_bars * _timeframe_to_ms(payload.ltf) / 3_600_000
-    except (ConfigError, ValueError):
-        return None
 
 
 @app.exception_handler(Exception)
@@ -294,8 +284,7 @@ def create_signal(
     bot_token = os.environ["TELEGRAM_BOT_TOKEN"]
     chat_id = os.environ["TELEGRAM_CHAT_ID"]
     message_id = send_signal(
-        format_signal_message(payload, cfg.risk.risk_per_trade_usd, Plan.from_json(record.management),
-                              expire_hours=_expire_hours(cfg, payload), signal_id=record.id, repeat=repeat,
+        format_signal_message(payload, cfg.risk.risk_per_trade_usd, signal_id=record.id, repeat=repeat,
                               # Shown only where it ranks setups; trend-pullback's own grade does not.
                               show_confidence=method.repeat_by == "confidence"),
         _draw(draw_chart, payload, record.id),

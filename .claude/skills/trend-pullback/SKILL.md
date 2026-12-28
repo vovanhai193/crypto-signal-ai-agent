@@ -81,8 +81,8 @@ và **`review`** — các dữ kiện của bản rà soát chiến lược (`do
   định (`docs/research/trend-fib.md`), đang được forward test. Số này đã có trong dòng điểm của
   Telegram, đừng chép lại vào `reasons`.
 - `poc` = `{level, impulse_ts, entry_to_poc_atr, at_poc}` — `level` là mức giá có nhiều volume nhất của sóng đẩy
-  (PoC); `at_poc` = nhịp hồi vừa phản ứng tại đó. `null` khi không đo được. **Chỉ là fact, không phải
-  điều kiện và không cộng/trừ `confidence`** (`docs/research/trend-poc.md`), đang được forward test.
+  (PoC); `at_poc` = nhịp hồi vừa phản ứng tại đó. `null` khi không đo được. **Không phải
+  điều kiện gửi lệnh và không cộng/trừ `confidence`** (`docs/research/trend-poc.md`); chỉ cần cho nhãn High-Q.
   Telegram đã có dòng này, đừng chép lại vào `reasons`.
 - `confirmation` = `{pattern, volume_ratio, volume_ok, close_beyond_ema_slow, ok}` — nến LTF vừa đóng
   có phải nến xác nhận không, **cần đủ cả 3**: (a) `pattern` = `"engulfing"` (nến cùng chiều lệnh, thân
@@ -107,7 +107,7 @@ và **`review`** — các dữ kiện của bản rà soát chiến lược (`do
   vùng đó chưa (`blocked` = D1 ngược lệnh **và** entry ở vùng).
   Thiếu dữ liệu D1 thì `counter_trend` là `null`, không chặn.
 - `high_q` = `{..., passed}` — nhãn **High-Q**: mọi `checks` đạt, `confluence` ≥ 2 (vd OB trùng EMA50,
-  hoặc vùng nằm trong Fibo 0.5–0.618), RR1 ≥ 1.5, funding không cực đoan.
+  hoặc vùng nằm trong Fibo 0.5–0.618), RR1 ≥ 1.5, funding không cực đoan, `poc.at_poc` là `true` (từ 29/12/2026).
 
 **Dùng thẳng các số trong `setup_geometry`, không tự tính lại SL hay RR** — đây là phép tính
 tất định; tự làm lại bằng tay chỉ thêm sai số. Tên khung `htf`/`ltf`
@@ -335,8 +335,8 @@ Signal phải đúng hình dạng `shared/schemas.py::SignalPayload`: `symbol`, 
 `reasons`, `method`, `htf`, `ltf`, `candle_ts`.
 
 Tin Telegram do service in sẵn, **từ số của bạn và của code**: chiến lược + High-Q, coin + hướng +
-`confidence`, Entry · SL, các TP kèm R, khối lượng, khối điểm ✅/⚠️ (`scorecard`), các bước quản lý lệnh
-(chốt từng phần, dời SL, thoát sớm). `reasons` nằm cuối tin, nên **không lặp lại** bất cứ thứ gì ở trên:
+`confidence`, Entry · SL, các TP kèm R, khối lượng, khối "Phân tích" ✅/⚠️ (`scorecard`). Các bước quản lý lệnh
+(chốt từng phần, dời SL, thoát sớm) không in và cũng không viết trong `reasons`. `reasons` nằm cuối tin, nên **không lặp lại** bất cứ thứ gì ở trên:
 không chép giá entry/SL/TP, RR, khối lượng, điểm số, không viết "sai nếu chạm SL", không câu chung chung
 đúng với mọi lệnh. Mỗi ý phải là điều người đọc **chưa thấy** trong các con số.
 

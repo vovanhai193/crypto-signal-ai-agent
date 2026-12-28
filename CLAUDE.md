@@ -51,6 +51,8 @@ Mỗi lượt chạy (`run()` trong `scripts/local_run.py`):
    phải có dòng `KẾT LUẬN: ...` (nhận cả dạng markdown); thiếu dòng đó và chưa emit/ghi shadow
    thì agent được nhắc tiếp tối đa `MAX_CONCLUSION_NUDGES` lần (chặn câu trả lời rỗng/cụt).
 
+**Tin theo dõi của lệnh scanner đang TẮT** (`signals.notify_updates: false`, 28/12/2026, trader yêu cầu): không gửi tin 📡 chạm TP1 / dời SL / đóng; tín hiệu mới và mọi tin lệnh real vẫn gửi, DB và Sheet vẫn ghi đủ. Đoạn dưới mô tả khi bật.
+
 **Báo đóng lệnh**: khi tracker đóng một signal thật (WIN/LOSS/HÒA, kể cả khi hết giờ giữ), nó gửi Telegram **trả
 lời vào tin tín hiệu gốc** (`signals.telegram_message_id`, lưu lúc `POST /signals` gửi tin): tiền
 lời/lỗ (R × `risk.risk_per_trade_usd`, chưa trừ phí/funding), R, giá chạm, mức lãi cao nhất từng có, thời gian giữ. Best-effort — gửi lỗi chỉ ghi log, không chặn việc đóng. Shadow
@@ -123,7 +125,7 @@ Tín hiệu **chưa vào** cũng review lại được (nút trong `/tinhieu`, `
 kết luận lần đầu; lưu ở `signal_rechecks`, không ghi đè `signals.review`, chung hạn mức ngày. `wrong_if`/`exit_if` phải là phản ứng giá đến **trước** SL: `wrong_price`/`exit_price`
 nằm trong 25% cuối quãng đường tới SL thì trả lại.
 **5 yếu tố** (`factors`, version 4 / hold 2, 27/12/2026): cả hai loại review chấm `path`/`trend`/`reaction`/`stop`/`btc` là good/bad/neutral (good/bad phải chỉ đúng nến) **trước** khi nêu %
-chạm TP; code đưa mức xuất phát theo khoảng cách TP/SL và trả lại khi đa số yếu tố ngược với con số. Tin chỉ in % chạm TP và % chạm SL (`sl_chance`, tổng ≤ 100), không kèm lời bình. % là ước lượng của AI: đối chiếu ở `review_odds` sau ~30 lệnh.
+chạm TP; code đưa mức xuất phát theo khoảng cách TP/SL và trả lại khi đa số yếu tố ngược với con số. Tin chỉ in % chạm TP và % chạm SL (`sl_chance`, tổng ≤ 100), không kèm lời bình. Tin Review không in câu so sánh với lệnh, mức cản gần nhất, `wrong_if` (29/12/2026, trader yêu cầu): vẫn lưu trong DB. % là ước lượng của AI: đối chiếu ở `review_odds` sau ~30 lệnh.
 
 **`/tinhieu`** (`service/open_signals.py`, 26/12/2026): tín hiệu còn mở mà trader chưa vào (không có lệnh real đang chờ/mở/đã đóng), xếp theo giá còn gần entry
 (`real.near_entry_r`) → đi ngược → đã chạy xa → đã chạm TP1; bấm coin thì trả lời vào tin gốc kèm nút Vào lệnh. Chỉ đọc. `/lenh` có thêm dòng tổng lỗ nếu mọi lệnh cùng chạm SL.
@@ -205,14 +207,14 @@ Tốt hơn nhưng còn trong `dedupe_hours`: vẫn `422 duplicate_recent_signal`
 (`confidence`). Lệnh cũ chưa có điểm: so số vùng trong `zone_type` / `confidence` đã lưu. Tin được gửi có thêm dòng 🔁 ([`docs/research/better-repeat.md`](./docs/research/better-repeat.md)).
 
 **Nhãn tin** (26/12/2026): dòng đầu luôn là `💼 LỆNH REAL` (`service/real_messages.py::_head`) hoặc `📡 SCANNER` (`service/telegram.py::_scanner_head`: tín hiệu mới,
-chạm TP1, dời SL, đóng) — không gửi tin nào về lệnh mà thiếu nhãn (tin Review và THEO DÕI có tiêu đề riêng). Mọi mức SL/TP ghi kèm R, tối đa 7 chữ số; tiền ở tin scanner ghi "giả định". **🟢/🔴 chỉ nghĩa là LONG/SHORT** (`side_icon`); kết quả: 🏆 thắng, ❌ thua, 🤝 hoà; lệnh real đang chạy: 💰 đang lãi, 🩸 đang lỗ; `/scan`: ✅ đạt, ⬜ chưa đạt. **Một sự việc một tin**: tín hiệu đang có lệnh real chờ khớp/đang mở (hoặc vừa đóng vì chính sự việc đó) thì tracker không gửi tin 📡 chạm TP1 / dời SL / đóng (`service/tracker.py::told_by_real_trade`); DB và Sheet vẫn ghi đủ.
+chạm TP1, dời SL, đóng) — không gửi tin nào về lệnh mà thiếu nhãn (tin Review và THEO DÕI có tiêu đề riêng). Mọi mức SL/TP ghi kèm R (trừ SL ở tin tín hiệu), tối đa 7 chữ số; tiền ở tin scanner ghi "giả định". **🟢/🔴 chỉ nghĩa là LONG/SHORT** (`side_icon`); kết quả: 🏆 thắng, ❌ thua, 🤝 hoà; lệnh real đang chạy: 💰 đang lãi, 🩸 đang lỗ; `/scan`: ✅ đạt, ⬜ chưa đạt. **Một sự việc một tin**: tín hiệu đang có lệnh real chờ khớp/đang mở (hoặc vừa đóng vì chính sự việc đó) thì tracker không gửi tin 📡 chạm TP1 / dời SL / đóng (`service/tracker.py::told_by_real_trade`); DB và Sheet vẫn ghi đủ.
 
-Tin Telegram (`service/telegram.py::format_signal_message`), các khối cách nhau 1 dòng trống: (1) 🟢/🔴 coin +
-hướng + chiến lược + ⭐ High-Q + `confidence` (%, chỉ method có `repeat_by: confidence`: ở trend-pullback số này không báo trước được kết quả, 26/12/2026); (2) Entry, SL, TP (mỗi mức kèm % giá và R), Volume; (3) khối
-điểm (field `scorecard` của snapshot cuối, do `toolkit/scorecard.py` tạo, `local_run` tự gắn vào `emit_signal` —
-LLM không gõ số này): dòng `Setup n/m` (điều kiện ⭐ đạt, tên trùng giữa `checks` và `high_q` đếm 1 lần) rồi mỗi
-fact 1 dòng ✅/⚠️/➖ bằng lời (thêm dòng ❗ khi giá ở vùng cản/hỗ trợ D1 mà D1 ngược chiều lệnh); (4) "Quản lý lệnh" (thời hạn chỉ ghi ở dòng phần còn lại, "giữ tối đa Xh");
-(5) "Nhận định của AI" = `reasons` tối đa 2 ý (service cắt, giữ ý ⚠️), **không lặp** số đã có ở trên, không ghi giờ nến (dữ liệu là UTC). **Ảnh chart** (26/12/2026, `toolkit/chart.py`): tin tín hiệu là ảnh + chữ trong một tin (`send_signal`). `local_run` lấy từ snapshot cuối những gì cần chỉ vào (`Strategy.chart_notes`, field `chart`, gắn như
+Tin Telegram (`service/telegram.py::format_signal_message`; viết gọn lại 29/12/2026, trader yêu cầu), các khối cách nhau 1 dòng trống: (1) nhãn + `#id` + chiến lược, rồi 🟢/🔴 coin +
+hướng + ⭐ High-Q + `confidence` (%, chỉ method có `repeat_by: confidence`: ở trend-pullback số này không báo trước được kết quả, 26/12/2026); (2) Entry, SL (chỉ % giá, vì luôn là −1R), TP (% giá và R), Volume; (3) "Phân
+tích" (field `scorecard` của snapshot cuối, do `toolkit/scorecard.py` tạo, `local_run` tự gắn vào `emit_signal` —
+LLM không gõ số này): mỗi ý một dòng ✅/⚠️/➖ (Xu hướng, Vùng vào, PoC, Nhịp hồi, Phản ứng; sweep: Xu hướng, Cú quét, Đảo chiều, Vùng D1), thêm dòng ❗ khi giá ở vùng cản/hỗ trợ D1 mà D1
+ngược chiều lệnh; fact chỉ ở mức bình thường thì không in, fact xấu luôn in; không có ⭐ thì dòng cuối `Chưa đạt ⭐: <lý do>`; (4) "AI" = `reasons` tối đa 2 ý (service cắt, ý ⚠️ lên trước), **không lặp** số đã có
+ở trên, không ghi giờ nến (dữ liệu là UTC). **Không in cách quản lý lệnh** (chốt từng phần, dời SL, thoát sớm, giờ giữ): plan vẫn lưu và chấm như cũ, tin lệnh real vẫn nhắc. **Ảnh chart** (26/12/2026, `toolkit/chart.py`): tin tín hiệu là ảnh + chữ trong một tin (`send_signal`). `local_run` lấy từ snapshot cuối những gì cần chỉ vào (`Strategy.chart_notes`, field `chart`, gắn như
 `scorecard`, không lưu DB); service tải nến đã đóng rồi vẽ bằng matplotlib. Chữ > 1.024 ký tự → tin chữ trước, ảnh trả lời dưới; không vẽ/gửi được ảnh → chỉ tin chữ, không bao giờ mất tín hiệu. Method không có `chart` thì
 không có ảnh. Nút `📈 Mở <coin> trên Binance` (`binance_button`) chỉ là link web tới trang Futures, có cả ở lệnh real chờ khớp/đang mở; link `app.binance.com` mở app nhưng không vào đúng coin nên không dùng. Tab `Summary` có cột `Tất cả` + 1 cột mỗi method (kèm dòng `total_rr` và `total_pnl_usd` = tổng R × `risk_per_trade_usd`, chưa trừ phí),
 `Shadow Summary` tách theo method. `mode: shadow`: tín hiệu hợp lệ thành shadow
@@ -271,10 +273,10 @@ trend-pullback còn có `review.ob_fib` (`toolkit/market.py::ob_fib`, config `se
 `by_fib_zone`. Đang forward test, chưa thành luật: [`docs/research/trend-fib.md`](./docs/research/trend-fib.md).
 **Nhãn PoC** (`review.poc`, `toolkit/setup_zones.py::impulse_poc`, config `setup_geometry.poc_*`, 28/12/2026): mức giá nhiều volume nhất của chính sóng đẩy đó, tính từ nến
 M15. `at_poc` = nến xác nhận hoặc nến trước chạm tới (≤ 0.25 ATR) và entry vượt PoC ≤ `max_entry_to_zone_atr`. Cùng đường đi với `fib_zone`: `local_run` gắn `poc_zone`, DB, cột Sheet
-`poc_zone`, `PoC ✓`/`PoC ✗`, `by_poc_zone`; dòng "✅ Trùng vùng PoC …" / "➖ Không trùng PoC"; ảnh chart có đường PoC tím, vẽ từ đầu sóng đẩy. **Chỉ là nhãn, không chặn, không vào `checks`/`high_q`**; lỗi tải M15 thì không có nhãn. Replay:
+`poc_zone`, `PoC ✓`/`PoC ✗`, `by_poc_zone`; dòng "✅ PoC: trùng …" / "➖ PoC: không trùng"; ảnh chart có đường PoC tím, vẽ từ đầu sóng đẩy. **Không chặn, không vào `checks`**; từ 29/12/2026 là một điều kiện của ⭐ (`high_q.poc`, trader yêu cầu); lỗi tải M15 thì không có nhãn và không có ⭐. Replay:
 trùng PoC +0.044R, không trùng −0.081R ([`docs/research/trend-poc.md`](./docs/research/trend-poc.md)).
 
-**Kiểm D1** (`toolkit/htf_zones.py::d1_zone_facts`, config `d1_zones`; 21/12/2026, từ 8 lệnh LONG thua ID 40–47 khi BTC D1 giảm sâu): fact "D1 ngược chiều lệnh" (đóng dưới EMA50 D1, hoặc LH+LL) + entry trong/gần vùng D1 mạnh (LH gần nhất, đáy cũ đã bị phá, EMA50 D1) = `blocked`. Cả trend-pullback (`review.d1_zone`) và breakout-volume (`breakout.d1_zone`, entry = giá live) mang fact này kèm `checks.clear_of_d1_zone` (check cuối; shadow `d1_zone`), nhưng công tắc `method.methods.<tên>.d1_zone_check` **TẮT** cho cả hai: replay 2 năm cho thấy chặn làm mất R (trend −159R → −197R, breakout +656R → +553R). Fact vẫn còn: scorecard Telegram có dòng D1 (`✅ D1 cùng chiều lệnh` / `✅ D1 đang hồi...` / `➖ Không đủ dữ liệu D1`) và `❗ Giá đang ở vùng cản D1, D1 ngược chiều` khi `blocked` — trader quyết định. Check không tính vào `Setup n/m` (có dòng D1 riêng). Nếu bật công tắc: build lại container service trước (SkipReason mới `d1_zone`, không thì `POST /shadow-setups` trả 422). Lỗi tải D1 → không có D1 → không bao giờ chặn. [`docs/research/d1-zone.md`](./docs/research/d1-zone.md).
+**Kiểm D1** (`toolkit/htf_zones.py::d1_zone_facts`, config `d1_zones`; 21/12/2026, từ 8 lệnh LONG thua ID 40–47 khi BTC D1 giảm sâu): fact "D1 ngược chiều lệnh" (đóng dưới EMA50 D1, hoặc LH+LL) + entry trong/gần vùng D1 mạnh (LH gần nhất, đáy cũ đã bị phá, EMA50 D1) = `blocked`. Cả trend-pullback (`review.d1_zone`) và breakout-volume (`breakout.d1_zone`, entry = giá live) mang fact này kèm `checks.clear_of_d1_zone` (check cuối; shadow `d1_zone`), nhưng công tắc `method.methods.<tên>.d1_zone_check` **TẮT** cho cả hai: replay 2 năm cho thấy chặn làm mất R (trend −159R → −197R, breakout +656R → +553R). Fact vẫn còn: scorecard Telegram có dòng D1 (`✅ D1 cùng chiều lệnh` / `✅ D1 đang hồi...` / `➖ Không đủ dữ liệu D1`) và `❗ Giá đang ở vùng cản D1, D1 ngược chiều` khi `blocked` — trader quyết định. Check không tính vào ⭐. Nếu bật công tắc: build lại container service trước (SkipReason mới `d1_zone`, không thì `POST /shadow-setups` trả 422). Lỗi tải D1 → không có D1 → không bao giờ chặn. [`docs/research/d1-zone.md`](./docs/research/d1-zone.md).
 
 **Tin "theo dõi"** (`scripts/watch.py`, cron riêng `trend_watch.cron` qua `deploy/run_watch.sh`, khoá `.watch.lock`, log
 `watch.log`; 22/12/2026, từ STRK): mẫu nến đảo chiều H1 tại OB/breaker H4 khi giá **chưa** đóng qua EMA50 H1 — sớm hơn luật vào

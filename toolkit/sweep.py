@@ -348,6 +348,7 @@ def review_facts(s: dict, h4, h1, m15, cfg: AppConfig, geometry: dict, taker: di
         "choch_bars": ch.bars if ch else None,
         "displacement_fvg": fvg,
         "weekend": weekend,
+        "h4_against": _h4_against(h4, d),
         "direction": d,
         "pool_kind": sw.pool.kind,  # swing | day | week — stamped as the record's zone_type (scripts/local_run.py)
         "nearest_obstacle": None if room is None or not geometry.get("sl_pct") else {
@@ -366,6 +367,12 @@ def review_facts(s: dict, h4, h1, m15, cfg: AppConfig, geometry: dict, taker: di
     }
 
 
+def _h4_against(h4, direction: str) -> bool:
+    """H4 closed on the wrong side of its EMA50 for this trade."""
+    close = h4["close"].astype(float)
+    return bool(close.iloc[-1] > ema(close, 50).iloc[-1]) == (direction == "SHORT")
+
+
 def d1_level_fact(s: dict, d1, h4, entry: float, cfg: AppConfig) -> dict | None:
     """Where the sweep happened on D1: liquidity.old_d1_level + `pct` (entry to
     the level) and `h4_against` (H4 closed on the wrong side of its EMA50 for
@@ -376,9 +383,7 @@ def d1_level_fact(s: dict, d1, h4, entry: float, cfg: AppConfig) -> dict | None:
     fact = L.old_d1_level(None if d1 is None else _with_ts(d1), d, extreme, p.d1_near_atr, p.d1_swing)
     if fact is None:
         return None
-    close = h4["close"].astype(float)
-    above = bool(close.iloc[-1] > ema(close, 50).iloc[-1])
-    return {**fact, "pct": round(abs(fact["level"] - entry) / entry * 100, 3), "h4_against": above == (d == "SHORT")}
+    return {**fact, "pct": round(abs(fact["level"] - entry) / entry * 100, 3), "h4_against": _h4_against(h4, d)}
 
 
 def pick_setup(evaluated: list[tuple[dict, dict, dict]], cfg: AppConfig) -> tuple[dict, dict, dict]:
