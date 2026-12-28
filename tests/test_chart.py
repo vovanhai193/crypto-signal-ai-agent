@@ -127,6 +127,21 @@ def test_marks_and_levels_off_the_picture_are_left_out():
     assert chart.render(signal, None, bars, None).startswith(PNG)
 
 
+def test_names_of_zones_side_by_side_do_not_cover_each_other(monkeypatch):
+    from matplotlib.axes import Axes
+
+    drawn, real = {}, Axes.text
+    monkeypatch.setattr(Axes, "text", lambda self, x, y, s, *a, **k: drawn.update({s: y}) or real(self, x, y, s, *a, **k))
+    snapshot = trend_snapshot()
+    snapshot["setup_geometry"]["setup_zone"]["zones"].append(
+        {"type": "prior_high", "low": 98.05, "high": 98.05, "at_reaction": True})
+    signal = SignalPayload(**{**GOOD, "entry": 100.0, "ltf": "1h", "stop_loss": 95.0, "take_profits": [110.0],
+                              "candle_ts": ts(23)}, chart=chart.trend_notes(snapshot))
+    chart.signal_chart(Exchange(3600), signal, 7, now=START + timedelta(hours=24))
+    heights = sorted(drawn[name] for name in ("Breaker H4", "Đỉnh sóng trước"))
+    assert heights[1] - heights[0] > 0.4  # 0.05 apart in price: one on top of the other before
+
+
 def test_side_labels_never_overlap():
     out = chart._spread([10.0, 10.1, 10.2, 50.0], 2.0)
     assert out[3] == 50.0 and all(b - a >= 2.0 - 1e-9 for a, b in zip(out, out[1:]))

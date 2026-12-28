@@ -167,10 +167,11 @@ def render(c, signal_id: int | None, b: pd.DataFrame, line: list[float] | None) 
     vol.grid(axis="x", color=GRID, linewidth=1)
     ax.set_axisbelow(True)
 
+    names = []  # (candle, height, text) of what is named on the left, drawn together so that none covers another
     for z in zones:
         low, high, name = z["low"], z["high"], z["text"]
         ax.add_patch(Rectangle((-1, low), n + 0.5, high - low, color=NOTE, alpha=0.2, linewidth=0, zorder=1))
-        ax.text(0, low, f" {name}", color=INK, fontsize=16, va="bottom", zorder=6)
+        names.append((0, low, name))
     end = n + ahead
     target = shown[-1] if shown else (hi if sign > 0 else lo)
     for level, color in ((c.stop_loss, DOWN), (target, UP)):
@@ -189,7 +190,7 @@ def render(c, signal_id: int | None, b: pd.DataFrame, line: list[float] | None) 
 
     if line:
         ax.plot(x, line, color=LINE, linewidth=2.2, zorder=5)
-        ax.text(0, line[0] + (hi - lo) * 0.012, f" EMA{notes['ema']}", color=INK, fontsize=16, va="bottom", zorder=6)
+        names.append((0, line[0] + (hi - lo) * 0.012, f"EMA{notes['ema']}"))
     box = dict(facecolor=BG, edgecolor="none", pad=1.5, alpha=0.75)
     for level in notes.get("levels") or []:
         price, start = level["price"], 0
@@ -202,9 +203,13 @@ def render(c, signal_id: int | None, b: pd.DataFrame, line: list[float] | None) 
             start = int((b["timestamp"] < pd.Timestamp(level["from_ts"], unit="s", tz="UTC")).sum())
         ax.hlines(price, start, n, color=POC if level.get("poc") else LINE if level.get("blue") else NOTE, linewidth=2, linestyle=(0, (5, 3)), zorder=5)
         # A short line is named before it, where it covers no recent candle.
-        where = dict(xytext=(-8, 0), ha="right", va="center") if start > 0.35 * n else dict(xytext=(4, 7), va="bottom")
-        ax.annotate(level["text"], (start, price), textcoords="offset points", color=INK, fontsize=16, bbox=box, zorder=7,
-                    **where)
+        if start > 0.35 * n:
+            ax.annotate(level["text"], (start, price), xytext=(-8, 0), ha="right", va="center", textcoords="offset points",
+                        color=INK, fontsize=16, bbox=box, zorder=7)
+        else:
+            names.append((start, price + (hi - lo) * 0.012, level["text"]))
+    for (start, _, text), y in zip(names, _spread([y for _, y, _ in names], 0.036 * (hi - lo))):
+        ax.text(start + 0.6, y, text, color=INK, fontsize=16, va="bottom", bbox=box, zorder=7)
     for bar, text, high in marks:
         side = "right" if bar > 0.8 * n else "left" if bar < 0.2 * n else "center"
         ax.annotate(text, (bar, b["high" if high else "low"][bar]), (0, 40 if high else -40), textcoords="offset points",
