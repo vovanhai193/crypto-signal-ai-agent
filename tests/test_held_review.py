@@ -189,7 +189,7 @@ def test_a_trade_closed_meanwhile_gets_no_advice(desk):
 
 
 def test_text_from_the_model_is_escaped(desk):
-    desk.answer = {**RESULT, "hold": {**HOLD, "comparison": "<b>x</b> & y"}}
+    desk.answer = {**RESULT, "hold": {**HOLD, "exit_if": "<b>x</b> & y"}}
     ask(desk, trade_id=desk.tid)
     assert "&lt;b&gt;x&lt;/b&gt; &amp; y" in told(desk)["text"]
 
@@ -197,11 +197,11 @@ def test_text_from_the_model_is_escaped(desk):
 def test_the_message_says_why_the_reviewer_took_its_side(desk):
     desk.answer = {**RESULT, "read": {**NONE, "decision": "SHORT", "take_profits": [97.0], "observations": [
         {**obs("for_long"), "text": "lý do LONG"}, {**obs("for_short"), "text": "lý do SHORT"}]},
-        "hold": {**HOLD, "comparison": "trái với lean SHORT của tôi", "exit_if": "Thoát LONG nếu nến H1 đóng dưới 98."}}
+        "hold": {**HOLD, "exit_if": "Thoát LONG nếu nến H1 đóng dưới 98."}}
     ask(desk, trade_id=desk.tid)
     t = told(desk)["text"]
     assert "chọn SHORT\n• lý do SHORT\nAI nhắm giá xuống" in t and "lý do LONG" not in t
-    assert "trái với hướng SHORT của tôi" in t and "Nên thoát nếu: nến H1 đóng dưới 98\n" in t
+    assert "So với lệnh" not in t and "Nên thoát nếu: nến H1 đóng dưới 98\n" in t
 
 
 @pytest.mark.parametrize("written", ["Thoát nếu nến H1 đóng dưới 98", "nếu nến H1 đóng dưới 98", "Đóng lệnh khi nến H1 đóng dưới 98",
@@ -253,7 +253,7 @@ def test_a_signal_is_judged_at_the_price_now(waiting, how):
     assert "Setup được tìm thấy 0 phút trước, khi giá ở 100." in shown and "Entry 101 " in shown
     assert (facts["entry"], facts["stop_loss"], facts["take_profits"]) == (101.0, 98, [104, 108])
     m = told(waiting)
-    for part in ("theo giá hiện tại", "✅ ỦNG HỘ", "101</code>", "entry gốc", "RR mới (tới TP1): 1:1.0", "chạm SL: <b>40%</b>", "Dấu hiệu xấu"):
+    for part in ("theo giá hiện tại", "✅ ỦNG HỘ", "101</code>", "entry gốc", "RR mới (tới TP1): 1:1.0", "chạm SL: <b>40%</b>"):
         assert part in m["text"], part
     assert m["reply_parameters"]["message_id"] == 321 and rechecks(waiting) == [("DONE", "CONFIRM", 101.0)]
     assert waiting.store.get(waiting.sid).review is None            # the first review is another matter

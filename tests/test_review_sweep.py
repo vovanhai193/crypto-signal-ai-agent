@@ -163,7 +163,7 @@ def test_review_facts_for_the_test_chart(flip):
     # the Telegram score line is built from these real facts
     from toolkit.scorecard import liquidity_sweep
     line = liquidity_sweep(facts)
-    assert line.startswith("Setup ") and f"CHoCH) sau {setup['choch'].bars} nến" in line and "Pool thanh khoản" in line
+    assert "Cú quét: quét " in line and "Đảo chiều: M15 đã phá " in line and "\nChưa đạt ⭐: " in line
 
 
 def test_a_fast_choch_blocks_nothing():
@@ -338,10 +338,13 @@ def test_the_card_says_where_the_sweep_is_on_d1(flip, word, move):
     facts = S.review_facts(setup, *frames, cfg, S.sweep_geometry(setup, *frames, cfg), {}, None, None)
     card = lambda **d1: liquidity_sweep({**facts, "d1_level": d1})  # noqa: E731
     base = {"level": 120.5, "pct": 6.02}
-    assert f"✅ Quét đúng vùng {word} cũ D1 (120.5)" in card(**base, reached=True, h4_against=True)
-    assert f"⚠️ Chưa tới {word} cũ D1 120.5 (cách entry 6.0%), H4 đang {move} ngược lệnh" in card(
-        **base, reached=False, h4_against=True)
-    line = f"➖ Chưa tới {word} cũ D1 120.5 (cách entry 6.0%)"
+    assert f"✅ Vùng D1: quét đúng {word} cũ 120.5" in card(**base, reached=True, h4_against=True)
+    against = card(**base, reached=False, h4_against=True)
+    assert f"⚠️ Vùng D1: chưa tới {word} cũ 120.5 (cách entry 6.0%)" in against
+    assert against.startswith(f"⚠️ Xu hướng: H4 đang {move}, ngược lệnh\n")
+    other = "giảm" if move == "tăng" else "tăng"
+    assert card(**base, reached=False, h4_against=False).startswith(f"✅ Xu hướng: H4 đang {other}, thuận lệnh\n")
+    line = f"➖ Vùng D1: chưa tới {word} cũ 120.5 (cách entry 6.0%)"
     assert line in card(**base, reached=False, h4_against=False).split("\n")
     assert "D1" not in liquidity_sweep({**facts, "d1_level": None}) and "D1" not in liquidity_sweep(facts)
 

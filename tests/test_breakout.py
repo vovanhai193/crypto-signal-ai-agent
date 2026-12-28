@@ -359,33 +359,24 @@ def test_scorecards_are_plain_lines_per_method():
                                  {"type": "ema50", "at_reaction": True}],
                        "fib_band": True, "entry_to_zone_atr": 0.4,
                        "pullback_fib": {"pullback_depth": 0.55}}})
-    # each ⭐ condition counted once (volatility sits in both groups)
     assert trend.splitlines() == [
-        "Setup 7/8 — chưa đạt ⭐ (thiếu: xu hướng H4 rõ)",
-        "⚠️ Xu hướng H4 yếu (EMA20–EMA50 cách 0.91 ATR)",
-        "➖ Không đủ dữ liệu D1",
-        "✅ Vùng vào: OB 1h + EMA50 + Fibo 50–61.8%",
-        "✅ Hồi 55% sóng đẩy",
-        "✅ Nến xác nhận: nến nhấn chìm, volume 1.8×, đóng trên EMA50",
-        "✅ Biến động vừa phải (1 nến H1 ≈ 1.1% giá)",
-        "✅ Giờ thanh khoản tốt (14h–21h VN)",
-        "➖ Điểm OB 3.8/5.5",
+        "⚠️ Xu hướng: H4 tăng yếu",
+        "✅ Vùng vào: OB H1 + EMA50 + Fibo 50–61.8%",
+        "✅ Nhịp hồi: 55% sóng đẩy",
+        "✅ Phản ứng: nến nhấn chìm, volume 1.8×, đóng trên EMA50",
+        "Chưa đạt ⭐: xu hướng H4 yếu",
     ]
     sweep = scorecard.liquidity_sweep({
         "confidence": {"score": 0.62, "parts": {"displacement_fvg": 0.1}}, "pool_score": {"score": 2.5},
         "sweep_quality": {"rel_volume": 2.14, "wick_beyond_pool_atr": 0.41}, "choch_bars": 7,
+        "direction": "LONG", "sweep": {"pool": 0.7191, "kind": "day", "number": 1, "extreme": 0.7156},
         "oi_change_after_sweep_pct": -1.23, "high_q": {"wick": True, "rr1": False, "passed": False},
         "checks": {"weekday": True},
     })
     assert sweep.splitlines() == [
-        "Setup 2/3 — chưa đạt ⭐ (thiếu: TP đầu đủ xa)",
-        "➖ Pool thanh khoản 2.5/5 điểm",
-        "✅ Râu quét qua pool 0.4 ATR",
-        "✅ Volume nến quét 2.1× trung bình",
-        "➖ M15 đổi cấu trúc (CHoCH) sau 7 nến",
-        "✅ Nhịp đảo chiều mạnh, để lại khoảng trống giá (FVG)",
-        "➖ OI sau cú quét -1.2%",
-        "⚠️ Thiếu: TP đầu đủ xa",
+        "✅ Cú quét: quét đáy ngày trước 0.7191, râu tới 0.7156, volume 2.1×",
+        "✅ Đảo chiều: M15 đã đổi cấu trúc, nhịp bật mạnh",
+        "Chưa đạt ⭐: TP đầu gần",
     ]
     brk = scorecard.breakout_volume({"direction": "LONG", "level_type": "wave", "break_atr": 1.32, "rel_volume": 2.4,
                                      "ema_fast_distance_atr": 3.06, "htf_trend": "with"})
@@ -421,16 +412,30 @@ def test_breakout_scorecard_shows_the_quality_facts():
         "➖ Nến phá có râu ngược đáng kể", "➖ Mốc chưa được chạm lại trong 24 giờ", "➖ Chưa có nén giá trước cú phá"]
 
 
-def test_high_q_count_takes_a_shared_name_once_and_needs_both_bars():
+def test_what_kept_a_setup_from_the_star_is_named_once():
     from toolkit import scorecard
     # sweep: a mandatory confidence floor and a stricter ⭐ bar under one name
     review = {"checks": {"confidence": True, "weekday": True},
-              "high_q": {"confidence": False, "wick": True, "passed": False}}
-    assert scorecard._header(review, {"confidence": "độ tin cậy đủ cao"}) == \
-        "Setup 2/3 — chưa đạt ⭐ (thiếu: độ tin cậy đủ cao)"
-    star = {"checks": {"a": True}, "high_q": {"a": True, "b": True, "passed": True}}
-    assert scorecard._header(star, {}) == "Setup 2/2 — đạt ⭐ High-Q"
+              "high_q": {"confidence": False, "wick": False, "passed": False}}
+    assert scorecard._no_star(review, {"confidence": "độ tin cậy chưa đủ cao", "wick": "râu quét nông"}) == \
+        ["Chưa đạt ⭐: độ tin cậy chưa đủ cao, râu quét nông"]
+    assert scorecard._no_star({"checks": {"a": True}, "high_q": {"a": True, "b": True, "passed": True}}, {}) == []
     assert scorecard.trend_pullback(None) is None and scorecard.breakout_volume(None) is None
+
+
+def test_every_star_condition_says_why_it_failed():
+    from tests.test_watch import _cfg, _pump, _review
+    from toolkit import scorecard
+    assert set(scorecard._conditions(_review(*_pump(), _cfg())[1])) == set(scorecard._TREND_MISSES)
+
+
+def test_a_bad_fact_is_never_left_out():
+    from toolkit import scorecard
+    review = {"filters": {"volatility": {"atr_pct_h1": 6.2}, "session": {"label": "thin", "thin_utc7": [0, 7]}},
+              "checks": {"volatility": False, "not_crowded": False}, "high_q": {"funding_not_extreme": False, "poc": False}}
+    lines = scorecard.trend_pullback(review, {"direction": "SHORT"}).splitlines()
+    assert "⚠️ Biến động: bất thường (1 nến H1 ≈ 6.2% giá)" in lines and "⚠️ Thanh khoản: giờ vắng (0h–7h VN)" in lines
+    assert lines[-1] == "Chưa đạt ⭐: biến động bất thường, quá đông một phía, funding quá lệch, không đo được PoC"
 
 
 # --- D1 zone (2026-12-21) ----------------------------------------------------
@@ -573,9 +578,8 @@ def test_scorecards_carry_the_d1_line_once():
         "checks": {"trend_strength": True, "clear_of_d1_zone": False},
     }
     out = scorecard.trend_pullback(review, {"direction": "LONG", "params": {}}).splitlines()
-    assert out[0].startswith("Setup 1/1")
-    assert out[2] == "✅ D1 đang hồi, cản D1 còn cách 2.0 ATR ngày"
-    assert not any(l.startswith("⚠️ Thiếu: chưa tới vùng cản D1") for l in out)
+    assert out[0] == "✅ Xu hướng: H4 tăng rõ, D1 đang hồi, cản D1 còn cách 2.0 ATR ngày"
+    assert not any("⭐" in l for l in out)   # the D1 gate is not a ⭐ condition
     brk = scorecard.breakout_volume({"direction": "SHORT", "level_type": "sideway", "break_atr": 1.3, "rel_volume": 2.4,
                                      "htf_trend": "with", "d1_zone": d1}).splitlines()
     assert brk[3] == "✅ D1 đang hồi, hỗ trợ D1 còn cách 2.0 ATR ngày"
@@ -600,9 +604,7 @@ def test_both_scorecards_show_the_red_warning_once():
         "checks": {"trend_strength": True, "clear_of_d1_zone": True},   # check off in config -> always true
     }
     out = scorecard.trend_pullback(review, {"direction": "LONG", "params": {}}).splitlines()
-    assert out[0].startswith("Setup 1/1")
-    no_d1 = {**review, "checks": {"trend_strength": True}}
-    assert scorecard.trend_pullback(no_d1, {"direction": "LONG", "params": {}}).splitlines()[0] == out[0]
+    assert out[0] == "✅ Xu hướng: H4 tăng rõ"
     assert out.count("\u2757 Giá đang ở vùng cản D1, D1 ngược chiều") == 1
     assert sum("D1" in l for l in out) == 1
     brk = scorecard.breakout_volume({"direction": "SHORT", "level_type": "sideway", "break_atr": 1.3, "rel_volume": 2.4,

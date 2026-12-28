@@ -34,19 +34,15 @@ def test_format_includes_suggested_volume():
 def test_signal_message_shows_the_scorecard_line_escaped():
     card = "Setup 6/7 — chưa đạt ⭐\n✅ pool 2.5/5 <x>"
     text = format_signal_message(PAYLOAD.model_copy(update={"scorecard": card}), 20.0)
-    assert "\n\nSetup 6/7 — chưa đạt ⭐\n✅ pool 2.5/5 &lt;x&gt;\n" in text
-    assert "Setup" not in format_signal_message(PAYLOAD, 20.0)
+    assert "\n\n<b>Phân tích</b>\nSetup 6/7 — chưa đạt ⭐\n✅ pool 2.5/5 &lt;x&gt;\n" in text
+    assert "Phân tích" not in format_signal_message(PAYLOAD, 20.0)
 
 
-def test_signal_message_states_the_expiry_and_labels_a_single_tp():
-    one = format_signal_message(PAYLOAD.model_copy(update={"take_profits": [52000.0]}), 20.0, expire_hours=24)
+def test_a_single_tp_has_no_number_and_the_management_is_left_out():
+    one = format_signal_message(PAYLOAD.model_copy(update={"take_profits": [52000.0]}), 20.0)
     assert "TP <code>52000</code> (+4.0% · +2.00R)" in one and "TP1" not in one
-    # What happens to a trade with one target is said (user, 2026-12-26); with two, only the runner's line has the window.
-    from service.management import Plan
-
-    plain = format_signal_message(PAYLOAD.model_copy(update={"take_profits": [52000.0]}), 20.0, Plan(final=52000.0), 48)
-    assert "• Chạm TP: đóng hết. Sau 48h chưa chạm thì scanner đóng theo giá lúc đó\n" in plain
-    assert "Sau 24h" not in format_signal_message(PAYLOAD, 20.0, expire_hours=24)
+    for text in (one, format_signal_message(PAYLOAD, 20.0)):   # the trader's choice, 2026-12-29
+        assert not any(word in text for word in ("Quản lý", "chốt", "dời SL", "Thoát sớm", "giữ tối đa"))
 
 
 def test_prices_have_no_float_tail_and_no_powers():
@@ -58,7 +54,7 @@ def test_prices_have_no_float_tail_and_no_powers():
 
 def test_at_most_two_ai_lines_and_the_risk_is_kept():
     text = format_signal_message(PAYLOAD.model_copy(update={"reasons": ["a1", "b2", "c3", "⚠️ d4"]}), 20.0)
-    assert text.endswith("<b>Nhận định của AI</b>\n• a1\n• ⚠️ d4")
+    assert text.endswith("<b>AI</b>\n⚠️ d4\n• a1")
 
 
 def test_confidence_can_be_left_out():
@@ -336,15 +332,6 @@ def test_close_message_after_tp1_explains_both_halves():
     assert "Chốt 50% ở TP1" in exp and "đóng theo giá lúc hết giờ" in exp
 
 
-def test_signal_message_states_the_tp1_rule_only_with_two_tps():
-    from service.telegram import format_signal_message
-
-    two = format_signal_message(PAYLOAD.model_copy(update={"take_profits": [51000.0, 52000.0]}), 20.0)
-    assert "Chạm TP1: chốt 50%, dời SL về entry" in two
-    one = format_signal_message(PAYLOAD.model_copy(update={"take_profits": [52000.0]}), 20.0)
-    assert "chốt 50%" not in one
-
-
 def _single_tp(status="ACTIVE", outcome_rr=None, **kw):
     from datetime import datetime
 
@@ -371,8 +358,6 @@ def test_messages_for_two_tps_with_a_far_tp1():
     assert "Chạm TP1 <code>80</code> (+4.00R): chốt 50%" in text and "3R" not in text and "<code>70</code> (+6.00R)" in text
     # 2R and TP1 can be crossed between two runs (2R message skipped): still an instruction.
     assert "Dời SL về entry <code>100</code> nếu chưa dời" in format_tp1_message(rec, 20.0)
-    signal = format_signal_message(PAYLOAD.model_copy(update={"take_profits": [54000.0, 56000.0]}), 20.0)
-    assert "• Chạm 2R <code>52000</code>: dời SL về entry\n• Chạm TP1: chốt 50%\n" in signal
 
 
 def test_3r_message_for_a_single_tp():
@@ -394,23 +379,13 @@ def test_close_messages_for_a_managed_single_tp():
     assert "3R <code>85</code> + TP <code>76</code> (+4.80R)" in full
 
 
-def test_signal_message_states_the_single_tp_rule():
-    far = format_signal_message(PAYLOAD.model_copy(update={"take_profits": [54000.0]}), 20.0)
-    assert "Chạm 2R <code>52000</code>: dời SL về entry" in far
-    assert "Chạm 3R <code>53000</code>: chốt 50%" in far
-    mid = format_signal_message(PAYLOAD.model_copy(update={"take_profits": [52500.0]}), 20.0)
-    assert "Chạm 2R" in mid and "Chạm 3R" not in mid
-    near = format_signal_message(PAYLOAD.model_copy(update={"take_profits": [51500.0]}), 20.0)
-    assert "dời SL" not in near
-
-
 def test_signal_message_shows_rr_per_tp_and_rounds_the_stop():
     # UNI, seen live: one unrounded RR line, for the final TP only.
     text = format_signal_message(PAYLOAD.model_copy(update=dict(
         symbol="UNI/USDT:USDT", direction=Direction.SHORT, entry=3.784, stop_loss=3.841205354944707,
         take_profits=[3.645, 3.37], rr=7.237084716984255)), 20.0)
     assert "TP1 <code>3.645</code> (−3.7% · +2.43R)\nTP2 <code>3.37</code> (−10.9% · +7.24R)" in text
-    assert "SL <code>3.841205</code> (+1.5% · −1.00R)" in text
+    assert "SL <code>3.841205</code> (+1.5%)\n" in text
     assert "\nRR:" not in text and "7.237084716984255" not in text
 
 
@@ -499,46 +474,11 @@ def test_signal_message_leads_with_the_strategy_and_confidence():
         candle_ts=1_700_000_000,
     )
     head, *lines = format_signal_message(payload, 20.0, signal_id=70).split("\n")
-    assert head == "📡 <b>SCANNER</b> · TÍN HIỆU MỚI #70"
-    assert lines[0] == "🔴 <b>ETH SHORT</b> · liquidity-sweep · tin cậy 55%"
-    assert lines[2:5] == ["Entry <code>3000</code>", "SL <code>3030</code> (+1.0% · −1.00R)",
+    assert head == "📡 <b>SCANNER</b> #70 · liquidity-sweep"
+    assert lines[0] == "🔴 <b>ETH SHORT</b> · tin cậy 55%"
+    assert lines[2:5] == ["Entry <code>3000</code>", "SL <code>3030</code> (+1.0%)",
                           "TP <code>2950</code> (−1.7% · +1.67R)"]
     assert lines[5].startswith("Volume <code>0.666667</code> ETH (~<code>$2000</code>)")
-
-
-def test_signal_message_describes_each_method_plan():
-    from service.management import resolve
-    from shared.config import load_config
-    from shared.schemas import SignalPayload
-
-    cfg = load_config()
-
-    def message(method, tps, inv=None, tier=None):
-        rm = cfg.resolve_method(method)
-        p = SignalPayload(symbol="ETH/USDT:USDT", direction="LONG", entry=100.0, stop_loss=95.0, take_profits=tps,
-                          rr=(tps[-1] - 100) / 5, confidence=0.7, reasons=["a"], method=method, htf=rm.preset.htf,
-                          ltf=rm.preset.ltf, candle_ts=1, quality_tier=tier, invalidation_level=inv)
-        return format_signal_message(p, 20.0, resolve("LONG", 100, 95, tps, rm.management, invalidation_level=inv))
-
-    trend = message("trend-pullback", [107.5, 115.0], tier="high_q")
-    assert "⭐ High-Q" in trend and "Chạm TP1: chốt 67%, dời SL về entry" in trend
-    assert "33% còn lại: kéo SL theo đáy swing 1h, chạy tới TP2" in trend
-    single = message("trend-pullback", [107.5])
-    assert "chốt" not in single and "còn lại" not in single  # all of it closes at the TP
-    assert "Chạm TP1: đóng hết\n" in message("trend-pullback", [104.0, 115.0])  # 0.8R: too near to bank 1R
-    # A runner past a single TP: the plan trades stored before 2026-12-26 still have.
-    old = cfg.resolve_method("trend-pullback").management.model_copy(
-        update=dict(partials_one_tp=[("tp", 0.7)], one_tp_runner=True))
-    p = SignalPayload(symbol="ETH/USDT:USDT", direction="SHORT", entry=100.0, stop_loss=105.0, take_profits=[90.0],
-                      rr=2.0, confidence=0.7, reasons=["a"], method="trend-pullback", htf="4h", ltf="1h", candle_ts=1)
-    short = format_signal_message(p, 20.0, resolve("SHORT", 100, 105, [90.0], old), expire_hours=24)
-    assert "Chạm TP: chốt 70%" in short and "• 30% còn lại: kéo SL theo đỉnh swing 1h, giữ tối đa 24h\n" in short
-    sweep = message("liquidity-sweep", [108.5, 115.0], inv=97.0)
-    assert "dời SL về <code>100.75</code> (entry +0.15R)" in sweep and "Chạm TP1: chốt 59%\n" in sweep
-    assert "Thoát sớm nếu nến 15' đóng lại dưới <code>97</code> trong 4 nến đầu" in sweep
-    breakout = message("breakout-volume", [110.0])
-    assert ("Không chốt ở TP, đó chỉ là mốc tham khảo. Mỗi giờ dời SL theo giá cao nhất, cách <code>7.5</code> (1.5R)"
-            in breakout) and "đóng hết" not in breakout
 
 
 from service.telegram import send_telegram  # noqa: E402

@@ -144,7 +144,7 @@ def test_pump_is_a_setup_now_and_says_where_to_wait():
 
     g, r, card = _review(*_pump(), _cfg())
     assert all(r["checks"].values()) and r["confirmation"]["pattern"] == "engulfing_after_pause"
-    assert "✅ Nến xác nhận: nhấn chìm cách 1 nến nghỉ, volume 2.4×, đóng trên EMA50" in card
+    assert "✅ Phản ứng: nhấn chìm cách 1 nến nghỉ, volume 2.4×, đóng trên EMA50" in card
     assert "✅ Phá đỉnh hồi H1 gần nhất 0.003107 (đóng vượt thân nến, chưa vượt râu)" in card
     assert "⏳ Giá đã chạy một đoạn, nên chờ hồi về 0.0030835–0.00309202 (38–50% nến xác nhận)" in card
     assert len(card) < 800  # service/telegram.py cuts the block there
@@ -197,3 +197,14 @@ def test_one_button_per_coin():
 def test_reversal_note_names_the_pause():
     f = {**_facts(_cfg(), *_strk()), "pattern": "engulfing_after_pause", "pause_bars": 2}
     assert "✅ Nến nhấn chìm H1, cách 2 nến nghỉ, tại OB H4" in W.format_watch(f)
+
+
+@pytest.mark.parametrize("poc,star", [({"level": 1.0, "at_poc": True}, True), ({"level": 1.0, "at_poc": False}, False), (None, False)])
+def test_the_star_needs_the_poc_and_the_signal_does_not(monkeypatch, poc, star):
+    """The trader's choice of 2026-12-29: one more condition for the ⭐, none for sending."""
+    monkeypatch.setattr("toolkit.market.impulse_poc", lambda *a, **k: poc)
+    cfg = _cfg()
+    cfg = cfg.model_copy(update={"setup_geometry": cfg.setup_geometry.model_copy(update={"high_q_min_rr1": 0.0})})
+    _, r, card = _review(*_pump(), cfg)
+    assert all(r["checks"].values()) and r["high_q"]["poc"] is star and r["high_q"]["passed"] is star
+    assert ("Chưa đạt ⭐" in card) is not star

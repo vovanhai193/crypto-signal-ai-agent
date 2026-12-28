@@ -1,11 +1,12 @@
-"""The score block of a signal's Telegram message, built by code from the
+"""The analysis block of a signal's Telegram message, built by code from the
 snapshot so every message grades the same way and no number is typed by the
 LLM: scripts/local_run.py stamps the latest snapshot's block onto emit_signal.
 Display only: nothing here decides anything.
 
-One line per fact, in plain words, each marked ✅ (holds) / ⚠️ (weak, or a
-⭐ condition missing) / ➖ (information only). trend-pullback and
-liquidity-sweep start with a header line counting the ⭐ conditions."""
+One line per question (trend, zone, reaction...), in plain words, each marked
+✅ (holds) / ⚠️ (weak) / ➖ (neither). Facts that are only normal are left out;
+a bad one never is. trend-pullback and liquidity-sweep end with what kept the
+setup from the ⭐."""
 
 from __future__ import annotations
 
@@ -16,18 +17,17 @@ OK, WEAK, INFO = "✅", "⚠️", "➖"
 _HTF_TREND = {"with": (OK, "H4 cùng chiều"), "against": (WEAK, "H4 ngược chiều"),
               "mixed": (INFO, "H4 chưa rõ chiều")}
 
-# ⭐ conditions (review `checks` + `high_q`), named for the trader.
-_TREND_NAMES = {
-    "trend_strength": "xu hướng H4 rõ", "pullback_age": "nhịp hồi đủ dài", "setup_zone": "có vùng vào",
-    "pullback_depth": "hồi đủ sâu", "confirmation": "nến xác nhận", "near_zone": "entry sát vùng",
-    "volatility": "biến động vừa phải", "not_crowded": "không quá đông một phía",
-    "confluence": "≥ 2 vùng trùng nhau", "rr1": "TP đầu đủ xa", "funding_not_extreme": "funding bình thường",
-    "clear_of_d1_zone": "chưa tới vùng cản D1",
+# Why a setup has no ⭐: each condition (review `checks` + `high_q`), as it reads when it fails.
+_TREND_MISSES = {
+    "trend_strength": "xu hướng H4 yếu", "pullback_age": "nhịp hồi quá ngắn", "setup_zone": "không có vùng vào",
+    "pullback_depth": "hồi nông", "confirmation": "nến xác nhận chưa đủ", "near_zone": "entry xa vùng",
+    "volatility": "biến động bất thường", "not_crowded": "quá đông một phía", "confluence": "chưa đủ vùng trùng nhau",
+    "rr1": "TP đầu gần", "funding_not_extreme": "funding quá lệch", "poc": "không trùng PoC",
 }
-_SWEEP_NAMES = {
-    "no_close_back": "không đóng lại qua pool", "weekday": "ngày trong tuần",
-    "sweep_volume": "volume nến quét lớn", "confidence": "độ tin cậy đủ cao", "rr1": "TP đầu đủ xa",
-    "wick": "râu quét đủ sâu", "room": "đủ khoảng trống tới pool kế",
+_SWEEP_MISSES = {
+    "no_close_back": "đã đóng lại qua pool", "weekday": "cuối tuần", "sweep_volume": "volume nến quét chưa đủ lớn",
+    "confidence": "độ tin cậy chưa đủ cao", "rr1": "TP đầu gần", "wick": "râu quét nông",
+    "room": "pool đối diện quá gần",
 }
 
 
@@ -52,31 +52,10 @@ def _conditions(review: dict) -> dict[str, bool]:
     return out
 
 
-def _header(review: dict, names: dict[str, str]) -> str:
-    conds = _conditions(review)
-    held = sum(conds.values())
-    head = f"Setup {held}/{len(conds)}"
-    if (review.get("high_q") or {}).get("passed"):
-        return f"{head} — đạt ⭐ High-Q"
-    missing = [names.get(k, k) for k, v in conds.items() if not v]
-    # Each miss also has its own ⚠️ line; named here only while it stays short.
-    return f"{head} — chưa đạt ⭐" + (f" (thiếu: {', '.join(missing)})" if 0 < len(missing) <= 2 else "")
-
-
-def _extra_misses(review: dict, names: dict[str, str], shown: set[str]) -> list[str]:
-    """⚠️ lines for missing ⭐ conditions that have no line of their own."""
-    return [_line(WEAK, f"Thiếu: {names.get(k, k)}") for k, v in _conditions(review).items()
-            if not v and k not in shown]
-
-
-def _session(session: dict) -> str:
-    label = session.get("label")
-    prime, thin = session.get("prime_utc7"), session.get("thin_utc7")
-    if label == "prime":
-        return _line(OK, "Giờ thanh khoản tốt" + (f" ({prime[0]}h–{prime[1]}h VN)" if prime else ""))
-    if label == "thin":
-        return _line(WEAK, "Giờ vắng, thanh khoản mỏng" + (f" ({thin[0]}h–{thin[1]}h VN)" if thin else ""))
-    return _line(INFO, "Giờ thường")
+def _no_star(review: dict, names: dict[str, str]) -> list[str]:
+    """What kept the setup from the ⭐; nothing when it has it."""
+    missing = [names.get(k, k) for k, held in _conditions(review).items() if not held]
+    return [f"Chưa đạt ⭐: {', '.join(missing)}"] if missing else []
 
 
 def _d1_line(d1: dict | None, direction: str | None) -> str:
@@ -99,18 +78,31 @@ def _d1_line(d1: dict | None, direction: str | None) -> str:
 
 
 def _zone_names(zone: dict, direction: str | None) -> list[str]:
-    """Reacted zones in words: "OB 1h", "breaker 4h", "đỉnh sóng trước", "EMA50"."""
+    """Reacted zones in words: "OB H1", "breaker H4", "đỉnh sóng trước", "EMA50"."""
     names = []
     for z in zone.get("zones") or []:
         if not z.get("at_reaction"):
             continue
         if z["type"] == "order_block":
-            names.append(f"{'breaker' if z.get('kind') == 'breaker' else 'OB'} {z.get('timeframe', '')}".strip())
+            frame = str(z.get("timeframe") or "")
+            names.append(f"{'breaker' if z.get('kind') == 'breaker' else 'OB'} {frame[-1:].upper()}{frame[:-1]}".strip())
         elif z["type"] == "prior_high":
             names.append("đáy sóng trước" if direction == "SHORT" else "đỉnh sóng trước")
         elif z["type"] == "ema50":
             names.append("EMA50")
     return names
+
+
+def _trend_line(strong: bool, d1: dict | None, direction: str | None) -> list[str]:
+    """H4 and D1 in one line; a strong D1 zone against the trade keeps its own."""
+    way = {"LONG": "tăng", "SHORT": "giảm"}.get(direction, "")
+    text = f"Xu hướng: H4 {way} ".rstrip() + (" rõ" if strong else " yếu")
+    d1_text = _d1_line(d1, direction)
+    if (d1 or {}).get("blocked"):
+        return [_line(OK if strong else WEAK, text), d1_text]
+    if d1_text.startswith(OK):
+        text += ", " + d1_text.removeprefix(f"{OK} ").removesuffix(" lệnh")
+    return [_line(OK if strong else WEAK, text)]
 
 
 def _zone_line(zone: dict | None, direction: str | None, conds: dict) -> str:
@@ -133,8 +125,8 @@ def _depth_line(fib: dict | None, min_depth: float, ok: bool) -> str | None:
         return None
     depth = fib["pullback_depth"]
     if ok:
-        return _line(OK, f"Hồi {depth:.0%} sóng đẩy")
-    return _line(WEAK, f"Hồi nông: mới {depth:.0%} sóng đẩy (cần ≥ {min_depth:.1%})")
+        return _line(OK, f"Nhịp hồi: {depth:.0%} sóng đẩy")
+    return _line(WEAK, f"Nhịp hồi: nông, mới {depth:.0%} sóng đẩy (cần ≥ {min_depth:.1%})")
 
 
 _PATTERNS = {"engulfing": "nến nhấn chìm", "morning_star": "sao mai", "evening_star": "sao hôm",
@@ -151,8 +143,7 @@ def _confirmation_line(c: dict | None, min_volume: float, direction: str | None)
     if vol is not None:
         parts.append(f"volume {vol:.1f}×" + ("" if c.get("volume_ok") else f" (cần {min_volume:g}×)"))
     parts.append(f"đóng {ema_side} EMA50" if c.get("close_beyond_ema_slow") else f"chưa đóng {ema_side} EMA50")
-    head = "Nến xác nhận: " if c.get("ok") else "Nến xác nhận chưa đủ: "
-    return _line(OK if c.get("ok") else WEAK, head + ", ".join(parts))
+    return _line(OK if c.get("ok") else WEAK, "Phản ứng: " + ("" if c.get("ok") else "chưa đủ, ") + ", ".join(parts))
 
 
 def break_line(brk: dict | None, direction: str | None) -> str | None:
@@ -167,7 +158,7 @@ def poc_line(poc: dict | None) -> str | None:
     """The reaction met the volume PoC of the impulse (toolkit.setup_zones.impulse_poc)."""
     if not poc:
         return None
-    return _line(OK, f"Trùng vùng PoC {_num(poc['level'])}") if poc["at_poc"] else _line(INFO, "Không trùng PoC")
+    return _line(OK, f"PoC: trùng {_num(poc['level'])}") if poc["at_poc"] else _line(INFO, "PoC: không trùng")
 
 
 def wait_line(zone: list[float] | None) -> str | None:
@@ -186,43 +177,24 @@ def trend_pullback(review: dict | None, geometry: dict | None = None) -> str | N
     zone = geometry.get("setup_zone")
     direction = geometry.get("direction")
     conds = _conditions(review)
-    ob = review.get("ob_score")
-    vol = review["filters"]["volatility"]
+    filters = review["filters"]
     lines = [
-        _header(review, _TREND_NAMES),
-        _line(OK if conds.get("trend_strength", True) else WEAK,
-              "Xu hướng H4 " + ("rõ" if conds.get("trend_strength", True) else "yếu")
-              + f" (EMA20–EMA50 cách {review['trend_strength']['htf_ema_gap_atr']:.2f} ATR)"),
-        _d1_line(review.get("d1_zone"), direction),
+        *_trend_line(conds.get("trend_strength", True), review.get("d1_zone"), direction),
         _zone_line(zone, direction, conds),
+        poc_line(review.get("poc")),
+        _depth_line((zone or {}).get("pullback_fib"), params.get("min_pullback_fib", 0.382),
+                    conds.get("pullback_depth", True)),
+        _confirmation_line(review.get("confirmation"), params.get("reaction_volume", 1.4), direction),
+        break_line(review.get("pullback_break"), direction),
+        wait_line(review.get("wait_zone")),
     ]
-    shown = {"trend_strength", "setup_zone", "near_zone", "clear_of_d1_zone"}
-    poc = poc_line(review.get("poc"))
-    if poc:
-        lines.append(poc)
-    depth = _depth_line((zone or {}).get("pullback_fib"), params.get("min_pullback_fib", 0.382),
-                        conds.get("pullback_depth", True))
-    if depth:
-        lines.append(depth)
-        shown.add("pullback_depth")
-    confirm = _confirmation_line(review.get("confirmation"), params.get("reaction_volume", 1.4), direction)
-    if confirm:
-        lines.append(confirm)
-        shown.add("confirmation")
-    lines += filter(None, (break_line(review.get("pullback_break"), direction), wait_line(review.get("wait_zone"))))
-    lines += [
-        _line(OK if conds.get("volatility", True) else WEAK,
-              ("Biến động vừa phải" if conds.get("volatility", True) else "Biến động bất thường")
-              + f" (1 nến H1 ≈ {vol['atr_pct_h1']:.1f}% giá)"),
-        _session(review["filters"]["session"]),
-    ]
-    shown.add("volatility")
-    if ob and any(z.get("type") == "order_block" and z.get("at_reaction") for z in (zone or {}).get("zones") or []):
-        lines.append(_line(INFO, f"Điểm OB {ob['score']:.1f}/5.5"))
-    if "confluence" in conds:
-        shown.add("confluence")   # the zone line already names every zone
-    lines += _extra_misses(review, _TREND_NAMES, shown)
-    return "\n".join(lines)
+    if not conds.get("volatility", True):
+        lines.append(_line(WEAK, f"Biến động: bất thường (1 nến H1 ≈ {filters['volatility']['atr_pct_h1']:.1f}% giá)"))
+    if filters["session"].get("label") == "thin":
+        thin = filters["session"].get("thin_utc7")
+        lines.append(_line(WEAK, "Thanh khoản: giờ vắng" + (f" ({thin[0]}h–{thin[1]}h VN)" if thin else "")))
+    names = _TREND_MISSES if review.get("poc") else {**_TREND_MISSES, "poc": "không đo được PoC"}
+    return "\n".join([*filter(None, lines), *_no_star(review, names)])
 
 
 _POOL_NAMES = {"day": "ngày trước", "week": "tuần trước", "swing": "swing H4"}
@@ -233,52 +205,36 @@ def liquidity_sweep(review: dict | None) -> str | None:
     if not review:
         return None
     conds = _conditions(review)
-    q = review["sweep_quality"]
-    rv, wick, bars, oi = q.get("rel_volume"), q.get("wick_beyond_pool_atr"), review["choch_bars"], \
-        review["oi_change_after_sweep_pct"]
-    # No confidence line: the message header shows the agent's final one.
+    q, long, parts = review["sweep_quality"], review["direction"] == "LONG", review["confidence"]["parts"]
+    d1, sweep = review.get("d1_level"), review["sweep"]
+    lines = []
+    if d1:
+        up = long != d1["h4_against"]
+        lines.append(_line(WEAK if d1["h4_against"] else OK,
+                           f"Xu hướng: H4 đang {'tăng' if up else 'giảm'}, {'ngược' if d1['h4_against'] else 'thuận'} lệnh"))
     # The sweep, the break and the nearest level are written here, not by the
     # agent: it mixed them up (DOGE 2026-12-24).
-    lines = [_header(review, _SWEEP_NAMES)]
-    if sweep := review.get("sweep"):
-        side = "đáy" if review["direction"] == "LONG" else "đỉnh"
-        lines.append(_line(OK, f"Quét {side} {_POOL_NAMES.get(sweep['kind'], sweep['kind'])} {sweep['pool']:.7g} "
-                               f"(lần {sweep['number']}), râu tới {sweep['extreme']:.7g}"))
-    lines += [_line(INFO, f"Pool thanh khoản {review['pool_score']['score']:.1f}/5 điểm")]
-    shown = set()
-    if wick is not None:
-        lines.append(_line(OK if conds.get("wick", True) else WEAK, f"Râu quét qua pool {wick:.1f} ATR"))
-        shown.add("wick")
-    if rv is not None:
-        lines.append(_line(OK if conds.get("sweep_volume", True) else WEAK, f"Volume nến quét {rv:.1f}× trung bình"))
-        shown.add("sweep_volume")
-    if bars is not None:
+    number = f" (lần {sweep['number']})" if sweep["number"] > 1 else ""
+    volume = f", volume {q['rel_volume']:.1f}×" if q.get("rel_volume") is not None else ""
+    lines.append(_line(OK if conds.get("wick", True) and conds.get("sweep_volume", True) else WEAK,
+                       f"Cú quét: quét {'đáy' if long else 'đỉnh'} {_POOL_NAMES.get(sweep['kind'], sweep['kind'])} "
+                       f"{sweep['pool']:.7g}{number}, râu tới {sweep['extreme']:.7g}{volume}"))
+    if review["choch_bars"] is not None:
         level = review.get("choch_level")
-        broke = "đổi cấu trúc" if level is None else f"phá {level:.7g}"
-        lines.append(_line(INFO, f"M15 {broke} (CHoCH) sau {bars} nến"))
-    if "displacement_fvg" in review["confidence"]["parts"]:
-        lines.append(_line(OK, "Nhịp đảo chiều mạnh, để lại khoảng trống giá (FVG)"))
-    else:
-        lines.append(_line(INFO, "Nhịp đảo chiều chưa mạnh, không có FVG đáng kể"))
-    if "near_obstacle" in review["confidence"]["parts"]:
+        broke = "M15 đã đổi cấu trúc" if level is None else f"M15 đã phá {level:.7g}"
+        lines.append(_line(OK, f"Đảo chiều: {broke}, nhịp bật mạnh") if "displacement_fvg" in parts
+                     else _line(INFO, f"Đảo chiều: {broke}, nhưng nhịp bật chưa mạnh"))
+    if "near_obstacle" in parts:
         near = review["nearest_obstacle"]
         name = "Kháng cự" if near["side"] == "resistance" else "Hỗ trợ"
         at = f" {near['level']:.7g}" if near.get("level") is not None else ""
         lines.append(_line(WEAK, f"{name} H4{at} rất gần, chỉ cách entry {near['pct']:.1f}%"))
-        shown.add("room")
-    if review.get("d1_level"):
-        d1, long = review["d1_level"], review["direction"] == "LONG"
-        name = f"{'đáy' if long else 'đỉnh'} cũ D1"
-        if d1["reached"]:
-            lines.append(_line(OK, f"Quét đúng vùng {name} ({d1['level']:.7g})"))
-        else:
-            against = f", H4 đang {'giảm' if long else 'tăng'} ngược lệnh" if d1["h4_against"] else ""
-            lines.append(_line(WEAK if against else INFO,
-                               f"Chưa tới {name} {d1['level']:.7g} (cách entry {d1['pct']:.1f}%){against}"))
-    if oi is not None:
-        lines.append(_line(INFO, f"OI sau cú quét {oi:+.1f}%"))
-    lines += _extra_misses(review, _SWEEP_NAMES, shown)
-    return "\n".join(lines)
+    if d1:
+        name = f"{'đáy' if long else 'đỉnh'} cũ"
+        lines.append(_line(OK, f"Vùng D1: quét đúng {name} {d1['level']:.7g}") if d1["reached"]
+                     else _line(WEAK if d1["h4_against"] else INFO,
+                                f"Vùng D1: chưa tới {name} {d1['level']:.7g} (cách entry {d1['pct']:.1f}%)"))
+    return "\n".join([*lines, *_no_star(review, _SWEEP_MISSES)])
 
 
 _BREAK_LEVEL = {

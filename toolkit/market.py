@@ -591,6 +591,8 @@ def review_facts(htf: dict, ltf: dict, htf_df, ltf_df, geometry: dict | None, cf
         "rr1": rr1 is not None and rr1 >= params.high_q_min_rr1 - 1e-9,
         "volatility": out["filters"]["volatility"]["ok"],
         "funding_not_extreme": not extreme_funding,
+        # Not measured = no ⭐ (docs/research/trend-poc.md; asked for by the trader, 2026-12-29).
+        "poc": bool(out["poc"] and out["poc"]["at_poc"]),
     }
     hq["passed"] = all(hq.values()) and all(out["checks"].values())
     out["high_q"] = hq

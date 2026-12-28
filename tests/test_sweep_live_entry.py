@@ -88,15 +88,15 @@ def test_the_card_writes_the_sweep_and_the_break(snap):
     lines = s["scorecard"].splitlines()
     name = "đỉnh" if snap.sign > 0 else "đáy"
     pool = s["review"]["invalidation_level"]
-    assert lines[1] == f"✅ Quét {name} swing H4 {pool:.7g} (lần 2), râu tới {g['cluster_extreme']:.7g}"
-    assert any(f"M15 phá {choch['level']:.7g} (CHoCH) sau" in x for x in lines)
+    assert any(f"Cú quét: quét {name} swing H4 {pool:.7g} (lần 2), râu tới {g['cluster_extreme']:.7g}, volume" in x for x in lines)
+    assert any(f"Đảo chiều: M15 đã phá {choch['level']:.7g}" in x for x in lines)
 
 
 @pytest.mark.parametrize("kind,word", [("day", "đáy ngày trước"), ("week", "đáy tuần trước"), ("swing", "đáy swing H4")])
 def test_the_card_names_the_pool(snap, kind, word):
     review = {**snap()["review"], "direction": "LONG"}
     review["sweep"] = {**review["sweep"], "kind": kind}
-    assert f"Quét {word} " in scorecard.liquidity_sweep(review)
+    assert f"quét {word} " in scorecard.liquidity_sweep(review)
 
 
 def test_the_near_level_is_written_with_its_own_price(snap):
