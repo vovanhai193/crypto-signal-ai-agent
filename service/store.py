@@ -199,6 +199,7 @@ class SignalStore:
             quality_tier=payload.quality_tier,
             invalidation_level=payload.invalidation_level,
             fib_zone=payload.fib_zone,
+            poc_zone=payload.poc_zone,
             zone_type=payload.zone_type,
             setup_score=payload.setup_score,
         )
@@ -471,6 +472,7 @@ class SignalStore:
             quality_tier=payload.quality_tier,
             invalidation_level=payload.invalidation_level,
             fib_zone=payload.fib_zone,
+            poc_zone=payload.poc_zone,
             zone_type=payload.zone_type,
             setup_score=payload.setup_score,
         )

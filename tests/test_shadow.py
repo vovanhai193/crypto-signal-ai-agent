@@ -269,6 +269,31 @@ def test_fib_label_is_stored_on_signals_and_shadows_and_carried_into_a_rejected_
     assert ShadowSetupPayload(**SHADOW).fib_zone is None  # other methods / no block: unlabelled
 
 
+def test_poc_label_is_stored_on_signals_and_shadows_and_carried_into_a_rejected_shadow(store):
+    signal = store.save(SignalPayload(**LIVE, poc_zone=True))
+    assert store.list_open()[0].poc_zone is True and signal.poc_zone is True
+    store.save_shadow(ShadowSetupPayload(**SHADOW, poc_zone=False), rr=0.21)
+    assert store.list_open_shadows()[0].poc_zone is False
+    rejected = ShadowSetupPayload.from_signal(SignalPayload(**LIVE, poc_zone=True), "rejected_by_service")
+    assert rejected.poc_zone is True
+    assert ShadowSetupPayload(**SHADOW).poc_zone is None  # other methods / no PoC: unlabelled
+
+
+def test_an_old_database_gets_the_poc_column(tmp_path):
+    import sqlite3
+
+    from service.store import SignalStore
+
+    db = tmp_path / "old.db"
+    SignalStore(f"sqlite:///{db}").save(SignalPayload(**LIVE))
+    conn = sqlite3.connect(db)
+    for table in ("signals", "shadow_signals"):
+        conn.execute(f"ALTER TABLE {table} DROP COLUMN poc_zone")
+    conn.commit()
+    conn.close()
+    assert SignalStore(f"sqlite:///{db}").list_open()[0].poc_zone is None
+
+
 def test_zone_type_is_stored_on_signals_and_shadows(store):
     signal = store.save(SignalPayload(**LIVE, zone_type="order_block+ema50"))
     assert signal.zone_type == "order_block+ema50" and store.list_open()[0].zone_type == "order_block+ema50"

@@ -25,7 +25,7 @@ from service.stats import compute_shadow_stats, compute_stats, fib_label, review
 _SIGNALS_HEADER = [
     "id", "created_at", "symbol", "direction", "entry", "stop_loss", "take_profits",
     "rr", "confidence", "method", "status", "closed_at",
-    "outcome_rr", "net_r", "suggested_volume", "suggested_volume_usdt", "quality_tier", "fib_zone", "zone_type", "close_reason",
+    "outcome_rr", "net_r", "suggested_volume", "suggested_volume_usdt", "quality_tier", "fib_zone", "poc_zone", "zone_type", "close_reason",
     "model", "mfe_r", "mae_r",
     "last_price", "current_r", "price_at", "tp1_hit_at", "review_verdict",
 ]
@@ -33,7 +33,7 @@ _SIGNALS_HEADER = [
 _SHADOW_HEADER = [
     "id", "created_at", "symbol", "direction", "skip_reason", "errors", "entry", "stop_loss",
     "take_profits", "rr", "confidence", "method", "status", "closed_at", "outcome_rr",
-    "quality_tier", "fib_zone", "zone_type", "close_reason", "model",
+    "quality_tier", "fib_zone", "poc_zone", "zone_type", "close_reason", "model",
     "mfe_r", "mae_r", "last_price", "current_r", "price_at", "tp1_hit_at",
 ]
 
@@ -226,9 +226,9 @@ def _pnl_usd(total_rr, risk_per_trade_usd: float):
     return None if total_rr is None else round(total_rr * risk_per_trade_usd, 2)
 
 
-def _fib_cell(r) -> str:
-    """fib_zone shown as ✓ / ✗, blank when unlabelled (other methods, old rows)."""
-    value = getattr(r, "fib_zone", None)
+def _label_cell(r, field: str) -> str:
+    """fib_zone / poc_zone shown as ✓ / ✗, blank when unlabelled (other methods, old rows)."""
+    value = getattr(r, field, None)
     return "" if value is None else "✓" if value else "✗"
 
 
@@ -259,7 +259,7 @@ def sync_to_sheet(
             _round_r(r.outcome_rr), _round_r(getattr(r, "net_r", None)),
             _round_sig(suggested_volume(r.entry, r.stop_loss, risk_per_trade_usd), _VOLUME_SIG),
             round(suggested_notional_usdt(r.entry, r.stop_loss, risk_per_trade_usd), 2),
-            getattr(r, "quality_tier", None) or "", _fib_cell(r), getattr(r, "zone_type", None) or "",
+            getattr(r, "quality_tier", None) or "", _label_cell(r, "fib_zone"), _label_cell(r, "poc_zone"), getattr(r, "zone_type", None) or "",
             getattr(r, "close_reason", None) or "",
             getattr(r, "model", None) or "",
             _round_r(getattr(r, "mfe_r", None)),
@@ -290,9 +290,10 @@ def sync_to_sheet(
         columns.append(("High-Q", high_q))
         columns += [(f"{m} · High-Q", [r for r in high_q if r.method == m]) for m in methods
                     if any(r.method == m for r in high_q)]
-    # trend-pullback's fib label (toolkit.market.ob_fib): forward test of a fact.
-    for label, name in (("in_zone", "Fibo ✓"), ("outside", "Fibo ✗")):
-        group = [r for r in records if fib_label(getattr(r, "fib_zone", None)) == label]
+    # trend-pullback's fib and PoC labels (review.ob_fib, review.poc): forward test of a fact.
+    for field, label, name in (("fib_zone", "in_zone", "Fibo ✓"), ("fib_zone", "outside", "Fibo ✗"),
+                               ("poc_zone", "in_zone", "PoC ✓"), ("poc_zone", "outside", "PoC ✗")):
+        group = [r for r in records if fib_label(getattr(r, field, None)) == label]
         if group:
             columns.append((name, group))
     # Trade Reviewer verdicts (advisory), forward-tested like the labels above.
@@ -371,7 +372,7 @@ def sync_shadow_to_sheet(spreadsheet_id: str, shadows: list, client=None, max_ro
             ", ".join(r.errors or []), _round_price(r.entry), _round_price(r.stop_loss),
             _tp_text(r.take_profits), _round_r(r.rr), _round_r(r.confidence), r.method,
             _display_status(r), _format_ts(r.closed_at), _round_r(r.outcome_rr),
-            getattr(r, "quality_tier", None) or "", _fib_cell(r), getattr(r, "zone_type", None) or "",
+            getattr(r, "quality_tier", None) or "", _label_cell(r, "fib_zone"), _label_cell(r, "poc_zone"), getattr(r, "zone_type", None) or "",
             getattr(r, "close_reason", None) or "",
             getattr(r, "model", None) or "",
             _round_r(getattr(r, "mfe_r", None)),
@@ -392,10 +393,11 @@ def sync_shadow_to_sheet(spreadsheet_id: str, shadows: list, client=None, max_ro
         groups.append((method, "all", "", stats))
         groups += [(method, "skip_reason", k, v) for k, v in stats["by_skip_reason"].items()]
         groups += [(method, "service_error", k, v) for k, v in stats["by_service_error"].items()]
-        groups += [(method, "fib_zone", k, compute_shadow_stats([r for r in shadows if r.method == method
-                                                                and fib_label(getattr(r, "fib_zone", None)) == k]))
-                   for k in ("in_zone", "outside")
-                   if any(r.method == method and fib_label(getattr(r, "fib_zone", None)) == k for r in shadows)]
+        for field in ("fib_zone", "poc_zone"):
+            for k in ("in_zone", "outside"):
+                group = [r for r in shadows if r.method == method and fib_label(getattr(r, field, None)) == k]
+                if group:
+                    groups.append((method, field, k, compute_shadow_stats(group)))
         zone_types = sorted({r.zone_type for r in shadows if r.method == method and getattr(r, "zone_type", None)})
         groups += [(method, "zone_type", k, compute_shadow_stats([r for r in shadows if r.method == method
                                                                  and getattr(r, "zone_type", None) == k]))

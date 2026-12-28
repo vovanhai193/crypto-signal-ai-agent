@@ -83,6 +83,7 @@ class SignalRecord(Base):
     # trend-pullback: the touched block overlaps fib 0.5-0.618 (stamped by
     # scripts/local_run.py from the snapshot). Label for stats only.
     fib_zone: Mapped[bool | None] = mapped_column(Boolean, nullable=True, default=None)
+    poc_zone: Mapped[bool | None] = mapped_column(Boolean, nullable=True, default=None)
     # trend-pullback: zones the confirmation candle reacted at (SignalPayload.zone_type).
     zone_type: Mapped[str | None] = mapped_column(String(64), nullable=True, default=None)
     # The method's own setup score (SignalPayload.setup_score).
@@ -203,6 +204,7 @@ class ShadowSignalRecord(Base):
     # trend-pullback: the touched block overlaps fib 0.5-0.618 (stamped by
     # scripts/local_run.py from the snapshot). Label for stats only.
     fib_zone: Mapped[bool | None] = mapped_column(Boolean, nullable=True, default=None)
+    poc_zone: Mapped[bool | None] = mapped_column(Boolean, nullable=True, default=None)
     # trend-pullback: zones the confirmation candle reacted at (SignalPayload.zone_type).
     zone_type: Mapped[str | None] = mapped_column(String(64), nullable=True, default=None)
     # The method's own setup score (SignalPayload.setup_score).

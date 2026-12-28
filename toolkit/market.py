@@ -20,7 +20,7 @@ from toolkit.indicators import atr, ema, rsi, swing_highs, swing_lows
 from toolkit.htf_zones import d1_zone_facts
 from toolkit.filters import crowding, oi_change, session, volatility
 from toolkit.order_blocks import BlockRules, score_order_block, touched_order_block
-from toolkit.setup_zones import confirmation_candle, pullback_break, setup_zone_facts, wait_zone
+from toolkit.setup_zones import confirmation_candle, impulse_poc, pullback_break, setup_zone_facts, wait_zone
 
 # Descriptive context only (not a trading guardrail) — how many bars on each
 # side define a swing point for the S/R summary. Not promoted to config.yaml
@@ -511,7 +511,8 @@ def ob_fib(ltf_df, direction: str, leg: dict | None, block: dict | None, impulse
 
 def review_facts(htf: dict, ltf: dict, htf_df, ltf_df, geometry: dict | None, cfg: AppConfig, preset,
                  funding_rate: float | None, oi: dict | None,
-                 *, d1: pd.DataFrame | None = None, d1_zone_check: bool = True) -> dict | None:
+                 *, d1: pd.DataFrame | None = None, d1_zone_check: bool = True,
+                 m15: pd.DataFrame | None = None) -> dict | None:
     """docs/strategies-review.md facts for the trend-pullback snapshot: the
     order-block score, the reaction quality, the shared filters, the HTF
     trend strength, which of the review's mandatory conditions hold
@@ -545,6 +546,7 @@ def review_facts(htf: dict, ltf: dict, htf_df, ltf_df, geometry: dict | None, cf
     else:
         out["ob_score"] = None
     out["ob_fib"] = ob_fib(ltf_df, direction, leg, block, params.fib_impulse_bars, params.fib_zone)
+    out["poc"] = impulse_poc(ltf_df, m15, direction, leg, ltf["atr"], entry, params)
     out["confirmation"] = confirmation_candle(ltf_df, direction, ltf["atr"], ltf["ema_slow"], params)
     out["pullback_break"] = pullback_break(ltf_df, direction, leg["bars_since_trend_extreme"]) if leg else None
     # Only where the trader asked for it: price has run by the time this pattern is complete.
@@ -641,6 +643,13 @@ def build_snapshot(
     except Exception as e:  # missing D1 passes by design (no data, no block)
         logging.getLogger(__name__).warning("D1 fetch failed for %s: %s", symbol, e)
         d1_df = None
+    try:
+        geo = cfg.setup_geometry
+        bars = (geo.fib_impulse_bars + geo.leg_lookback_bars + 2) * max(1, _bar_ms(ltf_df) // 900_000)
+        m15_df = fetch_ohlcv(exchange, symbol, "15m", bars, now=now)
+    except Exception as e:  # only the PoC label is lost
+        logging.getLogger(__name__).warning("M15 fetch failed for %s: %s", symbol, e)
+        m15_df = None
 
     funding_rate = exchange.fetch_funding_rate(symbol)["fundingRate"]
     order_book = exchange.fetch_order_book(symbol, limit=5)
@@ -656,7 +665,7 @@ def build_snapshot(
     ltf = _summarize_timeframe(ltf_df, cfg)
     geometry = _snapshot_geometry(htf, ltf, htf_df, ltf_df, cfg, preset, live_price)
     review = review_facts(htf, ltf, htf_df, ltf_df, geometry, cfg, preset, funding_rate, oi_change(exchange, symbol),
-                          d1=d1_df, d1_zone_check=resolved.d1_zone_check)
+                          d1=d1_df, d1_zone_check=resolved.d1_zone_check, m15=m15_df)
     return {
         "symbol": symbol,
         "timeframes": {"htf": htf, "ltf": ltf},

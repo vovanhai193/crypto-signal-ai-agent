@@ -126,15 +126,36 @@ def test_snapshot_carries_geometry_for_the_htf_trend_direction():
         "reaction_volume": cfg.setup_geometry.reaction_volume,
     }
     review = snap["review"]
-    assert set(review) == {"trend_strength", "ob_score", "ob_fib", "confirmation", "pullback_break", "wait_zone", "filters",
+    assert set(review) == {"trend_strength", "ob_score", "ob_fib", "poc", "confirmation", "pullback_break", "wait_zone", "filters",
                            "d1_zone", "checks", "high_q"}
     assert review["ob_fib"] is None and "ob_fib" not in review["checks"]  # no block touched; never a bar
+    assert review["poc"] is None and "poc" not in review["checks"]  # no pullback; never a bar
     assert review["ob_score"] is None and "ob_score" not in review["checks"]  # a fact, not a bar
     assert set(review["checks"]) == {"trend_strength", "pullback_age", "setup_zone", "pullback_depth",
                                      "confirmation", "near_zone", "volatility", "not_crowded", "clear_of_d1_zone"}
     assert not review["checks"]["pullback_age"] and not review["checks"]["setup_zone"]  # no pullback yet
     assert review["high_q"]["confluence"] is False and not review["high_q"]["passed"]
     assert "pullback_reaction" not in geo and geo["order_block_touch"] is None and geo["setup_zone"] is None
+
+
+def test_a_failed_m15_fetch_only_loses_the_poc_label():
+    from datetime import datetime, timezone
+
+    from shared.config import load_config
+    from tests.test_market import FakeExchange, _rows
+    from toolkit.market import build_snapshot
+
+    class NoM15(FakeExchange):
+        def fetch_ohlcv(self, symbol, timeframe, *args, **kwargs):
+            if timeframe == "15m":
+                raise RuntimeError("down")
+            return super().fetch_ohlcv(symbol, timeframe, *args, **kwargs)
+
+    now = datetime(2026, 1, 10, tzinfo=timezone.utc)
+    rows = _rows(120, int(now.timestamp() * 1000) - 120 * 3_600_000, 3_600_000)
+    snap = build_snapshot(NoM15(rows), "BTC/USDT:USDT", load_config("config/config.yaml"), now=now)
+    assert snap["review"]["poc"] is None and "PoC" not in snap["scorecard"]
+    assert snap["setup_geometry"]["direction"] == "LONG"
 
 
 def test_snapshot_geometry_is_null_without_an_htf_ema_order():

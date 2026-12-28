@@ -53,6 +53,9 @@ class SignalPayload(BaseModel):
     # (snapshot review.ob_fib.in_zone), stamped by scripts/local_run.py like
     # `scorecard`. Stored for per-label stats; never a bar.
     fib_zone: bool | None = None
+    # trend-pullback: the confirmation candle reacted at the volume PoC of the
+    # impulse (snapshot review.poc.at_poc). Stamped and stored like `fib_zone`; never a bar.
+    poc_zone: bool | None = None
     # trend-pullback: the zones the confirmation candle reacted at, "+"-joined
     # (review setup_zone.zone_type: order_block / prior_high / ema50), stamped
     # by scripts/local_run.py like `fib_zone`. Stored for per-zone stats.
@@ -234,6 +237,7 @@ class ShadowSetupPayload(BaseModel):
     quality_tier: Literal["high_q", "standard"] | None = None
     invalidation_level: float | None = None
     fib_zone: bool | None = None  # as SignalPayload.fib_zone
+    poc_zone: bool | None = None  # as SignalPayload.poc_zone
     zone_type: str | None = Field(default=None, max_length=64)  # as SignalPayload.zone_type
     setup_score: float | None = Field(default=None, ge=0, allow_inf_nan=False)  # as SignalPayload.setup_score
 

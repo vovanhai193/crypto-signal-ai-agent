@@ -75,6 +75,51 @@ def pullback_fib(ltf_df: pd.DataFrame, direction: str, leg: dict | None, impulse
     }
 
 
+def _volume_poc(low: np.ndarray, high: np.ndarray, volume: np.ndarray, step: float) -> float:
+    """Middle of the price bin (`step` wide) that traded the most, each
+    candle's volume spread evenly over the bins its range covers."""
+    base = low.min()
+    first, last = ((low - base) / step).astype(int), ((high - base) / step).astype(int)
+    share = volume / (last - first + 1)
+    edges = np.zeros(last.max() + 2)
+    np.add.at(edges, first, share)
+    np.add.at(edges, last + 1, -share)
+    return float(base + (int(np.cumsum(edges)[:-1].argmax()) + 0.5) * step)
+
+
+_MIN_POC_CANDLES = 8
+
+
+def impulse_poc(ltf_df: pd.DataFrame, m15_df: pd.DataFrame | None, direction: str, leg: dict | None, atr: float,
+                entry: float, params) -> dict | None:
+    """The volume point of control of the impulse that made the trend extreme
+    (the impulse of `pullback_fib`, from M15 candles). `at_poc`: one of the
+    last `zone_reaction_bars` LTF candles wicked to within `poc_tol_atr` ATR of
+    it (or through it) and `entry` is past it by at most `max_entry_to_zone_atr`
+    ATR. A fact for the label and forward stats only (docs/research/trend-poc.md).
+    None without a pullback or M15 candles covering the whole impulse."""
+    if leg is None or m15_df is None or m15_df.empty or not atr > 0 or len(ltf_df) < 2:
+        return None
+    _, h, l, _ = _long_space(ltf_df, direction)
+    sign, times = 1 if direction == "LONG" else -1, ltf_df["timestamp"]
+    peak = len(ltf_df) - 1 - leg["bars_since_trend_extreme"]
+    begin = max(0, peak - params.fib_impulse_bars)
+    start = times.iloc[begin + int(l[begin:peak + 1].argmin())]
+    end = times.iloc[peak] + (times.iloc[-1] - times.iloc[-2])
+    ts = m15_df["timestamp"]
+    if ts.iloc[0] > start or ts.iloc[-1] + pd.Timedelta(minutes=15) < end:
+        return None
+    part = m15_df[(ts >= start) & (ts < end)]
+    if len(part) < _MIN_POC_CANDLES:
+        return None
+    level = _volume_poc(part["low"].to_numpy(float), part["high"].to_numpy(float), part["volume"].to_numpy(float),
+                        params.poc_bin_atr * atr)
+    past = sign * (entry - level) / atr
+    touched = l[-params.zone_reaction_bars:].min() - sign * level <= params.poc_tol_atr * atr
+    return {"level": level, "entry_to_poc_atr": round(past, 3),
+            "at_poc": bool(touched and 0 < past <= params.max_entry_to_zone_atr)}
+
+
 def ema_touch(ltf_df: pd.DataFrame, ema_series: pd.Series, atr: float, direction: str,
               bars_since_extreme: int, params) -> dict | None:
     """The LTF EMA50 as the zone: a wick of one of the last `zone_reaction_bars`

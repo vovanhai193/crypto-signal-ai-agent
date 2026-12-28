@@ -204,6 +204,14 @@ def _fib_zone(snapshot: dict) -> bool | None:
     return fib.get("in_zone") if isinstance(fib, dict) else None
 
 
+def _poc_zone(snapshot: dict) -> bool | None:
+    """trend-pullback's review.poc.at_poc; None for any other snapshot or when
+    the PoC could not be measured."""
+    review = snapshot.get("review")
+    poc = review.get("poc") if isinstance(review, dict) else None
+    return poc.get("at_poc") if isinstance(poc, dict) else None
+
+
 def _zone_type(snapshot: dict) -> str | None:
     """Where the setup reacted: trend-pullback's setup_geometry.setup_zone.zone_type
     (e.g. "order_block+ema50", "+after_pause" when the candle engulfed over a pause), or liquidity-sweep's swept pool ("pool_day",
@@ -291,6 +299,7 @@ def _analyze_symbol(
     last_watch_note = None  # its watch_note, stamped on emit_signal
     last_chart = None      # its _chart_notes, stamped on emit_signal
     last_fib_zone = None   # the latest snapshot's review.ob_fib.in_zone, stamped on emit/shadow
+    last_poc_zone = None   # its review.poc.at_poc, likewise
     last_zone_type = None  # the latest snapshot's _zone_type, likewise
     last_setup_score = None  # the latest snapshot's _setup_score, likewise
     answered_by = cfg.agent.model
@@ -357,10 +366,10 @@ def _analyze_symbol(
                 # the LLM never types (or rewrites) those numbers.
                 arguments = _stamp_model(arguments, answered_by, scorecard=last_scorecard, watch_note=last_watch_note,
                                          chart=last_chart,
-                                         fib_zone=last_fib_zone, zone_type=last_zone_type,
+                                         fib_zone=last_fib_zone, poc_zone=last_poc_zone, zone_type=last_zone_type,
                                          setup_score=last_setup_score)
             elif call.function.name in _MODEL_STAMPED_TOOLS:
-                arguments = _stamp_model(arguments, answered_by, fib_zone=last_fib_zone, zone_type=last_zone_type,
+                arguments = _stamp_model(arguments, answered_by, fib_zone=last_fib_zone, poc_zone=last_poc_zone, zone_type=last_zone_type,
                                          setup_score=last_setup_score)
             result = _call_tool(call.function.name, arguments, tool_fns)
             if call.function.name == "get_market_snapshot" and "error" not in result:
@@ -368,6 +377,7 @@ def _analyze_symbol(
                 last_watch_note = result.get("watch_note")
                 last_chart = _chart_notes(cfg, method, result, out)
                 last_fib_zone = _fib_zone(result)
+                last_poc_zone = _poc_zone(result)
                 last_zone_type = _zone_type(result)
                 last_setup_score = _setup_score(result)
             out(f"tool_result: {json.dumps(result, ensure_ascii=False, default=str)[:800]}")
@@ -600,7 +610,8 @@ def _dropped_by_code(symbol: str, snapshot: dict, strategy, cfg, method, tool_fn
     out(summary)
     payload = shadow_payload(snapshot, strategy, cfg, method, check, reason)
     if payload is not None:
-        result = tool_fns["record_shadow_setup"](**payload, fib_zone=_fib_zone(snapshot), zone_type=_zone_type(snapshot),
+        result = tool_fns["record_shadow_setup"](**payload, fib_zone=_fib_zone(snapshot),
+                                                 poc_zone=_poc_zone(snapshot), zone_type=_zone_type(snapshot),
                                                  setup_score=_setup_score(snapshot))
         out(f"shadow: {json.dumps(result, ensure_ascii=False, default=str)[:300]}")
     _log_no_setup(symbol, cfg, summary, base_url, token, dry_run, out=out, method=method.name)

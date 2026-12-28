@@ -171,7 +171,7 @@ def test_analyze_symbol_stamps_the_answering_model_on_shadow_and_no_setup(monkey
     lr._analyze_symbol("X", False, cfg, client, tool_fns, "http://x", "t", out=lambda *_: None)
 
     assert shadow_args == [{"symbol": "X", "model": "anthropic/claude-haiku-5.5", "fib_zone": None,
-                           "zone_type": None, "setup_score": None}]
+                           "poc_zone": None, "zone_type": None, "setup_score": None}]
     assert no_setup == ["anthropic/claude-haiku-5.5"]
 
 
@@ -255,7 +255,7 @@ def test_analyze_symbol_stamps_the_snapshot_scorecard_on_emit_signal(monkeypatch
     lr._analyze_symbol("X", False, cfg, client, tool_fns, "http://x", "t", out=lambda *_: None)
 
     assert emitted == [{"symbol": "X", "scorecard": "phá 1.3 ATR · volume 2.4×", "watch_note": "✅ Phá", "chart": None, "model": "m",
-                        "fib_zone": None, "zone_type": None, "setup_score": None}]
+                        "fib_zone": None, "poc_zone": None, "zone_type": None, "setup_score": None}]
 
 
 def test_analyze_symbol_stamps_the_snapshot_fib_label_on_emit_and_shadow():
@@ -279,11 +279,12 @@ def test_analyze_symbol_stamps_the_snapshot_fib_label_on_emit_and_shadow():
 
     turns = iter([
         turn([call(1, "get_market_snapshot", {"symbol": "X"})]),
-        turn([call(2, "emit_signal", {"symbol": "X", "fib_zone": False, "zone_type": "ema50", "setup_score": 9}),
+        turn([call(2, "emit_signal", {"symbol": "X", "fib_zone": False, "poc_zone": True, "zone_type": "ema50", "setup_score": 9}),
               call(3, "record_shadow_setup", {"symbol": "X"})]),
         turn(None, "KẾT LUẬN: gửi"),
     ])
-    snap = {"scorecard": "s", "review": {"ob_fib": {"in_zone": True, "ob_fib_near": 0.52, "ob_fib_far": 0.6}},
+    snap = {"scorecard": "s", "review": {"ob_fib": {"in_zone": True, "ob_fib_near": 0.52, "ob_fib_far": 0.6},
+                                        "poc": {"level": 1.0, "at_poc": False}},
             "setup_geometry": {"setup_zone": {"zone_type": "order_block+ema50", "confluence": 3}}}
     client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=lambda **k: next(turns))))
     emitted, shadows = [], []
@@ -295,6 +296,8 @@ def test_analyze_symbol_stamps_the_snapshot_fib_label_on_emit_and_shadow():
     lr._analyze_symbol("X", False, cfg, client, tool_fns, "http://x", "t", out=lambda *_: None)
 
     assert emitted[0]["fib_zone"] is True and shadows[0]["fib_zone"] is True
+    assert emitted[0]["poc_zone"] is False and shadows[0]["poc_zone"] is False
+    assert lr._poc_zone({"review": {"poc": None}}) is None and lr._poc_zone({}) is None
     # zone_type likewise: the snapshot's, not what the LLM wrote
     assert emitted[0]["zone_type"] == "order_block+ema50" and shadows[0]["zone_type"] == "order_block+ema50"
     assert emitted[0]["setup_score"] == 3 and shadows[0]["setup_score"] == 3

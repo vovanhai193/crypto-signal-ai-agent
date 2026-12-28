@@ -214,3 +214,74 @@ def test_scorecard_names_the_zone_depth_and_what_the_confirmation_lacks():
     assert "⚠️ Nến xác nhận chưa đủ: nến nhấn chìm, volume 0.9× (cần 1.4×), đóng dưới EMA50" in lines
     no_zone = scorecard.trend_pullback(review, {"direction": "LONG", "setup_zone": None})
     assert "⚠️ Không có vùng vào (OB, đỉnh/đáy sóng trước, EMA50)" in no_zone.splitlines()
+
+
+# --- volume PoC of the impulse (review.poc) ----------------------------------------------
+
+def _m15(rows, start="2026-12-01"):
+    """rows: (low, high, volume) per M15 candle."""
+    lo, hi, v = zip(*rows)
+    return pd.DataFrame({"timestamp": pd.date_range(start, periods=len(rows), freq="15min", tz="UTC"),
+                         "open": lo, "high": hi, "low": lo, "close": hi, "volume": v})
+
+
+def _poc_case(reaction_low=111.0):
+    # H1: impulse 100 -> 130 (bars 0-3), pullback (4-6). Most M15 volume traded at 110-112, in bar 1.
+    h1 = _df([(100, 108, 100, 107), (107, 115, 107, 114), (114, 123, 114, 122), (122, 130, 121, 129),
+              (129, 129, 120, 121), (121, 121, 113, 114), (113, 118, reaction_low, 117)])
+    leg = {"trend_extreme": 130.0, "pullback_extreme": reaction_low, "bars_since_trend_extreme": 3}
+    m15 = _m15([(100, 108, 10)] * 4 + [(110, 112, 500)] * 4 + [(114, 123, 10)] * 4 + [(121, 130, 10)] * 4
+               + [(120, 122, 9000)] * 12)  # the pullback's own volume must not count
+    return h1, m15, leg
+
+
+def test_impulse_poc_is_the_most_traded_price_of_the_impulse_only():
+    from toolkit.setup_zones import impulse_poc
+
+    h1, m15, leg = _poc_case()
+    p = impulse_poc(h1, m15, "LONG", leg, atr=10.0, entry=117.0, params=REVIEW)
+    assert 110 <= p["level"] <= 112
+    assert p["at_poc"] is True and p["entry_to_poc_atr"] == pytest.approx((117 - p["level"]) / 10, abs=1e-3)
+
+
+def test_impulse_poc_needs_the_reaction_at_the_level_and_the_entry_just_past_it():
+    from toolkit.setup_zones import impulse_poc
+
+    h1, m15, leg = _poc_case(reaction_low=116.0)
+    h1.loc[5, "low"] = 116.0
+    assert impulse_poc(h1, m15, "LONG", leg, 10.0, 117.0, REVIEW)["at_poc"] is False  # wicks stop > 0.25 ATR above it
+    h1, m15, leg = _poc_case()
+    assert impulse_poc(h1, m15, "LONG", leg, 10.0, 109.0, REVIEW)["at_poc"] is False  # price is below the PoC
+    assert impulse_poc(h1, m15, "LONG", leg, 10.0, 125.0, REVIEW)["at_poc"] is False  # more than 1 ATR past it
+
+
+def test_impulse_poc_mirrors_for_short():
+    from toolkit.setup_zones import impulse_poc
+
+    h1, m15, leg = _poc_case()
+
+    def flip(df):
+        return df.assign(open=300 - df.open, close=300 - df.close, high=300 - df.low, low=300 - df.high)
+
+    short = {**leg, "trend_extreme": 170.0, "pullback_extreme": 189.0}
+    p = impulse_poc(flip(h1), flip(m15), "SHORT", short, 10.0, 183.0, REVIEW)
+    assert 188 <= p["level"] <= 190 and p["at_poc"] is True
+
+
+def test_impulse_poc_is_none_without_a_leg_or_candles_for_the_whole_impulse():
+    from toolkit.setup_zones import impulse_poc
+
+    h1, m15, leg = _poc_case()
+    assert impulse_poc(h1, m15, "LONG", None, 10.0, 117.0, REVIEW) is None
+    assert impulse_poc(h1, None, "LONG", leg, 10.0, 117.0, REVIEW) is None
+    assert impulse_poc(h1, m15.iloc[2:], "LONG", leg, 10.0, 117.0, REVIEW) is None   # its start is missing
+    assert impulse_poc(h1, m15.iloc[:14], "LONG", leg, 10.0, 117.0, REVIEW) is None  # its end is missing
+    assert impulse_poc(h1, m15, "LONG", leg, float("nan"), 117.0, REVIEW) is None
+
+
+def test_poc_line_in_the_scorecard():
+    from toolkit.scorecard import poc_line
+
+    assert poc_line({"level": 28.36, "at_poc": True}) == "✅ Trùng vùng PoC 28.36"
+    assert poc_line({"level": 28.36, "at_poc": False}) == "➖ Không trùng PoC"
+    assert poc_line(None) is None

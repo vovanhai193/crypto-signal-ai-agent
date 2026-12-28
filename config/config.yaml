@@ -138,6 +138,8 @@ setup_geometry:                # ===== SL/RR tính sẵn trong snapshot (fact, a
   max_htf_close_to_ema_atr: 2.2
   fib_impulse_bars: 48         # Fibo của OB (review.ob_fib): sóng đẩy = từ đáy (LONG) / đỉnh (SHORT) của 48 nến H1 trước đỉnh/đáy xu hướng tới đỉnh/đáy đó
   fib_zone: [0.5, 0.618]       # ...OB chồng lên vùng này = nhãn "Fibo ✓". CHỈ là fact + nhãn, không phải điều kiện (replay 19/12: chưa ổn định, đang forward test)
+  poc_bin_atr: 0.1             # PoC của sóng đẩy trên (review.poc): mức giá nhiều volume nhất, từ nến M15, ô giá 0.1 ATR H1
+  poc_tol_atr: 0.25            # ...nến xác nhận (hoặc nến trước) có râu cách PoC ≤ 0.25 ATR và entry vượt PoC ≤ max_entry_to_zone_atr = nhãn "PoC ✓". CHỈ là nhãn, không chặn (docs/research/trend-poc.md)
 
 liquidity:                     # ===== fact của liquidity-sweep (toolkit/liquidity.py) — mặc định = luật base của replay =====
   pool_swing: 5                # đỉnh/đáy H4: ±N nến (chỉ biết được sau N nến bên phải đã đóng)

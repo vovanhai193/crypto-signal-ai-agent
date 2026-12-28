@@ -465,6 +465,7 @@ def list_signals(store: SignalStore = Depends(get_store)):
             "quality_tier": r.quality_tier,
             "invalidation_level": r.invalidation_level,
             "fib_zone": r.fib_zone,
+            "poc_zone": r.poc_zone,
             "zone_type": r.zone_type,
             "review_verdict": r.review_verdict,
             "management": r.management,
