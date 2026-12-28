@@ -163,6 +163,13 @@ def break_line(brk: dict | None, direction: str | None) -> str | None:
                  + ("" if brk["beyond_wick"] else " (đóng vượt thân nến, chưa vượt râu)"))
 
 
+def poc_line(poc: dict | None) -> str | None:
+    """The reaction met the volume PoC of the impulse (toolkit.setup_zones.impulse_poc)."""
+    if not poc:
+        return None
+    return _line(OK, f"Trùng vùng PoC {_num(poc['level'])}") if poc["at_poc"] else _line(INFO, "Không trùng PoC")
+
+
 def wait_line(zone: list[float] | None) -> str | None:
     if not zone:
         return None
@@ -190,6 +197,9 @@ def trend_pullback(review: dict | None, geometry: dict | None = None) -> str | N
         _zone_line(zone, direction, conds),
     ]
     shown = {"trend_strength", "setup_zone", "near_zone", "clear_of_d1_zone"}
+    poc = poc_line(review.get("poc"))
+    if poc:
+        lines.append(poc)
     depth = _depth_line((zone or {}).get("pullback_fib"), params.get("min_pullback_fib", 0.382),
                         conds.get("pullback_depth", True))
     if depth:

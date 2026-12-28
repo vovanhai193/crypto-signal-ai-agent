@@ -80,6 +80,10 @@ và **`review`** — các dữ kiện của bản rà soát chiến lược (`do
   không phải điều kiện và không cộng/trừ `confidence`**: replay 19/12/2026 chưa cho thấy nó tốt hơn ổn
   định (`docs/research/trend-fib.md`), đang được forward test. Số này đã có trong dòng điểm của
   Telegram, đừng chép lại vào `reasons`.
+- `poc` = `{level, entry_to_poc_atr, at_poc}` — `level` là mức giá có nhiều volume nhất của sóng đẩy
+  (PoC); `at_poc` = nhịp hồi vừa phản ứng tại đó. `null` khi không đo được. **Chỉ là fact, không phải
+  điều kiện và không cộng/trừ `confidence`** (`docs/research/trend-poc.md`), đang được forward test.
+  Telegram đã có dòng này, đừng chép lại vào `reasons`.
 - `confirmation` = `{pattern, volume_ratio, volume_ok, close_beyond_ema_slow, ok}` — nến LTF vừa đóng
   có phải nến xác nhận không, **cần đủ cả 3**: (a) `pattern` = `"engulfing"` (nến cùng chiều lệnh, thân
   bao trọn thân nến ngược chiều ngay trước nó; nến đó nhỏ thì tính cả nến ngược chiều liền trước nữa, tối đa 2 nến — `engulfed_bars` = số nến bị nhấn chìm — cả chuỗi phải có thân thật), `"morning_star"` (LONG) / `"evening_star"` (SHORT) (3 nến: nến ngược chiều thân thật, nến thân nhỏ nằm ở nửa dưới thân nến đầu (LONG), rồi nến cùng chiều lệnh thân thật đóng vượt điểm giữa thân nến đầu), `"engulfing_after_pause"` (nhấn chìm nhưng giữa nến ngược chiều và nến xác nhận có 1–2 nến nghỉ thân nhỏ, `pause_bars` = số nến nghỉ; có giá trị như các mẫu khác) hoặc `"pinbar"` (râu ngược

@@ -185,6 +185,19 @@ def test_stats_split_by_fib_label():
     assert compute_stats([replace(win)])["by_fib_zone"]["unlabelled"]["wins"] == 1
 
 
+def test_stats_split_by_poc_label():
+    from dataclasses import replace
+
+    win, loss = _FakeRecord(status="CLOSED_WIN", outcome_rr=2.0), _FakeRecord(status="CLOSED_LOSS", outcome_rr=-1.0)
+    records = [win, loss, _FakeRecord(status="ACTIVE", outcome_rr=None)]
+    for r, label in zip(records, (True, False, None)):
+        r.poc_zone = label
+    by = compute_stats(records)["by_poc_zone"]
+    assert by["in_zone"]["wins"] == 1 and by["outside"]["losses"] == 1 and by["unlabelled"]["total"] == 1
+    # records from before the column existed count as unlabelled
+    assert compute_stats([replace(win)])["by_poc_zone"]["unlabelled"]["wins"] == 1
+
+
 def test_stats_split_by_zone_type():
     win, loss = _FakeRecord(status="CLOSED_WIN", outcome_rr=2.0), _FakeRecord(status="CLOSED_LOSS", outcome_rr=-1.0)
     other = _FakeRecord(status="CLOSED_WIN", outcome_rr=1.0)

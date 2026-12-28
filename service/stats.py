@@ -69,6 +69,8 @@ def compute_stats(records: list, recent_limit: int = 5) -> dict:
     by_quality_tier = _counts(records, lambda r: getattr(r, "quality_tier", None) or "unlabelled")
     # trend-pullback's fib label (toolkit.market.ob_fib), forward-tested as a fact.
     by_fib_zone = _counts(records, lambda r: fib_label(getattr(r, "fib_zone", None)))
+    # ...and its PoC label (toolkit.setup_zones.impulse_poc), likewise.
+    by_poc_zone = _counts(records, lambda r: fib_label(getattr(r, "poc_zone", None)))
     # trend-pullback's setup zone (toolkit/setup_zones.py), e.g. "order_block+ema50".
     by_zone_type = _counts(records, lambda r: getattr(r, "zone_type", None) or "unlabelled")
     # Trade Reviewer verdict (advisory): does REJECT lose more than CONFIRM?
@@ -103,6 +105,7 @@ def compute_stats(records: list, recent_limit: int = 5) -> dict:
         "by_model": by_model,
         "by_quality_tier": by_quality_tier,
         "by_fib_zone": by_fib_zone,
+        "by_poc_zone": by_poc_zone,
         "by_zone_type": by_zone_type,
         "by_close_reason": by_close_reason,
         "by_review_verdict": by_review_verdict,
@@ -185,7 +188,7 @@ def _review_odds(records: list) -> dict[str, dict]:
 
 
 def fib_label(value: bool | None) -> str:
-    """`fib_zone` as a group name: in_zone / outside / unlabelled."""
+    """`fib_zone` (or `poc_zone`) as a group name: in_zone / outside / unlabelled."""
     return "unlabelled" if value is None else "in_zone" if value else "outside"
 
 
