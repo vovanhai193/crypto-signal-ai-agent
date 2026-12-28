@@ -255,6 +255,17 @@ def test_impulse_poc_needs_the_reaction_at_the_level_and_the_entry_just_past_it(
     assert impulse_poc(h1, m15, "LONG", leg, 10.0, 125.0, REVIEW)["at_poc"] is False  # more than 1 ATR past it
 
 
+def test_the_impulse_candle_itself_is_not_a_reaction_at_the_poc():
+    from toolkit.setup_zones import impulse_poc
+
+    # The extreme candle (low 108, through the PoC) is one bar ago; the pullback's only candle stays far above.
+    h1 = _df([(100, 108, 100, 107), (107, 115, 107, 114), (109, 130, 108, 129), (129, 129, 126, 127)])
+    m15 = _m15([(100, 108, 10)] * 4 + [(119, 121, 500)] * 4 + [(108, 130, 10)] * 4)
+    leg = {"trend_extreme": 130.0, "pullback_extreme": 126.0, "bars_since_trend_extreme": 1}
+    p = impulse_poc(h1, m15, "LONG", leg, 10.0, 127.0, REVIEW)
+    assert 119 <= p["level"] <= 121 and p["at_poc"] is False
+
+
 def test_impulse_poc_mirrors_for_short():
     from toolkit.setup_zones import impulse_poc
 

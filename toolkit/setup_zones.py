@@ -94,7 +94,7 @@ def impulse_poc(ltf_df: pd.DataFrame, m15_df: pd.DataFrame | None, direction: st
                 entry: float, params) -> dict | None:
     """The volume point of control of the impulse that made the trend extreme
     (the impulse of `pullback_fib`, from M15 candles). `at_poc`: one of the
-    last `zone_reaction_bars` LTF candles wicked to within `poc_tol_atr` ATR of
+    last `zone_reaction_bars` pullback candles wicked to within `poc_tol_atr` ATR of
     it (or through it) and `entry` is past it by at most `max_entry_to_zone_atr`
     ATR. A fact for the label and forward stats only (docs/research/trend-poc.md).
     None without a pullback or M15 candles covering the whole impulse."""
@@ -115,7 +115,8 @@ def impulse_poc(ltf_df: pd.DataFrame, m15_df: pd.DataFrame | None, direction: st
     level = _volume_poc(part["low"].to_numpy(float), part["high"].to_numpy(float), part["volume"].to_numpy(float),
                         params.poc_bin_atr * atr)
     past = sign * (entry - level) / atr
-    touched = l[-params.zone_reaction_bars:].min() - sign * level <= params.poc_tol_atr * atr
+    # The extreme candle belongs to the impulse: only the pullback can react.
+    touched = l[max(peak + 1, len(l) - params.zone_reaction_bars):].min() - sign * level <= params.poc_tol_atr * atr
     return {"level": level, "entry_to_poc_atr": round(past, 3),
             "at_poc": bool(touched and 0 < past <= params.max_entry_to_zone_atr)}
 
