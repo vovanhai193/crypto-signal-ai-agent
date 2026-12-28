@@ -102,6 +102,8 @@ def _trend_line(strong: bool, d1: dict | None, direction: str | None) -> list[st
         return [_line(OK if strong else WEAK, text), d1_text]
     if d1_text.startswith(OK):
         text += ", " + d1_text.removeprefix(f"{OK} ").removesuffix(" lệnh")
+    else:
+        text += ", không có dữ liệu D1"   # the D1 check never ran: say so
     return [_line(OK if strong else WEAK, text)]
 
 
@@ -206,12 +208,11 @@ def liquidity_sweep(review: dict | None) -> str | None:
         return None
     conds = _conditions(review)
     q, long, parts = review["sweep_quality"], review["direction"] == "LONG", review["confidence"]["parts"]
-    d1, sweep = review.get("d1_level"), review["sweep"]
+    d1, sweep, against = review.get("d1_level"), review["sweep"], review.get("h4_against")
     lines = []
-    if d1:
-        up = long != d1["h4_against"]
-        lines.append(_line(WEAK if d1["h4_against"] else OK,
-                           f"Xu hướng: H4 đang {'tăng' if up else 'giảm'}, {'ngược' if d1['h4_against'] else 'thuận'} lệnh"))
+    if against is not None:
+        lines.append(_line(WEAK if against else OK, f"Xu hướng: H4 đang {'tăng' if long != against else 'giảm'}, "
+                                                    f"{'ngược' if against else 'thuận'} lệnh"))
     # The sweep, the break and the nearest level are written here, not by the
     # agent: it mixed them up (DOGE 2026-12-24).
     number = f" (lần {sweep['number']})" if sweep["number"] > 1 else ""
@@ -224,6 +225,12 @@ def liquidity_sweep(review: dict | None) -> str | None:
         broke = "M15 đã đổi cấu trúc" if level is None else f"M15 đã phá {level:.7g}"
         lines.append(_line(OK, f"Đảo chiều: {broke}, nhịp bật mạnh") if "displacement_fvg" in parts
                      else _line(INFO, f"Đảo chiều: {broke}, nhưng nhịp bật chưa mạnh"))
+    # Signs that the level is really breaking; normal OI and funding are left out.
+    if "oi_building" in parts:
+        heavy = " kèm volume cực lớn" if "extreme_volume_oi_up" in parts else ""
+        lines.append(_line(WEAK, f"OI: tăng {review['oi_change_after_sweep_pct']:.1f}% sau cú quét{heavy}, có thể là phá thật"))
+    if "funding_with_breakout" in parts:
+        lines.append(_line(WEAK, "Funding: lệch mạnh theo hướng cú phá"))
     if "near_obstacle" in parts:
         near = review["nearest_obstacle"]
         name = "Kháng cự" if near["side"] == "resistance" else "Hỗ trợ"
@@ -234,7 +241,8 @@ def liquidity_sweep(review: dict | None) -> str | None:
         lines.append(_line(OK, f"Vùng D1: quét đúng {name} {d1['level']:.7g}") if d1["reached"]
                      else _line(WEAK if d1["h4_against"] else INFO,
                                 f"Vùng D1: chưa tới {name} {d1['level']:.7g} (cách entry {d1['pct']:.1f}%)"))
-    return "\n".join([*lines, *_no_star(review, _SWEEP_MISSES)])
+    names = _SWEEP_MISSES if review.get("nearest_obstacle") else {**_SWEEP_MISSES, "room": "không đo được pool đối diện"}
+    return "\n".join([*lines, *_no_star(review, names)])
 
 
 _BREAK_LEVEL = {

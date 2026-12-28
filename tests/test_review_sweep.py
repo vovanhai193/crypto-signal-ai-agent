@@ -303,6 +303,26 @@ def test_no_wait_for_a_pullback_line():
 
 # --- the old D1 high/low (TRUMP #59, 2026-12-23) ---------------------------------
 
+def test_signs_of_a_real_break_are_never_left_out():
+    from toolkit.scorecard import liquidity_sweep
+    cfg, frames = _review_cfg(), chart()
+    [setup] = [s for s in S.latest_setups(*frames, cfg) if s["choch"] is not None]
+    geo = S.sweep_geometry(setup, *frames, cfg)
+    quiet = liquidity_sweep(S.review_facts(setup, *frames, cfg, geo, {}, 0.0, 0.0))
+    assert "OI" not in quiet and "Funding" not in quiet
+    loud = liquidity_sweep(S.review_facts(setup, *frames, cfg, geo, {}, 9.0, 0.01))
+    assert "⚠️ OI: tăng 9.0% sau cú quét" in loud and "⚠️ Funding: lệch mạnh theo hướng cú phá" in loud
+
+
+def test_no_opposite_pool_is_not_called_a_near_one():
+    from toolkit.scorecard import liquidity_sweep
+    cfg, frames = _review_cfg(), chart()
+    [setup] = [s for s in S.latest_setups(*frames, cfg) if s["choch"] is not None]
+    geo = {**S.sweep_geometry(setup, *frames, cfg), "room_to_first_pool_r": None}
+    card = liquidity_sweep(S.review_facts(setup, *frames, cfg, geo, {}, None, None))
+    assert "không đo được pool đối diện" in card and "quá gần" not in card
+
+
 def _d1(highs, closes=None, flip=False):
     """Daily bars 2 high; `closes` defaults to 1 below the high."""
     h = [float(x) for x in highs]
@@ -339,11 +359,13 @@ def test_the_card_says_where_the_sweep_is_on_d1(flip, word, move):
     card = lambda **d1: liquidity_sweep({**facts, "d1_level": d1})  # noqa: E731
     base = {"level": 120.5, "pct": 6.02}
     assert f"✅ Vùng D1: quét đúng {word} cũ 120.5" in card(**base, reached=True, h4_against=True)
-    against = card(**base, reached=False, h4_against=True)
+    side = lambda ag, **d1: liquidity_sweep({**facts, "h4_against": ag, "d1_level": d1 or None})  # noqa: E731
+    against = side(True, **base, reached=False, h4_against=True)
     assert f"⚠️ Vùng D1: chưa tới {word} cũ 120.5 (cách entry 6.0%)" in against
     assert against.startswith(f"⚠️ Xu hướng: H4 đang {move}, ngược lệnh\n")
     other = "giảm" if move == "tăng" else "tăng"
-    assert card(**base, reached=False, h4_against=False).startswith(f"✅ Xu hướng: H4 đang {other}, thuận lệnh\n")
+    assert side(False).startswith(f"✅ Xu hướng: H4 đang {other}, thuận lệnh\n")
+    assert side(True).startswith(f"⚠️ Xu hướng: H4 đang {move}, ngược lệnh\n")   # said without an old D1 level too
     line = f"➖ Vùng D1: chưa tới {word} cũ 120.5 (cách entry 6.0%)"
     assert line in card(**base, reached=False, h4_against=False).split("\n")
     assert "D1" not in liquidity_sweep({**facts, "d1_level": None}) and "D1" not in liquidity_sweep(facts)

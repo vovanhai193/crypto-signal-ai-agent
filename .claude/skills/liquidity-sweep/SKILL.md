@@ -284,7 +284,7 @@ Cách viết, áp cho mọi ý:
 - Không viết tắt, không tên field kỹ thuật (`swallow50`, `ema_gap_atr`...).
 
 `reasons`: **1–2 ý**, mỗi ý một câu ngắn (dưới ~90 ký tự), tiếng Việt dễ hiểu. Volume nến quét, râu, độ mạnh nhịp
-đảo chiều (FVG) và mức cản gần đã có dòng riêng ở khối "Phân tích": không viết lại.
+đảo chiều (FVG) , OI tăng sau cú quét, funding lệch và mức cản gần đã có dòng riêng ở khối "Phân tích": không viết lại.
 1. **Rủi ro chính** theo bảng thống kê, vd "⚠️ SL sát, dễ bị quét lần hai"; "⚠️ TP2 xa".
 2. **Vì sao tin cậy cao/thấp** — một mục cộng/trừ của `review.confidence.parts` **chưa** có dòng riêng, bằng
    lời. Không còn mục nào thì bỏ ý này.

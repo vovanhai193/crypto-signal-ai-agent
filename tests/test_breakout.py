@@ -360,7 +360,7 @@ def test_scorecards_are_plain_lines_per_method():
                        "fib_band": True, "entry_to_zone_atr": 0.4,
                        "pullback_fib": {"pullback_depth": 0.55}}})
     assert trend.splitlines() == [
-        "⚠️ Xu hướng: H4 tăng yếu",
+        "⚠️ Xu hướng: H4 tăng yếu, không có dữ liệu D1",
         "✅ Vùng vào: OB H1 + EMA50 + Fibo 50–61.8%",
         "✅ Nhịp hồi: 55% sóng đẩy",
         "✅ Phản ứng: nến nhấn chìm, volume 1.8×, đóng trên EMA50",
