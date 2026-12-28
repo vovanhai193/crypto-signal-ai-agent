@@ -240,7 +240,7 @@ def test_impulse_poc_is_the_most_traded_price_of_the_impulse_only():
 
     h1, m15, leg = _poc_case()
     p = impulse_poc(h1, m15, "LONG", leg, atr=10.0, entry=117.0, params=REVIEW)
-    assert 110 <= p["level"] <= 112
+    assert 110 <= p["level"] <= 112 and p["impulse_ts"] == int(h1["timestamp"].iloc[0].timestamp())
     assert p["at_poc"] is True and p["entry_to_poc_atr"] == pytest.approx((117 - p["level"]) / 10, abs=1e-3)
 
 

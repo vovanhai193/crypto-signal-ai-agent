@@ -18,13 +18,14 @@ from shared.numbers import plain_number
 _VIETNAM = timezone(timedelta(hours=7))
 BG, INK, MUTED, GRID = "#1a1a19", "#ffffff", "#a9a89f", "#2c2c2a"
 UP, DOWN, NOTE, LINE = "#199e70", "#e66767", "#c98500", "#3987e5"
+POC = "#b98cff"  # its own colour: the EMA line is blue
 _TF = {"15m": "M15", "1h": "H1", "4h": "H4"}
 _BARS = {"15m": 112}  # what a phone shows clearly: about a day of M15, four days of H1
 _DEFAULT_BARS = 96
 
 
 # --- what to point at (agent side) ---------------------------------------------
-# {"levels": [{price, text, blue?, until_ts?}], "zones": [{low, high, text}],
+# {"levels": [{price, text, blue?, poc?, until_ts?, from_ts?}], "zones": [{low, high, text}],
 #  "marks": [{ts, seconds, text, high}], "ema": period | None}; times in epoch seconds.
 
 def _in_the_way(levels: list[float], entry: float, first_tp: float) -> float | None:
@@ -72,7 +73,12 @@ def trend_notes(snapshot: dict) -> dict | None:
         zones.append({"low": z["low"], "high": z["high"], "text": name})
     tps = (g.get("tp_plan") or {}).get("take_profits")
     near = _in_the_way([t["level"] for t in g.get("targets") or []], g["entry_reference"], tps[0]) if tps else None
-    return {"levels": _obstacle(near, long), "zones": zones, "ema": 50,
+    levels, poc = _obstacle(near, long), (snapshot.get("review") or {}).get("poc")
+    if poc:  # over the impulse it was measured on, up to now
+        level = float(f"{poc['level']:.6g}")  # as the scorecard writes it
+        levels.append({"price": level, "text": f"PoC {plain_number(level)}", "poc": True,
+                       "from_ts": poc["impulse_ts"]})
+    return {"levels": levels, "zones": zones, "ema": 50,
             "marks": [{"ts": None, "seconds": 1, "text": "Nến xác nhận", "high": not long}]}
 
 
@@ -161,10 +167,11 @@ def render(c, signal_id: int | None, b: pd.DataFrame, line: list[float] | None) 
     vol.grid(axis="x", color=GRID, linewidth=1)
     ax.set_axisbelow(True)
 
+    names = []  # (candle, height, text) of what is named on the left, drawn together so that none covers another
     for z in zones:
         low, high, name = z["low"], z["high"], z["text"]
         ax.add_patch(Rectangle((-1, low), n + 0.5, high - low, color=NOTE, alpha=0.2, linewidth=0, zorder=1))
-        ax.text(0, low, f" {name}", color=INK, fontsize=16, va="bottom", zorder=6)
+        names.append((0, low, name))
     end = n + ahead
     target = shown[-1] if shown else (hi if sign > 0 else lo)
     for level, color in ((c.stop_loss, DOWN), (target, UP)):
@@ -183,7 +190,7 @@ def render(c, signal_id: int | None, b: pd.DataFrame, line: list[float] | None) 
 
     if line:
         ax.plot(x, line, color=LINE, linewidth=2.2, zorder=5)
-        ax.text(0, line[0] + (hi - lo) * 0.012, f" EMA{notes['ema']}", color=INK, fontsize=16, va="bottom", zorder=6)
+        names.append((0, line[0] + (hi - lo) * 0.012, f"EMA{notes['ema']}"))
     box = dict(facecolor=BG, edgecolor="none", pad=1.5, alpha=0.75)
     for level in notes.get("levels") or []:
         price, start = level["price"], 0
@@ -192,11 +199,17 @@ def render(c, signal_id: int | None, b: pd.DataFrame, line: list[float] | None) 
         if level.get("until_ts"):  # a short line up to the candle that broke it
             broke = _window(b, level["until_ts"], 1)
             start = max(0, broke[0] - 22) if broke else 0
-        ax.hlines(price, start, n, color=LINE if level.get("blue") else NOTE, linewidth=2, linestyle=(0, (5, 3)), zorder=5)
+        elif level.get("from_ts"):
+            start = int((b["timestamp"] < pd.Timestamp(level["from_ts"], unit="s", tz="UTC")).sum())
+        ax.hlines(price, start, n, color=POC if level.get("poc") else LINE if level.get("blue") else NOTE, linewidth=2, linestyle=(0, (5, 3)), zorder=5)
         # A short line is named before it, where it covers no recent candle.
-        where = dict(xytext=(-8, 0), ha="right", va="center") if start > 0.35 * n else dict(xytext=(4, 7), va="bottom")
-        ax.annotate(level["text"], (start, price), textcoords="offset points", color=INK, fontsize=16, bbox=box, zorder=7,
-                    **where)
+        if start > 0.35 * n:
+            ax.annotate(level["text"], (start, price), xytext=(-8, 0), ha="right", va="center", textcoords="offset points",
+                        color=INK, fontsize=16, bbox=box, zorder=7)
+        else:
+            names.append((start, price + (hi - lo) * 0.012, level["text"]))
+    for (start, _, text), y in zip(names, _spread([y for _, y, _ in names], 0.036 * (hi - lo))):
+        ax.text(start + 0.6, y, text, color=INK, fontsize=16, va="bottom", bbox=box, zorder=7)
     for bar, text, high in marks:
         side = "right" if bar > 0.8 * n else "left" if bar < 0.2 * n else "center"
         ax.annotate(text, (bar, b["high" if high else "low"][bar]), (0, 40 if high else -40), textcoords="offset points",

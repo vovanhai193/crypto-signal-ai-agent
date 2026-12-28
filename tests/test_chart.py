@@ -66,6 +66,14 @@ def test_trend_points_at_the_zones_it_reacted_at_and_the_nearest_obstacle():
     assert [x["text"] for x in notes["levels"]] == ["Cản H4 102"]
 
 
+def test_trend_points_at_the_poc_from_where_its_impulse_began():
+    snapshot = {**trend_snapshot(), "review": {"poc": {"level": 98.7654321, "impulse_ts": ts(5), "at_poc": True}}}
+    assert chart.trend_notes(snapshot)["levels"][-1] == {
+        "price": 98.7654, "text": "PoC 98.7654", "poc": True, "from_ts": ts(5)}
+    for review in (None, {"poc": None}):  # not measured: the picture goes without it
+        assert not any(x.get("poc") for x in chart.trend_notes({**trend_snapshot(), "review": review})["levels"])
+
+
 def test_no_setup_no_notes():
     assert chart.trend_notes({"setup_geometry": None}) is None
     assert chart.sweep_notes({"review": None, "sweep_geometry": None}) is None
@@ -99,6 +107,8 @@ class Exchange:
     ("SHORT", "15m", 113.0, [95.0, 20.0], sweep_snapshot(), chart.sweep_notes),
     ("LONG", "1h", 95.0, [110.0], trend_snapshot(), chart.trend_notes),
     ("LONG", "1h", 95.0, [110.0, 900.0], trend_snapshot(), chart.trend_notes),
+    ("LONG", "1h", 95.0, [110.0], {**trend_snapshot(), "review": {"poc": {"level": 98.7, "impulse_ts": ts(5)}}},
+     chart.trend_notes),
 ])
 def test_draws_a_png_a_phone_can_show(direction, ltf, stop, tps, snapshot, notes):
     now, step = START + timedelta(hours=24), 900 if ltf == "15m" else 3600
@@ -115,6 +125,21 @@ def test_marks_and_levels_off_the_picture_are_left_out():
     signal = SignalPayload(**{**GOOD, "entry": 100.0, "stop_loss": 95.0, "take_profits": [110.0]}, chart={
         "levels": [{"price": 5000.0, "text": "x"}], "marks": [{"ts": ts(-500), "seconds": 3600, "text": "y", "high": True}]})
     assert chart.render(signal, None, bars, None).startswith(PNG)
+
+
+def test_names_of_zones_side_by_side_do_not_cover_each_other(monkeypatch):
+    from matplotlib.axes import Axes
+
+    drawn, real = {}, Axes.text
+    monkeypatch.setattr(Axes, "text", lambda self, x, y, s, *a, **k: drawn.update({s: y}) or real(self, x, y, s, *a, **k))
+    snapshot = trend_snapshot()
+    snapshot["setup_geometry"]["setup_zone"]["zones"].append(
+        {"type": "prior_high", "low": 98.05, "high": 98.05, "at_reaction": True})
+    signal = SignalPayload(**{**GOOD, "entry": 100.0, "ltf": "1h", "stop_loss": 95.0, "take_profits": [110.0],
+                              "candle_ts": ts(23)}, chart=chart.trend_notes(snapshot))
+    chart.signal_chart(Exchange(3600), signal, 7, now=START + timedelta(hours=24))
+    heights = sorted(drawn[name] for name in ("Breaker H4", "Đỉnh sóng trước"))
+    assert heights[1] - heights[0] > 0.4  # 0.05 apart in price: one on top of the other before
 
 
 def test_side_labels_never_overlap():
