@@ -80,7 +80,7 @@ và **`review`** — các dữ kiện của bản rà soát chiến lược (`do
   không phải điều kiện và không cộng/trừ `confidence`**: replay 19/12/2026 chưa cho thấy nó tốt hơn ổn
   định (`docs/research/trend-fib.md`), đang được forward test. Số này đã có trong dòng điểm của
   Telegram, đừng chép lại vào `reasons`.
-- `poc` = `{level, entry_to_poc_atr, at_poc}` — `level` là mức giá có nhiều volume nhất của sóng đẩy
+- `poc` = `{level, impulse_ts, entry_to_poc_atr, at_poc}` — `level` là mức giá có nhiều volume nhất của sóng đẩy
   (PoC); `at_poc` = nhịp hồi vừa phản ứng tại đó. `null` khi không đo được. **Chỉ là fact, không phải
   điều kiện và không cộng/trừ `confidence`** (`docs/research/trend-poc.md`), đang được forward test.
   Telegram đã có dòng này, đừng chép lại vào `reasons`.

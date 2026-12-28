@@ -66,6 +66,14 @@ def test_trend_points_at_the_zones_it_reacted_at_and_the_nearest_obstacle():
     assert [x["text"] for x in notes["levels"]] == ["Cản H4 102"]
 
 
+def test_trend_points_at_the_poc_from_where_its_impulse_began():
+    snapshot = {**trend_snapshot(), "review": {"poc": {"level": 98.7654321, "impulse_ts": ts(5), "at_poc": True}}}
+    assert chart.trend_notes(snapshot)["levels"][-1] == {
+        "price": 98.7654, "text": "PoC 98.7654", "poc": True, "from_ts": ts(5)}
+    for review in (None, {"poc": None}):  # not measured: the picture goes without it
+        assert not any(x.get("poc") for x in chart.trend_notes({**trend_snapshot(), "review": review})["levels"])
+
+
 def test_no_setup_no_notes():
     assert chart.trend_notes({"setup_geometry": None}) is None
     assert chart.sweep_notes({"review": None, "sweep_geometry": None}) is None
@@ -99,6 +107,8 @@ class Exchange:
     ("SHORT", "15m", 113.0, [95.0, 20.0], sweep_snapshot(), chart.sweep_notes),
     ("LONG", "1h", 95.0, [110.0], trend_snapshot(), chart.trend_notes),
     ("LONG", "1h", 95.0, [110.0, 900.0], trend_snapshot(), chart.trend_notes),
+    ("LONG", "1h", 95.0, [110.0], {**trend_snapshot(), "review": {"poc": {"level": 98.7, "impulse_ts": ts(5)}}},
+     chart.trend_notes),
 ])
 def test_draws_a_png_a_phone_can_show(direction, ltf, stop, tps, snapshot, notes):
     now, step = START + timedelta(hours=24), 900 if ltf == "15m" else 3600

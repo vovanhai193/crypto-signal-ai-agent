@@ -117,7 +117,7 @@ def impulse_poc(ltf_df: pd.DataFrame, m15_df: pd.DataFrame | None, direction: st
     past = sign * (entry - level) / atr
     # The extreme candle belongs to the impulse: only the pullback can react.
     touched = l[max(peak + 1, len(l) - params.zone_reaction_bars):].min() - sign * level <= params.poc_tol_atr * atr
-    return {"level": level, "entry_to_poc_atr": round(past, 3),
+    return {"level": level, "impulse_ts": int(start.timestamp()), "entry_to_poc_atr": round(past, 3),
             "at_poc": bool(touched and 0 < past <= params.max_entry_to_zone_atr)}
 
 

@@ -18,13 +18,14 @@ from shared.numbers import plain_number
 _VIETNAM = timezone(timedelta(hours=7))
 BG, INK, MUTED, GRID = "#1a1a19", "#ffffff", "#a9a89f", "#2c2c2a"
 UP, DOWN, NOTE, LINE = "#199e70", "#e66767", "#c98500", "#3987e5"
+POC = "#b98cff"  # its own colour: the EMA line is blue
 _TF = {"15m": "M15", "1h": "H1", "4h": "H4"}
 _BARS = {"15m": 112}  # what a phone shows clearly: about a day of M15, four days of H1
 _DEFAULT_BARS = 96
 
 
 # --- what to point at (agent side) ---------------------------------------------
-# {"levels": [{price, text, blue?, until_ts?}], "zones": [{low, high, text}],
+# {"levels": [{price, text, blue?, poc?, until_ts?, from_ts?}], "zones": [{low, high, text}],
 #  "marks": [{ts, seconds, text, high}], "ema": period | None}; times in epoch seconds.
 
 def _in_the_way(levels: list[float], entry: float, first_tp: float) -> float | None:
@@ -72,7 +73,12 @@ def trend_notes(snapshot: dict) -> dict | None:
         zones.append({"low": z["low"], "high": z["high"], "text": name})
     tps = (g.get("tp_plan") or {}).get("take_profits")
     near = _in_the_way([t["level"] for t in g.get("targets") or []], g["entry_reference"], tps[0]) if tps else None
-    return {"levels": _obstacle(near, long), "zones": zones, "ema": 50,
+    levels, poc = _obstacle(near, long), (snapshot.get("review") or {}).get("poc")
+    if poc:  # over the impulse it was measured on, up to now
+        level = float(f"{poc['level']:.6g}")  # as the scorecard writes it
+        levels.append({"price": level, "text": f"PoC {plain_number(level)}", "poc": True,
+                       "from_ts": poc["impulse_ts"]})
+    return {"levels": levels, "zones": zones, "ema": 50,
             "marks": [{"ts": None, "seconds": 1, "text": "Nến xác nhận", "high": not long}]}
 
 
@@ -192,7 +198,9 @@ def render(c, signal_id: int | None, b: pd.DataFrame, line: list[float] | None) 
         if level.get("until_ts"):  # a short line up to the candle that broke it
             broke = _window(b, level["until_ts"], 1)
             start = max(0, broke[0] - 22) if broke else 0
-        ax.hlines(price, start, n, color=LINE if level.get("blue") else NOTE, linewidth=2, linestyle=(0, (5, 3)), zorder=5)
+        elif level.get("from_ts"):
+            start = int((b["timestamp"] < pd.Timestamp(level["from_ts"], unit="s", tz="UTC")).sum())
+        ax.hlines(price, start, n, color=POC if level.get("poc") else LINE if level.get("blue") else NOTE, linewidth=2, linestyle=(0, (5, 3)), zorder=5)
         # A short line is named before it, where it covers no recent candle.
         where = dict(xytext=(-8, 0), ha="right", va="center") if start > 0.35 * n else dict(xytext=(4, 7), va="bottom")
         ax.annotate(level["text"], (start, price), textcoords="offset points", color=INK, fontsize=16, bbox=box, zorder=7,
