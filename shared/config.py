@@ -275,6 +275,9 @@ class SignalsConfig(BaseModel):
     # A closed trade that made less than this many R is a breakeven, not a win
     # (service/management.py::status_of). 0 = any profit is a win.
     min_win_r: float = Field(default=0.0, ge=0)
+    # Telegram when a scanner signal hits TP1, moves its stop or closes. False =
+    # only new signals; real trades always report (service/real_tracker.py).
+    notify_updates: bool = True
 
 
 class DeskConfig(BaseModel):

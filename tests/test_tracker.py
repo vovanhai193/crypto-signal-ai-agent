@@ -868,3 +868,13 @@ def test_a_signal_with_no_whole_minute_after_it_yet_is_only_its_close(cfg, sent)
 def test_a_signal_sent_as_the_candle_opens_needs_no_minutes(cfg):
     ev, asked, _ = _sent_mid_candle(cfg, {}, (101.0, 94.0, 99.0), sent="16:00:00")
     assert ev.outcome.close_reason == "STOP" and "1m" not in {tf for tf, _, _ in asked}
+
+
+def test_scanner_follow_ups_can_be_switched_off():
+    from service.tracker import follow_ups
+    from shared.config import load_config
+
+    cfg = load_config("config/config.yaml")
+    assert follow_ups(cfg, lambda *a: a) == {}  # the trader wants real trades only (2026-12-28)
+    loud = cfg.model_copy(update={"signals": cfg.signals.model_copy(update={"notify_updates": True})})
+    assert set(follow_ups(loud, lambda *a: a)) == {"notify", "notify_tp1", "notify_be"}

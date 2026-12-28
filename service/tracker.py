@@ -325,6 +325,19 @@ def told_by_real_trade(trades, signal_id: int, event_at) -> bool:
                for t in trades)
 
 
+def follow_ups(cfg: AppConfig, sender) -> dict:
+    """run_tracker's notifiers for scanner signals; none when
+    `signals.notify_updates` is off. `sender(formatter, what, happened)`."""
+    from service.telegram import format_be_message, format_close_message, format_tp1_message
+
+    if not cfg.signals.notify_updates:
+        return {}
+    risk_usd = cfg.risk.risk_per_trade_usd
+    return {"notify": sender(lambda r: format_close_message(r, risk_usd), "close", lambda r: r.closed_at),
+            "notify_tp1": sender(lambda r: format_tp1_message(r, risk_usd), "TP1", lambda r: r.tp1_hit_at),
+            "notify_be": sender(format_be_message, "2R", lambda r: r.be_hit_at)}
+
+
 def _safe(fn, record, what: str) -> None:
     if fn is None:
         return
@@ -439,8 +452,6 @@ if __name__ == "__main__":
                 logger.error("{} notification for signal id={} was not delivered", what, record.id)
         return send
 
-    from service.telegram import format_be_message, format_close_message, format_tp1_message
-
     # Trades closed under another signals.min_win_r, or while EXPIRED was a status, so that the win rate has one definition.
     try:
         if relabelled := store.relabel_closed(app_cfg.signals.min_win_r):
@@ -448,13 +459,7 @@ if __name__ == "__main__":
     except Exception:
         logger.exception("relabelling closed trades failed; retried next run")
 
-    risk_usd = app_cfg.risk.risk_per_trade_usd
-    closed = run_tracker(
-        app_cfg, store, exchange,
-        notify=_sender(lambda r: format_close_message(r, risk_usd), "close", lambda r: r.closed_at),
-        notify_tp1=_sender(lambda r: format_tp1_message(r, risk_usd), "TP1", lambda r: r.tp1_hit_at),
-        notify_be=_sender(format_be_message, "2R", lambda r: r.be_hit_at),
-    )
+    closed = run_tracker(app_cfg, store, exchange, **follow_ups(app_cfg, _sender))
     print(f"closed {len(closed)} signal(s): {closed}")
     closed_shadows = run_shadow_tracker(app_cfg, store, exchange)
     print(f"closed {len(closed_shadows)} shadow setup(s): {closed_shadows}")

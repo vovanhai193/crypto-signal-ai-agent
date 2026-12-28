@@ -51,6 +51,8 @@ Mỗi lượt chạy (`run()` trong `scripts/local_run.py`):
    phải có dòng `KẾT LUẬN: ...` (nhận cả dạng markdown); thiếu dòng đó và chưa emit/ghi shadow
    thì agent được nhắc tiếp tối đa `MAX_CONCLUSION_NUDGES` lần (chặn câu trả lời rỗng/cụt).
 
+**Tin theo dõi của lệnh scanner đang TẮT** (`signals.notify_updates: false`, 28/12/2026, trader yêu cầu): không gửi tin 📡 chạm TP1 / dời SL / đóng; tín hiệu mới và mọi tin lệnh real vẫn gửi, DB và Sheet vẫn ghi đủ. Đoạn dưới mô tả khi bật.
+
 **Báo đóng lệnh**: khi tracker đóng một signal thật (WIN/LOSS/HÒA, kể cả khi hết giờ giữ), nó gửi Telegram **trả
 lời vào tin tín hiệu gốc** (`signals.telegram_message_id`, lưu lúc `POST /signals` gửi tin): tiền
 lời/lỗ (R × `risk.risk_per_trade_usd`, chưa trừ phí/funding), R, giá chạm, mức lãi cao nhất từng có, thời gian giữ. Best-effort — gửi lỗi chỉ ghi log, không chặn việc đóng. Shadow

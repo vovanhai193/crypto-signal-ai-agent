@@ -242,6 +242,7 @@ signals:
   max_active_total: 20
   expire_after_bars: 24        # entry chưa khớp sau N nến → EXPIRED (24 bars × ltf 1h = 24h, khớp nhịp swing)
   min_win_r: 0.5               # lãi dưới mức này (R) tính là HÒA, không phải WIN — tín hiệu, shadow và lệnh real; đổi thì lệnh cũ cũng được xếp lại
+  notify_updates: false        # tin 📡 chạm TP1 / dời SL / đóng của tín hiệu scanner (28/12/2026, trader yêu cầu tắt). Tín hiệu mới và lệnh real vẫn báo; DB, Sheet vẫn ghi đủ
   tracker_timeframe: 15m       # nến dùng để xét chạm SL/TP, KỂ CẢ nến đang chạy (5m | 15m | 1h...) — EXPIRED vẫn đếm theo ltf
 
 desk:                          # ===== giữ lại tín hiệu hợp lệ khi ra dồn (service/desk.py) — lưu shadow để chấm, không Telegram =====
