@@ -390,11 +390,61 @@ def wave_pullback(facts: dict | None, min_volume: float) -> str | None:
     return "\n".join(lines)
 
 
-def wave_watch(facts: dict | None, min_volume: float) -> str | None:
-    """The body of the THEO DÕI note: the same lines, and the price that ends the
-    idea. No entry, stop or target."""
+def wave_watch(facts: dict | None, min_volume: float, context_lines: str | None = None) -> str | None:
+    """The body of the THEO DÕI note: the same lines, the price that ends the
+    idea, and the context. No entry, stop or target."""
     body = wave_pullback(facts, min_volume)
     if body is None:
         return None
     end = "đáy" if facts["direction"] == "LONG" else "đỉnh"
-    return f"{body}\n{_line(WEAK, f'Hỏng nếu giá phá {end} hồi')} {_num(facts['pullback_low'])}"
+    return f"{body}\n{_line(WEAK, f'Hỏng nếu giá phá {end} hồi')} {_num(facts['pullback_low'])}" + \
+        (f"\n\nBối cảnh\n{context_lines}" if context_lines else "")
+
+
+def _signed(value: float, digits: int = 1) -> str:
+    return f"{value:+.{digits}f}".replace("-", "−")
+
+
+def context(facts: dict, direction: str) -> str:
+    """The "Bối cảnh" lines (toolkit/context.py::read_context). ⚠️ only for what
+    the replay or the trader calls a risk: D1 against the trade, extreme
+    funding. A part without data says so."""
+    long, out = direction == "LONG", []
+
+    def mark(part: dict) -> str:
+        return OK if part["label"] == "with" else INFO
+
+    d1 = facts["d1"]
+    if d1 is None:
+        out.append(_line(INFO, "D1: không đủ dữ liệu"))
+    else:
+        way = "tăng" if d1["up"] else "giảm"
+        out.append(_line(OK, f"D1 {way}, cùng chiều lệnh") if d1["label"] == "with"
+                   else _line(WEAK, f"D1 {way}, ngược chiều lệnh"))
+        if d1["at_zone"]:
+            out.append(f"❗ Giá đang ở vùng {'cản' if long else 'hỗ trợ'} D1")
+    if btc := facts["btc"]:
+        change = f", 24h {_signed(btc['change_24h'])}%" if btc.get("change_24h") is not None else ""
+        out.append(_line(mark(btc), f"BTC {'tăng' if btc['up'] else 'giảm'} trên H4{change}"))
+    else:
+        out.append(_line(INFO, "BTC: không có dữ liệu"))
+    if market := facts["market"]:
+        out.append(_line(mark(market), f"Thị trường: {market['up_share']:.0%} coin tăng trong 24h"))
+    if strength := facts["strength"]:
+        ahead = strength["ahead_24h"]
+        out.append(_line(mark(strength), f"{'Mạnh' if ahead > 0 else 'Yếu'} hơn BTC {abs(ahead):.1f}% trong 24h"))
+    if funding := facts["funding"]:
+        said = f"Funding {_signed(funding['rate'] * 100, 3)}%/{funding['hours']:g}h (APR {_signed(funding['apr'], 0)}%)"
+        out.append(_line(INFO, f"{said}, bình thường") if funding["label"] == "normal"
+                   else _line(WEAK, f"{said}, lệch mạnh, lệnh này {'phải trả' if funding['label'] == 'pay' else 'được nhận'}"))
+    else:
+        out.append(_line(INFO, "Funding: không có dữ liệu"))
+    if oi := facts["oi"]:
+        up = oi["price_4h"] > 0
+        why = {"flat": "gần như không đổi",
+               "opened": f"giá {'tăng' if up else 'giảm'}: có lệnh mới đẩy giá {'lên' if up else 'xuống'}",
+               "closed": f"giá {'tăng' if up else 'giảm'}: chủ yếu do {'short' if up else 'long'} đóng lệnh"}[oi["label"]]
+        out.append(_line(INFO, f"OI 4h {_signed(oi['change_4h'])}%, {why}"))
+    else:
+        out.append(_line(INFO, "OI: không có dữ liệu"))
+    return "\n".join(out)

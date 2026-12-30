@@ -66,6 +66,11 @@ class SignalPayload(BaseModel):
     setup_score: float | None = Field(default=None, ge=0, allow_inf_nan=False)
     # wave-pullback: the reaction candle ("engulfing", "morning_star"...), stamped and stored like `zone_type`.
     pattern: str | None = Field(default=None, max_length=32)
+    # wave-pullback: the snapshot's `context` (toolkit/context.py), stored for
+    # per-label stats; `context_lines` = the same in words, for Telegram only.
+    # Stamped like `scorecard`; never a bar.
+    context: dict | None = None
+    context_lines: str | None = None
 
     @field_validator("candle_ts")
     @classmethod
@@ -248,6 +253,7 @@ class ShadowSetupPayload(BaseModel):
     zone_type: str | None = Field(default=None, max_length=64)  # as SignalPayload.zone_type
     setup_score: float | None = Field(default=None, ge=0, allow_inf_nan=False)  # as SignalPayload.setup_score
     pattern: str | None = Field(default=None, max_length=32)  # as SignalPayload.pattern
+    context: dict | None = None  # as SignalPayload.context
     # The note of a setup code dropped but the method still wants watched
     # (toolkit/strategies.py `watch_reasons`). Not stored; never the agent's text.
     watch_note: str | None = None

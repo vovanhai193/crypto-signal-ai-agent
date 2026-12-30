@@ -624,6 +624,18 @@ class WaveConfig(BaseModel):
         return self
 
 
+class ContextConfig(BaseModel):
+    """The "Bối cảnh" lines (toolkit/context.py): shown and stored, never a bar."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    d1_ema: int = Field(default=50, gt=1)
+    market_coins: int = Field(default=100, gt=0)              # the coins traded most in 24h
+    market_with: float = Field(default=0.6, gt=0.5, le=1)     # this share moving with the trade = the market is with it
+    funding_apr_max: float = Field(default=33, gt=0)          # %/year, either way: beyond it a warning line
+    oi_flat_pct: float = Field(default=2.0, ge=0)             # less than this in 4h = unchanged
+
+
 class D1ZonesConfig(BaseModel):
     """D1 zone facts (toolkit/htf_zones.py): counter-trend D1 + a strong D1 zone at entry."""
 
@@ -726,6 +738,7 @@ class AppConfig(BaseModel):
     breakout: BreakoutConfig = Field(default_factory=BreakoutConfig)
     daily_breakout: DailyBreakoutConfig = Field(default_factory=DailyBreakoutConfig)
     wave: WaveConfig = Field(default_factory=WaveConfig)
+    context: ContextConfig = Field(default_factory=ContextConfig)
     d1_zones: D1ZonesConfig = Field(default_factory=D1ZonesConfig)
     monitor: MonitorConfig = Field(default_factory=MonitorConfig)
     reviewer: ReviewerConfig = Field(default_factory=ReviewerConfig)

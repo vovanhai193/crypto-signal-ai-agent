@@ -186,8 +186,8 @@ def test_sync_colors_each_row_background_by_status():
     ws = client.opened.worksheets["Signals"]
     formats = dict(ws.formatted_ranges)  # range -> format dict
     # win là dòng 2 (dòng 1 là header), loss là dòng 3.
-    assert formats["A2:AC2"]["backgroundColor"] == {"red": 0.85, "green": 0.94, "blue": 0.85}
-    assert formats["A3:AC3"]["backgroundColor"] == {"red": 0.97, "green": 0.85, "blue": 0.85}
+    assert formats["A2:AF2"]["backgroundColor"] == {"red": 0.85, "green": 0.94, "blue": 0.85}
+    assert formats["A3:AF3"]["backgroundColor"] == {"red": 0.97, "green": 0.85, "blue": 0.85}
 
 
 def test_sync_skips_coloring_rows_with_unknown_status():
@@ -317,6 +317,7 @@ def test_shadow_tabs_group_by_zone_strength_and_pattern():
     client = _shadow_client()
     strong, weak, other = _FakeShadow(id=1, status="CLOSED_WIN", outcome_rr=3.0), _FakeShadow(id=2), _FakeShadow(id=3)
     strong.pattern, strong.setup_score = "engulfing", 8.0
+    strong.context = {"d1": {"label": "with"}, "btc": None, "funding": {"label": "pay"}}
     weak.pattern, weak.setup_score = "hammer", 3.0
     other.setup_score = 0.6          # another method's score: not grouped
     sync_shadow_to_sheet("sheet-123", [strong, weak, other], client=client)
@@ -324,6 +325,7 @@ def test_shadow_tabs_group_by_zone_strength_and_pattern():
     header = rows[0]
     assert [(r[header.index("setup_score")], r[header.index("pattern")]) for r in rows[1:]] == [
         (8.0, "engulfing"), (3.0, "hammer"), (0.6, "")]
+    assert [r[header.index("context")] for r in rows[1:]] == ["d1 with, funding pay", "", ""]
     summary = client.opened.worksheets["Shadow Summary"].updated_rows
     groups = {(r[1], r[2]) for r in summary[1:] if r[1] in ("setup_score", "pattern")}
     assert groups == {("setup_score", 8.0), ("setup_score", 3.0), ("pattern", "engulfing"), ("pattern", "hammer")}
@@ -350,14 +352,15 @@ def test_signals_and_shadow_tabs_end_with_model_excursion_and_price_columns():
     rec.model = "deepseek/deepseek-v4-flash"
     sync_to_sheet("sheet-123", [rec], compute_stats([rec]), risk_per_trade_usd=20.0, client=client)
     rows = client.opened.worksheets["Signals"].updated_rows
-    assert rows[0][-8:] == ["model", "mfe_r", "mae_r", "last_price", "current_r", "price_at", "tp1_hit_at",
-                            "review_verdict"]
+    assert rows[0][-11:] == ["model", "mfe_r", "mae_r", "last_price", "current_r", "price_at", "tp1_hit_at",
+                            "review_verdict", "setup_score", "pattern", "context"]
     assert rows[1][rows[0].index("model")] == "deepseek/deepseek-v4-flash"
 
     sync_shadow_to_sheet("sheet-123", [_FakeShadow()], client=client)  # no model attr set -> ""
     shadow_rows = client.opened.worksheets["Shadow"].updated_rows
-    assert shadow_rows[0][-7:] == ["model", "mfe_r", "mae_r", "last_price", "current_r", "price_at", "tp1_hit_at"]
-    assert shadow_rows[1][-7:] == ["", "", "", "", "", "", ""]
+    assert shadow_rows[0][-8:] == ["model", "mfe_r", "mae_r", "last_price", "current_r", "price_at", "tp1_hit_at",
+                                   "context"]
+    assert shadow_rows[1][-8:] == [""] * 8
 
 
 
@@ -366,7 +369,7 @@ def test_excursions_are_rounded_into_the_sheet():
     rec.mfe_r, rec.mae_r = 1.23456, 0.5
     client = _FakeClient()
     sync_to_sheet("sheet-123", [rec], compute_stats([rec]), risk_per_trade_usd=20.0, client=client)
-    assert client.opened.worksheets["Signals"].updated_rows[1][-7:-5] == [1.23, 0.5]
+    assert client.opened.worksheets["Signals"].updated_rows[1][-10:-8] == [1.23, 0.5]
 
 
 def test_rounding_helpers():
@@ -490,9 +493,9 @@ def test_open_trades_past_tp1_show_their_own_status_and_color():
     assert [row[header.index("status")] for row in ws.updated_rows[1:]] == [
         "ACTIVE", "ACTIVE · TP1", "CLOSED_WIN"]
     colors = dict(ws.formatted_ranges)
-    assert colors["A2:AC2"]["backgroundColor"] != colors["A3:AC3"]["backgroundColor"]
-    assert colors["A3:AC3"]["backgroundColor"] not in (
-        colors["A2:AC2"]["backgroundColor"], colors["A4:AC4"]["backgroundColor"])
+    assert colors["A2:AF2"]["backgroundColor"] != colors["A3:AF3"]["backgroundColor"]
+    assert colors["A3:AF3"]["backgroundColor"] not in (
+        colors["A2:AF2"]["backgroundColor"], colors["A4:AF4"]["backgroundColor"])
 
     client = _shadow_client()
     shadow = _FakeShadow()

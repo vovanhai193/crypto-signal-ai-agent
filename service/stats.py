@@ -75,6 +75,10 @@ def compute_stats(records: list, recent_limit: int = 5) -> dict:
     by_zone_type = _counts(records, lambda r: getattr(r, "zone_type", None) or "unlabelled")
     # wave-pullback's reaction candle and how strong its zone was (toolkit/wave.py).
     by_pattern = _counts(records, lambda r: getattr(r, "pattern", None) or "unlabelled")
+    # What surrounded it (toolkit/context.py): one breakdown per fact.
+    seen = [r for r in records if getattr(r, "context", None)]
+    by_context = {part: _counts([r for r in seen if r.context.get(part)], lambda r, part=part: r.context[part]["label"])
+                  for part in ("d1", "btc", "market", "strength", "funding", "oi")} if seen else {}
     # Trade Reviewer verdict (advisory): does REJECT lose more than CONFIRM?
     by_review_verdict = _counts(records, review_label)
     answered = [r for r in records if (_reviewed_now(r) or {}).get("read")]
@@ -110,6 +114,7 @@ def compute_stats(records: list, recent_limit: int = 5) -> dict:
         "by_poc_zone": by_poc_zone,
         "by_zone_type": by_zone_type,
         "by_pattern": by_pattern,
+        "by_context": by_context,
         "by_close_reason": by_close_reason,
         "by_review_verdict": by_review_verdict,
         "by_review_read": by_review_read,

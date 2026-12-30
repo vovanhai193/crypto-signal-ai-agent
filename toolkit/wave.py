@@ -22,6 +22,7 @@ import pandas as pd
 
 from shared.config import AppConfig, ResolvedMethod, load_config
 from toolkit import scorecard
+from toolkit.context import read_context
 from toolkit.indicators import atr as atr_series
 from toolkit.indicators import ema
 from toolkit.order_blocks import BlockRules, find_breaker_blocks, find_order_blocks
@@ -334,7 +335,8 @@ class WaveCandidate:
 
 
 def _read(exchange, symbol: str, cfg: AppConfig, method: ResolvedMethod, now: datetime | None,
-          price: float | None = None) -> dict | None:
+          price: float | None = None) -> tuple[dict | None, pd.DataFrame]:
+    """The facts, and the H1 candles they were read from."""
     from toolkit.binance_client import fetch_ohlcv, fetch_ohlcv_range
 
     h4 = fetch_ohlcv(exchange, symbol, method.preset.htf, method.preset.htf_bars, now=now)
@@ -350,7 +352,7 @@ def _read(exchange, symbol: str, cfg: AppConfig, method: ResolvedMethod, now: da
                   file=sys.stderr)
             return None
 
-    return wave_facts(h4, h1, cfg, load_m15, price=price)
+    return wave_facts(h4, h1, cfg, load_m15, price=price), h1
 
 
 def run_screener(cfg: AppConfig, method: ResolvedMethod | None = None,
@@ -365,7 +367,7 @@ def run_screener(cfg: AppConfig, method: ResolvedMethod | None = None,
     symbols = fetch_top_symbols(exchange, cfg.universe)
     for symbol in symbols:
         try:
-            f = _read(exchange, symbol, cfg, method, now)
+            f, _ = _read(exchange, symbol, cfg, method, now)
         except Exception as e:
             # "LỖI" at the start of a line is what scripts/monitor.py counts.
             print(f"LỖI khi đọc nến của {symbol}: {type(e).__name__}: {e} — bỏ qua coin này lượt này.")
@@ -389,8 +391,10 @@ def build_snapshot(exchange, symbol: str, cfg: AppConfig, method: ResolvedMethod
             price, source = (float(book["bids"][0][0]) + float(book["asks"][0][0])) / 2, "orderbook_mid"
         except Exception:
             pass
-    facts = _read(exchange, symbol, cfg, method, now, price)
+    facts, h1 = _read(exchange, symbol, cfg, method, now, price)
     geometry = wave_geometry(facts, cfg, source)
+    context = read_context(exchange, symbol, facts["direction"], facts["price"], h1, cfg) if geometry and now is None else None
+    context_lines = scorecard.context(context, facts["direction"]) if context else None
     zone = (facts or {}).get("zone")
     return {
         "symbol": symbol,
@@ -401,8 +405,10 @@ def build_snapshot(exchange, symbol: str, cfg: AppConfig, method: ResolvedMethod
         # Stored with the signal or shadow (scripts/local_run.py), for GET /stats and the Sheet.
         "labels": {"zone_type": "+".join(facts["zones"]) or None, "setup_score": zone["score"],
                    "pattern": facts["reaction"]["pattern"]} if zone else None,
+        "context": context,
+        "context_lines": context_lines,
         "scorecard": scorecard.wave_pullback(facts, cfg.wave.min_volume),
-        "watch_note": scorecard.wave_watch(facts, cfg.wave.min_volume) if geometry else None,
+        "watch_note": scorecard.wave_watch(facts, cfg.wave.min_volume, context_lines) if geometry else None,
         "confidence": {"score": cfg.wave.confidence, "note": "cố định, không xếp hạng lệnh"},
         "replay_note": REPLAY_NOTE,
     }

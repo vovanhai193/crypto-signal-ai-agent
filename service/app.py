@@ -491,6 +491,7 @@ def list_signals(store: SignalStore = Depends(get_store)):
             "poc_zone": r.poc_zone,
             "zone_type": r.zone_type,
             "pattern": r.pattern,
+            "context": r.context,
             "review_verdict": r.review_verdict,
             "management": r.management,
             "suggested_volume": suggested_volume(r.entry, r.stop_loss, cfg.risk.risk_per_trade_usd),

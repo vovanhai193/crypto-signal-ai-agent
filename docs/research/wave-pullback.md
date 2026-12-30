@@ -49,6 +49,20 @@ của phần nông hơn; bỏ, quay về vùng "sát đáy cũ").
   Xem nhiều nhóm cùng lúc: không dùng để chọn luật.
 - SL cách đáy hồi 0.25–1 ATR gần như không khác nhau.
 
+## Bối cảnh (31/12, trader yêu cầu; `toolkit/context.py`)
+
+Hiện trong tin và lưu, không chặn, không cộng điểm. Mỗi yếu tố một định nghĩa, đặt trước khi đo (tín hiệu, R sau phí):
+
+| | Thuận | Ngược |
+|---|---|---|
+| D1 so với EMA50 | −0.012 ± 0.038 | −0.030 ± 0.083 |
+| BTC H4 EMA34/89 | −0.063 ± 0.041 | +0.157 ± 0.074 |
+| ≥ 60% coin đi cùng hướng 24h | −0.030 ± 0.046 | +0.008 ± 0.055 |
+| Mạnh hơn BTC 24h | −0.021 ± 0.040 | −0.024 ± 0.045 |
+
+Funding quy ra năm vượt ±33%: −0.238 ± 0.085 (278 lệnh, cả bên trả lẫn bên nhận), còn lại +0.007 ± 0.052: ứng viên đầu tiên để thành luật nếu dữ liệu mới cũng vậy.
+OI 4h tăng ≥ 2% +0.002, giảm ≥ 2% +0.058, ở giữa +0.042: không khác. BTC ngược chiều tốt hơn nhưng 2022 và 2026 không giữ được.
+
 Dữ liệu cũ đã xem nhiều lần, không chỉnh thêm trên đó. Xem lại sau ~50 lệnh đã đóng: `GET /stats?method=wave-pullback` (`by_pattern`,
 `by_zone_type`) cho tín hiệu, thêm `source=shadow` cho tin theo dõi.
 

@@ -320,13 +320,18 @@ def test_live_wave_pullback_sends_entry_stop_and_target(client, store):
     assert client.post("/shadow-setups", json=low_volume, headers=AUTH).json()["notified"] is True
     assert "Chưa đủ điều kiện vào lệnh" in text(0) and "2960" not in text(0) and "3120" not in text(0)
 
-    signal = {**WAVE, "rr": 3.0, "scorecard": "✅ Vùng MẠNH · 6/10 · 2 vùng trùng nhau", "candle_ts": WAVE["candle_ts"] + 3600}
+    signal = {**WAVE, "rr": 3.0, "scorecard": "✅ Vùng MẠNH · 6/10 · 2 vùng trùng nhau", "context_lines": "✅ D1 tăng <b>",
+              "context": {"d1": {"label": "with"}, "btc": None}, "candle_ts": WAVE["candle_ts"] + 3600}
     r = client.post("/signals", json=signal, headers=AUTH)
     assert r.status_code == 201 and r.json()["accepted"] and r.json()["notified"], r.json()
     assert "SCANNER" in text(1) and "Vùng MẠNH · 6/10" in text(1)
     assert all(level in text(1) for level in ("Entry", "3000", "SL", "2960", "TP", "3120"))
     (opened,) = store.list_open()
     assert (opened.pattern, opened.setup_score) == ("engulfing", 6)
+    assert opened.context == {"d1": {"label": "with"}, "btc": None}
+    assert "<b>Bối cảnh</b>\n✅ D1 tăng &lt;b&gt;" in text(1)
+    by = client.get("/stats", params={"method": "wave-pullback"}, headers=AUTH).json()["by_context"]
+    assert by["d1"]["with"]["total"] == 1 and by["btc"] == {}
     # with the signal open, a weaker low-volume candle on the coin says nothing
     later = client.post("/shadow-setups", json={**low_volume, "setup_score": 5, "candle_ts": WAVE["candle_ts"] + 7200}, headers=AUTH)
     assert later.json() == {"duplicate": True} and telegram.call_count == 2

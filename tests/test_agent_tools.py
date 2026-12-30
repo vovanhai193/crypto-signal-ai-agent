@@ -38,7 +38,7 @@ def test_tool_schemas_emit_signal_matches_signal_payload_fields():
     # is deliberately NOT something the LLM can fill in; so is `scorecard`
     # (the latest snapshot's score line), nor `chart` / `fib_zone` / `poc_zone` / `zone_type` / `setup_score` (its labels).
     payload_fields = set(SignalPayload.model_fields) - {"model", "scorecard", "watch_note", "chart", "fib_zone", "poc_zone", "zone_type",
-                                                       "setup_score", "pattern"}
+                                                       "setup_score", "pattern", "context", "context_lines"}
     assert schema_fields == payload_fields
 
 

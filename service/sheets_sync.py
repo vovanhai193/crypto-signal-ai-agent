@@ -28,13 +28,14 @@ _SIGNALS_HEADER = [
     "outcome_rr", "net_r", "suggested_volume", "suggested_volume_usdt", "quality_tier", "fib_zone", "poc_zone", "zone_type", "close_reason",
     "model", "mfe_r", "mae_r",
     "last_price", "current_r", "price_at", "tp1_hit_at", "review_verdict",
+    "setup_score", "pattern", "context",
 ]
 
 _SHADOW_HEADER = [
     "id", "created_at", "symbol", "direction", "skip_reason", "errors", "entry", "stop_loss",
     "take_profits", "rr", "confidence", "method", "status", "closed_at", "outcome_rr",
     "quality_tier", "fib_zone", "poc_zone", "zone_type", "setup_score", "pattern", "close_reason", "model",
-    "mfe_r", "mae_r", "last_price", "current_r", "price_at", "tp1_hit_at",
+    "mfe_r", "mae_r", "last_price", "current_r", "price_at", "tp1_hit_at", "context",
 ]
 
 # Scalar fields of compute_stats() shown per group on the Shadow Summary tab.
@@ -226,6 +227,12 @@ def _pnl_usd(total_rr, risk_per_trade_usd: float):
     return None if total_rr is None else round(total_rr * risk_per_trade_usd, 2)
 
 
+def _context_cell(r) -> str:
+    """The labels of toolkit/context.py in one cell: "d1 with, btc against..."."""
+    context = getattr(r, "context", None) or {}
+    return ", ".join(f"{part} {facts['label']}" for part, facts in context.items() if facts)
+
+
 def _label_cell(r, field: str) -> str:
     """fib_zone / poc_zone shown as ✓ / ✗, blank when unlabelled (other methods, old rows)."""
     value = getattr(r, field, None)
@@ -266,6 +273,8 @@ def sync_to_sheet(
             _round_r(getattr(r, "mae_r", None)),
             *_current_cells(r),
             getattr(r, "review_verdict", None) or "",
+            "" if getattr(r, "setup_score", None) is None else r.setup_score, getattr(r, "pattern", None) or "",
+            _context_cell(r),
         ]
         for r in display_records
     ]
@@ -378,7 +387,7 @@ def sync_shadow_to_sheet(spreadsheet_id: str, shadows: list, client=None, max_ro
             getattr(r, "model", None) or "",
             _round_r(getattr(r, "mfe_r", None)),
             _round_r(getattr(r, "mae_r", None)),
-            *_current_cells(r),
+            *_current_cells(r), _context_cell(r),
         ]
         for r in display
     ]

@@ -76,6 +76,7 @@ def format_signal_message(payload: SignalPayload, risk_per_trade_usd: float, sig
     reasons_lines = "\n".join(html.escape(r) if r.startswith("⚠️") else f"• {html.escape(r)}" for r in said)
     # The snapshot's code-built block (toolkit/scorecard.py), stamped by local_run.
     analysis = f"\n<b>Phân tích</b>\n{html.escape(payload.scorecard[:800])}\n" if payload.scorecard else ""
+    around = f"\n<b>Bối cảnh</b>\n{html.escape(payload.context_lines[:800])}\n" if payload.context_lines else ""
     volume = suggested_volume(entry, payload.stop_loss, risk_per_trade_usd)
     notional_usdt = suggested_notional_usdt(entry, payload.stop_loss, risk_per_trade_usd)
     coin = html.escape(payload.symbol.split("/")[0])
@@ -92,6 +93,7 @@ def format_signal_message(payload: SignalPayload, risk_per_trade_usd: float, sig
         f"{tp_lines}\n"
         f"Volume {_code(f'{volume:.6g}')} {coin} (~{_code(f'${notional_usdt:.0f}')}) · rủi ro ${risk_per_trade_usd:g}\n"
         f"{analysis}"
+        f"{around}"
         f"\n<b>AI</b>\n{reasons_lines}"
     )
 
@@ -122,7 +124,7 @@ def format_watch_note(payload: SignalPayload | ShadowSetupPayload) -> str:
         f"{'Chưa đủ điều kiện vào lệnh' if missing else 'Đang chạy thử, chưa phải tín hiệu vào lệnh'}\n"
         "\n"
         f"Giá {_code(plain_number(_round_price(payload.entry)))}\n"
-        f"{html.escape((payload.watch_note or '')[:800])}"
+        f"{html.escape((payload.watch_note or '')[:1600])}"
     )
 
 

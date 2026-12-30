@@ -31,6 +31,8 @@ Một lần gọi `snapshot <symbol>`:
   - `reaction`: `pattern` của nến H1 vừa đóng, `volume_ratio`. `distance_atr`: giá đã cách đáy phản ứng bao nhiêu ATR.
   - `checks`: `structure`, `ema_gap`, `pattern`, `zone`, `volume`, `fast_ema`. Tất cả bắt buộc.
 - **`geometry`**: `entry_reference` (giá hiện tại), `stop_loss`, `take_profits` (1 mức), `rr`, `sl_atr`, `sl_in_range`, `candle_ts`.
+- **`context`**: D1, BTC, thị trường chung, sức mạnh so với BTC, funding (quy ra năm: `apr`), OI. Chỉ để trader tham khảo: tin đã in đủ, **không**
+  dùng để bỏ setup, đổi `confidence` hay cộng điểm vùng, và không chép lại số vào `reasons`.
 - **`confidence.score`**: cố định.
 
 ## Đọc khung lớn, vùng entry, chấm điểm
@@ -57,4 +59,4 @@ Không có `invalidation_level`.
 
 `reasons`: tối đa 2 ý, mỗi ý một câu ngắn, tiếng Việt dễ hiểu, không ghi giờ nến, không chép entry/SL/TP:
 1. Vì sao vùng này đáng để giá quay lại.
-2. Rủi ro chính, bắt đầu bằng "⚠️ ": sóng đã chạy lâu, giá đã cách đáy phản ứng khá xa, hoặc vùng yếu.
+2. Rủi ro chính, bắt đầu bằng "⚠️ ": sóng đã chạy lâu, giá đã cách đáy phản ứng khá xa, vùng yếu, hoặc một dòng ⚠️ trong `context_lines` (D1 ngược chiều, funding lệch mạnh).

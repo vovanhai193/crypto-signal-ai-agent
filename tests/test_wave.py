@@ -218,6 +218,7 @@ def test_snapshot_contract_and_labels():
     now = ENGULFING + timedelta(minutes=9)
     snap = W.build_snapshot(_Exchange(now, 0.0477), SYMBOL, CFG, METHOD, now=now)
     json.dumps(snap)
+    assert snap["context"] is None      # nothing of a past moment is made up
     assert snap["labels"] == {"zone_type": "order_block+breaker+poc", "setup_score": 8.0, "pattern": "engulfing"}
     assert first_failure(snap, STRATEGY) is None and code_decision(snap, STRATEGY, CFG)["decision"] == "SEND"
     text = snap["watch_note"]
@@ -230,6 +231,8 @@ def test_live_snapshot_enters_at_the_price_now(monkeypatch):
     monkeypatch.setattr("toolkit.binance_client.datetime", type("D", (datetime,), {"now": classmethod(lambda cls, tz=None: now)}))
     snap = W.build_snapshot(_Exchange(now, 0.0477), SYMBOL, CFG, METHOD)
     assert snap["geometry"]["entry_reference"] == 0.0477 and snap["geometry"]["entry_source"] == "orderbook_mid"
+    # the exchange above answers for little of the context: those parts are missing, the setup is still there
+    assert snap["context"]["d1"] is None and snap["context"]["funding"] is None and "\n\nBối cảnh\n➖ D1: không đủ dữ liệu" in snap["watch_note"]
 
 
 def test_screener_keeps_the_low_volume_setup_and_skips_a_broken_coin(monkeypatch):

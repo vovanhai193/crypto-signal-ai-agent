@@ -250,6 +250,8 @@ EMA34 cách EMA89 ≥ 0.3 ATR H4, giá trên EMA34; không xét EMA H1. Giá ph�
 Nến H1 đảo chiều (nhấn chìm = đóng vượt thân 3 nến trước hoặc nhấn chìm thường, sao mai, hammer, doji, piercing) + volume ≥ 1.4×. SL dưới đáy hồi 0.5 ATR H1, TP 3R, giữ 10 ngày, không chốt từng phần.
 **Độ mạnh của vùng** (`zone_strength`: điểm 0–10 → YẾU / VỪA / MẠNH / RẤT MẠNH) là dòng đầu của tin, lưu ở `setup_score`; không chặn. Tên nến lưu ở cột `pattern` (`by_pattern`). Cùng nến mà volume thấp (`low_volume`) hoặc chưa qua EMA34 (`below_fast_ema`)
 thì code ghi shadow và gửi tin THEO DÕI, không entry/SL/TP (`Strategy.watch_reasons`, cần `shadow_watch`, chạy cả ở mode live; `watch_note` chỉ do code gắn, không bao giờ của LLM). Shadow đó không che tín hiệu đủ điều kiện ở nến sau; shadow vùng yếu không che vùng điểm cao hơn (`_beats_open_shadows`). Snapshot tự đưa nhãn lưu DB trong khối `labels`.
+**Khối "Bối cảnh"** (31/12/2026, `toolkit/context.py`, config `context`; hiện chỉ wave-pullback): D1 (EMA50, vùng cản D1), BTC H4, % coin tăng 24h, mạnh/yếu hơn BTC, funding quy ra năm (APR), OI 4h. Chỉ hiện + lưu (cột `context` JSON, `by_context` trong
+`GET /stats`), **không chặn, không cộng điểm vùng**; `local_run` gắn `context`/`context_lines` như `scorecard`; đọc lỗi thì thiếu dòng đó, không mất tín hiệu; replay (`now`) không có khối này.
 Replay hoà vốn, chưa chứng minh có lãi: [`docs/research/wave-pullback.md`](./docs/research/wave-pullback.md).
 
 **Bản rà soát chiến lược** (áp 19/12/2026; file gốc `docs/strategies-review.md` đã xoá có chủ đích, code và SKILL còn nhắc tên nó):
@@ -422,6 +424,7 @@ và `scripts/local_run.py`.
 | Fact của liquidity-sweep | `liquidity` — swing pool, tuổi pool, độ sâu râu tối đa, cửa sổ CHoCH, buffer SL |
 | Luật của daily-breakout | `daily_breakout` — `symbols`, `break_ratio`, `min_rel_volume`, `sl_pct`, `tp_r`, `max_delay_minutes` |
 | Luật của wave-pullback | `wave` — EMA, mẫu nến, volume, vùng, `min_zones`, `zone_points`/`normal_score`/`strong_score`/`very_strong_score` (điểm vùng), SL/TP |
+| Khối "Bối cảnh" trong tin | `context` (`d1_ema`, `market_coins`, `market_with`, `funding_apr_max`, `oi_flat_pct`) |
 | Quản lý lệnh / RR riêng của method | `method.methods.<tên>.management` (`partials_two_tp`, `partials_one_tp`, `tp1_bank_r`, `one_tp_runner`, `lock_at_r`, `lock_stop_r`, `lock_only_before_first_target`, `trail` (`ltf_swing`: sau lần chốt đầu \| `distance`: từ lúc vào, cách `trail_r`), `invalidation_bars`), `min_rr`/`min_rr_tp2` (chỉ được chặt hơn `risk.*`) |
 | Lệnh tự nhập `/vao` | `real.manual` (`draft_hours`, `pending_hours`, `drift_warn_r`, `management`) |
 | Lệnh real | `real` (`enabled`, `pending_hours`, `max_edit_distance_pct`, `max_tp_distance_pct`, `trail_notify_r`), `method.methods.<tên>.real_pending_hours`. `enabled: false` = không nút, không tracker real, phần phát tín hiệu như cũ |

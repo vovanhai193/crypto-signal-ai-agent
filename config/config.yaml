@@ -251,6 +251,13 @@ wave:                          # ===== wave-pullback (toolkit/wave.py) — đị
   tp_r: 3.0                    # như replay; MFE vẫn được ghi để chỉnh sau
   confidence: 0.5              # cố định
 
+context:                       # ===== khối "Bối cảnh" trong tin (toolkit/context.py) — chỉ hiện và lưu, không chặn, không cộng điểm =====
+  d1_ema: 50                   # D1 tăng/giảm = giá đóng ngày so với EMA50
+  market_coins: 100            # thị trường = N coin giao dịch nhiều nhất 24h
+  market_with: 0.6             # ≥ 60% coin đi cùng hướng lệnh = thị trường thuận
+  funding_apr_max: 33          # funding quy ra năm vượt ±33% thì ⚠️ (replay: −0.24 ± 0.09R)
+  oi_flat_pct: 2.0             # OI 4h đổi dưới 2% = gần như không đổi
+
 d1_zones:                      # ===== fact D1 cho cả hai method; `d1_zone_check` của từng method quyết định có chặn không (hiện tắt: chỉ fact + dòng ❗) (toolkit/htf_zones.py) =====
   bars: 150                    # số nến D1 lấy về (EMA50 + lookback)
   swing: 3                     # fractal mỗi bên
