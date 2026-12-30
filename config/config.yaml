@@ -231,6 +231,7 @@ wave:                          # ===== wave-pullback (toolkit/wave.py) — đị
   min_ema_gap_atr: 0.3         # hai đường cách nhau ≥ 0.3 ATR H4, gần hơn là đang quấn vào nhau
   late_gap_atr: 1.5            # rộng hơn mức này: sóng đã chạy lâu — chỉ là dòng ⚠️, không chặn
   wave_reset: 0.7              # giá đã hồi mất > 70% đoạn tăng thì sóng tính lại từ đáy đó
+  min_depth: 0.382             # nhịp hồi ≥ Fibo 0.382 của sóng (đáy cũ → đỉnh); đáy cũ = đáy mà từ đó có nến H4 ĐÓNG vượt đỉnh trước
   engulf_bars: 3               # nhấn chìm: đóng vượt thân của N nến trước...
   engulf_min_body_atr: 0.5     # ...thân ≥ N × ATR H1
   pin_wick_range: 0.6          # hammer/shooting star/doji: râu ≥ 60% chiều dài nến
@@ -247,7 +248,7 @@ wave:                          # ===== wave-pullback (toolkit/wave.py) — đị
   normal_score: 3              # ≥ 3 = VỪA, dưới là YẾU
   strong_score: 5              # ≥ 5 = MẠNH
   very_strong_score: 7         # ≥ 7 = RẤT MẠNH. Điểm chỉ để hiện và chấm sau này, không chặn
-  sl_buffer_atr: 0.5           # SL dưới đáy hồi N × ATR H1
+  sl_buffer_atr: 0.5           # SL dưới đáy của 6 nến H1 gần nhất N × ATR H1
   sl_range_atr: [0.7, 6.0]     # SL ngoài khoảng này thì bỏ (shadow sl_out_of_range)
   tp_r: 3.0                    # như replay; MFE vẫn được ghi để chỉnh sau
   confidence: 0.5              # cố định

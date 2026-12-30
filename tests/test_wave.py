@@ -63,7 +63,7 @@ def test_the_morning_star_before_it_is_only_a_note_to_watch():
     payload = shadow_payload(snap, STRATEGY, CFG, METHOD, *first_failure(snap, STRATEGY))
     note = ShadowSetupPayload(**payload).watch_note
     assert "Sao mai, nhưng volume 0.9× còn thấp (cần 1.4×)" in note and "Giá chưa về trên EMA34 H4" in note
-    assert "Vùng RẤT MẠNH" in note and "Hỏng nếu giá phá đáy hồi 0.04556" in note
+    assert "Vùng RẤT MẠNH" in note and "Hỏng nếu giá phá đáy phản ứng 0.04556" in note
 
 
 def test_the_mirror_image_is_the_same_short():
@@ -132,6 +132,38 @@ def test_a_pullback_through_the_old_low_ends_the_wave():
     h1.loc[len(h1) - 3, "low"] = 0.0436     # under 0.04365
     f = W.wave_facts(_frame("4h", ENGULFING), h1, CFG)
     assert f["checks"]["structure"] is False and W.wave_geometry(f, CFG, "x") is None
+
+
+def _legs(second_close):
+    """Low 10 -> high 20 -> low 16 -> top 20.5, whose best close is `second_close`; swings are +-3 bars."""
+    l = np.array([14, 13, 12, 11, 12, 13, 10, 12, 14, 16, 17, 18, 17.5, 17, 16, 17, 18, 18.5, 19, 18, 17.5], float)
+    h = l + 1.5
+    h[3], h[11], h[18] = 16.0, 20.0, 20.5
+    c = l + 0.75
+    c[18] = second_close
+    return h, l, c, np.ones(len(l))
+
+
+def test_a_new_high_by_a_wick_only_is_a_range_not_a_new_leg():
+    # STRK 7/9/2026: 0.03251 poked over 0.03214, no H4 close did; the leg still began at 0.02542, not at 0.02944.
+    assert W.find_wave(*_legs(19.9), 0.7)["old_low"] == 6
+    assert W.find_wave(*_legs(20.2), 0.7)["old_low"] == 14      # closed over it: a new leg from the higher low
+
+
+def test_a_shallow_pullback_is_no_setup():
+    f = _facts(ENGULFING, cfg=_with(min_depth=0.86))            # it was 0.849
+    assert f["checks"]["depth"] is False and W.wave_geometry(f, CFG, "x") is None
+    snap = {"wave_pullback": f, "geometry": None}
+    assert first_failure(snap, STRATEGY)[1].value == "shallow_pullback"
+
+
+def test_the_stop_is_under_the_reaction_not_the_whole_pullback():
+    h1 = _frame("1h", ENGULFING)
+    h1.loc[len(h1) - 8, "low"] = 0.0440                         # an older low of the same pullback
+    f = W.wave_facts(_frame("4h", ENGULFING), h1, CFG, lambda since: _frame("15m", ENGULFING))
+    assert (f["pullback_low"], f["reaction_low"]) == (0.0440, 0.04556)
+    g = W.wave_geometry(f, CFG, "x")
+    assert g["stop_loss"] == pytest.approx(0.04556 - 0.5 * f["atr_h1"], abs=1e-6)
 
 
 def test_the_two_emas_must_be_apart():
@@ -256,7 +288,7 @@ def test_the_screener_puts_full_setups_before_stronger_notes(monkeypatch):
 
     def read(exchange, symbol, *_):
         score, full = found[symbol]
-        checks = dict.fromkeys(("structure", "ema_gap", "pattern", "zone", "fast_ema"), True) | {"volume": full}
+        checks = dict.fromkeys(("structure", "ema_gap", "depth", "pattern", "zone", "fast_ema"), True) | {"volume": full}
         return {"direction": "LONG", "reaction": {"pattern": "hammer"}, "zone": {"score": score}, "checks": checks}, None
 
     monkeypatch.setattr(W, "_read", read)

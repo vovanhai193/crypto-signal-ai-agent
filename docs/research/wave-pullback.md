@@ -68,6 +68,16 @@ Thứ tự gửi: Desk cho 2 lệnh cùng hướng / 45 phút. Chạy song song 
 Funding quy ra năm vượt ±33%: −0.238 ± 0.085 (278 lệnh, cả bên trả lẫn bên nhận), còn lại +0.007 ± 0.052: ứng viên đầu tiên để thành luật nếu dữ liệu mới cũng vậy.
 OI 4h tăng ≥ 2% +0.002, giảm ≥ 2% +0.058, ở giữa +0.042: không khác. BTC ngược chiều tốt hơn nhưng 2022 và 2026 không giữ được.
 
+## Sửa sóng đẩy và SL (31/12, từ STRK 7–9/9/2026)
+
+Trader xem lại 3 lệnh: sóng thật là 0.02542 → 0.03251 (+28%), code lấy 0.02944 → 0.03251 vì râu 0.03251 nhỉnh hơn đỉnh trước 0.03214 dù không nến H4 nào đóng vượt. Sửa:
+(1) đáy cũ = đáy mà từ đó có nến H4 **đóng** vượt đỉnh trước, không thì lùi về đáy trước nữa; (2) hồi ≥ 0.382 của sóng; (3) SL dưới đáy 6 nến H1 gần nhất
+thay cho đáy cả nhịp hồi (SL trung vị 4.0% → 3.2%).
+
+Mọi coin: −0.017 ± 0.034R (7.047 tín hiệu, ~31/tuần), trước khi sửa −0.021 ± 0.035: không đổi lãi/lỗ. Sửa vì đúng với chart, không phải vì số tốt hơn.
+LONG −0.119 ± 0.044, SHORT +0.059 ± 0.052; YẾU +0.015, VỪA −0.053, MẠNH −0.023, RẤT MẠNH +0.069 ± 0.131. Các bảng ở trên đo trước lần sửa này.
+STRK 1/8 → 30/12: 9 lệnh, 6 TP, 3 SL, +14.8R (trước: 12 lệnh, +14.8R).
+
 Dữ liệu cũ đã xem nhiều lần, không chỉnh thêm trên đó. Xem lại sau ~50 lệnh đã đóng: `GET /stats?method=wave-pullback` (`by_pattern`,
 `by_zone_type`) cho tín hiệu, thêm `source=shadow` cho tin theo dõi.
 

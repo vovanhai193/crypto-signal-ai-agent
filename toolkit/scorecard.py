@@ -397,7 +397,7 @@ def wave_watch(facts: dict | None, min_volume: float, context_lines: str | None 
     if body is None:
         return None
     end = "đáy" if facts["direction"] == "LONG" else "đỉnh"
-    return f"{body}\n{_line(WEAK, f'Hỏng nếu giá phá {end} hồi')} {_num(facts['pullback_low'])}" + \
+    return f"{body}\n{_line(WEAK, f'Hỏng nếu giá phá {end} phản ứng')} {_num(facts['reaction_low'])}" + \
         (f"\n\nBối cảnh\n{context_lines}" if context_lines else "")
 
 

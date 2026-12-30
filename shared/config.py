@@ -594,6 +594,7 @@ class WaveConfig(BaseModel):
     late_gap_atr: float = Field(default=1.5, gt=0)     # wider = a late wave: a warning line, never a bar
     # The wave starts again once this share of its rise was given back.
     wave_reset: float = Field(default=0.7, gt=0, le=1)
+    min_depth: float = Field(default=0.382, ge=0, le=1)  # share of the leg (old low -> top) the pullback must give back
     # Reaction candle (H1).
     engulf_bars: int = Field(default=3, gt=0)          # closes over the bodies of the N candles before
     engulf_min_body_atr: float = Field(default=0.5, ge=0)
@@ -614,7 +615,7 @@ class WaveConfig(BaseModel):
     strong_score: float = Field(default=5, ge=0)
     very_strong_score: float = Field(default=7, ge=0)
     # The trade.
-    sl_buffer_atr: float = Field(default=0.5, ge=0)    # beyond the pullback's low (ATR H1)
+    sl_buffer_atr: float = Field(default=0.5, ge=0)    # beyond the low of the last 6 H1 candles (ATR H1)
     sl_range_atr: tuple[float, float] = (0.7, 6.0)     # as the replay
     tp_r: float = Field(default=3.0, gt=0)
     confidence: float = Field(default=0.5, ge=0, le=1)

@@ -38,7 +38,7 @@ _BLOCK_WINDOW = 250   # H4 bars searched for blocks
 _REACTION_BARS = 6    # the zone must have been touched by one of the last N H1 candles
 _VOLUME_BARS = 12
 
-REPLAY_NOTE = ("Replay 2022–2026: hoà vốn (−0.021 ± 0.035R/lệnh), LONG lỗ, SHORT lãi, chưa chứng minh có lãi "
+REPLAY_NOTE = ("Replay 2022–2026: hoà vốn (−0.017 ± 0.034R/lệnh), LONG lỗ, SHORT lãi, chưa chứng minh có lãi "
                "(docs/research/wave-pullback.md).")
 
 
@@ -64,24 +64,24 @@ def wave_start(h: np.ndarray, l: np.ndarray, atr: np.ndarray, top: int, reset: f
     return start
 
 
-def find_wave(h: np.ndarray, l: np.ndarray, atr: np.ndarray, reset: float) -> dict | None:
-    """{top, start, old_low} as indexes of closed H4 bars, or None without a wave:
-    its top must be above the swing high before the last swing low."""
+def find_wave(h: np.ndarray, l: np.ndarray, c: np.ndarray, atr: np.ndarray, reset: float) -> dict | None:
+    """{top, start, old_low} as indexes of closed H4 bars, or None without a wave.
+    The old low is the last swing low whose rise CLOSED over the swing high before
+    it. A top that only pokes over that high with its wick is a range, not a new
+    leg: the low before it is taken instead (STRK, 7/9/2026)."""
     last = len(h) - 1
     first = max(0, last - _WAVE_BARS + 1)
     top = first + int(np.argmax(h[first:]))
     if top == last:
         return None
-    lows = _swings(l, high=False)
-    lows = lows[lows < top - 1]
-    if not len(lows):
-        return None
-    old_low = int(lows[-1])
-    highs = _swings(h, high=True)
-    highs = highs[highs < old_low]
-    if not len(highs) or h[top] <= h[highs[-1]]:
-        return None
-    return {"top": top, "start": wave_start(h, l, atr, top, reset), "old_low": old_low}
+    lows, highs = _swings(l, high=False), _swings(h, high=True)
+    for low in lows[lows < top - 1][::-1]:
+        before = highs[highs < low]
+        if top - low > _START_BARS or not len(before):
+            return None
+        if l[low] <= l[low:top + 1].min() and c[low:top + 1].max() > h[before[-1]]:
+            return {"top": top, "start": min(wave_start(h, l, atr, top, reset), int(low)), "old_low": int(low)}
+    return None
 
 
 # --------------------------------------------------------------- the reaction
@@ -239,17 +239,17 @@ def wave_facts(h4: pd.DataFrame, h1: pd.DataFrame, cfg: AppConfig,
     if not (atr1 > 0 and atr4[-1] > 0):
         return None
     price = float(h1["close"].iloc[-1]) if price is None else float(price)
-    _, h, l, _ = _long_space(h4, direction)
+    _, h, l, c = _long_space(h4, direction)
     _, hh, hl, hc = _long_space(h1, direction)
     gap = abs(fast - slow) / float(atr4[-1])
     facts = {
         "direction": direction, "candle_ts": int(h1["timestamp"].iloc[-1].timestamp()),
         "ema_fast": fast, "ema_slow": slow, "ema_gap_atr": round(gap, 2), "late_wave": gap > p.late_gap_atr,
         "price": price, "atr_h1": atr1, "wave": None, "reaction": None, "zones": {}, "zone": None,
-        "pullback_low": None,
+        "pullback_low": None, "reaction_low": None,
         "checks": {"structure": False},
     }
-    wave = find_wave(h, l, atr4, p.wave_reset)
+    wave = find_wave(h, l, c, atr4, p.wave_reset)
     if wave is None:
         return facts
     begin = h4["timestamp"].iloc[wave["top"]]
@@ -269,9 +269,11 @@ def wave_facts(h4: pd.DataFrame, h1: pd.DataFrame, cfg: AppConfig,
         "depth": round(float((top - low) / (top - old_low)), 3),
     }
     facts["pullback_low"] = float(sign * low)
+    facts["reaction_low"] = float(sign * hl[max(peak + 1, len(hl) - _REACTION_BARS):].min())
     facts["checks"] = {
         "structure": bool(low > old_low and hc[-1] > sign * slow and sign * price > sign * slow),
         "ema_gap": gap >= p.min_ema_gap_atr,
+        "depth": facts["wave"]["depth"] >= p.min_depth,
     }
     facts["reaction"] = reaction_candle(h1, direction, atr1, cfg)
     facts["checks"]["pattern"] = facts["reaction"]["pattern"] is not None
@@ -290,7 +292,7 @@ def wave_facts(h4: pd.DataFrame, h1: pd.DataFrame, cfg: AppConfig,
     return facts
 
 
-_SETUP_CHECKS = ("structure", "ema_gap", "pattern", "zone")  # without these there is no trade to follow
+_SETUP_CHECKS = ("structure", "ema_gap", "depth", "pattern", "zone")  # without these there is no trade to follow
 
 
 def _round(price: float) -> float:
@@ -298,12 +300,13 @@ def _round(price: float) -> float:
 
 
 def wave_geometry(facts: dict | None, cfg: AppConfig, source: str) -> dict | None:
-    """Entry, stop beyond the pullback and one target; None without a setup."""
+    """Entry, stop beyond the low price reacted from (the last _REACTION_BARS H1
+    candles, not the whole pullback) and one target; None without a setup."""
     if not facts or not all(facts["checks"].get(name) for name in _SETUP_CHECKS):
         return None
     p, sign = cfg.wave, 1 if facts["direction"] == "LONG" else -1
     entry = _round(facts["price"])
-    stop = _round(facts["pullback_low"] - sign * p.sl_buffer_atr * facts["atr_h1"])
+    stop = _round(facts["reaction_low"] - sign * p.sl_buffer_atr * facts["atr_h1"])
     risk = sign * (entry - stop)
     if risk <= 0:
         return None
