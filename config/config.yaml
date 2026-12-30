@@ -35,7 +35,7 @@ method:                        # ===== phương pháp trade =====
       timeframes: swing
       cron: "2 * * * *"
       d1_zone_check: false     # docs/research/d1-zone.md: replay 21/12 — luật làm mất R ở cả hai method; chỉ còn fact + dòng ❗ trên Telegram
-      max_active: 10           # trần riêng: 10 + 5 (sweep) + 5 (breakout) = trần chung 20 — không method nào chiếm hết chỗ của method khác        # lượt agent: mỗi giờ phút :02 (sau khi nến 1h đóng) — provision.sh sinh dòng cron từ đây
+      max_active: 10           # trần riêng: 10 + 5 (sweep) + 25 (wave) = trần chung 40 — không method nào chiếm hết chỗ của method khác        # lượt agent: mỗi giờ phút :02 (sau khi nến 1h đóng) — provision.sh sinh dòng cron từ đây
       expire_after_bars: 48    # 48 × 1h = 48h (26/12/2026, trader yêu cầu; docs/research/hold-hours.md). Đọc lúc chấm: đổi ở đây áp cho cả lệnh đang mở
       dedupe_hours: 6          # thay signals.dedupe_hours cho method này (26/12/2026, docs/research/better-repeat.md)
       repeat_by: zones         # còn lệnh mở cùng coin + hướng (quá dedupe_hours): chỉ gửi khi hơn số vùng trùng nhau, không thì shadow repeat_not_better; bỏ dòng = luôn gửi
@@ -100,7 +100,7 @@ method:                        # ===== phương pháp trade =====
       cron: "9 * * * *"        # mỗi giờ phút :09 — sau các method khác và tin theo dõi (:06)
       d1_zone_check: false     # method này không có fact vùng D1
       max_candidates_per_run: 10  # vùng mạnh nhất trước; thiếu volume/EMA34 thì code tự ghi, không tốn AI
-      max_active: 5            # chỗ breakout-volume bỏ trống khi ở shadow: 10 + 5 + 5 = trần chung 20
+      max_active: 25           # 31/12/2026, trader chọn: mỗi lệnh giữ ~4 ngày; 10 + 5 + 25 = trần chung 40 (breakout-volume đang shadow)
       dedupe_hours: 6          # như trend-pullback
       repeat_by: score         # còn lệnh mở cùng coin + hướng: chỉ gửi khi điểm vùng cao hơn
       expire_after_bars: 240   # 240 × 1h = 10 ngày, như replay
@@ -291,7 +291,7 @@ risk:                          # ===== RR và guardrail (service enforce, không
 signals:
   dedupe_hours: 12             # không nhận lại cùng (symbol, direction) trong N giờ
   max_active_per_symbol: 3    # = số method live: mỗi method tối đa 1 lệnh/coin mà không chặn method khác (dedupe theo method)
-  max_active_total: 20
+  max_active_total: 40
   expire_after_bars: 24        # entry chưa khớp sau N nến → EXPIRED (24 bars × ltf 1h = 24h, khớp nhịp swing)
   min_win_r: 0.5               # lãi dưới mức này (R) tính là HÒA, không phải WIN — tín hiệu, shadow và lệnh real; đổi thì lệnh cũ cũng được xếp lại
   notify_updates: false        # tin 📡 chạm TP1 / dời SL / đóng của tín hiệu scanner (28/12/2026, trader yêu cầu tắt). Tín hiệu mới và lệnh real vẫn báo; DB, Sheet vẫn ghi đủ
@@ -301,7 +301,7 @@ desk:                          # ===== giữ lại tín hiệu hợp lệ khi ra
   enabled: true
   max_same_direction: 2        # tối đa N lệnh cùng hướng...
   window_minutes: 45           # ...trong N phút, gộp mọi coin và mọi chiến lược (LONG, SHORT đếm riêng)
-  max_per_week: 40             # tín hiệu mỗi tuần, từ thứ Hai 0h giờ VN
+  max_per_week: 70             # tín hiệu mỗi tuần, từ thứ Hai 0h giờ VN
 
 real:                          # ===== lệnh trader thật sự vào, theo dõi qua Telegram (service/real_trades.py) — chỉ ghi nhận, KHÔNG đặt lệnh =====
   enabled: true                # false = tin tín hiệu không có nút, tracker lệnh real không chạy

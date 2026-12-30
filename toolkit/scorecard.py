@@ -402,7 +402,8 @@ def wave_watch(facts: dict | None, min_volume: float, context_lines: str | None 
 
 
 def _signed(value: float, digits: int = 1) -> str:
-    return f"{value:+.{digits}f}".replace("-", "−")
+    value = round(value, digits)
+    return f"{value:+.{digits}f}".replace("-", "−") if value else f"{0:.{digits}f}"
 
 
 def context(facts: dict, direction: str) -> str:

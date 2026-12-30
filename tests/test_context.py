@@ -129,6 +129,10 @@ def test_oi_lines_say_who_closed():
     assert line(0.4, 1.0) == "➖ OI 4h +0.4%, gần như không đổi"
 
 
+def test_a_change_that_rounds_to_zero_has_no_sign():
+    assert [scorecard._signed(x) for x in (-0.004, 0.04, -0.06)] == ["0.0", "0.0", "−0.1"]
+
+
 def test_binance_down_leaves_the_parts_empty_and_is_not_remembered():
     facts = C.read_context(_Exchange(broken=True), COIN, "LONG", 102.0, H1, CFG)
     assert set(facts.values()) == {None}

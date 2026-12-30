@@ -191,11 +191,11 @@ Luật giữa các method (`service/validate.py`):
 - `max_active` của method: trần riêng (`max_active_method_exceeded`), để method chạy dày
   (liquidity-sweep, 15'/lần) không chiếm hết chỗ.
 - **Không method nào chặn method khác** (bất biến có test ở `tests/test_breakout.py`): mọi method live
-  có `max_active` và tổng ≤ `max_active_total` (10 + 5 + 5 = 20; wave-pullback dùng chỗ của breakout-volume đang shadow); `max_active_per_symbol` ≥ số method
+  có `max_active` và tổng ≤ `max_active_total` (10 + 5 + 25 = 40, 31/12/2026, trader chọn; breakout-volume đang shadow, bật live lại thì phải chia lại); `max_active_per_symbol` ≥ số method
   live (3: mỗi method 1 lệnh/coin); mỗi method một phút cron, một khoá, một log riêng.
 
 **Desk** (`service/desk.py`, config `desk`, 24/12/2026; [thiết kế](./docs/superpowers/specs/2026-12-24-prefilter-desk-design.md)): sau
-`validate.py`, trong cùng khoá ghi, giữ lại tín hiệu hợp lệ khi đã có 2 lệnh **cùng hướng** gửi trong 45 phút (`desk_same_time`) hoặc đủ 40
+`validate.py`, trong cùng khoá ghi, giữ lại tín hiệu hợp lệ khi đã có 2 lệnh **cùng hướng** gửi trong 45 phút (`desk_same_time`) hoặc đủ 70
 tín hiệu trong tuần tính từ thứ Hai 0h giờ VN (`desk_week_full`). Bị giữ = shadow, không Telegram, `agent_runs` ghi `SHADOW`; cùng coin + hướng +
 method không được gửi lại ở lượt sau trong `dedupe_hours`. Đếm gộp mọi method: **ngoại lệ có chủ đích** của luật "không method nào chặn method
 khác". Mục đích là giảm thua dồn, chưa chứng minh tăng lãi: so ở `Shadow Summary`.

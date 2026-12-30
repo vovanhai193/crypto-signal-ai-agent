@@ -25,7 +25,7 @@ Quy tắc, chi tiết từng phần và cách thêm chiến lược nằm ở [`
 1. **Screener** (code) chọn coin, **bộ lọc** (code) bỏ coin thiếu điều kiện bắt buộc mà không tốn tiền gọi model.
 2. **Agent** đọc snapshot do code tính sẵn rồi đề xuất. Mọi con số SL/TP/RR đều do code tính.
 3. **Service** kiểm tra: `service/validate.py` (RR, phía SL, độ lệch giá, trùng lặp, trần số lệnh), `service/repeat.py` (còn lệnh mở
-   cùng coin + hướng thì phải tốt hơn), `service/desk.py` (chặn lệnh ra dồn, trần 40 tín hiệu/tuần).
+   cùng coin + hướng thì phải tốt hơn), `service/desk.py` (chặn lệnh ra dồn, trần 70 tín hiệu/tuần).
 4. Đạt thì gửi Telegram. Setup có đủ entry/SL/TP mà bị bỏ thì phần lớn lưu thành **shadow**: vẫn chấm điểm, không gửi tin tín hiệu.
 5. **Tracker** theo dõi tới khi chạm SL/TP hoặc hết giờ, báo kết quả bằng cách trả lời tin gốc.
 

@@ -62,7 +62,7 @@ def test_switched_off_it_holds_nothing_back():
 
 def test_config():
     desk = load_config().desk
-    assert (desk.enabled, desk.max_same_direction, desk.window_minutes, desk.max_per_week) == (True, 2, 45, 40)
+    assert (desk.enabled, desk.max_same_direction, desk.window_minutes, desk.max_per_week) == (True, 2, 45, 70)
     with pytest.raises(ValidationError):
         DeskConfig(max_same_direction=0)
 
