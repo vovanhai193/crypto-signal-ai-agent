@@ -202,6 +202,8 @@ class SignalStore:
             poc_zone=payload.poc_zone,
             zone_type=payload.zone_type,
             setup_score=payload.setup_score,
+            pattern=payload.pattern,
+            context=payload.context,
         )
         with Session(self._engine) as session:
             session.add(record)
@@ -475,6 +477,8 @@ class SignalStore:
             poc_zone=payload.poc_zone,
             zone_type=payload.zone_type,
             setup_score=payload.setup_score,
+            pattern=payload.pattern,
+            context=payload.context,
         )
         with Session(self._engine) as session:
             session.add(record)

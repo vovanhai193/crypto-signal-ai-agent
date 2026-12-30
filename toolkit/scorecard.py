@@ -331,3 +331,131 @@ def daily_watch(facts: dict | None, hold_days: int) -> str | None:
     if not facts or not all(facts["checks"].values()):
         return None
     return "\n".join([*_daily_lines(facts), _line(INFO, f"Theo dõi tối đa {hold_days} ngày")])
+
+
+_ZONE_GRADES = {"very_strong": (OK, "RẤT MẠNH"), "strong": (OK, "MẠNH"), "normal": (INFO, "VỪA"),
+                "weak": (WEAK, "YẾU")}
+_WAVE_PATTERNS = {
+    "engulfing": "Nến nhấn chìm", "morning_star": "Sao mai", "evening_star": "Sao hôm", "hammer": "Nến hammer",
+    "shooting_star": "Nến shooting star", "dragonfly_doji": "Dragonfly doji", "gravestone_doji": "Gravestone doji",
+    "piercing": "Nến xuyên thấu", "dark_cloud": "Mây đen che phủ",
+}
+
+
+def _wave_zones(facts: dict) -> list[str]:
+    """How strong the place price turned at is, then each zone it touched."""
+    zone, zones, long = facts["zone"], facts["zones"], facts["direction"] == "LONG"
+    if not zones:
+        return [_line(WEAK, "Không chạm vùng nào")]
+    mark, grade = _ZONE_GRADES[zone["grade"]]
+    if not zone["enough"]:
+        mark, grade = WEAK, "chưa đủ vùng trùng nhau"
+    lines = [_line(mark, f"Vùng {grade} · {zone['score']:g}/10 · {zone['count']} vùng{' trùng nhau' if zone['count'] > 1 else ''}"
+                   if zone["enough"] else f"Vùng {grade} ({zone['count']} vùng)")]
+
+    def span(z: dict) -> str:
+        return f"{_num(z['low'])}–{_num(z['high'])}"
+
+    if z := zones.get("order_block"):
+        lines.append(f"• OB H4 {span(z)}, FVG {z['gap_atr']:.1f} ATR" + (", chưa bị chạm lại" if z["fresh"] else ""))
+    if z := zones.get("breaker"):
+        lines.append(f"• BB H4 {span(z)}, FVG {z['gap_atr']:.1f} ATR")
+    if z := zones.get("poc"):
+        lines.append(f"• PoC của sóng {_num(z['level'])}")
+    if z := zones.get("fib_high"):
+        lines.append(f"• {'Đỉnh' if long else 'Đáy'} cũ {_num(z['level'])} ở Fibo {z['fib']:.2f}")
+    if z := zones.get("old_low"):
+        lines.append(f"• Sát {'đáy' if long else 'đỉnh'} cũ {_num(z['level'])}")
+    return lines
+
+
+def wave_pullback(facts: dict | None, min_volume: float) -> str | None:
+    """`facts`: toolkit.wave.wave_facts. No ⭐ for this method: the strength of
+    the zone is its grade."""
+    if not facts or not facts.get("zone"):
+        return None
+    long, r, checks = facts["direction"] == "LONG", facts["reaction"], facts["checks"]
+    ends = ("đáy", "trên") if long else ("đỉnh", "dưới")
+    volume = f"volume {r['volume_ratio']:.1f}×"
+    lines = _wave_zones(facts) + [""]
+    lines.append(_line(OK, f"{_WAVE_PATTERNS[r['pattern']]}, {volume}") if checks["volume"]
+                 else _line(WEAK, f"{_WAVE_PATTERNS[r['pattern']]}, nhưng {volume} còn thấp (cần {min_volume:g}×)"))
+    lines.append(_line(OK, f"Hồi {facts['wave']['depth']:.0%} về {ends[0]} cũ {_num(facts['wave']['old_low'])}, chưa phá"))
+    if not checks["fast_ema"]:
+        lines.append(_line(WEAK, f"Giá chưa về {ends[1]} EMA34 H4 {_num(facts['ema_fast'])}"))
+    if facts["late_wave"]:
+        lines.append(_line(WEAK, "Sóng H4 đã chạy lâu, dễ hết đà"))
+    if not facts.get("poc_measured"):
+        lines.append(_line(INFO, "Không đo được PoC"))
+    return "\n".join(lines)
+
+
+def wave_watch(facts: dict | None, min_volume: float, context_lines: str | None = None) -> str | None:
+    """The body of the THEO DÕI note: the same lines, the price that ends the
+    idea, and the context. No entry, stop or target."""
+    body = wave_pullback(facts, min_volume)
+    if body is None:
+        return None
+    end = "đáy" if facts["direction"] == "LONG" else "đỉnh"
+    return f"{body}\n{_line(WEAK, f'Hỏng nếu giá phá {end} phản ứng')} {_num(facts['reaction_low'])}" + \
+        (f"\n\nBối cảnh\n{context_lines}" if context_lines else "")
+
+
+def _signed(value: float, digits: int = 1) -> str:
+    value = round(value, digits)
+    return f"{value:+.{digits}f}".replace("-", "−") if value else f"{0:.{digits}f}"
+
+
+def _usd(value: float) -> str:
+    return f"${value / 1e9:.1f} tỷ" if value >= 999.5e6 else f"${value / 1e6:.0f} triệu"
+
+
+def context(facts: dict, direction: str) -> str:
+    """The "Bối cảnh" lines (toolkit/context.py::read_context). ⚠️ only for what
+    the replay or the trader calls a risk: D1 against the trade, extreme
+    funding. A part without data says so."""
+    long, out = direction == "LONG", []
+
+    def mark(part: dict) -> str:
+        return OK if part["label"] == "with" else INFO
+
+    if seen := facts["activity"]:
+        ratio, days = seen["vs_usual"], seen["days"]
+        said = f"Coin 24h {_signed(seen['change_24h'])}%, volume {_usd(seen['volume_24h'])}"
+        out.append(_line(INFO, said if ratio is None else f"{said} ({ratio:.1f}× trung bình {days} ngày)"))
+    else:
+        out.append(_line(INFO, "Volume 24h: không có dữ liệu"))
+    d1 = facts["d1"]
+    if d1 is None:
+        out.append(_line(INFO, "D1: không đủ dữ liệu"))
+    else:
+        way = "tăng" if d1["up"] else "giảm"
+        out.append(_line(OK, f"D1 {way}, cùng chiều lệnh") if d1["label"] == "with"
+                   else _line(WEAK, f"D1 {way}, ngược chiều lệnh"))
+        if d1["at_zone"]:
+            out.append(f"❗ Giá đang ở vùng {'cản' if long else 'hỗ trợ'} D1")
+    if btc := facts["btc"]:
+        change = f", 24h {_signed(btc['change_24h'])}%" if btc.get("change_24h") is not None else ""
+        out.append(_line(mark(btc), f"BTC {'tăng' if btc['up'] else 'giảm'} trên H4{change}"))
+    else:
+        out.append(_line(INFO, "BTC: không có dữ liệu"))
+    if market := facts["market"]:
+        out.append(_line(mark(market), f"Thị trường: {market['up_share']:.0%} coin tăng trong 24h"))
+    if strength := facts["strength"]:
+        ahead = strength["ahead_24h"]
+        out.append(_line(mark(strength), f"{'Mạnh' if ahead > 0 else 'Yếu'} hơn BTC {abs(ahead):.1f}% (24h)"))
+    if funding := facts["funding"]:
+        said = f"Funding {_signed(funding['rate'] * 100, 3)}%/{funding['hours']:g}h (APR {_signed(funding['apr'], 0)}%)"
+        out.append(_line(INFO, f"{said}, bình thường") if funding["label"] == "normal"
+                   else _line(WEAK, f"{said}, lệch mạnh, lệnh này {'phải trả' if funding['label'] == 'pay' else 'được nhận'}"))
+    else:
+        out.append(_line(INFO, "Funding: không có dữ liệu"))
+    if oi := facts["oi"]:
+        up = oi["price_4h"] > 0
+        why = {"flat": "gần như không đổi",
+               "opened": f"giá {'tăng' if up else 'giảm'}: có lệnh mới đẩy giá {'lên' if up else 'xuống'}",
+               "closed": f"giá {'tăng' if up else 'giảm'}: chủ yếu do {'short' if up else 'long'} đóng lệnh"}[oi["label"]]
+        out.append(_line(INFO, f"OI 4h {_signed(oi['change_4h'])}%, {why}"))
+    else:
+        out.append(_line(INFO, "OI: không có dữ liệu"))
+    return "\n".join(out)

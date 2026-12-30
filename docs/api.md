@@ -84,11 +84,13 @@ việc này; xem mục `POST /agent-runs` bên dưới để biết nhánh kết
 | `candle_ts` | int | ✓ | Unix timestamp (giây) của nến xác nhận — dùng để dedupe và tránh double-fire |
 | `quality_tier` | `"high_q"` \| `"standard"` | | Nhãn High-Q chép từ snapshot (`review.high_q.passed`); Telegram hiện ⭐, Sheet `Summary` có cột High-Q riêng |
 | `scorecard` | string | | Khối "Phân tích" trên Telegram (mỗi ý một dòng ✅/⚠️/➖; không có ⭐ thì dòng cuối `Chưa đạt ⭐: <lý do>`), `scripts/local_run.py` tự gắn field `scorecard` của snapshot cuối (`toolkit/scorecard.py`, code tạo; LLM không điền). Chỉ hiển thị, không lưu DB |
-| `watch_note` | string | | Thân tin THEO DÕI (snapshot của breakout-volume và daily-breakout tạo, `scripts/local_run.py` tự gắn). Chỉ dùng khi method ở `mode: shadow` + `shadow_watch: true`; không lưu DB |
+| `watch_note` | string | | Thân tin THEO DÕI (snapshot của breakout-volume, daily-breakout và wave-pullback tạo, `scripts/local_run.py` tự gắn). Ở `POST /signals` chỉ dùng khi method ở `mode: shadow`; ở `POST /shadow-setups` thì mode nào cũng gửi; đều cần `shadow_watch: true`; không lưu DB |
 | `fib_zone` | bool | | trend-pullback: vùng đã chạm chồng lên Fibo 0.5–0.618 của sóng đẩy (`review.ob_fib.in_zone`). `scripts/local_run.py` tự gắn từ snapshot cuối, cả ở `POST /shadow-setups`; LLM không điền. Lưu DB, có ở `GET /signals`, cột `fib_zone` (✓/✗) trên Sheet, `GET /stats` có `by_fib_zone` (`in_zone`/`outside`/`unlabelled`). Chỉ là nhãn để forward test, không phải điều kiện |
 | `poc_zone` | bool | | trend-pullback: nến xác nhận phản ứng tại PoC (mức giá nhiều volume nhất) của sóng đẩy (`review.poc.at_poc`). Gắn và lưu như `fib_zone`; có ở `GET /signals`, cột `poc_zone` trên Sheet, `GET /stats` có `by_poc_zone`. `null` = không đo được. Không chặn lệnh; là một điều kiện của nhãn High-Q từ 29/12/2026 |
 | `zone_type` | string | | liquidity-sweep: loại pool bị quét (`pool_day`, `pool_week`, `pool_swing`), kèm `+at_d1` / `+off_d1` = cú quét đã tới / chưa tới đỉnh (đáy) cũ D1. trend-pullback: các vùng nến xác nhận đã phản ứng, nối bằng "+" (`order_block`, `prior_high`, `ema50`; `setup_geometry.setup_zone.zone_type`). `scripts/local_run.py` tự gắn từ snapshot cuối như `fib_zone`; LLM không điền. Lưu DB, có ở `GET /signals`, cột `zone_type` trên Sheet (Signals, Shadow, nhóm ở Shadow Summary), `GET /stats` có `by_zone_type` |
-| `setup_score` | float | | Điểm setup do code chấm, chỉ so trong cùng method: trend-pullback = số vùng trùng nhau (`setup_zone.confluence`), liquidity-sweep = `review.confidence.score`. `scripts/local_run.py` tự gắn từ snapshot cuối; LLM không điền. Lưu DB |
+| `setup_score` | float | | Điểm setup do code chấm, chỉ so trong cùng method: trend-pullback = số vùng trùng nhau (`setup_zone.confluence`), liquidity-sweep = `review.confidence.score`, wave-pullback = độ mạnh của vùng (0–10). `scripts/local_run.py` tự gắn từ snapshot cuối; LLM không điền. Lưu DB |
+| `pattern` | string | | wave-pullback: nến phản ứng (`engulfing`, `morning_star`/`evening_star`, `hammer`/`shooting_star`, `dragonfly_doji`/`gravestone_doji`, `piercing`/`dark_cloud`). Gắn và lưu như `zone_type`; có ở `GET /signals`, cột `pattern` trên tab Shadow, `GET /stats` có `by_pattern` |
+| `context` / `context_lines` | object / string | | wave-pullback: bối cảnh lúc ra tín hiệu (`activity`, `d1`, `btc`, `market`, `strength`, `funding`, `oi`, mỗi mục có `label`; `null` = không có dữ liệu) và các dòng chữ của nó cho Telegram. `scripts/local_run.py` tự gắn. `context` lưu DB, có ở `GET /signals`, `GET /stats` có `by_context`; `context_lines` không lưu |
 | `invalidation_level` | float | | Mức mà một nến **đã đóng** quay lại vượt qua trong vài nến đầu thì lệnh hỏng (liquidity-sweep: chính pool bị quét). Phải nằm **giữa** `entry` và `stop_loss` (`invalid_invalidation_level`). Chỉ có tác dụng khi plan quản lý lệnh của method có `invalidation_bars` |
 
 Body sai kiểu/thiếu field (lỗi schema pydantic) trả **422** theo format chuẩn của FastAPI
@@ -274,9 +276,12 @@ luật từ `docs/strategies-review.md` (19/12/2026): `weak_trend` |
 `volatility_out_of_band` | `crowded_futures` | `weak_sweep` | `no_internal_fvg` | `closed_back_beyond_pool` | `weekend` |
 (`choch_too_fast`: luật đã bỏ 22/12/2026, agent không còn gửi) |
 `small_breakout` | `weak_breakout_volume` | `weak_breakout_candle` | `against_htf_trend` (breakout-volume) |
+`low_volume` | `below_fast_ema` (wave-pullback, do `scripts/prefilter.py` đặt) |
 (`low_ob_score`, `low_pool_score`, `entry_far_from_pool`, `no_room_to_pool`: luật đã bỏ sau replay 19/12, agent không còn gửi) |
 `rejected_by_service` | `method_shadow_mode` (hai mã cuối do service đặt) | `other`.
-Mỗi (symbol, direction, **method**) chỉ có 1 shadow ACTIVE.
+Mỗi (symbol, direction, **method**) chỉ có 1 shadow ACTIVE; ngoại lệ: tín hiệu hợp lệ của method `mode: shadow`
+(`method_shadow_mode`) được lưu cạnh một shadow có lý do khác, để nến yếu trước đó không che mất nó; và shadow có tin THEO DÕI được lưu thêm khi `setup_score` cao hơn mọi shadow đang mở của coin đó.
+`watch_note` (tùy chọn, không lưu): thân tin THEO DÕI do code viết; method có `shadow_watch: true` thì gửi khi shadow vừa được lưu.
 
 Signal bị `POST /signals` từ chối (`422`) cũng được service **tự** lưu thành shadow với
 `skip_reason: rejected_by_service` và `errors` của guardrail — trừ khi sai hình học
@@ -286,7 +291,7 @@ nếu giá live đã vượt SL/TP thì không lưu. Response `503` không sinh 
 
 | Code | Body | Khi nào |
 |---|---|---|
-| `201` | `{"id": 7}` | Đã lưu |
+| `201` | `{"id": 7}` | Đã lưu (thêm `"notified": true` khi đã gửi tin THEO DÕI) |
 | `200` | `{"duplicate": true}` | Đã có shadow ACTIVE, hoặc signal thật ACTIVE, cùng `symbol`+`direction` — một setup lặp lại mỗi giờ chỉ tính 1 lần |
 | `422` | `{"recorded": false, "errors": ["invalid_sl_side"]}` | Sai hình học — không theo dõi được |
 
@@ -360,6 +365,8 @@ hiệu quả quá khứ (đó là `GET /stats`).
     "fib_zone": true,
     "poc_zone": false,
     "zone_type": "order_block+ema50",
+    "pattern": null,
+    "context": null,
     "review_verdict": "CAUTION",
     "invalidation_level": null,
     "partials_hit": 0,

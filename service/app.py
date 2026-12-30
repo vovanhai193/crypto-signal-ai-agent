@@ -325,6 +325,41 @@ def _journal(store: SignalStore, payload: SignalPayload, outcome: str, **kw) -> 
         logger.exception("record_agent_run ({}) thất bại cho symbol={}", outcome, payload.symbol)
 
 
+def _send_watch_note(payload: SignalPayload | ShadowSetupPayload) -> bool:
+    """The THEO DÕI message of a newly stored shadow, when its method has
+    `shadow_watch` and code wrote a note. Best effort."""
+    try:
+        method = cfg.resolve_method(payload.method)
+    except ConfigError:
+        return False
+    if not method.shadow_watch or not payload.watch_note:
+        return False
+    try:
+        return send_telegram(format_watch_note(payload), os.environ["TELEGRAM_BOT_TOKEN"],
+                             os.environ["TELEGRAM_CHAT_ID"], client=get_telegram_client(),
+                             reply_markup={"inline_keyboard": [[binance_button(payload.symbol)]]}) is not None
+    except Exception:
+        logger.exception("tin THEO DÕI thất bại cho symbol={}", payload.symbol)
+        return False
+
+
+def _open_shadow_of(store: SignalStore, payload: SignalPayload, reason: SkipReason) -> bool:
+    return any((s.symbol, s.direction, s.method, s.skip_reason)
+               == (payload.symbol, payload.direction.value, payload.method, reason.value)
+               for s in store.list_open_shadows())
+
+
+def _beats_open_shadows(store: SignalStore, payload: SignalPayload | ShadowSetupPayload, reason: SkipReason | None = None) -> bool:
+    """True when code scored this setup above everything open of its coin, side
+    and method: signals and shadows, or the shadows of `reason` only."""
+    opens = store.list_open_shadows() + (store.list_open() if reason is None else [])
+    rivals = [s for s in opens
+              if (s.symbol, s.direction, s.method) == (payload.symbol, payload.direction.value, payload.method)
+              and (reason is None or s.skip_reason == reason.value)]
+    return payload.setup_score is not None and all(
+        s.setup_score is not None and payload.setup_score > s.setup_score for s in rivals)
+
+
 def _shadow_mode_signal(store: SignalStore, payload: SignalPayload, live_price: float, ltf_atr: float):
     """A method in `mode: shadow`: the same guardrail checks as a live signal,
     minus the live caps/dedupe (it takes no slot), then stored as a shadow
@@ -337,17 +372,16 @@ def _shadow_mode_signal(store: SignalStore, payload: SignalPayload, live_price: 
     shadow = ShadowSetupPayload.from_signal(payload, skip)
     if "price_drift_exceeded" in result.errors:
         shadow = shadow.model_copy(update={"entry": live_price})  # see the REJECTED branch below
-    status, body = _record_shadow(store, shadow, errors=result.errors or None)
+    # A shadow an earlier, weaker candle left open (`low_volume`...) is another
+    # setup: it must not hide this one. The same reason twice is one trade,
+    # unless this one is better (a stronger zone after a weak one).
+    again = result.accepted and (not _open_shadow_of(store, payload, skip) or _beats_open_shadows(store, payload, skip))
+    status, body = _record_shadow(store, shadow, errors=result.errors or None, again=again)
     _journal(store, payload, "SHADOW" if result.accepted else "REJECTED", errors=result.errors or None,
              summary=f"mode=shadow, shadow={body}")
     notified = False
-    if result.accepted and status == 201 and method.shadow_watch and payload.watch_note:
-        try:
-            notified = send_telegram(format_watch_note(payload), os.environ["TELEGRAM_BOT_TOKEN"],
-                                     os.environ["TELEGRAM_CHAT_ID"], client=get_telegram_client(),
-                                     reply_markup={"inline_keyboard": [[binance_button(payload.symbol)]]}) is not None
-        except Exception:
-            logger.exception("tin THEO DÕI thất bại cho symbol={}", payload.symbol)
+    if result.accepted and status == 201:
+        notified = _send_watch_note(payload)
     if not result.accepted:
         return JSONResponse(status_code=422, content={"accepted": False, "errors": result.errors, "shadow": body})
     return JSONResponse(status_code=201 if status == 201 else 200,
@@ -371,9 +405,7 @@ def _record_held(store: SignalStore, payload: SignalPayload, reason: SkipReason,
     open signal or another shadow of the coin, but once per reason."""
     # A shadow an earlier candle left on this coin (`no_confirmation`...) is
     # another setup; only one already held back for the same reason is this one again.
-    known = any((s.symbol, s.direction, s.method, s.skip_reason)
-                == (payload.symbol, payload.direction.value, payload.method, reason.value)
-                for s in store.list_open_shadows())
+    known = _open_shadow_of(store, payload, reason)
     _, body = _record_shadow(store, ShadowSetupPayload.from_signal(payload, reason), errors=errors, again=not known)
     return body
 
@@ -419,7 +451,9 @@ def create_agent_run(payload: AgentRunPayload, store: SignalStore = Depends(get_
 @app.post("/shadow-setups", status_code=201, dependencies=[Depends(require_api_token)])
 def create_shadow_setup(payload: ShadowSetupPayload, store: SignalStore = Depends(get_store)):
     with _SIGNAL_WRITE_LOCK:
-        status_code, body = _record_shadow(store, payload)
+        status_code, body = _record_shadow(store, payload, again=bool(payload.watch_note) and _beats_open_shadows(store, payload))
+    if status_code == 201 and _send_watch_note(payload):
+        body = body | {"notified": True}
     return JSONResponse(status_code=status_code, content=body)
 
 
@@ -456,6 +490,8 @@ def list_signals(store: SignalStore = Depends(get_store)):
             "fib_zone": r.fib_zone,
             "poc_zone": r.poc_zone,
             "zone_type": r.zone_type,
+            "pattern": r.pattern,
+            "context": r.context,
             "review_verdict": r.review_verdict,
             "management": r.management,
             "suggested_volume": suggested_volume(r.entry, r.stop_loss, cfg.risk.risk_per_trade_usd),

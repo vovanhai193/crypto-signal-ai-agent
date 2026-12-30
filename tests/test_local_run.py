@@ -924,3 +924,24 @@ def test_snapshot_tool_dispatches_on_method(monkeypatch):
     trend = {"kind": "trend", "tf": cfg.resolve_method().preset_name}
     assert get_market_snapshot_tool("X", object(), cfg, cfg.resolve_method()) == trend
     assert get_market_snapshot_tool("X", object(), cfg) == trend
+
+
+def test_a_method_with_max_parallel_1_keeps_the_screeners_order(monkeypatch):
+    import time
+
+    import scripts.local_run as local_run_module
+
+    monkeypatch.setattr("openai.OpenAI", lambda *a, **k: object())
+
+    cfg = _patch_run_basics(monkeypatch, local_run_module, n_candidates=4, max_parallel=4)
+    cfg.method.methods[cfg.method.active].max_parallel = 1
+    started, finished = [], []
+
+    def fake_analyze(symbol, *args, **kwargs):
+        started.append(symbol)
+        time.sleep(0.03 if len(started) == 1 else 0)      # the first is the slowest: the others must still wait
+        finished.append(symbol)
+
+    monkeypatch.setattr(local_run_module, "_analyze_symbol", fake_analyze)
+    local_run_module.run(symbol=None, dry_run=True)
+    assert finished == started == [f"S{i}/USDT:USDT" for i in range(4)]

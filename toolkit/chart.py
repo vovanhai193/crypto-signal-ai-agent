@@ -1,7 +1,7 @@
 """The picture that goes with a scanner signal: the closed candles it was
 decided on, its Entry / SL / TP and the structure the method read.
 
-Two halves, in two processes. `trend_notes` / `sweep_notes` pick what to point
+Two halves, in two processes. `trend_notes` / `sweep_notes` / `wave_notes` pick what to point
 at from a snapshot (scripts/local_run.py, sent with the signal as plain JSON);
 `signal_chart` draws it on fresh candles (service/app.py). Only facts the
 snapshot already has: nothing here decides or measures anything."""
@@ -80,6 +80,25 @@ def trend_notes(snapshot: dict) -> dict | None:
                        "from_ts": poc["impulse_ts"]})
     return {"levels": levels, "zones": zones, "ema": 50,
             "marks": [{"ts": None, "seconds": 1, "text": "Nến xác nhận", "high": not long}]}
+
+
+def wave_notes(snapshot: dict) -> dict | None:
+    f = snapshot.get("wave_pullback")
+    if not f or not f.get("zone"):
+        return None
+    long, found = f["direction"] == "LONG", f["zones"]
+    zones = [{"low": found[kind]["low"], "high": found[kind]["high"], "text": name}
+             for kind, name in (("order_block", "OB H4"), ("breaker", "BB H4")) if kind in found]
+    side = "Đáy" if long else "Đỉnh"
+    levels = [{"price": f["wave"]["old_low"], "text": f"{side} cũ H4 {plain_number(f['wave']['old_low'])}", "blue": True}]
+    if "fib_high" in found:
+        z = found["fib_high"]
+        levels.append({"price": z["level"], "text": f"{'Đỉnh' if long else 'Đáy'} cũ, Fibo {z['fib']:.2f}"})
+    if "poc" in found:
+        level = float(f"{found['poc']['level']:.6g}")
+        levels.append({"price": level, "text": f"PoC {plain_number(level)}", "poc": True, "from_ts": f["wave"]["start_ts"]})
+    return {"levels": levels, "zones": zones, "ema": None,
+            "marks": [{"ts": None, "seconds": 1, "text": "Nến phản ứng", "high": not long}]}
 
 
 # --- drawing (service side) ----------------------------------------------------

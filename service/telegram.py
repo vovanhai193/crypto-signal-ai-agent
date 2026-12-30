@@ -14,7 +14,7 @@ from service.management import Exit, Plan, open_r, plan_for
 from service.repeat import Repeat
 from service.sizing import plain_number, r_multiple, suggested_notional_usdt, suggested_volume
 from shared.config import ManagementConfig
-from shared.schemas import SignalPayload
+from shared.schemas import ShadowSetupPayload, SignalPayload
 
 
 def _code(value: object) -> str:
@@ -76,6 +76,7 @@ def format_signal_message(payload: SignalPayload, risk_per_trade_usd: float, sig
     reasons_lines = "\n".join(html.escape(r) if r.startswith("⚠️") else f"• {html.escape(r)}" for r in said)
     # The snapshot's code-built block (toolkit/scorecard.py), stamped by local_run.
     analysis = f"\n<b>Phân tích</b>\n{html.escape(payload.scorecard[:800])}\n" if payload.scorecard else ""
+    around = f"\n<b>Bối cảnh</b>\n{html.escape(payload.context_lines[:800])}\n" if payload.context_lines else ""
     volume = suggested_volume(entry, payload.stop_loss, risk_per_trade_usd)
     notional_usdt = suggested_notional_usdt(entry, payload.stop_loss, risk_per_trade_usd)
     coin = html.escape(payload.symbol.split("/")[0])
@@ -92,6 +93,7 @@ def format_signal_message(payload: SignalPayload, risk_per_trade_usd: float, sig
         f"{tp_lines}\n"
         f"Volume {_code(f'{volume:.6g}')} {coin} (~{_code(f'${notional_usdt:.0f}')}) · rủi ro ${risk_per_trade_usd:g}\n"
         f"{analysis}"
+        f"{around}"
         f"\n<b>AI</b>\n{reasons_lines}"
     )
 
@@ -103,22 +105,26 @@ def _repeat_lines(coin: str, direction: str, repeat: Repeat) -> str:
         opens.append(f"#{trade.id} {direction} đang mở{f' ({_signed_r(r)})' if r is not None else ''}")
     if repeat.by == "confidence":
         why = f"tin cậy {repeat.score:.0%}, lệnh trước {repeat.best:.0%}"
+    elif repeat.by == "score":
+        why = f"điểm vùng {repeat.score:g}/10, lệnh trước {repeat.best:g}/10"
     else:
         why = f"{repeat.score:g} vùng trùng nhau, lệnh trước {repeat.best:g}"
     return (f"\n🔁 Lệnh thứ {len(opens) + 1} trên {coin}: {', '.join(opens)}\n"
             f"Tốt hơn lệnh trước: {why}\n")
 
 
-def format_watch_note(payload: SignalPayload) -> str:
-    """A shadow-mode method's setup as a "open the chart" note, same head as
-    scripts/watch.py: not a signal, so no entry, stop, target or agent text."""
+def format_watch_note(payload: SignalPayload | ShadowSetupPayload) -> str:
+    """A setup as a "open the chart" note, same head as scripts/watch.py: not a
+    signal, so no entry, stop, target or agent text. It comes from a method in
+    shadow mode, or misses a condition of its method (then it has a skip_reason)."""
     coin = html.escape(payload.symbol.split("/")[0])
+    missing = isinstance(payload, ShadowSetupPayload)
     return (
         f"👀 <b>THEO DÕI · {coin} {payload.direction.value}</b> · {html.escape(payload.method)}\n"
-        "Đang chạy thử, chưa phải tín hiệu vào lệnh\n"
+        f"{'Chưa đủ điều kiện vào lệnh' if missing else 'Đang chạy thử, chưa phải tín hiệu vào lệnh'}\n"
         "\n"
         f"Giá {_code(plain_number(_round_price(payload.entry)))}\n"
-        f"{html.escape((payload.watch_note or '')[:800])}"
+        f"{html.escape((payload.watch_note or '')[:1600])}"
     )
 
 

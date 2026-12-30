@@ -196,6 +196,17 @@ def _stamp_model(raw_arguments: str, model: str, **extra) -> str:
     return json.dumps(args, ensure_ascii=False)
 
 
+def _labels(snapshot: dict) -> dict:
+    """What is stored with a signal or shadow to group results by: the snapshot's
+    own `labels` when it has them (wave-pullback), else read from its facts."""
+    own = snapshot.get("labels")
+    own = own if isinstance(own, dict) else {}
+    return {"fib_zone": _fib_zone(snapshot), "poc_zone": _poc_zone(snapshot),
+            "zone_type": own.get("zone_type") or _zone_type(snapshot),
+            "setup_score": own["setup_score"] if own.get("setup_score") is not None else _setup_score(snapshot),
+            "pattern": own.get("pattern"), "context": snapshot.get("context")}
+
+
 def _fib_zone(snapshot: dict) -> bool | None:
     """trend-pullback's review.ob_fib.in_zone; None for any other snapshot or
     when no block was touched."""
@@ -297,11 +308,9 @@ def _analyze_symbol(
     shadow_recorded = False
     last_scorecard = None  # the latest snapshot's score line, stamped on emit_signal
     last_watch_note = None  # its watch_note, stamped on emit_signal
+    last_context = None    # its context_lines, stamped on emit_signal
     last_chart = None      # its _chart_notes, stamped on emit_signal
-    last_fib_zone = None   # the latest snapshot's review.ob_fib.in_zone, stamped on emit/shadow
-    last_poc_zone = None   # its review.poc.at_poc, likewise
-    last_zone_type = None  # the latest snapshot's _zone_type, likewise
-    last_setup_score = None  # the latest snapshot's _setup_score, likewise
+    last_labels = _labels({})  # its _labels, stamped on emit/shadow
     answered_by = cfg.agent.model
     nudges = 0
 
@@ -365,21 +374,17 @@ def _analyze_symbol(
                 # The Telegram score line: the latest snapshot's, set here so
                 # the LLM never types (or rewrites) those numbers.
                 arguments = _stamp_model(arguments, answered_by, scorecard=last_scorecard, watch_note=last_watch_note,
-                                         chart=last_chart,
-                                         fib_zone=last_fib_zone, poc_zone=last_poc_zone, zone_type=last_zone_type,
-                                         setup_score=last_setup_score)
+                                         chart=last_chart, context_lines=last_context, **last_labels)
             elif call.function.name in _MODEL_STAMPED_TOOLS:
-                arguments = _stamp_model(arguments, answered_by, fib_zone=last_fib_zone, poc_zone=last_poc_zone, zone_type=last_zone_type,
-                                         setup_score=last_setup_score)
+                # Only code may have a note sent (scripts/prefilter.py): never the LLM's.
+                arguments = _stamp_model(arguments, answered_by, watch_note=None, **last_labels)
             result = _call_tool(call.function.name, arguments, tool_fns)
             if call.function.name == "get_market_snapshot" and "error" not in result:
                 last_scorecard = result.get("scorecard")
                 last_watch_note = result.get("watch_note")
+                last_context = result.get("context_lines")
                 last_chart = _chart_notes(cfg, method, result, out)
-                last_fib_zone = _fib_zone(result)
-                last_poc_zone = _poc_zone(result)
-                last_zone_type = _zone_type(result)
-                last_setup_score = _setup_score(result)
+                last_labels = _labels(result)
             out(f"tool_result: {json.dumps(result, ensure_ascii=False, default=str)[:800]}")
             # True only once the POST actually reached the service — a
             # locally-rejected payload or an unreachable service both come
@@ -533,7 +538,7 @@ def run(symbol: str | None, dry_run: bool, method_name: str | None = None) -> No
             with print_lock:
                 print("\n".join(lines), flush=True)
 
-    with ThreadPoolExecutor(max_workers=cfg.agent.max_parallel) as pool:
+    with ThreadPoolExecutor(max_workers=method.max_parallel) as pool:
         list(pool.map(_worker, symbols))
     if save_scan:
         _save_scan(base_url, token, method.name, total_found,
@@ -610,9 +615,7 @@ def _dropped_by_code(symbol: str, snapshot: dict, strategy, cfg, method, tool_fn
     out(summary)
     payload = shadow_payload(snapshot, strategy, cfg, method, check, reason)
     if payload is not None:
-        result = tool_fns["record_shadow_setup"](**payload, fib_zone=_fib_zone(snapshot),
-                                                 poc_zone=_poc_zone(snapshot), zone_type=_zone_type(snapshot),
-                                                 setup_score=_setup_score(snapshot))
+        result = tool_fns["record_shadow_setup"](**payload, **_labels(snapshot))
         out(f"shadow: {json.dumps(result, ensure_ascii=False, default=str)[:300]}")
     _log_no_setup(symbol, cfg, summary, base_url, token, dry_run, out=out, method=method.name)
     return True

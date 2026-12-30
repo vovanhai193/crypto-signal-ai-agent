@@ -16,7 +16,7 @@ _EPS = 1e-9
 @dataclass(frozen=True)
 class Repeat:
     better: bool
-    by: str                 # "zones" | "confidence"
+    by: str                 # "zones" | "confidence" | "score"
     opens: list             # the open signals it repeats, oldest first
     score: float | None     # the new setup's
     best: float | None      # the best open one's
@@ -32,7 +32,7 @@ def _scores(trades: list, by: str) -> list[float | None]:
     (the label leaves out the Fibonacci point), and confidence is the stored one."""
     if by == "confidence":
         return [t.confidence if t.setup_score is None else t.setup_score for t in trades]
-    if all(t.setup_score is not None for t in trades):
+    if by == "score" or all(t.setup_score is not None for t in trades):
         return [t.setup_score for t in trades]
     return [_zones(t) for t in trades]
 

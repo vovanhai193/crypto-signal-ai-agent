@@ -170,8 +170,8 @@ def test_analyze_symbol_stamps_the_answering_model_on_shadow_and_no_setup(monkey
 
     lr._analyze_symbol("X", False, cfg, client, tool_fns, "http://x", "t", out=lambda *_: None)
 
-    assert shadow_args == [{"symbol": "X", "model": "anthropic/claude-haiku-5.5", "fib_zone": None,
-                           "poc_zone": None, "zone_type": None, "setup_score": None}]
+    assert shadow_args == [{"symbol": "X", "model": "anthropic/claude-haiku-5.5", "watch_note": None, "fib_zone": None,
+                           "poc_zone": None, "zone_type": None, "setup_score": None, "pattern": None, "context": None}]
     assert no_setup == ["anthropic/claude-haiku-5.5"]
 
 
@@ -254,8 +254,8 @@ def test_analyze_symbol_stamps_the_snapshot_scorecard_on_emit_signal(monkeypatch
     }
     lr._analyze_symbol("X", False, cfg, client, tool_fns, "http://x", "t", out=lambda *_: None)
 
-    assert emitted == [{"symbol": "X", "scorecard": "phá 1.3 ATR · volume 2.4×", "watch_note": "✅ Phá", "chart": None, "model": "m",
-                        "fib_zone": None, "poc_zone": None, "zone_type": None, "setup_score": None}]
+    assert emitted == [{"symbol": "X", "scorecard": "phá 1.3 ATR · volume 2.4×", "watch_note": "✅ Phá", "chart": None, "context_lines": None, "model": "m",
+                        "fib_zone": None, "poc_zone": None, "zone_type": None, "setup_score": None, "pattern": None, "context": None}]
 
 
 def test_analyze_symbol_stamps_the_snapshot_fib_label_on_emit_and_shadow():
@@ -279,7 +279,7 @@ def test_analyze_symbol_stamps_the_snapshot_fib_label_on_emit_and_shadow():
 
     turns = iter([
         turn([call(1, "get_market_snapshot", {"symbol": "X"})]),
-        turn([call(2, "emit_signal", {"symbol": "X", "fib_zone": False, "poc_zone": True, "zone_type": "ema50", "setup_score": 9}),
+        turn([call(2, "emit_signal", {"symbol": "X", "fib_zone": False, "poc_zone": True, "zone_type": "ema50", "setup_score": 9, "pattern": "hammer"}),
               call(3, "record_shadow_setup", {"symbol": "X"})]),
         turn(None, "KẾT LUẬN: gửi"),
     ])
@@ -301,6 +301,9 @@ def test_analyze_symbol_stamps_the_snapshot_fib_label_on_emit_and_shadow():
     # zone_type likewise: the snapshot's, not what the LLM wrote
     assert emitted[0]["zone_type"] == "order_block+ema50" and shadows[0]["zone_type"] == "order_block+ema50"
     assert emitted[0]["setup_score"] == 3 and shadows[0]["setup_score"] == 3
+    assert emitted[0]["pattern"] is None    # this snapshot names none: not what the LLM wrote
+    own = lr._labels({"labels": {"zone_type": "poc+old_low", "setup_score": 0.0, "pattern": "hammer"}})
+    assert (own["zone_type"], own["setup_score"], own["pattern"]) == ("poc+old_low", 0.0, "hammer")   # wave-pullback
     assert lr._zone_type({"review": {"pool_kind": "day"}}) == "pool_day"  # liquidity-sweep: the swept pool
     for reached, label in ((True, "pool_day+at_d1"), (False, "pool_day+off_d1")):  # ...and where it is on D1
         assert lr._zone_type({"review": {"pool_kind": "day", "d1_level": {"reached": reached}}}) == label

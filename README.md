@@ -25,7 +25,7 @@ Quy tắc, chi tiết từng phần và cách thêm chiến lược nằm ở [`
 1. **Screener** (code) chọn coin, **bộ lọc** (code) bỏ coin thiếu điều kiện bắt buộc mà không tốn tiền gọi model.
 2. **Agent** đọc snapshot do code tính sẵn rồi đề xuất. Mọi con số SL/TP/RR đều do code tính.
 3. **Service** kiểm tra: `service/validate.py` (RR, phía SL, độ lệch giá, trùng lặp, trần số lệnh), `service/repeat.py` (còn lệnh mở
-   cùng coin + hướng thì phải tốt hơn), `service/desk.py` (chặn lệnh ra dồn, trần 40 tín hiệu/tuần).
+   cùng coin + hướng thì phải tốt hơn), `service/desk.py` (chặn lệnh ra dồn, trần 70 tín hiệu/tuần).
 4. Đạt thì gửi Telegram. Setup có đủ entry/SL/TP mà bị bỏ thì phần lớn lưu thành **shadow**: vẫn chấm điểm, không gửi tin tín hiệu.
 5. **Tracker** theo dõi tới khi chạm SL/TP hoặc hết giờ, báo kết quả bằng cách trả lời tin gốc.
 
@@ -37,6 +37,7 @@ Quy tắc, chi tiết từng phần và cách thêm chiến lược nằm ở [`
 | [`liquidity-sweep`](./.claude/skills/liquidity-sweep/SKILL.md): đảo chiều sau khi giá quét thanh khoản | live | H4 / H1 / M15 | mỗi 15 phút | 24h |
 | [`breakout-volume`](./.claude/skills/breakout-volume/SKILL.md): nến mạnh phá mốc cấu trúc, volume lớn | shadow, chỉ gửi tin THEO DÕI | H4 / H1 | mỗi giờ | 24h |
 | [`daily-breakout`](./.claude/skills/daily-breakout/SKILL.md): nến ngày phá mạnh kèm volume, chỉ BTC và ETH | shadow, chỉ gửi tin THEO DÕI | D1 | 7h08 sáng (giờ VN) mỗi ngày | 5 ngày |
+| [`wave-pullback`](./.claude/skills/wave-pullback/SKILL.md): hồi về một vùng có chấm điểm trong một sóng H4 chưa phá đáy cũ | live, volume thấp thì chỉ gửi tin THEO DÕI | H4 / H1 | mỗi giờ | 10 ngày |
 
 Trạng thái, lịch và các ngưỡng nằm ở `method.methods` trong [`config/config.yaml`](./config/config.yaml); bảng trên chỉ để đọc nhanh.
 

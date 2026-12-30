@@ -69,7 +69,7 @@ def test_config_resolves_each_method():
         "shadow", "4h", "1h", "4 * * * *", "agent_breakout-volume.log")
     assert bv.expire_after_bars == 48  # with the trailing stop, docs/research/exit-grid.md
     assert [m.name for m in cfg.resolved_methods()] == [
-        "trend-pullback", "liquidity-sweep", "breakout-volume", "daily-breakout"]
+        "trend-pullback", "liquidity-sweep", "breakout-volume", "daily-breakout", "wave-pullback"]
     with pytest.raises(ConfigError):
         cfg.resolve_method("nope")
 
@@ -248,3 +248,90 @@ def test_daily_breakout_is_stored_as_a_shadow_with_one_note(client, store):
     assert "THEO DÕI · ETH SHORT" in text and "3045" not in text and "2554" not in text and "lời của AI" not in text
     (shadow,) = store.list_open_shadows()
     assert (shadow.skip_reason, shadow.ltf, store.list_open()) == ("method_shadow_mode", "1d", [])
+
+
+WAVE = dict(symbol="STRK/USDT:USDT", direction="LONG", entry=3000.0, stop_loss=2960.0, take_profits=[3120.0],
+            confidence=0.5, reasons=["lời của AI"], method="wave-pullback", htf="4h", ltf="1h", candle_ts=1_700_000_000,
+            zone_type="order_block+poc", setup_score=6, pattern="engulfing", watch_note="✅ Vùng MẠNH · 6/10")
+
+
+@pytest.fixture
+def wave_in_shadow(monkeypatch):
+    import service.app as service_app
+
+    shadowed = service_app.cfg.model_copy(deep=True)
+    shadowed.method.methods["wave-pullback"].mode = "shadow"
+    monkeypatch.setattr(service_app, "cfg", shadowed)
+
+
+@respx.mock
+def test_a_low_volume_setup_sends_a_note_and_does_not_hide_the_real_one(client, store, wave_in_shadow):
+    """STRK 2026-12-22: the morning star at 20h, then the engulfing candle at 21h."""
+    import json
+
+    telegram = respx.post(url__regex=r"https://api\.telegram\.org/.*").respond(200, json={"ok": True, "result": {"message_id": 1}})
+    star = {**WAVE, "skip_reason": "low_volume", "pattern": "morning_star", "candle_ts": WAVE["candle_ts"] - 3600}
+    first = client.post("/shadow-setups", json=star, headers=AUTH)
+    assert first.status_code == 201 and first.json()["notified"] is True
+    text = json.loads(telegram.calls[0].request.content)["text"]
+    assert "THEO DÕI · STRK LONG" in text and "Vùng MẠNH" in text and "2960" not in text and "lời của AI" not in text
+    # the next low-volume candle on the coin is the same idea: no second shadow, no second note
+    again = client.post("/shadow-setups", json={**star, "candle_ts": WAVE["candle_ts"]}, headers=AUTH)
+    assert again.json() == {"duplicate": True} and telegram.call_count == 1
+    real = client.post("/signals", json={**WAVE, "rr": 3.0}, headers=AUTH)
+    assert real.status_code == 201 and real.json()["notified"] is True and telegram.call_count == 2
+    assert [(s.skip_reason, s.pattern, s.setup_score) for s in store.list_open_shadows()] == [
+        ("low_volume", "morning_star", 6), ("method_shadow_mode", "engulfing", 6)]
+    repeat = client.post("/signals", json={**WAVE, "rr": 3.0, "candle_ts": WAVE["candle_ts"] + 3600}, headers=AUTH)
+    assert repeat.json()["shadow"] == {"duplicate": True} and telegram.call_count == 2
+
+
+@respx.mock
+def test_a_live_methods_shadow_never_sends_a_note(client, store):
+    telegram = respx.post(url__regex=r"https://api\.telegram\.org/.*").respond(200, json={"ok": True})
+    r = client.post("/shadow-setups", json={**WAVE, "method": "trend-pullback", "skip_reason": "no_confirmation"}, headers=AUTH)
+    assert r.status_code == 201 and "notified" not in r.json() and not telegram.called
+
+
+@respx.mock
+def test_a_stronger_zone_is_sent_while_a_weaker_shadow_is_open(client, store, wave_in_shadow):
+    telegram = respx.post(url__regex=r"https://api\.telegram\.org/.*").respond(200, json={"ok": True, "result": {"message_id": 1}})
+
+    def signal(score, hours):
+        return client.post("/signals", json={**WAVE, "rr": 3.0, "setup_score": score, "candle_ts": WAVE["candle_ts"] + hours * 3600},
+                           headers=AUTH).json()["notified"]
+
+    def note(score, hours):
+        return client.post("/shadow-setups", json={**WAVE, "skip_reason": "low_volume", "setup_score": score,
+                                                   "candle_ts": WAVE["candle_ts"] + hours * 3600}, headers=AUTH).status_code
+
+    assert [signal(2, 0), signal(2, 1), signal(8, 2), signal(6, 3)] == [True, False, True, False]
+    assert [note(8, 4), note(9, 5), note(9, 6)] == [200, 201, 200]
+    assert telegram.call_count == 3
+
+
+@respx.mock
+def test_live_wave_pullback_sends_entry_stop_and_target(client, store):
+    import json
+
+    telegram = respx.post(url__regex=r"https://api\.telegram\.org/.*").respond(200, json={"ok": True, "result": {"message_id": 1}})
+    text = lambda i: json.loads(telegram.calls[i].request.content)["text"]
+    low_volume = {**WAVE, "skip_reason": "low_volume", "setup_score": 4}
+    assert client.post("/shadow-setups", json=low_volume, headers=AUTH).json()["notified"] is True
+    assert "Chưa đủ điều kiện vào lệnh" in text(0) and "2960" not in text(0) and "3120" not in text(0)
+
+    signal = {**WAVE, "rr": 3.0, "scorecard": "✅ Vùng MẠNH · 6/10 · 2 vùng trùng nhau", "context_lines": "✅ D1 tăng <b>",
+              "context": {"d1": {"label": "with"}, "btc": None}, "candle_ts": WAVE["candle_ts"] + 3600}
+    r = client.post("/signals", json=signal, headers=AUTH)
+    assert r.status_code == 201 and r.json()["accepted"] and r.json()["notified"], r.json()
+    assert "SCANNER" in text(1) and "Vùng MẠNH · 6/10" in text(1)
+    assert all(level in text(1) for level in ("Entry", "3000", "SL", "2960", "TP", "3120"))
+    (opened,) = store.list_open()
+    assert (opened.pattern, opened.setup_score) == ("engulfing", 6)
+    assert opened.context == {"d1": {"label": "with"}, "btc": None}
+    assert "<b>Bối cảnh</b>\n✅ D1 tăng &lt;b&gt;" in text(1)
+    by = client.get("/stats", params={"method": "wave-pullback"}, headers=AUTH).json()["by_context"]
+    assert by["d1"]["with"]["total"] == 1 and by["btc"] == {}
+    # with the signal open, a weaker low-volume candle on the coin says nothing
+    later = client.post("/shadow-setups", json={**low_volume, "setup_score": 5, "candle_ts": WAVE["candle_ts"] + 7200}, headers=AUTH)
+    assert later.json() == {"duplicate": True} and telegram.call_count == 2

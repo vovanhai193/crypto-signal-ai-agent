@@ -117,11 +117,15 @@ class MethodSettings(BaseModel):
     # (skip_reason=method_shadow_mode) — scored, never sent to Telegram, never
     # counted against the live caps/dedupe.
     mode: Literal["live", "shadow"] = "live"
-    # mode: shadow only — one THEO DÕI message (no entry/SL/TP) per shadow
-    # stored. Needs a `watch_note` in the method's snapshot (breakout-volume, daily-breakout).
+    # One THEO DÕI message (no entry/SL/TP) per shadow stored: every valid setup
+    # in mode shadow; in any mode, one code dropped for a `watch_reasons` of the
+    # method (toolkit/strategies.py). Needs a `watch_note` in the method's snapshot (breakout-volume, daily-breakout, wave-pullback).
     shadow_watch: bool = False
     timeframes: str | None = None  # a preset name in timeframes.presets
     max_candidates_per_run: int | None = Field(default=None, gt=0)
+    # Overrides agent.max_parallel. 1 = one coin after the other in the screener's
+    # order, so its best one also reaches the service (and the Desk) first.
+    max_parallel: int | None = Field(default=None, ge=1)
     expire_after_bars: int | None = Field(default=None, gt=0)  # in this method's LTF bars
     # Cron schedule (5 fields) of this method's agent run; deploy/provision.sh
     # writes one cron line per method from it (scripts/deploy_cron.py). None =
@@ -147,7 +151,7 @@ class MethodSettings(BaseModel):
     # A coin + direction this method already has open, after dedupe_hours:
     # send it only if it beats every open one by this score (service/repeat.py).
     # None = no comparison, always sent.
-    repeat_by: Literal["zones", "confidence"] | None = None
+    repeat_by: Literal["zones", "confidence", "score"] | None = None
 
     @field_validator("cron")
     @classmethod
@@ -178,6 +182,7 @@ class ResolvedMethod:
     preset: TimeframePreset
     max_candidates_per_run: int
     expire_after_bars: int
+    max_parallel: int = 1
     cron: str | None = None
     max_active: int | None = None
     is_default: bool = False  # = method.active, run when local_run gets no --method
@@ -577,6 +582,68 @@ class DailyBreakoutConfig(BaseModel):
     confidence: float = Field(default=0.5, ge=0, le=1)
 
 
+class WaveConfig(BaseModel):
+    """wave-pullback (toolkit/wave.py): a pullback in an H4 wave that kept its
+    old low, turning at a zone. docs/research/wave-pullback.md."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    ema_fast: int = Field(default=34, gt=1)          # H4
+    ema_slow: int = Field(default=89, gt=1)
+    min_ema_gap_atr: float = Field(default=0.3, ge=0)  # closer than this the two EMAs say nothing
+    late_gap_atr: float = Field(default=1.5, gt=0)     # wider = a late wave: a warning line, never a bar
+    # The wave starts again once this share of its rise was given back.
+    wave_reset: float = Field(default=0.7, gt=0, le=1)
+    min_depth: float = Field(default=0.382, ge=0, le=1)  # share of the leg (old low -> top) the pullback must give back
+    # Reaction candle (H1).
+    engulf_bars: int = Field(default=3, gt=0)          # closes over the bodies of the N candles before
+    engulf_min_body_atr: float = Field(default=0.5, ge=0)
+    pin_wick_range: float = Field(default=0.6, gt=0, le=1)
+    min_volume: float = Field(default=1.4, gt=0)       # x the median of the 12 candles before
+    # Zones, and how strong the place price turned at is.
+    min_zones: int = Field(default=1, gt=0)
+    level_tol_atr: float = Field(default=0.25, ge=0)   # a wick this close (ATR H1) to a level touched it
+    min_block_gap_atr: float = Field(default=0.1, ge=0)  # an order block or breaker must have left an FVG this wide (ATR H4)
+    strong_gap_atr: float = Field(default=0.5, ge=0)   # an order block with one this wide: +1 point
+    poc_bin_atr: float = Field(default=0.1, gt=0)
+    fib_zone: tuple[float, float] = (0.5, 0.618)       # of the last H4 low -> the top; an old high inside it is one zone, neither counts alone
+    fib_tol: float = Field(default=0.02, ge=0)
+    old_low_tol_atr: float = Field(default=0.25, ge=0)  # ATR H4
+    zone_points: dict[Literal["order_block", "breaker", "poc", "fib_high", "old_low"], float] = Field(
+        default_factory=lambda: {"order_block": 2, "breaker": 2, "poc": 2, "fib_high": 2, "old_low": 1})
+    normal_score: float = Field(default=3, ge=0)       # below it the zone is weak
+    strong_score: float = Field(default=5, ge=0)
+    very_strong_score: float = Field(default=7, ge=0)
+    # The trade.
+    sl_buffer_atr: float = Field(default=0.5, ge=0)    # beyond the low of the last 6 H1 candles (ATR H1)
+    sl_range_atr: tuple[float, float] = (0.7, 6.0)     # as the replay
+    tp_r: float = Field(default=3.0, gt=0)
+    confidence: float = Field(default=0.5, ge=0, le=1)
+
+    @model_validator(mode="after")
+    def _points_for_every_zone(self) -> "WaveConfig":
+        if set(self.zone_points) != {"order_block", "breaker", "poc", "fib_high", "old_low"}:
+            raise ValueError("wave.zone_points must give points to every kind of zone")
+        if not self.normal_score <= self.strong_score <= self.very_strong_score:
+            raise ValueError("wave.normal_score <= strong_score <= very_strong_score does not hold")
+        return self
+
+
+class ContextConfig(BaseModel):
+    """The "Bối cảnh" lines (toolkit/context.py): shown and stored, never a bar."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    volume_days: int = Field(default=20, gt=0)                # 24h volume is compared with the mean of these closed days
+    volume_high: float = Field(default=1.5, gt=0)             # labels only: high from here, low up to volume_low
+    volume_low: float = Field(default=0.7, gt=0)
+    d1_ema: int = Field(default=50, gt=1)
+    market_coins: int = Field(default=100, gt=0)              # the coins traded most in 24h
+    market_with: float = Field(default=0.6, gt=0.5, le=1)     # this share moving with the trade = the market is with it
+    funding_apr_max: float = Field(default=33, gt=0)          # %/year, either way: beyond it a warning line
+    oi_flat_pct: float = Field(default=2.0, ge=0)             # less than this in 4h = unchanged
+
+
 class D1ZonesConfig(BaseModel):
     """D1 zone facts (toolkit/htf_zones.py): counter-trend D1 + a strong D1 zone at entry."""
 
@@ -678,6 +745,8 @@ class AppConfig(BaseModel):
     filters: FiltersConfig = Field(default_factory=FiltersConfig)
     breakout: BreakoutConfig = Field(default_factory=BreakoutConfig)
     daily_breakout: DailyBreakoutConfig = Field(default_factory=DailyBreakoutConfig)
+    wave: WaveConfig = Field(default_factory=WaveConfig)
+    context: ContextConfig = Field(default_factory=ContextConfig)
     d1_zones: D1ZonesConfig = Field(default_factory=D1ZonesConfig)
     monitor: MonitorConfig = Field(default_factory=MonitorConfig)
     reviewer: ReviewerConfig = Field(default_factory=ReviewerConfig)
@@ -707,6 +776,7 @@ class AppConfig(BaseModel):
             preset=self.timeframes.presets[preset_name],
             max_candidates_per_run=o.max_candidates_per_run or self.method.max_candidates_per_run,
             expire_after_bars=o.expire_after_bars or self.signals.expire_after_bars,
+            max_parallel=o.max_parallel or self.agent.max_parallel,
             cron=o.cron,
             max_active=o.max_active,
             is_default=name == self.method.active,

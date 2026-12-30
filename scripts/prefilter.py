@@ -48,6 +48,8 @@ def shadow_payload(snapshot: dict, strategy, cfg, method, check: str, reason: Sk
         # Beyond the entry it would end the shadow on its first bar.
         "invalidation_level": level if level is not None and bounds[0] < level < bounds[1] else None,
         "quality_tier": "standard", "skip_reason": reason.value, "reasons": [f"Bộ lọc: `{check}` không đạt"],
+        # Still worth a look by the method's own rules: the service sends this note.
+        "watch_note": snapshot.get("watch_note") if reason.value in strategy.watch_reasons and setup["sl_in_range"] else None,
     }
 
 

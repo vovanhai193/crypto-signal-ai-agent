@@ -294,6 +294,25 @@ def test_an_old_database_gets_the_poc_column(tmp_path):
     assert SignalStore(f"sqlite:///{db}").list_open()[0].poc_zone is None
 
 
+def test_pattern_is_stored_and_added_to_an_old_db(store, tmp_path):
+    import sqlite3
+
+    assert store.save(SignalPayload(**LIVE, pattern="hammer")).pattern == "hammer"
+    assert store.list_open()[0].context is None
+    store.save_shadow(ShadowSetupPayload(**SHADOW, pattern="piercing", context={"oi": {"label": "flat"}}), rr=0.21)
+    assert store.list_open_shadows()[0].pattern == "piercing"
+    assert store.list_open_shadows()[0].context == {"oi": {"label": "flat"}}
+    db = tmp_path / "old.db"
+    SignalStore(f"sqlite:///{db}").save(SignalPayload(**LIVE))
+    conn = sqlite3.connect(db)
+    for table in ("signals", "shadow_signals"):
+        conn.execute(f"ALTER TABLE {table} DROP COLUMN pattern")
+        conn.execute(f"ALTER TABLE {table} DROP COLUMN context")
+    conn.commit()
+    conn.close()
+    assert SignalStore(f"sqlite:///{db}").list_open()[0].pattern is None
+
+
 def test_zone_type_is_stored_on_signals_and_shadows(store):
     signal = store.save(SignalPayload(**LIVE, zone_type="order_block+ema50"))
     assert signal.zone_type == "order_block+ema50" and store.list_open()[0].zone_type == "order_block+ema50"
