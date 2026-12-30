@@ -358,7 +358,7 @@ def _wave_zones(facts: dict) -> list[str]:
     if z := zones.get("order_block"):
         lines.append(f"• OB H4 {span(z)}, FVG {z['gap_atr']:.1f} ATR" + (", chưa bị chạm lại" if z["fresh"] else ""))
     if z := zones.get("breaker"):
-        lines.append(f"• BB H4 {span(z)}")
+        lines.append(f"• BB H4 {span(z)}, FVG {z['gap_atr']:.1f} ATR")
     if z := zones.get("poc"):
         lines.append(f"• PoC của sóng {_num(z['level'])}")
     if z := zones.get("fib_high"):

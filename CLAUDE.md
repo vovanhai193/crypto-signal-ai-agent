@@ -246,7 +246,7 @@ THEO DÕI (`shadow_watch`). ~8 lệnh/tháng, nên không chứng minh được 
 [`docs/research/daily-breakout.md`](./docs/research/daily-breakout.md); các chiến lược ngoài khác đã thử: [`docs/research/outside-strategies.md`](./docs/research/outside-strategies.md).
 
 wave-pullback (30/12/2026, định nghĩa nhịp hồi của trader, chạy cạnh trend-pullback để so): preset `swing`, `:09` mỗi giờ; fact ở `toolkit/wave.py` (config `wave`). Sóng H4 còn sống khi nhịp hồi **chưa phá đáy cũ**,
-EMA34 cách EMA89 ≥ 0.3 ATR H4, giá trên EMA34; không xét EMA H1. Giá phải chạm ≥ 2 trong 5 loại vùng: OB H4 **có để lại FVG**, breaker H4, PoC của cả sóng (M15), đỉnh cũ **nằm trong** Fibo 0.5–0.618 (đứng riêng không tính), sát đáy cũ.
+EMA34 cách EMA89 ≥ 0.3 ATR H4, giá trên EMA34; không xét EMA H1. Giá phải chạm ≥ 2 trong 5 loại vùng: OB H4 và breaker H4 (cả hai **phải để lại FVG**), PoC của cả sóng (M15), đỉnh cũ **nằm trong** Fibo 0.5–0.618 (đứng riêng không tính), sát đáy cũ.
 Nến H1 đảo chiều (nhấn chìm = đóng vượt thân 3 nến trước hoặc nhấn chìm thường, sao mai, hammer, doji, piercing) + volume ≥ 1.4×. SL dưới đáy hồi 0.5 ATR H1, TP 3R, giữ 10 ngày, không chốt từng phần.
 **Độ mạnh của vùng** (`zone_strength`: điểm 0–10 → VỪA / MẠNH / RẤT MẠNH) là dòng đầu của tin, lưu ở `setup_score`; không chặn. Tên nến lưu ở cột `pattern` (`by_pattern`). Cùng nến mà volume thấp (`low_volume`) hoặc chưa qua EMA34 (`below_fast_ema`)
 thì code ghi shadow và vẫn gửi tin THEO DÕI (`Strategy.watch_reasons`; `watch_note` chỉ do code gắn, không bao giờ của LLM). Shadow đó không che tín hiệu đủ điều kiện ở nến sau (`_shadow_mode_signal`). Snapshot tự đưa nhãn lưu DB trong khối `labels`.

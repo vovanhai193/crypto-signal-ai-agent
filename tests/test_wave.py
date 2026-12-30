@@ -95,9 +95,19 @@ def test_an_old_high_and_a_fib_level_only_count_together():
     assert "fib_high" not in _facts(ENGULFING, cfg=_with(fib_zone=(0.6, 0.618)))["zones"]
 
 
-def test_an_order_block_without_a_gap_is_no_zone():
+def test_a_block_or_breaker_without_a_gap_is_no_zone():
     f = _facts(ENGULFING, cfg=_with(min_block_gap_atr=2.0))
-    assert "order_block" not in f["zones"] and f["zone"]["score"] == 6.0   # breaker + poc + fib_high
+    assert set(f["zones"]) == {"poc", "fib_high"}
+
+
+def test_the_gap_of_a_breaker_is_the_one_of_the_move_through_it():
+    # block at 1, falls to 3, back up through it at 5; the gap up at 2 belongs to the fall, not to the break
+    h = np.array([10, 11, 10.5, 8, 9, 12, 13.0])
+    l = np.array([9, 10, 9.5, 7, 7.9, 8.5, 11.5])
+    atr = np.ones(7)
+    assert W._gap_atr({"index": 1, "formed_index": 5, "kind": "breaker"}, h, l, atr) == pytest.approx(2.5)
+    h[:3], l[5], l[6] = 5.0, 8.0, 8.9   # only a gap before the low is left
+    assert W._gap_atr({"index": 1, "formed_index": 5, "kind": "breaker"}, h, l, atr) < 0.1
 
 
 def test_without_m15_candles_the_other_zones_still_count():

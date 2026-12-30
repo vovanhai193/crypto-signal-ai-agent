@@ -37,7 +37,7 @@ _BLOCK_WINDOW = 250   # H4 bars searched for blocks
 _REACTION_BARS = 6    # the zone must have been touched by one of the last N H1 candles
 _VOLUME_BARS = 12
 
-REPLAY_NOTE = ("Replay 2022–2026: hoà vốn (−0.006 ± 0.059R/lệnh), LONG lỗ, SHORT lãi, chưa chứng minh có lãi "
+REPLAY_NOTE = ("Replay 2022–2026: hoà vốn (−0.003 ± 0.059R/lệnh), LONG lỗ, SHORT lãi, chưa chứng minh có lãi "
                "(docs/research/wave-pullback.md).")
 
 
@@ -127,8 +127,12 @@ def _blocks(found: list[dict], last: int, max_age: int) -> list[dict]:
 
 
 def _gap_atr(block: dict, h: np.ndarray, l: np.ndarray, atr: np.ndarray) -> float:
-    """The largest gap (FVG) the move from the block to its break left, in ATR."""
-    return max(((l[i + 1] - h[i - 1]) / atr[i] for i in range(block["index"] + 1, block["formed_index"] + 1)
+    """The largest gap (FVG) in ATR left by the move that made the block: from it
+    to its break, or for a breaker from the low after it back up through it."""
+    first, broke = block["index"], block["formed_index"]
+    if block.get("kind") == "breaker":
+        first += int(np.argmin(l[first:broke + 1]))
+    return max(((l[i + 1] - h[i - 1]) / atr[i] for i in range(first + 1, broke + 1)
                 if i + 1 < len(h)), default=0.0)
 
 
@@ -148,7 +152,7 @@ def zone_strength(kinds: dict[str, dict], cfg: AppConfig) -> dict:
 def touched_zones(h4: pd.DataFrame, h1: pd.DataFrame, direction: str, wave: dict, atr_h1: float,
                   peak: int, m15: pd.DataFrame | None, cfg: AppConfig) -> dict[str, dict]:
     """The zones a wick of the last _REACTION_BARS H1 candles reached, by kind:
-    order_block (only one whose move left an FVG), breaker, poc, fib_high (an old
+    order_block and breaker (only one whose move left an FVG), poc, fib_high (an old
     high inside Fibo 0.5-0.618: neither counts alone), old_low."""
     p, sg = cfg.wave, cfg.setup_geometry
     sign = 1 if direction == "LONG" else -1
@@ -174,15 +178,17 @@ def touched_zones(h4: pd.DataFrame, h1: pd.DataFrame, direction: str, wave: dict
 
     _, wh, wl, _ = _long_space(window, direction)
     watr = atr[offset:]
-    with_gap = [b | {"gap_atr": g} for b in find_order_blocks(window, direction, sg.order_block_break_bars, rules)
-                if (g := _gap_atr(b, wh, wl, watr)) >= p.min_block_gap_atr]
-    if block := newest(with_gap):
+
+    def with_gap(found: list[dict]) -> list[dict]:
+        return [b | {"gap_atr": g} for b in found if (g := _gap_atr(b, wh, wl, watr)) >= p.min_block_gap_atr]
+
+    if block := newest(with_gap(find_order_blocks(window, direction, sg.order_block_break_bars, rules))):
         near = block["high"] if sign > 0 else -block["low"]
         since = wl[block["formed_index"] + 1:wave["top"] - offset + 1]
         out["order_block"] = {"low": block["low"], "high": block["high"], "gap_atr": round(float(block["gap_atr"]), 2),
                               "fresh": bool(not len(since) or since.min() > near)}
-    if block := newest(find_breaker_blocks(window, direction, sg.order_block_break_bars, rules)):
-        out["breaker"] = {"low": block["low"], "high": block["high"]}
+    if block := newest(with_gap(find_breaker_blocks(window, direction, sg.order_block_break_bars, rules))):
+        out["breaker"] = {"low": block["low"], "high": block["high"], "gap_atr": round(float(block["gap_atr"]), 2)}
 
     def at(level: float) -> bool:
         recent = slice(-_REACTION_BARS, None)

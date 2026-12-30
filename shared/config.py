@@ -597,8 +597,8 @@ class WaveConfig(BaseModel):
     # Zones, and how strong the place price turned at is.
     min_zones: int = Field(default=2, gt=0)
     level_tol_atr: float = Field(default=0.25, ge=0)   # a wick this close (ATR H1) to a level touched it
-    min_block_gap_atr: float = Field(default=0.1, ge=0)  # an order block must have left an FVG this wide (ATR H4)
-    strong_gap_atr: float = Field(default=0.5, ge=0)   # ...this wide: +1 point
+    min_block_gap_atr: float = Field(default=0.1, ge=0)  # an order block or breaker must have left an FVG this wide (ATR H4)
+    strong_gap_atr: float = Field(default=0.5, ge=0)   # an order block with one this wide: +1 point
     poc_bin_atr: float = Field(default=0.1, gt=0)
     fib_zone: tuple[float, float] = (0.5, 0.618)       # an old high inside it is one zone; neither counts alone
     fib_tol: float = Field(default=0.02, ge=0)

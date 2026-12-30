@@ -1,6 +1,6 @@
 ---
 name: wave-pullback
-description: Vào thuận một sóng H4 khi giá hồi về ít nhất hai vùng trùng nhau (order block có FVG, breaker, PoC, đỉnh cũ ở Fibo 0.5–0.618, đáy cũ) mà chưa phá đáy cũ, và H1 có nến đảo chiều kèm volume. SL dưới đáy hồi. Đang chạy shadow.
+description: Vào thuận một sóng H4 khi giá hồi về ít nhất hai vùng trùng nhau (order block và breaker có FVG, PoC, đỉnh cũ ở Fibo 0.5–0.618, đáy cũ) mà chưa phá đáy cũ, và H1 có nến đảo chiều kèm volume. SL dưới đáy hồi. Đang chạy shadow.
 ---
 
 Một sóng tăng còn sống chừng nào nhịp hồi **chưa phá đáy cũ**. Giá có thể hồi về bất cứ đâu bên trên đáy đó; chỗ đáng vào là
@@ -25,7 +25,7 @@ Một lần gọi `snapshot <symbol>`:
 - **`wave_pullback`**:
   - `direction`; `ema_fast`, `ema_slow` (EMA34, EMA89 H4); `ema_gap_atr`; `late_wave`: hai đường cách nhau quá xa, sóng đã chạy lâu.
   - `wave`: `start` → `top` của sóng, `old_low` (đáy cũ), `depth` (nhịp hồi đã trả lại bao nhiêu phần của sóng). `pullback_low`: đáy hồi.
-  - `zones`: các vùng giá đã chạm. `order_block` (chỉ tính khối để lại FVG), `breaker`, `poc` (mức nhiều volume nhất của cả sóng),
+  - `zones`: các vùng giá đã chạm. `order_block` và `breaker` (chỉ tính khối để lại FVG), `poc` (mức nhiều volume nhất của cả sóng),
     `fib_high` (đỉnh cũ nằm trong Fibo 0.5–0.618; đỉnh cũ hoặc Fibo đứng riêng không được tính), `old_low` (sát đáy cũ).
   - `zone`: `score` 0–10 và `grade` (`normal` / `strong` / `very_strong`), `count`.
   - `reaction`: `pattern` của nến H1 vừa đóng, `volume_ratio`. `distance_atr`: giá đã cách đáy phản ứng bao nhiêu ATR.
