@@ -83,7 +83,8 @@ def _sweep_frame():
 def test_sweep_quality_measures_wick_volume_close_and_absorption():
     df, sw = _sweep_frame()
     q = L.sweep_quality(df, sw, "SHORT", 0.6, REVIEW)
-    assert q["rel_volume"] == 2.5 and q["close_position"] == pytest.approx(0.4 / 6.3, abs=1e-3)
+    assert q["rel_volume"] == 2.5 and q["wick_ratio"] == pytest.approx(5.7 / 6.3, abs=1e-3)
+    assert q["close_position"] == pytest.approx(0.4 / 6.3, abs=1e-3)
     assert q["wick"] == pytest.approx(110.3 - 104.6) and q["absorbed"] is True
     assert L.sweep_quality(df, sw, "SHORT", 0.4, REVIEW)["absorbed"] is False
     assert L.sweep_quality(df, sw, "SHORT", None, REVIEW)["absorbed"] is None
@@ -157,8 +158,8 @@ def test_review_facts_for_the_test_chart(flip):
     assert facts["invalidation_level"] == (90.0 if flip else 110.0)
     assert facts["choch_bars"] == setup["choch"].bars and facts["closed_back_within_fail_bars"] is False
     # mandatory: fail-hard, sweep volume, confidence floor, weekday (last: a `weekend` shadow failed nothing else)
-    assert list(facts["checks"]) == ["no_close_back", "sweep_volume", "confidence", "weekday"]
-    assert set(facts["flags"]) == {"pool_score", "wick", "entry_near_pool", "room"}
+    assert list(facts["checks"]) == ["no_close_back", "sweep_volume", "internal_fvg", "confidence", "weekday"]
+    assert set(facts["flags"]) == {"pool_score", "wick", "rejection_wick", "entry_near_pool", "room"}
     assert facts["confidence"]["score"] >= 0.5 and facts["high_q"]["passed"] is False
     # the Telegram score line is built from these real facts
     from toolkit.scorecard import liquidity_sweep
@@ -222,7 +223,7 @@ def test_leg_fvg_is_the_widest_gap_between_extreme_and_choch(flip):
 def _double_sweep(first_vol, second_vol):
     """Pool 110 swept in hour 18 and again in hour 19; one CHoCH in hour 20."""
     h4, h1, m15 = chart()
-    h1.loc[19, ["high", "close", "low"]] = [110.2, 107.0, 106.0]
+    h1.loc[19, ["open", "high", "close", "low"]] = [107.5, 110.2, 107.0, 106.0]  # a clear rejection wick
     h1.loc[18, "volume"], h1.loc[19, "volume"] = (h1["volume"].iloc[0] * v for v in (first_vol, second_vol))
     m15 = m15.iloc[:8]
     rows = [(110.2, 108.5, 109), (109, 108, 108.5), (108.5, 107, 107.5), (108, 106.5, 107),
@@ -255,14 +256,14 @@ def test_pick_setup_ranks_by_checks_in_order_then_sl_range():
     cfg = _review_cfg()
 
     def item(name, n_ok, sl=2.0, valid=True):
-        keys = ["no_close_back", "sweep_volume", "confidence", "weekday"]
+        keys = ["no_close_back", "sweep_volume", "internal_fvg", "confidence", "weekday"]
         return name, {"valid_geometry": valid, "sl_distance_atr": sl}, {"checks": {k: i < n_ok for i, k in enumerate(keys)}}
 
     pick = lambda *items: S.pick_setup(list(items), cfg)[0]  # noqa: E731
-    assert pick(item("weak", 1), item("weekend", 3)) == "weekend"
-    assert pick(item("wide", 4, sl=4.9), item("good", 4)) == "good"
-    assert pick(item("newest", 4), item("older", 4)) == "newest"
-    assert pick(item("broken", 4, valid=False), item("weak", 0)) == "weak"
+    assert pick(item("weak", 1), item("weekend", 4)) == "weekend"
+    assert pick(item("wide", 5, sl=4.9), item("good", 5)) == "good"
+    assert pick(item("newest", 5), item("older", 5)) == "newest"
+    assert pick(item("broken", 5, valid=False), item("weak", 0)) == "weak"
 
 
 @pytest.mark.parametrize("flip,word", [(False, "Hỗ trợ"), (True, "Kháng cự")])
@@ -274,7 +275,7 @@ def test_a_near_opposite_pool_is_a_warning_not_a_gate(flip, word):
     geo = {**S.sweep_geometry(setup, *frames, cfg), "room_to_first_pool_r": 0.1, "sl_pct": 2.0}
     facts = S.review_facts(setup, *frames, cfg, geo, {}, None, None)
     assert facts["pool_kind"] == "swing" and "near_obstacle" in facts["confidence"]["parts"]
-    assert list(facts["checks"]) == ["no_close_back", "sweep_volume", "confidence", "weekday"]
+    assert list(facts["checks"]) == ["no_close_back", "sweep_volume", "internal_fvg", "confidence", "weekday"]
     card = liquidity_sweep(facts)
     assert f"⚠️ {word} H4 {105 if flip else 95} rất gần, chỉ cách entry 0.2%" in card and "đủ khoảng trống" not in card.split("\n", 1)[1]
     far = S.review_facts(setup, *frames, cfg, {**geo, "room_to_first_pool_r": 1.0}, {}, None, None)
@@ -283,14 +284,17 @@ def test_a_near_opposite_pool_is_a_warning_not_a_gate(flip, word):
 
 def test_the_live_scan_uses_the_early_choch():
     """config.yaml liquidity.choch_break_atr reaches latest_setups: same chart, the bodies of the old swing
-    end at 105 (its wick at 104.5), so a close at 104.7 confirms only with the early rule."""
+    end at 105 (its wick at 104.5), so a close at 104.7 whose wick reaches 104.4 confirms only with the early
+    rule; a wick that stops at 104.6 confirms with neither (choch_break_wick)."""
     cfg = _review_cfg()
     assert cfg.liquidity.choch_break_atr == 0.1
     h4, h1, m15 = chart()
-    m15.loc[m15.index[-1], ["low", "close"]] = [104.6, 104.7]
+    m15.loc[m15.index[-1], ["low", "close"]] = [104.4, 104.7]
     retired = cfg.model_copy(update={"liquidity": cfg.liquidity.model_copy(update={"choch_break_atr": None})})
     found = lambda c: [s["choch"].level for s in S.latest_setups(h4, h1, m15, c) if s["choch"] is not None]  # noqa: E731
     assert found(cfg) == [105.0] and found(retired) == []
+    m15.loc[m15.index[-1], "low"] = 104.6
+    assert found(cfg) == []
 
 
 def test_no_wait_for_a_pullback_line():
@@ -388,3 +392,45 @@ def test_snapshot_carries_the_d1_level_and_lives_without_it(monkeypatch, flip):
     without = snap()
     assert without["review"]["d1_level"] is None
     assert without["review"]["checks"] == with_d1["review"]["checks"] and without["sweep_geometry"] == with_d1["sweep_geometry"]
+
+
+@pytest.mark.parametrize("flip", [False, True])
+@pytest.mark.parametrize("close,passed", [(104.4, True), (109.5, False)])
+def test_a_sweep_candle_without_a_wick_is_a_warning_not_a_gate(flip, close, passed):
+    """Closed near its high: buyers are not weak there, it looks like a coming breakout (STRK #102)."""
+    cfg = _review_cfg()
+    assert cfg.liquidity.min_wick_ratio == 0.33 and cfg.liquidity.choch_break_wick is True
+    frames = chart()
+    [setup] = [s for s in S.latest_setups(*frames, cfg) if s["choch"] is not None]
+    j = setup["sweep"].h1
+    frames[1].loc[j, ["open", "low", "close"]] = [104.0, 103.5, close]
+    frames = [mirror(x) for x in frames] if flip else frames
+    [setup] = [s for s in S.latest_setups(*frames, cfg) if s["choch"] is not None]
+    facts = S.review_facts(setup, *frames, cfg, S.sweep_geometry(setup, *frames, cfg), {}, None, None)
+    from toolkit.scorecard import liquidity_sweep
+    assert facts["flags"]["rejection_wick"] is passed and "rejection_wick" not in facts["checks"]
+    assert ("dễ là sắp breakout" in liquidity_sweep(facts)) is not passed
+    if not passed:
+        assert facts["high_q"]["passed"] is False
+
+
+@pytest.mark.parametrize("flip", [False, True])
+def test_the_choch_must_leave_a_gap(flip):
+    cfg = _review_cfg()
+    assert cfg.liquidity.choch_min_fvg_atr == 0.1
+    side = (lambda fr: [mirror(x) for x in fr]) if flip else list
+
+    def check(frames):
+        frames = side(frames)
+        [setup] = [s for s in S.latest_setups(*frames, cfg) if s["choch"] is not None]
+        facts = S.review_facts(setup, *frames, cfg, S.sweep_geometry(setup, *frames, cfg), {}, None, None)
+        return facts["checks"]["internal_fvg"]
+
+    h4, h1, m15 = chart()
+    assert check((h4, h1, m15)) is True  # 107 - 106 left open
+    last = m15.index[-1]
+    m15.loc[last, "high"], m15.loc[last - 1, "high"] = 107.2, 108.2  # both gaps (107-106, 108-107.5) filled
+    assert check((h4, h1, m15)) is False
+    # the CHoCH bar's own gap (low before it 106.5) shows once the next bar closes below it
+    after = m15.loc[[last]].assign(ts=m15["ts"].iloc[-1] + L.M15_MS, open=104.0, high=105.0, low=103.0, close=103.8)
+    assert check((h4, h1, pd.concat([m15, after], ignore_index=True))) is True

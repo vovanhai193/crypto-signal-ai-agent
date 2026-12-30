@@ -86,6 +86,7 @@ STRATEGIES: dict[str, Strategy] = {
                  "đảo chiều sau khi giá quét qua một đỉnh/đáy cũ (vốn hay đi ngược khung lớn)",
                  "toolkit.sweep:computed_setup",
                  skip_reasons=(("no_close_back", "closed_back_beyond_pool"), ("sweep_volume", "weak_sweep"),
+                               ("internal_fvg", "no_internal_fvg"),
                                ("confidence", "low_confidence"), ("weekday", "weekend")),
                  chart="toolkit.chart:sweep_notes", scan="toolkit.scan:sweep_view"),
         Strategy("breakout-volume", "toolkit.breakout:run_screener", "toolkit.breakout:build_snapshot",

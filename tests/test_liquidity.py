@@ -178,3 +178,25 @@ def test_opposite_levels_only_known_ones():
 def test_oriented_rejects_bad_direction():
     with pytest.raises(ValueError):
         oriented(frame(H4_HIGHS), "UP")
+
+
+@pytest.mark.parametrize("flip", [False, True])
+@pytest.mark.parametrize("low,found", [(16.4, False), (16.2, False), (16.1, True)])
+def test_body_breaks_body_and_wick_breaks_wick(flip, low, found):
+    """The swing's bodies end at 17.0, its wick at 16.2: a close at 16.5 is enough once the wick passes 16.2."""
+    end, side = T0 + 100 * H1_MS, "LONG" if flip else "SHORT"
+    m15 = body_frame(EARLY + [(17.6, 17.7, low, 16.5)], end, 6, flip)
+    ch = find_choch(m15, end, 20, 20.5, side, break_atr=0.1, break_wick=True)
+    assert (ch is not None) is found and (ch is None or ch.level == 17.0)
+
+
+def test_strk_102_did_not_change_structure():
+    """2026-12-30, M15 from 11:00 UTC: 13:15 closed at 0.06643 under the bodies (0.06661), its wick 0.06625 above 0.06605."""
+    rows = [(.06701, .06714, .06556, .06627), (.06626, .06719, .06618, .06697), (.06696, .06797, .06639, .06764),
+            (.06764, .0679, .06661, .06691), (.06691, .06817, .06614, .06787), (.06788, .06789, .06605, .06698),
+            (.06699, .06703, .06612, .06661), (.06662, .0689, .06661, .0682), (.0682, .06845, .06658, .06725),
+            (.06726, .06754, .06625, .06643)]
+    end = T0 + 100 * H1_MS
+    m15 = body_frame(rows, end, 8, False)
+    assert find_choch(m15, end, .06845, .0689, "SHORT", break_atr=0.05).level == .06661
+    assert find_choch(m15, end, .06845, .0689, "SHORT", break_atr=0.05, break_wick=True) is None

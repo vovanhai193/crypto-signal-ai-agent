@@ -87,7 +87,7 @@ def latest_setups(h4, h1, m15, cfg: AppConfig) -> list[dict]:
                 continue
             choch = L.find_choch(m15, end_ts, sw.pool.level, sw.extreme, direction,
                                  fractal=p.choch_fractal, window=p.choch_window_bars,
-                                 break_atr=p.choch_break_atr)
+                                 break_atr=p.choch_break_atr, break_wick=p.choch_break_wick)
             out.append({"direction": direction, "sweep": sw, "choch": choch, "sweep_end_ts": end_ts, "pools": pools})
     out.sort(key=lambda x: x["sweep_end_ts"], reverse=True)
     return out
@@ -306,13 +306,13 @@ def review_facts(s: dict, h4, h1, m15, cfg: AppConfig, geometry: dict, taker: di
     if ch is not None:
         window = mc[ch.m15 + 1:ch.m15 + 1 + p.fail_close_back_bars]
         closed_back = bool((window > sw.pool.level).any())
-    fvg = L.leg_fvg(m15, sweep_ts, ch.m15, d) if ch is not None else None
+    fvg = L.leg_fvg(m15, sweep_ts, ch.m15, d, after=1) if ch is not None else None
     weekend = L.is_weekend(sweep_ts)
     room = geometry.get("room_to_first_pool_r")
     confidence = L.sweep_confidence(d, fvg["size_atr"] if fvg else None, quality, oi_after_pct, funding_rate, p, cfg.filters,
                                     room_r=room)
     rr1 = geometry.get("rr1") or geometry.get("rr")
-    # Mandatory: heavy sweep volume, the fail-hard rule, a confidence floor and
+    # Mandatory: heavy sweep volume, a gap (FVG) left by the CHoCH, the fail-hard rule, a confidence floor and
     # a weekday (last, so a `weekend` shadow failed nothing else). CHoCH timing
     # stopped being one on 2026-12-22: no effect over four periods once volume
     # is required (docs/research/sweep-smc.md). The rest of the
@@ -321,12 +321,14 @@ def review_facts(s: dict, h4, h1, m15, cfg: AppConfig, geometry: dict, taker: di
     checks = {
         "no_close_back": not closed_back,
         "sweep_volume": quality["rel_volume"] is not None and quality["rel_volume"] >= p.min_sweep_volume,
+        "internal_fvg": p.choch_min_fvg_atr is None or (fvg is not None and fvg["size_atr"] >= p.choch_min_fvg_atr),
         "confidence": confidence["score"] >= p.min_confidence,
         "weekday": not (p.weekdays_only and weekend),
     }
     flags = {
         "pool_score": score["score"] >= p.min_pool_score,
         "wick": quality["wick_beyond_pool_atr"] >= p.min_wick_atr,
+        "rejection_wick": quality["wick_ratio"] >= p.min_wick_ratio,  # a warning, blocks nothing (STRK #102)
         "entry_near_pool": entry_to_pool is not None and entry_to_pool <= p.max_entry_to_pool_atr,
         "room": room is not None and room >= p.min_room_r,
     }
@@ -335,6 +337,7 @@ def review_facts(s: dict, h4, h1, m15, cfg: AppConfig, geometry: dict, taker: di
         "sweep_volume": quality["rel_volume"] is not None and quality["rel_volume"] >= p.high_q_volume,
         "rr1": rr1 is not None and rr1 >= p.high_q_min_rr1,
         "wick": flags["wick"],
+        "rejection_wick": flags["rejection_wick"],
         "room": flags["room"],
     }
     hq["passed"] = all(hq.values()) and all(checks.values())

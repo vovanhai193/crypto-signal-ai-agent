@@ -188,6 +188,7 @@ class SkipReason(str, Enum):
     CROWDED_FUTURES = "crowded_futures"          # funding + OI against the trade
     # liquidity-sweep.
     WEAK_SWEEP = "weak_sweep"                    # sweep bar volume below min_sweep_volume
+    NO_INTERNAL_FVG = "no_internal_fvg"          # the move into the CHoCH left no gap (liquidity.choch_min_fvg_atr)
     WEEKEND = "weekend"                          # sweep bar on Saturday/Sunday UTC (liquidity.weekdays_only)
     CHOCH_TOO_FAST = "choch_too_fast"            # retired 2026-12-22: CHoCH timing is a fact
     CLOSED_BACK_BEYOND_POOL = "closed_back_beyond_pool"

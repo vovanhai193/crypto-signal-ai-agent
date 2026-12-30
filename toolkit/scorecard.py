@@ -27,7 +27,8 @@ _TREND_MISSES = {
 _SWEEP_MISSES = {
     "no_close_back": "đã đóng lại qua pool", "weekday": "cuối tuần", "sweep_volume": "volume nến quét chưa đủ lớn",
     "confidence": "độ tin cậy chưa đủ cao", "rr1": "TP đầu gần", "wick": "râu quét nông",
-    "room": "pool đối diện quá gần",
+    "rejection_wick": "nến quét không để lại râu rõ",
+    "internal_fvg": "CHoCH không để lại FVG", "room": "pool đối diện quá gần",
 }
 
 
@@ -217,9 +218,11 @@ def liquidity_sweep(review: dict | None) -> str | None:
     # agent: it mixed them up (DOGE 2026-12-24).
     number = f" (lần {sweep['number']})" if sweep["number"] > 1 else ""
     volume = f", volume {q['rel_volume']:.1f}×" if q.get("rel_volume") is not None else ""
-    lines.append(_line(OK if conds.get("wick", True) and conds.get("sweep_volume", True) else WEAK,
+    rejected = conds.get("rejection_wick", True)
+    lines.append(_line(OK if rejected and conds.get("wick", True) and conds.get("sweep_volume", True) else WEAK,
                        f"Cú quét: quét {'đáy' if long else 'đỉnh'} {_POOL_NAMES.get(sweep['kind'], sweep['kind'])} "
-                       f"{sweep['pool']:.7g}{number}, râu tới {sweep['extreme']:.7g}{volume}"))
+                       f"{sweep['pool']:.7g}{number}, râu tới {sweep['extreme']:.7g}{volume}"
+                       + ("" if rejected else ", nến quét không để lại râu rõ, dễ là sắp breakout")))
     if review["choch_bars"] is not None:
         level = review.get("choch_level")
         broke = "M15 đã đổi cấu trúc" if level is None else f"M15 đã phá {level:.7g}"
