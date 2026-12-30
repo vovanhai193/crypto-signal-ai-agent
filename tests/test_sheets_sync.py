@@ -311,6 +311,24 @@ def test_shadow_summary_has_one_row_per_group_with_win_rate_and_expectancy():
         assert not any(isinstance(cell, (dict, list)) for cell in row), row
 
 
+def test_shadow_tabs_group_by_zone_strength_and_pattern():
+    from service.sheets_sync import sync_shadow_to_sheet
+
+    client = _shadow_client()
+    strong, weak, other = _FakeShadow(id=1, status="CLOSED_WIN", outcome_rr=3.0), _FakeShadow(id=2), _FakeShadow(id=3)
+    strong.pattern, strong.setup_score = "engulfing", 8.0
+    weak.pattern, weak.setup_score = "hammer", 3.0
+    other.setup_score = 0.6          # another method's score: not grouped
+    sync_shadow_to_sheet("sheet-123", [strong, weak, other], client=client)
+    rows = client.opened.worksheets["Shadow"].updated_rows
+    header = rows[0]
+    assert [(r[header.index("setup_score")], r[header.index("pattern")]) for r in rows[1:]] == [
+        (8.0, "engulfing"), (3.0, "hammer"), (0.6, "")]
+    summary = client.opened.worksheets["Shadow Summary"].updated_rows
+    groups = {(r[1], r[2]) for r in summary[1:] if r[1] in ("setup_score", "pattern")}
+    assert groups == {("setup_score", 8.0), ("setup_score", 3.0), ("pattern", "engulfing"), ("pattern", "hammer")}
+
+
 def test_shadow_sync_truncates_rows_but_summary_counts_everything():
     from service.sheets_sync import sync_shadow_to_sheet
 

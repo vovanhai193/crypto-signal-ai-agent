@@ -72,9 +72,9 @@ def test_config():
     cfg = load_config()
     assert {m.name: m.repeat_by for m in cfg.resolved_methods()} == {
         "trend-pullback": "zones", "liquidity-sweep": "confidence", "breakout-volume": None,
-        "daily-breakout": None}
+        "daily-breakout": None, "wave-pullback": None}
     assert {m.name: m.dedupe_hours for m in cfg.resolved_methods()} == {
-        "trend-pullback": 6, "liquidity-sweep": 12, "breakout-volume": 12, "daily-breakout": 12}
+        "trend-pullback": 6, "liquidity-sweep": 12, "breakout-volume": 12, "daily-breakout": 12, "wave-pullback": 12}
     with pytest.raises(ValidationError):
         MethodSettings(repeat_by="price")
 

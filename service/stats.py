@@ -73,6 +73,8 @@ def compute_stats(records: list, recent_limit: int = 5) -> dict:
     by_poc_zone = _counts(records, lambda r: fib_label(getattr(r, "poc_zone", None)))
     # trend-pullback's setup zone (toolkit/setup_zones.py), e.g. "order_block+ema50".
     by_zone_type = _counts(records, lambda r: getattr(r, "zone_type", None) or "unlabelled")
+    # wave-pullback's reaction candle and how strong its zone was (toolkit/wave.py).
+    by_pattern = _counts(records, lambda r: getattr(r, "pattern", None) or "unlabelled")
     # Trade Reviewer verdict (advisory): does REJECT lose more than CONFIRM?
     by_review_verdict = _counts(records, review_label)
     answered = [r for r in records if (_reviewed_now(r) or {}).get("read")]
@@ -107,6 +109,7 @@ def compute_stats(records: list, recent_limit: int = 5) -> dict:
         "by_fib_zone": by_fib_zone,
         "by_poc_zone": by_poc_zone,
         "by_zone_type": by_zone_type,
+        "by_pattern": by_pattern,
         "by_close_reason": by_close_reason,
         "by_review_verdict": by_review_verdict,
         "by_review_read": by_review_read,

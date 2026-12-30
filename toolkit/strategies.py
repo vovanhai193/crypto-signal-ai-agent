@@ -49,6 +49,8 @@ class Strategy:
     # (check, skip_reason) in the SKILL's order: scripts/prefilter.py drops a coin
     # failing one without asking the model. Empty = the model is always asked.
     skip_reasons: tuple[tuple[str, str], ...] = ()
+    # Of those, the ones that still send the THEO DÕI note of a method with `shadow_watch`.
+    watch_reasons: tuple[str, ...] = ()
     chart: str | None = None  # "module:function": what a signal's picture points at (toolkit/chart.py); None = no picture
     scan: str | None = None   # "module:function": what a scan saw, for /scan (toolkit/scan.py); None = not listed there
 
@@ -95,6 +97,12 @@ STRATEGIES: dict[str, Strategy] = {
         Strategy("daily-breakout", "toolkit.daily_breakout:run_screener", "toolkit.daily_breakout:build_snapshot",
                  "theo đà sau một nến ngày mạnh, giữ vài ngày (SL gần, thua nhiều lần, lãi ở vài lệnh chạy xa)",
                  "toolkit.daily_breakout:computed_setup", facts="daily_breakout"),  # as above
+        Strategy("wave-pullback", "toolkit.wave:run_screener", "toolkit.wave:build_snapshot",
+                 "hồi về nhiều vùng trùng nhau trong một sóng H4 chưa phá đáy cũ (SHORT: đỉnh cũ) rồi đi tiếp",
+                 "toolkit.wave:computed_setup", facts="wave_pullback",
+                 skip_reasons=(("structure", "weak_trend"), ("ema_gap", "weak_trend"), ("pattern", "no_confirmation"),
+                               ("zone", "no_setup_zone"), ("volume", "low_volume"), ("fast_ema", "below_fast_ema")),
+                 watch_reasons=("low_volume", "below_fast_ema")),
     )
 }
 

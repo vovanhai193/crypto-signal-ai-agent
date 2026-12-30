@@ -14,7 +14,7 @@ from service.management import Exit, Plan, open_r, plan_for
 from service.repeat import Repeat
 from service.sizing import plain_number, r_multiple, suggested_notional_usdt, suggested_volume
 from shared.config import ManagementConfig
-from shared.schemas import SignalPayload
+from shared.schemas import ShadowSetupPayload, SignalPayload
 
 
 def _code(value: object) -> str:
@@ -109,7 +109,7 @@ def _repeat_lines(coin: str, direction: str, repeat: Repeat) -> str:
             f"Tốt hơn lệnh trước: {why}\n")
 
 
-def format_watch_note(payload: SignalPayload) -> str:
+def format_watch_note(payload: SignalPayload | ShadowSetupPayload) -> str:
     """A shadow-mode method's setup as a "open the chart" note, same head as
     scripts/watch.py: not a signal, so no entry, stop, target or agent text."""
     coin = html.escape(payload.symbol.split("/")[0])

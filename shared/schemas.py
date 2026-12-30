@@ -62,8 +62,10 @@ class SignalPayload(BaseModel):
     zone_type: str | None = Field(default=None, max_length=64)
     # How good the setup is by the method's own code-computed number, stamped
     # like `zone_type`: trend-pullback setup_zone.confluence, liquidity-sweep
-    # review.confidence.score. Only compared within one method (service/repeat.py).
+    # review.confidence.score, wave-pullback the strength of its zone (0-10). Only compared within one method (service/repeat.py).
     setup_score: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    # wave-pullback: the reaction candle ("engulfing", "morning_star"...), stamped and stored like `zone_type`.
+    pattern: str | None = Field(default=None, max_length=32)
 
     @field_validator("candle_ts")
     @classmethod
@@ -183,6 +185,10 @@ class SkipReason(str, Enum):
     WEAK_TREND = "weak_trend"                    # EMA gap / stretch from the HTF EMA
     LOW_OB_SCORE = "low_ob_score"                # retired after the 2026-12-19 replay (score is a fact)
     WEAK_REACTION = "weak_reaction"              # retired 2026-12-20: no_confirmation
+    # wave-pullback (toolkit/wave.py): the pattern came without the volume, or
+    # price is not back beyond the fast H4 EMA. Both still send a note to watch.
+    LOW_VOLUME = "low_volume"
+    BELOW_FAST_EMA = "below_fast_ema"
     # Both methods.
     VOLATILITY_OUT_OF_BAND = "volatility_out_of_band"
     CROWDED_FUTURES = "crowded_futures"          # funding + OI against the trade
@@ -241,6 +247,10 @@ class ShadowSetupPayload(BaseModel):
     poc_zone: bool | None = None  # as SignalPayload.poc_zone
     zone_type: str | None = Field(default=None, max_length=64)  # as SignalPayload.zone_type
     setup_score: float | None = Field(default=None, ge=0, allow_inf_nan=False)  # as SignalPayload.setup_score
+    pattern: str | None = Field(default=None, max_length=32)  # as SignalPayload.pattern
+    # The note of a setup code dropped but the method still wants watched
+    # (toolkit/strategies.py `watch_reasons`). Not stored; never the agent's text.
+    watch_note: str | None = None
 
     _non_empty_tps = field_validator("take_profits")(SignalPayload.take_profits_non_empty.__func__)
     _candle_ts_seconds = field_validator("candle_ts")(SignalPayload.candle_ts_in_seconds.__func__)

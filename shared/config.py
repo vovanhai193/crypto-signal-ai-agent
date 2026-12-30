@@ -118,7 +118,7 @@ class MethodSettings(BaseModel):
     # counted against the live caps/dedupe.
     mode: Literal["live", "shadow"] = "live"
     # mode: shadow only — one THEO DÕI message (no entry/SL/TP) per shadow
-    # stored. Needs a `watch_note` in the method's snapshot (breakout-volume, daily-breakout).
+    # stored. Needs a `watch_note` in the method's snapshot (breakout-volume, daily-breakout, wave-pullback).
     shadow_watch: bool = False
     timeframes: str | None = None  # a preset name in timeframes.presets
     max_candidates_per_run: int | None = Field(default=None, gt=0)
@@ -577,6 +577,51 @@ class DailyBreakoutConfig(BaseModel):
     confidence: float = Field(default=0.5, ge=0, le=1)
 
 
+class WaveConfig(BaseModel):
+    """wave-pullback (toolkit/wave.py): a pullback in an H4 wave that kept its
+    old low, turning at a zone. docs/research/wave-pullback.md."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    ema_fast: int = Field(default=34, gt=1)          # H4
+    ema_slow: int = Field(default=89, gt=1)
+    min_ema_gap_atr: float = Field(default=0.3, ge=0)  # closer than this the two EMAs say nothing
+    late_gap_atr: float = Field(default=1.5, gt=0)     # wider = a late wave: a warning line, never a bar
+    # The wave starts again once this share of its rise was given back.
+    wave_reset: float = Field(default=0.7, gt=0, le=1)
+    # Reaction candle (H1).
+    engulf_bars: int = Field(default=3, gt=0)          # closes over the bodies of the N candles before
+    engulf_min_body_atr: float = Field(default=0.5, ge=0)
+    pin_wick_range: float = Field(default=0.6, gt=0, le=1)
+    min_volume: float = Field(default=1.4, gt=0)       # x the median of the 12 candles before
+    # Zones, and how strong the place price turned at is.
+    min_zones: int = Field(default=2, gt=0)
+    level_tol_atr: float = Field(default=0.25, ge=0)   # a wick this close (ATR H1) to a level touched it
+    min_block_gap_atr: float = Field(default=0.1, ge=0)  # an order block must have left an FVG this wide (ATR H4)
+    strong_gap_atr: float = Field(default=0.5, ge=0)   # ...this wide: +1 point
+    poc_bin_atr: float = Field(default=0.1, gt=0)
+    fib_zone: tuple[float, float] = (0.5, 0.618)       # an old high inside it is one zone; neither counts alone
+    fib_tol: float = Field(default=0.02, ge=0)
+    old_low_tol_atr: float = Field(default=0.25, ge=0)  # ATR H4
+    zone_points: dict[Literal["order_block", "breaker", "poc", "fib_high", "old_low"], float] = Field(
+        default_factory=lambda: {"order_block": 2, "breaker": 2, "poc": 2, "fib_high": 2, "old_low": 1})
+    strong_score: float = Field(default=5, ge=0)
+    very_strong_score: float = Field(default=7, ge=0)
+    # The trade.
+    sl_buffer_atr: float = Field(default=0.5, ge=0)    # beyond the pullback's low (ATR H1)
+    sl_range_atr: tuple[float, float] = (0.7, 6.0)     # as the replay
+    tp_r: float = Field(default=3.0, gt=0)
+    confidence: float = Field(default=0.5, ge=0, le=1)
+
+    @model_validator(mode="after")
+    def _points_for_every_zone(self) -> "WaveConfig":
+        if set(self.zone_points) != {"order_block", "breaker", "poc", "fib_high", "old_low"}:
+            raise ValueError("wave.zone_points must give points to every kind of zone")
+        if not self.strong_score <= self.very_strong_score:
+            raise ValueError("wave.strong_score must not be above very_strong_score")
+        return self
+
+
 class D1ZonesConfig(BaseModel):
     """D1 zone facts (toolkit/htf_zones.py): counter-trend D1 + a strong D1 zone at entry."""
 
@@ -678,6 +723,7 @@ class AppConfig(BaseModel):
     filters: FiltersConfig = Field(default_factory=FiltersConfig)
     breakout: BreakoutConfig = Field(default_factory=BreakoutConfig)
     daily_breakout: DailyBreakoutConfig = Field(default_factory=DailyBreakoutConfig)
+    wave: WaveConfig = Field(default_factory=WaveConfig)
     d1_zones: D1ZonesConfig = Field(default_factory=D1ZonesConfig)
     monitor: MonitorConfig = Field(default_factory=MonitorConfig)
     reviewer: ReviewerConfig = Field(default_factory=ReviewerConfig)

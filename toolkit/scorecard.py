@@ -331,3 +331,69 @@ def daily_watch(facts: dict | None, hold_days: int) -> str | None:
     if not facts or not all(facts["checks"].values()):
         return None
     return "\n".join([*_daily_lines(facts), _line(INFO, f"Theo dõi tối đa {hold_days} ngày")])
+
+
+_ZONE_GRADES = {"very_strong": (OK, "RẤT MẠNH"), "strong": (OK, "MẠNH"), "normal": (INFO, "VỪA")}
+_WAVE_PATTERNS = {
+    "engulfing": "Nến nhấn chìm", "morning_star": "Sao mai", "evening_star": "Sao hôm", "hammer": "Nến hammer",
+    "shooting_star": "Nến shooting star", "dragonfly_doji": "Dragonfly doji", "gravestone_doji": "Gravestone doji",
+    "piercing": "Nến xuyên thấu", "dark_cloud": "Mây đen che phủ",
+}
+
+
+def _wave_zones(facts: dict) -> list[str]:
+    """How strong the place price turned at is, then each zone it touched."""
+    zone, zones, long = facts["zone"], facts["zones"], facts["direction"] == "LONG"
+    if not zones:
+        return [_line(WEAK, "Không chạm vùng nào")]
+    mark, grade = _ZONE_GRADES[zone["grade"]]
+    if not zone["enough"]:
+        mark, grade = WEAK, "chưa đủ vùng trùng nhau"
+    lines = [_line(mark, f"Vùng {grade} · {zone['score']:g}/10 · {zone['count']} vùng trùng nhau"
+                   if zone["enough"] else f"Vùng {grade} ({zone['count']} vùng)")]
+
+    def span(z: dict) -> str:
+        return f"{_num(z['low'])}–{_num(z['high'])}"
+
+    if z := zones.get("order_block"):
+        lines.append(f"• OB H4 {span(z)}, FVG {z['gap_atr']:.1f} ATR" + (", chưa bị chạm lại" if z["fresh"] else ""))
+    if z := zones.get("breaker"):
+        lines.append(f"• BB H4 {span(z)}")
+    if z := zones.get("poc"):
+        lines.append(f"• PoC của sóng {_num(z['level'])}")
+    if z := zones.get("fib_high"):
+        lines.append(f"• {'Đỉnh' if long else 'Đáy'} cũ {_num(z['level'])} ở Fibo {z['fib']:.2f}")
+    if z := zones.get("old_low"):
+        lines.append(f"• Sát {'đáy' if long else 'đỉnh'} cũ {_num(z['level'])}")
+    return lines
+
+
+def wave_pullback(facts: dict | None, min_volume: float) -> str | None:
+    """`facts`: toolkit.wave.wave_facts. No ⭐ for this method: the strength of
+    the zone is its grade."""
+    if not facts or not facts.get("zone"):
+        return None
+    long, r, checks = facts["direction"] == "LONG", facts["reaction"], facts["checks"]
+    ends = ("đáy", "trên") if long else ("đỉnh", "dưới")
+    volume = f"volume {r['volume_ratio']:.1f}×"
+    lines = _wave_zones(facts) + [""]
+    lines.append(_line(OK, f"{_WAVE_PATTERNS[r['pattern']]}, {volume}") if checks["volume"]
+                 else _line(WEAK, f"{_WAVE_PATTERNS[r['pattern']]}, nhưng {volume} còn thấp (cần {min_volume:g}×)"))
+    lines.append(_line(OK, f"Hồi {facts['wave']['depth']:.0%} sóng H4, chưa phá {ends[0]} cũ {_num(facts['wave']['old_low'])}"))
+    if not checks["fast_ema"]:
+        lines.append(_line(WEAK, f"Giá chưa về {ends[1]} EMA34 H4 {_num(facts['ema_fast'])}"))
+    if facts["late_wave"]:
+        lines.append(_line(WEAK, "Sóng H4 đã chạy lâu, dễ hết đà"))
+    if not facts.get("poc_measured"):
+        lines.append(_line(INFO, "Không đo được PoC"))
+    return "\n".join(lines)
+
+
+def wave_watch(facts: dict | None, min_volume: float) -> str | None:
+    """The body of the THEO DÕI note: the same lines, and the price that ends the
+    idea. No entry, stop or target."""
+    body = wave_pullback(facts, min_volume)
+    if body is None:
+        return None
+    end = "đáy" if facts["direction"] == "LONG" else "đỉnh"
+    return f"{body}\n{_line(WEAK, f'Hỏng nếu giá phá {end} hồi')} {_num(facts['pullback_low'])}"

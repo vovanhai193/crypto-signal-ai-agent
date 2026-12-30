@@ -33,7 +33,7 @@ _SIGNALS_HEADER = [
 _SHADOW_HEADER = [
     "id", "created_at", "symbol", "direction", "skip_reason", "errors", "entry", "stop_loss",
     "take_profits", "rr", "confidence", "method", "status", "closed_at", "outcome_rr",
-    "quality_tier", "fib_zone", "poc_zone", "zone_type", "close_reason", "model",
+    "quality_tier", "fib_zone", "poc_zone", "zone_type", "setup_score", "pattern", "close_reason", "model",
     "mfe_r", "mae_r", "last_price", "current_r", "price_at", "tp1_hit_at",
 ]
 
@@ -373,6 +373,7 @@ def sync_shadow_to_sheet(spreadsheet_id: str, shadows: list, client=None, max_ro
             _tp_text(r.take_profits), _round_r(r.rr), _round_r(r.confidence), r.method,
             _display_status(r), _format_ts(r.closed_at), _round_r(r.outcome_rr),
             getattr(r, "quality_tier", None) or "", _label_cell(r, "fib_zone"), _label_cell(r, "poc_zone"), getattr(r, "zone_type", None) or "",
+            "" if getattr(r, "setup_score", None) is None else r.setup_score, getattr(r, "pattern", None) or "",
             getattr(r, "close_reason", None) or "",
             getattr(r, "model", None) or "",
             _round_r(getattr(r, "mfe_r", None)),
@@ -402,6 +403,11 @@ def sync_shadow_to_sheet(spreadsheet_id: str, shadows: list, client=None, max_ro
         groups += [(method, "zone_type", k, compute_shadow_stats([r for r in shadows if r.method == method
                                                                  and getattr(r, "zone_type", None) == k]))
                    for k in zone_types]
+        # wave-pullback only: does a stronger zone, or one candle, do better?
+        labelled = [r for r in shadows if r.method == method and getattr(r, "pattern", None)]
+        for field in ("setup_score", "pattern"):
+            for k in sorted({getattr(r, field) for r in labelled if getattr(r, field, None) is not None}):
+                groups.append((method, field, k, compute_shadow_stats([r for r in labelled if getattr(r, field) == k])))
     summary_header = ["method", "group", "value"] + _SHADOW_SUMMARY_METRICS
     summary_rows = [summary_header] + [
         [method, group, value] + [_round_stat(m, g[m]) for m in _SHADOW_SUMMARY_METRICS]

@@ -93,6 +93,18 @@ method:                        # ===== phương pháp trade =====
         partials_one_tp: []
         lock_at_r: null
 
+    wave-pullback:             # docs/research/wave-pullback.md — nhịp hồi trong sóng H4 chưa phá đáy cũ, phản ứng ở ≥ 2 vùng trùng nhau
+      mode: shadow             # chạy thử cạnh trend-pullback (30/12/2026); bật live chỉ khi trader đồng ý
+      shadow_watch: true       # mỗi shadow mới gửi 1 tin THEO DÕI, kể cả khi chỉ thiếu volume hoặc chưa qua EMA34
+      timeframes: swing
+      cron: "9 * * * *"        # mỗi giờ phút :09 — sau các method khác và tin theo dõi (:06)
+      d1_zone_check: false     # method này không có fact vùng D1
+      max_candidates_per_run: 5
+      expire_after_bars: 240   # 240 × 1h = 10 ngày, như replay
+      management:              # như replay: không chốt từng phần, không dời SL
+        partials_one_tp: []
+        lock_at_r: null
+
 setup_geometry:                # ===== SL/RR tính sẵn trong snapshot (fact, agent vẫn tự quyết) — xem docs/research/sl-geometry.md =====
   leg_lookback_bars: 30        # số nến LTF tìm ngược đỉnh/đáy xu hướng mà nhịp hồi bắt đầu từ đó
   sl_buffer_atr: 0.5           # SL = đáy (LONG) / đỉnh (SHORT) của nhịp hồi ∓ N × ATR LTF
@@ -207,6 +219,32 @@ daily_breakout:                # ===== daily-breakout (toolkit/daily_breakout.py
   sl_pct: 1.5                  # SL cách entry 1.5%
   tp_r: 9.5                    # luật gốc không có TP; đặt xa để không cắt lệnh chạy xa, chừa chỗ dưới risk.max_rr cho giá bị làm tròn
   max_delay_minutes: 60        # chạy trễ hơn sau khi nến ngày đóng thì không ghi gì (vào trễ 1 giờ: +0.43R còn +0.29R)
+  confidence: 0.5              # cố định
+
+wave:                          # ===== wave-pullback (toolkit/wave.py) — định nghĩa của trader, 30/12/2026 =====
+  ema_fast: 34                 # H4: giá lúc vào phải đúng phía EMA34 (chỉ thiếu cái này = tin THEO DÕI)...
+  ema_slow: 89                 # ...và EMA34 đúng phía EMA89
+  min_ema_gap_atr: 0.3         # hai đường cách nhau ≥ 0.3 ATR H4, gần hơn là đang quấn vào nhau
+  late_gap_atr: 1.5            # rộng hơn mức này: sóng đã chạy lâu — chỉ là dòng ⚠️, không chặn
+  wave_reset: 0.7              # giá đã hồi mất > 70% đoạn tăng thì sóng tính lại từ đáy đó
+  engulf_bars: 3               # nhấn chìm: đóng vượt thân của N nến trước...
+  engulf_min_body_atr: 0.5     # ...thân ≥ N × ATR H1
+  pin_wick_range: 0.6          # hammer/shooting star/doji: râu ≥ 60% chiều dài nến
+  min_volume: 1.4              # volume nến phản ứng ≥ N × trung vị 12 nến trước (thiếu = tin THEO DÕI)
+  min_zones: 2                 # số loại vùng tối thiểu trùng nhau
+  level_tol_atr: 0.25          # râu cách mức giá ≤ N × ATR H1 là đã chạm
+  min_block_gap_atr: 0.1       # OB H4 phải để lại FVG ≥ N × ATR H4, không thì không phải OB
+  strong_gap_atr: 0.5          # ...FVG rộng từ mức này: +1 điểm
+  poc_bin_atr: 0.1             # PoC của cả sóng, từ nến M15
+  fib_zone: [0.5, 0.618]       # đỉnh cũ nằm trong dải này = 1 vùng; đỉnh cũ hoặc Fibo đứng riêng thì không tính
+  fib_tol: 0.02
+  old_low_tol_atr: 0.25        # râu cách đáy cũ ≤ N × ATR H4 mà không phá
+  zone_points: { order_block: 2, breaker: 2, poc: 2, fib_high: 2, old_low: 1 }   # điểm sức mạnh vùng (0–10); OB +1 nếu FVG rộng, +1 nếu chưa bị chạm lại
+  strong_score: 5              # ≥ 5 = MẠNH
+  very_strong_score: 7         # ≥ 7 = RẤT MẠNH. Điểm chỉ để hiện và chấm sau này, không chặn
+  sl_buffer_atr: 0.5           # SL dưới đáy hồi N × ATR H1
+  sl_range_atr: [0.7, 6.0]     # SL ngoài khoảng này thì bỏ (shadow sl_out_of_range)
+  tp_r: 3.0                    # như replay; MFE vẫn được ghi để chỉnh sau
   confidence: 0.5              # cố định
 
 d1_zones:                      # ===== fact D1 cho cả hai method; `d1_zone_check` của từng method quyết định có chặn không (hiện tắt: chỉ fact + dòng ❗) (toolkit/htf_zones.py) =====

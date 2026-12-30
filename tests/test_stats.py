@@ -205,6 +205,9 @@ def test_stats_split_by_zone_type():
     by = compute_stats([win, loss, other])["by_zone_type"]
     assert by["order_block+ema50"]["wins"] == 1 and by["prior_high"]["losses"] == 1
     assert by["unlabelled"]["total"] == 1   # other methods / rows from before the column
+    win.pattern = "engulfing"
+    by = compute_stats([win, loss])["by_pattern"]
+    assert by["engulfing"]["wins"] == 1 and by["unlabelled"]["losses"] == 1
 
 
 def test_weekly_stats_groups_closed_trades_by_week_in_utc7():
