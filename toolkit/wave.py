@@ -332,6 +332,7 @@ class WaveCandidate:
     direction: str
     pattern: str
     zone_score: float
+    full: bool = True     # every check holds on the closed candle, not just a note to watch
 
 
 def _read(exchange, symbol: str, cfg: AppConfig, method: ResolvedMethod, now: datetime | None,
@@ -357,9 +358,9 @@ def _read(exchange, symbol: str, cfg: AppConfig, method: ResolvedMethod, now: da
 
 def run_screener(cfg: AppConfig, method: ResolvedMethod | None = None,
                  now: datetime | None = None) -> list[WaveCandidate]:
-    """The coins with a setup on the last closed candle, strongest zone first
-    (volume and the fast EMA are left to the snapshot: missing one is a note to
-    watch, not nothing)."""
+    """The coins with a setup on the last closed candle, full ones first, then the
+    strongest zone: `max_candidates_per_run` must never cut a signal for a note.
+    One without the volume or the fast EMA is kept: it is a note to watch."""
     from toolkit.binance_client import fetch_top_symbols, make_exchange
 
     method = method or cfg.resolve_method(METHOD)
@@ -374,10 +375,10 @@ def run_screener(cfg: AppConfig, method: ResolvedMethod | None = None,
             errors.append(e)
             continue
         if f and all(f["checks"].get(name) for name in _SETUP_CHECKS):
-            found.append(WaveCandidate(symbol, f["direction"], f["reaction"]["pattern"], f["zone"]["score"]))
+            found.append(WaveCandidate(symbol, f["direction"], f["reaction"]["pattern"], f["zone"]["score"], all(f["checks"].values())))
     if errors and len(errors) == len(symbols):
         raise errors[-1]    # Binance unreachable is not "no candidate"
-    return sorted(found, key=lambda x: -x.zone_score)
+    return sorted(found, key=lambda x: (not x.full, -x.zone_score))
 
 
 def build_snapshot(exchange, symbol: str, cfg: AppConfig, method: ResolvedMethod | None = None,

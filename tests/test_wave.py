@@ -251,6 +251,20 @@ def test_screener_keeps_the_low_volume_setup_and_skips_a_broken_coin(monkeypatch
         W.run_screener(CFG, METHOD, now=now)
 
 
+def test_the_screener_puts_full_setups_before_stronger_notes(monkeypatch):
+    found = {"NOTE": (8.0, False), "WEAK": (2.0, True), "GOOD": (6.0, True)}
+
+    def read(exchange, symbol, *_):
+        score, full = found[symbol]
+        checks = dict.fromkeys(("structure", "ema_gap", "pattern", "zone", "fast_ema"), True) | {"volume": full}
+        return {"direction": "LONG", "reaction": {"pattern": "hammer"}, "zone": {"score": score}, "checks": checks}, None
+
+    monkeypatch.setattr(W, "_read", read)
+    monkeypatch.setattr("toolkit.binance_client.make_exchange", lambda: None)
+    monkeypatch.setattr("toolkit.binance_client.fetch_top_symbols", lambda ex, u: list(found))
+    assert [c.symbol for c in W.run_screener(CFG, METHOD)] == ["GOOD", "WEAK", "NOTE"]
+
+
 def test_one_weak_zone_is_sent_and_says_so():
     f = _facts(ENGULFING, cfg=_with(min_block_gap_atr=2.0))
     assert set(f["zones"]) == {"poc"} and all(f["checks"].values())
