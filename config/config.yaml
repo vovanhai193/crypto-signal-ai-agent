@@ -238,8 +238,9 @@ wave:                          # ===== wave-pullback (toolkit/wave.py) — đị
   poc_bin_atr: 0.1             # PoC của cả sóng, từ nến M15
   fib_zone: [0.5, 0.618]       # đỉnh cũ nằm trong dải này = 1 vùng; đỉnh cũ hoặc Fibo đứng riêng thì không tính
   fib_tol: 0.02
-  old_low_tol_atr: 0.25        # râu cách đáy cũ ≤ N × ATR H4 mà không phá
-  zone_points: { order_block: 2, breaker: 2, poc: 2, fib_high: 2, old_low: 1 }   # điểm sức mạnh vùng (0–10); OB +1 nếu FVG rộng, +1 nếu chưa bị chạm lại
+  discount_depth: 0.618        # discount/premium: hồi ≥ Fibo 0.618 của cả sóng (cùng thước với fib_zone)...
+  discount_points: 1           # ...thì cộng N điểm cho vùng; đứng một mình không phải là vùng
+  zone_points: { order_block: 2, breaker: 2, poc: 2, fib_high: 2 }   # điểm sức mạnh vùng (0–10); OB +1 nếu FVG rộng, +1 nếu chưa bị chạm lại
   normal_score: 3              # ≥ 3 = VỪA, dưới là YẾU
   strong_score: 5              # ≥ 5 = MẠNH
   very_strong_score: 7         # ≥ 7 = RẤT MẠNH. Điểm chỉ để hiện và chấm sau này, không chặn

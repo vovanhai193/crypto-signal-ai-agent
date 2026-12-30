@@ -364,8 +364,8 @@ def _wave_zones(facts: dict) -> list[str]:
         lines.append(f"• PoC của sóng {_num(z['level'])}")
     if z := zones.get("fib_high"):
         lines.append(f"• {'Đỉnh' if long else 'Đáy'} cũ {_num(z['level'])} ở Fibo {z['fib']:.2f}")
-    if z := zones.get("old_low"):
-        lines.append(f"• Sát {'đáy' if long else 'đỉnh'} cũ {_num(z['level'])}")
+    if zone["discount"]:
+        lines.append(f"• Hồi sâu tới Fibo {facts['reaction_fib']:.2f}, vùng {'discount' if long else 'premium'}")
     return lines
 
 

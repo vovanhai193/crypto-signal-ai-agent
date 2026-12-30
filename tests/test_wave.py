@@ -182,12 +182,16 @@ def test_zone_points():
         return z["score"], z["grade"], z["enough"]
 
     weak, best = {"gap_atr": 0.2, "fresh": False}, {"gap_atr": 0.8, "fresh": True}
-    assert of(old_low={}) == (1.0, "weak", True) and of(poc={}) == (2.0, "weak", True)
+    assert of(poc={}) == (2.0, "weak", True)
     assert of(order_block=best) == (4.0, "normal", True)
-    assert of(order_block=weak, old_low={}) == (3.0, "normal", True)
+    assert of(order_block=weak, poc={}) == (4.0, "normal", True)
     assert of(order_block=best, poc={}) == (6.0, "strong", True)
     assert of(order_block=best, breaker={}, poc={}) == (8.0, "very_strong", True)
-    assert of(order_block=best, breaker={}, poc={}, fib_high={}, old_low={})[0] == 10.0
+    assert of(order_block=best, breaker={}, poc={}, fib_high={})[0] == 10.0
+    # a deep pullback adds a point to a zone, and is none by itself
+    assert W.zone_strength({"poc": {}}, CFG, discount=True)["score"] == 3.0
+    alone = W.zone_strength({}, CFG, discount=True)
+    assert (alone["score"], alone["enough"]) == (0.0, False)
 
 
 class _Exchange:
@@ -235,6 +239,16 @@ def test_screener_keeps_the_low_volume_setup_and_skips_a_broken_coin(monkeypatch
     monkeypatch.setattr("toolkit.binance_client.fetch_top_symbols", lambda ex, u: ["BAD"])
     with pytest.raises(ConnectionError):
         W.run_screener(CFG, METHOD, now=now)
+
+
+def test_a_deep_pullback_is_in_discount():
+    assert _facts(ENGULFING)["reaction_fib"] == pytest.approx(0.571, abs=0.001)
+    assert _facts(ENGULFING)["zone"]["discount"] is False
+    cfg = _with(discount_depth=0.55, min_block_gap_atr=2.0)
+    f = _facts(ENGULFING, cfg=cfg)
+    assert f["zone"]["discount"] and f["zone"]["score"] == 5.0          # poc + fib_high + 1
+    assert "• Hồi sâu tới Fibo 0.57, vùng discount" in scorecard.wave_pullback(f, 1.4)
+    assert "vùng premium" in scorecard.wave_pullback(_facts(ENGULFING, flip=True, cfg=cfg), 1.4)
 
 
 def test_one_weak_zone_is_sent_and_says_so():

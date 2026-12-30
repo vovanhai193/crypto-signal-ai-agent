@@ -37,7 +37,7 @@ _BLOCK_WINDOW = 250   # H4 bars searched for blocks
 _REACTION_BARS = 6    # the zone must have been touched by one of the last N H1 candles
 _VOLUME_BARS = 12
 
-REPLAY_NOTE = ("Replay 2022–2026: hoà vốn (−0.005 ± 0.037R/lệnh), LONG lỗ, SHORT lãi, chưa chứng minh có lãi "
+REPLAY_NOTE = ("Replay 2022–2026: hoà vốn (−0.006 ± 0.038R/lệnh), LONG lỗ, SHORT lãi, chưa chứng minh có lãi "
                "(docs/research/wave-pullback.md).")
 
 
@@ -136,7 +136,7 @@ def _gap_atr(block: dict, h: np.ndarray, l: np.ndarray, atr: np.ndarray) -> floa
                 if i + 1 < len(h)), default=0.0)
 
 
-def zone_strength(kinds: dict[str, dict], cfg: AppConfig) -> dict:
+def zone_strength(kinds: dict[str, dict], cfg: AppConfig, discount: bool = False) -> dict:
     """{score 0..10, grade, count}: how strong the zone price turned at is. Points
     per kind come from what the zone means, not from the replay."""
     p = cfg.wave
@@ -144,17 +144,20 @@ def zone_strength(kinds: dict[str, dict], cfg: AppConfig) -> dict:
     block = kinds.get("order_block")
     if block:
         score += (block["gap_atr"] >= p.strong_gap_atr) + bool(block["fresh"])
+    if kinds and discount:
+        score += p.discount_points
     score = min(score, 10.0)
     grade = "very_strong" if score >= p.very_strong_score else "strong" if score >= p.strong_score else \
         "normal" if score >= p.normal_score else "weak"
-    return {"score": score, "grade": grade, "count": len(kinds), "enough": len(kinds) >= p.min_zones}
+    return {"score": score, "grade": grade, "count": len(kinds), "discount": discount,
+            "enough": len(kinds) >= p.min_zones}
 
 
 def touched_zones(h4: pd.DataFrame, h1: pd.DataFrame, direction: str, wave: dict, atr_h1: float,
                   peak: int, m15: pd.DataFrame | None, cfg: AppConfig) -> dict[str, dict]:
     """The zones a wick of the last _REACTION_BARS H1 candles reached, by kind:
     order_block and breaker (only one whose move left an FVG), poc, fib_high (an old
-    high inside Fibo 0.5-0.618: neither counts alone), old_low."""
+    high inside Fibo 0.5-0.618: neither counts alone)."""
     p, sg = cfg.wave, cfg.setup_geometry
     sign = 1 if direction == "LONG" else -1
     _, h, l, c = _long_space(h4, direction)
@@ -214,8 +217,6 @@ def touched_zones(h4: pd.DataFrame, h1: pd.DataFrame, direction: str, wave: dict
         if old:
             level, fib = old[-1]
             out["fib_high"] = {"level": float(sign * level), "fib": round(float(fib), 3)}
-    if l[wave["old_low"]] < low <= l[wave["old_low"]] + p.old_low_tol_atr * atr[-1]:
-        out["old_low"] = {"level": float(sign * l[wave["old_low"]])}
     return out
 
 
@@ -279,7 +280,9 @@ def wave_facts(h4: pd.DataFrame, h1: pd.DataFrame, cfg: AppConfig,
     m15 = load_m15(h4["timestamp"].iloc[wave["start"]])
     facts["poc_measured"] = m15 is not None and len(m15) > 0
     facts["zones"] = touched_zones(h4, h1, direction, wave, atr1, peak, m15, cfg)
-    facts["zone"] = zone_strength(facts["zones"], cfg)
+    # The Fibo of the wave the reaction came from (the pullback may have been deeper before).
+    facts["reaction_fib"] = round(float((top - hl[-_REACTION_BARS:].min()) / (top - start)), 3)
+    facts["zone"] = zone_strength(facts["zones"], cfg, facts["reaction_fib"] >= p.discount_depth)
     facts["distance_atr"] = round(float((sign * price - hl[-_REACTION_BARS:].min()) / atr1), 2)
     facts["checks"] |= {
         "zone": facts["zone"]["enough"],
@@ -399,7 +402,7 @@ def build_snapshot(exchange, symbol: str, cfg: AppConfig, method: ResolvedMethod
         "wave_pullback": facts,
         "geometry": geometry,
         # Stored with the signal or shadow (scripts/local_run.py), for GET /stats and the Sheet.
-        "labels": {"zone_type": "+".join(facts["zones"]) or None, "setup_score": zone["score"],
+        "labels": {"zone_type": "+".join([*facts["zones"], *(["discount"] if zone["discount"] else [])]) if facts["zones"] else None, "setup_score": zone["score"],
                    "pattern": facts["reaction"]["pattern"]} if zone else None,
         "scorecard": scorecard.wave_pullback(facts, cfg.wave.min_volume),
         "watch_note": scorecard.wave_watch(facts, cfg.wave.min_volume) if geometry else None,
