@@ -80,7 +80,7 @@ def one(item) -> list[dict]:
         out.append({"era": item[0], "sym": item[1], "side": f["direction"], "ts": int(t1[t] + H), "px": px,
                     "live": all(f["checks"].values()), "volume": f["checks"]["volume"], "pattern": f["reaction"]["pattern"],
                     "zones": "+".join(f["zones"]), "score": f["zone"]["score"], "grade": f["zone"]["grade"],
-                    "gap": f["ema_gap_atr"], "distance": f["distance_atr"], "sl_atr": g["sl_atr"],
+                    "gap": f["ema_gap_atr"], "distance": f["distance_atr"], "depth": f["wave"]["depth"], "sl_atr": g["sl_atr"],
                     **_result(arr, q, s, px, abs(px - g["stop_loss"]))})
     return out
 

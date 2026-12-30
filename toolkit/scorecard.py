@@ -364,8 +364,8 @@ def _wave_zones(facts: dict) -> list[str]:
         lines.append(f"• PoC của sóng {_num(z['level'])}")
     if z := zones.get("fib_high"):
         lines.append(f"• {'Đỉnh' if long else 'Đáy'} cũ {_num(z['level'])} ở Fibo {z['fib']:.2f}")
-    if zone["discount"]:
-        lines.append(f"• Hồi sâu tới Fibo {facts['reaction_fib']:.2f}, vùng {'discount' if long else 'premium'}")
+    if z := zones.get("old_low"):
+        lines.append(f"• Sát {'đáy' if long else 'đỉnh'} cũ {_num(z['level'])}")
     return lines
 
 
@@ -380,7 +380,7 @@ def wave_pullback(facts: dict | None, min_volume: float) -> str | None:
     lines = _wave_zones(facts) + [""]
     lines.append(_line(OK, f"{_WAVE_PATTERNS[r['pattern']]}, {volume}") if checks["volume"]
                  else _line(WEAK, f"{_WAVE_PATTERNS[r['pattern']]}, nhưng {volume} còn thấp (cần {min_volume:g}×)"))
-    lines.append(_line(OK, f"Hồi {facts['wave']['depth']:.0%} sóng H4, chưa phá {ends[0]} cũ {_num(facts['wave']['old_low'])}"))
+    lines.append(_line(OK, f"Hồi {facts['wave']['depth']:.0%} về {ends[0]} cũ {_num(facts['wave']['old_low'])}, chưa phá"))
     if not checks["fast_ema"]:
         lines.append(_line(WEAK, f"Giá chưa về {ends[1]} EMA34 H4 {_num(facts['ema_fast'])}"))
     if facts["late_wave"]:

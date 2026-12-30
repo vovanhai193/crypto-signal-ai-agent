@@ -302,8 +302,8 @@ def test_analyze_symbol_stamps_the_snapshot_fib_label_on_emit_and_shadow():
     assert emitted[0]["zone_type"] == "order_block+ema50" and shadows[0]["zone_type"] == "order_block+ema50"
     assert emitted[0]["setup_score"] == 3 and shadows[0]["setup_score"] == 3
     assert emitted[0]["pattern"] is None    # this snapshot names none: not what the LLM wrote
-    own = lr._labels({"labels": {"zone_type": "poc+discount", "setup_score": 0.0, "pattern": "hammer"}})
-    assert (own["zone_type"], own["setup_score"], own["pattern"]) == ("poc+discount", 0.0, "hammer")   # wave-pullback
+    own = lr._labels({"labels": {"zone_type": "poc+old_low", "setup_score": 0.0, "pattern": "hammer"}})
+    assert (own["zone_type"], own["setup_score"], own["pattern"]) == ("poc+old_low", 0.0, "hammer")   # wave-pullback
     assert lr._zone_type({"review": {"pool_kind": "day"}}) == "pool_day"  # liquidity-sweep: the swept pool
     for reached, label in ((True, "pool_day+at_d1"), (False, "pool_day+off_d1")):  # ...and where it is on D1
         assert lr._zone_type({"review": {"pool_kind": "day", "d1_level": {"reached": reached}}}) == label

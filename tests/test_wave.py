@@ -43,13 +43,12 @@ def test_the_engulfing_candle_of_strk_is_a_setup_at_a_very_strong_zone():
     f = _facts(ENGULFING)
     assert f["direction"] == "LONG" and all(f["checks"].values())
     assert (f["wave"]["start"], f["wave"]["top"], f["wave"]["old_low"]) == (0.03745, 0.05634, 0.04365)
-    assert f["wave"]["depth"] == pytest.approx(0.571, abs=0.001) and f["pullback_low"] == 0.04556
-    assert set(f["zones"]) == {"order_block", "breaker", "poc", "fib_high"}
+    assert f["wave"]["depth"] == pytest.approx(0.849, abs=0.001) and f["pullback_low"] == 0.04556
+    assert set(f["zones"]) == {"order_block", "breaker", "poc"}
     assert (f["zones"]["order_block"]["low"], f["zones"]["order_block"]["high"]) == (0.04463, 0.04599)
     assert f["zones"]["poc"]["level"] == pytest.approx(0.0459, abs=0.0001)
-    assert f["zones"]["fib_high"] == {"level": 0.04643, "fib": 0.525}
     assert f["reaction"]["pattern"] == "engulfing" and f["reaction"]["volume_ratio"] == pytest.approx(1.59, abs=0.01)
-    assert (f["zone"]["score"], f["zone"]["grade"]) == (10.0, "very_strong")
+    assert (f["zone"]["score"], f["zone"]["grade"]) == (8.0, "very_strong")
     g = W.wave_geometry(f, CFG, "last_close")
     assert g["entry_reference"] == 0.04766 and g["stop_loss"] == pytest.approx(0.04492, abs=0.00002)
     assert g["rr"] == 3.0 and g["sl_in_range"] and g["candle_ts"] == int(ENGULFING.timestamp()) - 3600
@@ -91,13 +90,25 @@ def _with(**wave):
 
 
 def test_an_old_high_and_a_fib_level_only_count_together():
-    # The old high reached (0.04643) sits at 0.525 of the wave: outside the band it is no zone at all.
-    assert "fib_high" not in _facts(ENGULFING, cfg=_with(fib_zone=(0.6, 0.618)))["zones"]
+    # The Fibo runs from the last H4 low (0.04365) to the top (0.05634): the old
+    # high reached, 0.04643, sits at 0.78 of it, outside 0.5-0.618, so it is no zone.
+    assert "fib_high" not in _facts(ENGULFING)["zones"]
+    f = _facts(ENGULFING, cfg=_with(fib_zone=(0.76, 0.8)))
+    assert f["zones"]["fib_high"] == {"level": 0.04643, "fib": 0.781} and f["zone"]["score"] == 10.0
+    assert "• Đỉnh cũ 0.04643 ở Fibo 0.78" in scorecard.wave_pullback(f, 1.4)
+    assert "fib_high" not in _facts(ENGULFING, cfg=_with(fib_zone=(0.85, 0.95)))["zones"]   # the level, no old high at it
+
+
+def test_close_to_the_old_low_is_a_zone():
+    assert "old_low" not in _facts(ENGULFING)["zones"]
+    f = _facts(ENGULFING, cfg=_with(old_low_tol_atr=2.0))
+    assert f["zones"]["old_low"] == {"level": 0.04365} and f["zone"]["score"] == 9.0
+    assert "• Sát đáy cũ 0.04365" in scorecard.wave_pullback(f, 1.4)
 
 
 def test_a_block_or_breaker_without_a_gap_is_no_zone():
     f = _facts(ENGULFING, cfg=_with(min_block_gap_atr=2.0))
-    assert set(f["zones"]) == {"poc", "fib_high"}
+    assert set(f["zones"]) == {"poc"}
 
 
 def test_the_gap_of_a_breaker_is_the_one_of_the_move_through_it():
@@ -182,16 +193,12 @@ def test_zone_points():
         return z["score"], z["grade"], z["enough"]
 
     weak, best = {"gap_atr": 0.2, "fresh": False}, {"gap_atr": 0.8, "fresh": True}
-    assert of(poc={}) == (2.0, "weak", True)
+    assert of(poc={}) == (2.0, "weak", True) and of(old_low={}) == (1.0, "weak", True)
     assert of(order_block=best) == (4.0, "normal", True)
     assert of(order_block=weak, poc={}) == (4.0, "normal", True)
     assert of(order_block=best, poc={}) == (6.0, "strong", True)
     assert of(order_block=best, breaker={}, poc={}) == (8.0, "very_strong", True)
     assert of(order_block=best, breaker={}, poc={}, fib_high={})[0] == 10.0
-    # a deep pullback adds a point to a zone, and is none by itself
-    assert W.zone_strength({"poc": {}}, CFG, discount=True)["score"] == 3.0
-    alone = W.zone_strength({}, CFG, discount=True)
-    assert (alone["score"], alone["enough"]) == (0.0, False)
 
 
 class _Exchange:
@@ -211,11 +218,11 @@ def test_snapshot_contract_and_labels():
     now = ENGULFING + timedelta(minutes=9)
     snap = W.build_snapshot(_Exchange(now, 0.0477), SYMBOL, CFG, METHOD, now=now)
     json.dumps(snap)
-    assert snap["labels"] == {"zone_type": "order_block+breaker+poc+fib_high", "setup_score": 10.0, "pattern": "engulfing"}
+    assert snap["labels"] == {"zone_type": "order_block+breaker+poc", "setup_score": 8.0, "pattern": "engulfing"}
     assert first_failure(snap, STRATEGY) is None and code_decision(snap, STRATEGY, CFG)["decision"] == "SEND"
     text = snap["watch_note"]
-    assert text.startswith("✅ Vùng RẤT MẠNH · 10/10 · 4 vùng trùng nhau\n• OB H4 0.04463–0.04599, FVG 1.3 ATR")
-    assert "• Đỉnh cũ 0.04643 ở Fibo 0.53" in text and "✅ Nến nhấn chìm, volume 1.6×" in text and len(text) < 800
+    assert text.startswith("✅ Vùng RẤT MẠNH · 8/10 · 3 vùng trùng nhau\n• OB H4 0.04463–0.04599, FVG 1.3 ATR")
+    assert "✅ Nến nhấn chìm, volume 1.6×" in text and len(text) < 800
 
 
 def test_live_snapshot_enters_at_the_price_now(monkeypatch):
@@ -241,18 +248,8 @@ def test_screener_keeps_the_low_volume_setup_and_skips_a_broken_coin(monkeypatch
         W.run_screener(CFG, METHOD, now=now)
 
 
-def test_a_deep_pullback_is_in_discount():
-    assert _facts(ENGULFING)["reaction_fib"] == pytest.approx(0.571, abs=0.001)
-    assert _facts(ENGULFING)["zone"]["discount"] is False
-    cfg = _with(discount_depth=0.55, min_block_gap_atr=2.0)
-    f = _facts(ENGULFING, cfg=cfg)
-    assert f["zone"]["discount"] and f["zone"]["score"] == 5.0          # poc + fib_high + 1
-    assert "• Hồi sâu tới Fibo 0.57, vùng discount" in scorecard.wave_pullback(f, 1.4)
-    assert "vùng premium" in scorecard.wave_pullback(_facts(ENGULFING, flip=True, cfg=cfg), 1.4)
-
-
 def test_one_weak_zone_is_sent_and_says_so():
-    f = _facts(ENGULFING, cfg=_with(min_block_gap_atr=2.0, fib_zone=(0.6, 0.618)))
+    f = _facts(ENGULFING, cfg=_with(min_block_gap_atr=2.0))
     assert set(f["zones"]) == {"poc"} and all(f["checks"].values())
     assert scorecard.wave_pullback(f, 1.4).startswith("⚠️ Vùng YẾU · 2/10 · 1 vùng\n• PoC")
 

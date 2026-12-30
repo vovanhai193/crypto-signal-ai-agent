@@ -600,14 +600,11 @@ class WaveConfig(BaseModel):
     min_block_gap_atr: float = Field(default=0.1, ge=0)  # an order block or breaker must have left an FVG this wide (ATR H4)
     strong_gap_atr: float = Field(default=0.5, ge=0)   # an order block with one this wide: +1 point
     poc_bin_atr: float = Field(default=0.1, gt=0)
-    fib_zone: tuple[float, float] = (0.5, 0.618)       # an old high inside it is one zone; neither counts alone
+    fib_zone: tuple[float, float] = (0.5, 0.618)       # of the last H4 low -> the top; an old high inside it is one zone, neither counts alone
     fib_tol: float = Field(default=0.02, ge=0)
-    # A reaction from at least this Fibo of the whole wave (0 = its top, 1 = its
-    # start; the same ruler as fib_zone) is in discount (SHORT: premium): points for the zone it reacts at, never a zone of its own.
-    discount_depth: float = Field(default=0.618, gt=0, lt=1)
-    discount_points: float = Field(default=1, ge=0)
-    zone_points: dict[Literal["order_block", "breaker", "poc", "fib_high"], float] = Field(
-        default_factory=lambda: {"order_block": 2, "breaker": 2, "poc": 2, "fib_high": 2})
+    old_low_tol_atr: float = Field(default=0.25, ge=0)  # ATR H4
+    zone_points: dict[Literal["order_block", "breaker", "poc", "fib_high", "old_low"], float] = Field(
+        default_factory=lambda: {"order_block": 2, "breaker": 2, "poc": 2, "fib_high": 2, "old_low": 1})
     normal_score: float = Field(default=3, ge=0)       # below it the zone is weak
     strong_score: float = Field(default=5, ge=0)
     very_strong_score: float = Field(default=7, ge=0)
@@ -619,7 +616,7 @@ class WaveConfig(BaseModel):
 
     @model_validator(mode="after")
     def _points_for_every_zone(self) -> "WaveConfig":
-        if set(self.zone_points) != {"order_block", "breaker", "poc", "fib_high"}:
+        if set(self.zone_points) != {"order_block", "breaker", "poc", "fib_high", "old_low"}:
             raise ValueError("wave.zone_points must give points to every kind of zone")
         if not self.normal_score <= self.strong_score <= self.very_strong_score:
             raise ValueError("wave.normal_score <= strong_score <= very_strong_score does not hold")
