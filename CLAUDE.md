@@ -246,10 +246,10 @@ THEO DÕI (`shadow_watch`). ~8 lệnh/tháng, nên không chứng minh được 
 [`docs/research/daily-breakout.md`](./docs/research/daily-breakout.md); các chiến lược ngoài khác đã thử: [`docs/research/outside-strategies.md`](./docs/research/outside-strategies.md).
 
 wave-pullback (30/12/2026, định nghĩa nhịp hồi của trader, chạy cạnh trend-pullback để so): preset `swing`, `:09` mỗi giờ; fact ở `toolkit/wave.py` (config `wave`). Sóng H4 còn sống khi nhịp hồi **chưa phá đáy cũ**,
-EMA34 cách EMA89 ≥ 0.3 ATR H4, giá trên EMA34; không xét EMA H1. Giá phải chạm ≥ 2 trong 5 loại vùng: OB H4 và breaker H4 (cả hai **phải để lại FVG**), PoC của cả sóng (M15), đỉnh cũ **nằm trong** Fibo 0.5–0.618 (đứng riêng không tính), sát đáy cũ.
+EMA34 cách EMA89 ≥ 0.3 ATR H4, giá trên EMA34; không xét EMA H1. Giá phải chạm ≥ 1 trong 5 loại vùng (trader chọn, điểm vùng nói mạnh yếu): OB H4 và breaker H4 (cả hai **phải để lại FVG**), PoC của cả sóng (M15), đỉnh cũ **nằm trong** Fibo 0.5–0.618 (đứng riêng không tính), sát đáy cũ.
 Nến H1 đảo chiều (nhấn chìm = đóng vượt thân 3 nến trước hoặc nhấn chìm thường, sao mai, hammer, doji, piercing) + volume ≥ 1.4×. SL dưới đáy hồi 0.5 ATR H1, TP 3R, giữ 10 ngày, không chốt từng phần.
-**Độ mạnh của vùng** (`zone_strength`: điểm 0–10 → VỪA / MẠNH / RẤT MẠNH) là dòng đầu của tin, lưu ở `setup_score`; không chặn. Tên nến lưu ở cột `pattern` (`by_pattern`). Cùng nến mà volume thấp (`low_volume`) hoặc chưa qua EMA34 (`below_fast_ema`)
-thì code ghi shadow và vẫn gửi tin THEO DÕI (`Strategy.watch_reasons`; `watch_note` chỉ do code gắn, không bao giờ của LLM). Shadow đó không che tín hiệu đủ điều kiện ở nến sau (`_shadow_mode_signal`). Snapshot tự đưa nhãn lưu DB trong khối `labels`.
+**Độ mạnh của vùng** (`zone_strength`: điểm 0–10 → YẾU / VỪA / MẠNH / RẤT MẠNH) là dòng đầu của tin, lưu ở `setup_score`; không chặn. Tên nến lưu ở cột `pattern` (`by_pattern`). Cùng nến mà volume thấp (`low_volume`) hoặc chưa qua EMA34 (`below_fast_ema`)
+thì code ghi shadow và vẫn gửi tin THEO DÕI (`Strategy.watch_reasons`; `watch_note` chỉ do code gắn, không bao giờ của LLM). Shadow đó không che tín hiệu đủ điều kiện ở nến sau; shadow vùng yếu không che vùng điểm cao hơn (`_beats_open_shadows`). Snapshot tự đưa nhãn lưu DB trong khối `labels`.
 Replay hoà vốn, chưa chứng minh có lãi: [`docs/research/wave-pullback.md`](./docs/research/wave-pullback.md).
 
 **Bản rà soát chiến lược** (áp 19/12/2026; file gốc `docs/strategies-review.md` đã xoá có chủ đích, code và SKILL còn nhắc tên nó):
@@ -421,7 +421,7 @@ và `scripts/local_run.py`.
 | Phương pháp trade | `method.methods.<tên>` (`mode`, `timeframes`, `cron`, `max_candidates_per_run`, `expire_after_bars`, `max_active`) + code ở `toolkit/strategies.py`; `method.active` = method chạy khi `local_run` không có `--method` |
 | Fact của liquidity-sweep | `liquidity` — swing pool, tuổi pool, độ sâu râu tối đa, cửa sổ CHoCH, buffer SL |
 | Luật của daily-breakout | `daily_breakout` — `symbols`, `break_ratio`, `min_rel_volume`, `sl_pct`, `tp_r`, `max_delay_minutes` |
-| Luật của wave-pullback | `wave` — EMA, mẫu nến, volume, vùng, `zone_points`/`strong_score`/`very_strong_score` (điểm vùng), SL/TP |
+| Luật của wave-pullback | `wave` — EMA, mẫu nến, volume, vùng, `min_zones`, `zone_points`/`normal_score`/`strong_score`/`very_strong_score` (điểm vùng), SL/TP |
 | Quản lý lệnh / RR riêng của method | `method.methods.<tên>.management` (`partials_two_tp`, `partials_one_tp`, `tp1_bank_r`, `one_tp_runner`, `lock_at_r`, `lock_stop_r`, `lock_only_before_first_target`, `trail` (`ltf_swing`: sau lần chốt đầu \| `distance`: từ lúc vào, cách `trail_r`), `invalidation_bars`), `min_rr`/`min_rr_tp2` (chỉ được chặt hơn `risk.*`) |
 | Lệnh tự nhập `/vao` | `real.manual` (`draft_hours`, `pending_hours`, `drift_warn_r`, `management`) |
 | Lệnh real | `real` (`enabled`, `pending_hours`, `max_edit_distance_pct`, `max_tp_distance_pct`, `trail_notify_r`), `method.methods.<tên>.real_pending_hours`. `enabled: false` = không nút, không tracker real, phần phát tín hiệu như cũ |

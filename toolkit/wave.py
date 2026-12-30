@@ -37,7 +37,7 @@ _BLOCK_WINDOW = 250   # H4 bars searched for blocks
 _REACTION_BARS = 6    # the zone must have been touched by one of the last N H1 candles
 _VOLUME_BARS = 12
 
-REPLAY_NOTE = ("Replay 2022–2026: hoà vốn (−0.003 ± 0.059R/lệnh), LONG lỗ, SHORT lãi, chưa chứng minh có lãi "
+REPLAY_NOTE = ("Replay 2022–2026: hoà vốn (−0.005 ± 0.037R/lệnh), LONG lỗ, SHORT lãi, chưa chứng minh có lãi "
                "(docs/research/wave-pullback.md).")
 
 
@@ -145,7 +145,8 @@ def zone_strength(kinds: dict[str, dict], cfg: AppConfig) -> dict:
     if block:
         score += (block["gap_atr"] >= p.strong_gap_atr) + bool(block["fresh"])
     score = min(score, 10.0)
-    grade = "very_strong" if score >= p.very_strong_score else "strong" if score >= p.strong_score else "normal"
+    grade = "very_strong" if score >= p.very_strong_score else "strong" if score >= p.strong_score else \
+        "normal" if score >= p.normal_score else "weak"
     return {"score": score, "grade": grade, "count": len(kinds), "enough": len(kinds) >= p.min_zones}
 
 

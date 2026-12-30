@@ -282,3 +282,20 @@ def test_a_live_methods_shadow_never_sends_a_note(client, store):
     telegram = respx.post(url__regex=r"https://api\.telegram\.org/.*").respond(200, json={"ok": True})
     r = client.post("/shadow-setups", json={**WAVE, "method": "trend-pullback", "skip_reason": "no_confirmation"}, headers=AUTH)
     assert r.status_code == 201 and "notified" not in r.json() and not telegram.called
+
+
+@respx.mock
+def test_a_stronger_zone_is_sent_while_a_weaker_shadow_is_open(client, store):
+    telegram = respx.post(url__regex=r"https://api\.telegram\.org/.*").respond(200, json={"ok": True, "result": {"message_id": 1}})
+
+    def signal(score, hours):
+        return client.post("/signals", json={**WAVE, "rr": 3.0, "setup_score": score, "candle_ts": WAVE["candle_ts"] + hours * 3600},
+                           headers=AUTH).json()["notified"]
+
+    def note(score, hours):
+        return client.post("/shadow-setups", json={**WAVE, "skip_reason": "low_volume", "setup_score": score,
+                                                   "candle_ts": WAVE["candle_ts"] + hours * 3600}, headers=AUTH).status_code
+
+    assert [signal(2, 0), signal(2, 1), signal(8, 2), signal(6, 3)] == [True, False, True, False]
+    assert [note(8, 4), note(9, 5), note(9, 6)] == [200, 201, 200]
+    assert telegram.call_count == 3

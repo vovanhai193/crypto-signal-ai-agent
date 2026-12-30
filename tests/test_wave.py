@@ -182,7 +182,8 @@ def test_zone_points():
         return z["score"], z["grade"], z["enough"]
 
     weak, best = {"gap_atr": 0.2, "fresh": False}, {"gap_atr": 0.8, "fresh": True}
-    assert of(poc={}) == (2.0, "normal", False)
+    assert of(old_low={}) == (1.0, "weak", True) and of(poc={}) == (2.0, "weak", True)
+    assert of(order_block=best) == (4.0, "normal", True)
     assert of(order_block=weak, old_low={}) == (3.0, "normal", True)
     assert of(order_block=best, poc={}) == (6.0, "strong", True)
     assert of(order_block=best, breaker={}, poc={}) == (8.0, "very_strong", True)
@@ -234,6 +235,12 @@ def test_screener_keeps_the_low_volume_setup_and_skips_a_broken_coin(monkeypatch
     monkeypatch.setattr("toolkit.binance_client.fetch_top_symbols", lambda ex, u: ["BAD"])
     with pytest.raises(ConnectionError):
         W.run_screener(CFG, METHOD, now=now)
+
+
+def test_one_weak_zone_is_sent_and_says_so():
+    f = _facts(ENGULFING, cfg=_with(min_block_gap_atr=2.0, fib_zone=(0.6, 0.618)))
+    assert set(f["zones"]) == {"poc"} and all(f["checks"].values())
+    assert scorecard.wave_pullback(f, 1.4).startswith("⚠️ Vùng YẾU · 2/10 · 1 vùng\n• PoC")
 
 
 def test_a_stop_out_of_range_sends_no_note():

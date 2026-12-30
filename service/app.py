@@ -349,6 +349,16 @@ def _open_shadow_of(store: SignalStore, payload: SignalPayload, reason: SkipReas
                for s in store.list_open_shadows())
 
 
+def _beats_open_shadows(store: SignalStore, payload: SignalPayload | ShadowSetupPayload, reason: SkipReason | None = None) -> bool:
+    """True when code scored this setup above every open shadow of its coin,
+    side and method (of `reason` only, when given)."""
+    rivals = [s for s in store.list_open_shadows()
+              if (s.symbol, s.direction, s.method) == (payload.symbol, payload.direction.value, payload.method)
+              and (reason is None or s.skip_reason == reason.value)]
+    return payload.setup_score is not None and all(
+        s.setup_score is not None and payload.setup_score > s.setup_score for s in rivals)
+
+
 def _shadow_mode_signal(store: SignalStore, payload: SignalPayload, live_price: float, ltf_atr: float):
     """A method in `mode: shadow`: the same guardrail checks as a live signal,
     minus the live caps/dedupe (it takes no slot), then stored as a shadow
@@ -362,8 +372,9 @@ def _shadow_mode_signal(store: SignalStore, payload: SignalPayload, live_price: 
     if "price_drift_exceeded" in result.errors:
         shadow = shadow.model_copy(update={"entry": live_price})  # see the REJECTED branch below
     # A shadow an earlier, weaker candle left open (`low_volume`...) is another
-    # setup: it must not hide this one. The same reason twice is one trade.
-    again = result.accepted and not _open_shadow_of(store, payload, skip)
+    # setup: it must not hide this one. The same reason twice is one trade,
+    # unless this one is better (a stronger zone after a weak one).
+    again = result.accepted and (not _open_shadow_of(store, payload, skip) or _beats_open_shadows(store, payload, skip))
     status, body = _record_shadow(store, shadow, errors=result.errors or None, again=again)
     _journal(store, payload, "SHADOW" if result.accepted else "REJECTED", errors=result.errors or None,
              summary=f"mode=shadow, shadow={body}")
@@ -439,7 +450,7 @@ def create_agent_run(payload: AgentRunPayload, store: SignalStore = Depends(get_
 @app.post("/shadow-setups", status_code=201, dependencies=[Depends(require_api_token)])
 def create_shadow_setup(payload: ShadowSetupPayload, store: SignalStore = Depends(get_store)):
     with _SIGNAL_WRITE_LOCK:
-        status_code, body = _record_shadow(store, payload)
+        status_code, body = _record_shadow(store, payload, again=bool(payload.watch_note) and _beats_open_shadows(store, payload))
     if status_code == 201 and _send_watch_note(payload):
         body = body | {"notified": True}
     return JSONResponse(status_code=status_code, content=body)

@@ -595,7 +595,7 @@ class WaveConfig(BaseModel):
     pin_wick_range: float = Field(default=0.6, gt=0, le=1)
     min_volume: float = Field(default=1.4, gt=0)       # x the median of the 12 candles before
     # Zones, and how strong the place price turned at is.
-    min_zones: int = Field(default=2, gt=0)
+    min_zones: int = Field(default=1, gt=0)
     level_tol_atr: float = Field(default=0.25, ge=0)   # a wick this close (ATR H1) to a level touched it
     min_block_gap_atr: float = Field(default=0.1, ge=0)  # an order block or breaker must have left an FVG this wide (ATR H4)
     strong_gap_atr: float = Field(default=0.5, ge=0)   # an order block with one this wide: +1 point
@@ -605,6 +605,7 @@ class WaveConfig(BaseModel):
     old_low_tol_atr: float = Field(default=0.25, ge=0)  # ATR H4
     zone_points: dict[Literal["order_block", "breaker", "poc", "fib_high", "old_low"], float] = Field(
         default_factory=lambda: {"order_block": 2, "breaker": 2, "poc": 2, "fib_high": 2, "old_low": 1})
+    normal_score: float = Field(default=3, ge=0)       # below it the zone is weak
     strong_score: float = Field(default=5, ge=0)
     very_strong_score: float = Field(default=7, ge=0)
     # The trade.
@@ -617,8 +618,8 @@ class WaveConfig(BaseModel):
     def _points_for_every_zone(self) -> "WaveConfig":
         if set(self.zone_points) != {"order_block", "breaker", "poc", "fib_high", "old_low"}:
             raise ValueError("wave.zone_points must give points to every kind of zone")
-        if not self.strong_score <= self.very_strong_score:
-            raise ValueError("wave.strong_score must not be above very_strong_score")
+        if not self.normal_score <= self.strong_score <= self.very_strong_score:
+            raise ValueError("wave.normal_score <= strong_score <= very_strong_score does not hold")
         return self
 
 

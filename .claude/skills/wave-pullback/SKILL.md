@@ -1,6 +1,6 @@
 ---
 name: wave-pullback
-description: Vào thuận một sóng H4 khi giá hồi về ít nhất hai vùng trùng nhau (order block và breaker có FVG, PoC, đỉnh cũ ở Fibo 0.5–0.618, đáy cũ) mà chưa phá đáy cũ, và H1 có nến đảo chiều kèm volume. SL dưới đáy hồi. Đang chạy shadow.
+description: Vào thuận một sóng H4 khi giá hồi về một vùng đáng chú ý, càng nhiều vùng trùng càng mạnh (order block và breaker có FVG, PoC, đỉnh cũ ở Fibo 0.5–0.618, đáy cũ) mà chưa phá đáy cũ, và H1 có nến đảo chiều kèm volume. SL dưới đáy hồi. Đang chạy shadow.
 ---
 
 Một sóng tăng còn sống chừng nào nhịp hồi **chưa phá đáy cũ**. Giá có thể hồi về bất cứ đâu bên trên đáy đó; chỗ đáng vào là
@@ -12,7 +12,7 @@ tự bỏ một lệnh vì "thấy không đẹp" làm hỏng phép đo.
 
 ## Khi nào KHÔNG dùng được
 
-- `geometry` là `null`: chưa có sóng H4 rõ, sóng đã phá đáy cũ, chưa đủ vùng, hoặc nến H1 cuối không phải nến đảo chiều.
+- `geometry` là `null`: chưa có sóng H4 rõ, sóng đã phá đáy cũ, không chạm vùng nào, hoặc nến H1 cuối không phải nến đảo chiều.
 - Một mục trong `wave_pullback.checks` là `false`.
 - `geometry.sl_in_range` là `false`: SL quá gần hoặc quá xa. Gọi `record_shadow_setup` với `skip_reason` = `sl_out_of_range`.
 
@@ -27,7 +27,7 @@ Một lần gọi `snapshot <symbol>`:
   - `wave`: `start` → `top` của sóng, `old_low` (đáy cũ), `depth` (nhịp hồi đã trả lại bao nhiêu phần của sóng). `pullback_low`: đáy hồi.
   - `zones`: các vùng giá đã chạm. `order_block` và `breaker` (chỉ tính khối để lại FVG), `poc` (mức nhiều volume nhất của cả sóng),
     `fib_high` (đỉnh cũ nằm trong Fibo 0.5–0.618; đỉnh cũ hoặc Fibo đứng riêng không được tính), `old_low` (sát đáy cũ).
-  - `zone`: `score` 0–10 và `grade` (`normal` / `strong` / `very_strong`), `count`.
+  - `zone`: `score` 0–10 và `grade` (`weak` / `normal` / `strong` / `very_strong`), `count`.
   - `reaction`: `pattern` của nến H1 vừa đóng, `volume_ratio`. `distance_atr`: giá đã cách đáy phản ứng bao nhiêu ATR.
   - `checks`: `structure`, `ema_gap`, `pattern`, `zone`, `volume`, `fast_ema`. Tất cả bắt buộc.
 - **`geometry`**: `entry_reference` (giá hiện tại), `stop_loss`, `take_profits` (1 mức), `rr`, `sl_atr`, `sl_in_range`, `candle_ts`.
@@ -36,7 +36,7 @@ Một lần gọi `snapshot <symbol>`:
 ## Đọc khung lớn, vùng entry, chấm điểm
 
 - **Khung lớn (H4)**: đỉnh và đáy cao dần, EMA34 trên EMA89, giá trên EMA34. Không xét EMA nào ở H1.
-- **Vùng entry**: ít nhất hai loại vùng trùng nhau. Càng nhiều vùng trùng, OB càng mới và để lại FVG càng rộng thì điểm càng cao.
+- **Vùng entry**: ít nhất một loại vùng. Vùng yếu vẫn gửi, điểm vùng nói cho trader biết. Càng nhiều vùng trùng, OB càng mới và để lại FVG càng rộng thì điểm càng cao.
 - **Phản ứng (H1)**: nhấn chìm, sao mai, hammer, dragonfly doji hoặc nến xuyên thấu, volume đủ lớn. Cùng mẫu nến mà volume thấp, hoặc giá
   chưa về trên EMA34, thì code tự ghi shadow và gửi tin theo dõi.
 - `confidence` = `confidence.score`, không cộng, không trừ. Độ mạnh của vùng đã có `zone.score`, hệ thống tự lưu.
@@ -57,4 +57,4 @@ Không có `invalidation_level`.
 
 `reasons`: tối đa 2 ý, mỗi ý một câu ngắn, tiếng Việt dễ hiểu, không ghi giờ nến, không chép entry/SL/TP:
 1. Vì sao vùng này đáng để giá quay lại.
-2. Rủi ro chính, bắt đầu bằng "⚠️ ": sóng đã chạy lâu, giá đã cách đáy phản ứng khá xa, hoặc vùng chỉ ở mức vừa đủ.
+2. Rủi ro chính, bắt đầu bằng "⚠️ ": sóng đã chạy lâu, giá đã cách đáy phản ứng khá xa, hoặc vùng yếu.

@@ -98,7 +98,7 @@ STRATEGIES: dict[str, Strategy] = {
                  "theo đà sau một nến ngày mạnh, giữ vài ngày (SL gần, thua nhiều lần, lãi ở vài lệnh chạy xa)",
                  "toolkit.daily_breakout:computed_setup", facts="daily_breakout"),  # as above
         Strategy("wave-pullback", "toolkit.wave:run_screener", "toolkit.wave:build_snapshot",
-                 "hồi về nhiều vùng trùng nhau trong một sóng H4 chưa phá đáy cũ (SHORT: đỉnh cũ) rồi đi tiếp",
+                 "hồi về một hay nhiều vùng trong một sóng H4 chưa phá đáy cũ (SHORT: đỉnh cũ) rồi đi tiếp",
                  "toolkit.wave:computed_setup", facts="wave_pullback",
                  skip_reasons=(("structure", "weak_trend"), ("ema_gap", "weak_trend"), ("pattern", "no_confirmation"),
                                ("zone", "no_setup_zone"), ("volume", "low_volume"), ("fast_ema", "below_fast_ema")),

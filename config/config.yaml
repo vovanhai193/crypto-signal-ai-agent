@@ -93,13 +93,13 @@ method:                        # ===== phương pháp trade =====
         partials_one_tp: []
         lock_at_r: null
 
-    wave-pullback:             # docs/research/wave-pullback.md — nhịp hồi trong sóng H4 chưa phá đáy cũ, phản ứng ở ≥ 2 vùng trùng nhau
+    wave-pullback:             # docs/research/wave-pullback.md — nhịp hồi trong sóng H4 chưa phá đáy cũ, phản ứng ở một vùng, có chấm điểm vùng
       mode: shadow             # chạy thử cạnh trend-pullback (30/12/2026); bật live chỉ khi trader đồng ý
       shadow_watch: true       # mỗi shadow mới gửi 1 tin THEO DÕI, kể cả khi chỉ thiếu volume hoặc chưa qua EMA34
       timeframes: swing
       cron: "9 * * * *"        # mỗi giờ phút :09 — sau các method khác và tin theo dõi (:06)
       d1_zone_check: false     # method này không có fact vùng D1
-      max_candidates_per_run: 5
+      max_candidates_per_run: 10  # vùng mạnh nhất trước; thiếu volume/EMA34 thì code tự ghi, không tốn AI
       expire_after_bars: 240   # 240 × 1h = 10 ngày, như replay
       management:              # như replay: không chốt từng phần, không dời SL
         partials_one_tp: []
@@ -231,7 +231,7 @@ wave:                          # ===== wave-pullback (toolkit/wave.py) — đị
   engulf_min_body_atr: 0.5     # ...thân ≥ N × ATR H1
   pin_wick_range: 0.6          # hammer/shooting star/doji: râu ≥ 60% chiều dài nến
   min_volume: 1.4              # volume nến phản ứng ≥ N × trung vị 12 nến trước (thiếu = tin THEO DÕI)
-  min_zones: 2                 # số loại vùng tối thiểu trùng nhau
+  min_zones: 1                 # số loại vùng tối thiểu; mạnh hay yếu thì điểm vùng trong tin nói (trader chọn 30/12/2026, trước đó là 2)
   level_tol_atr: 0.25          # râu cách mức giá ≤ N × ATR H1 là đã chạm
   min_block_gap_atr: 0.1       # OB và BB H4 phải để lại FVG ≥ N × ATR H4, không thì không tính
   strong_gap_atr: 0.5          # OB có FVG rộng từ mức này: +1 điểm
@@ -240,6 +240,7 @@ wave:                          # ===== wave-pullback (toolkit/wave.py) — đị
   fib_tol: 0.02
   old_low_tol_atr: 0.25        # râu cách đáy cũ ≤ N × ATR H4 mà không phá
   zone_points: { order_block: 2, breaker: 2, poc: 2, fib_high: 2, old_low: 1 }   # điểm sức mạnh vùng (0–10); OB +1 nếu FVG rộng, +1 nếu chưa bị chạm lại
+  normal_score: 3              # ≥ 3 = VỪA, dưới là YẾU
   strong_score: 5              # ≥ 5 = MẠNH
   very_strong_score: 7         # ≥ 7 = RẤT MẠNH. Điểm chỉ để hiện và chấm sau này, không chặn
   sl_buffer_atr: 0.5           # SL dưới đáy hồi N × ATR H1

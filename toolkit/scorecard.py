@@ -333,7 +333,8 @@ def daily_watch(facts: dict | None, hold_days: int) -> str | None:
     return "\n".join([*_daily_lines(facts), _line(INFO, f"Theo dõi tối đa {hold_days} ngày")])
 
 
-_ZONE_GRADES = {"very_strong": (OK, "RẤT MẠNH"), "strong": (OK, "MẠNH"), "normal": (INFO, "VỪA")}
+_ZONE_GRADES = {"very_strong": (OK, "RẤT MẠNH"), "strong": (OK, "MẠNH"), "normal": (INFO, "VỪA"),
+                "weak": (WEAK, "YẾU")}
 _WAVE_PATTERNS = {
     "engulfing": "Nến nhấn chìm", "morning_star": "Sao mai", "evening_star": "Sao hôm", "hammer": "Nến hammer",
     "shooting_star": "Nến shooting star", "dragonfly_doji": "Dragonfly doji", "gravestone_doji": "Gravestone doji",
@@ -349,7 +350,7 @@ def _wave_zones(facts: dict) -> list[str]:
     mark, grade = _ZONE_GRADES[zone["grade"]]
     if not zone["enough"]:
         mark, grade = WEAK, "chưa đủ vùng trùng nhau"
-    lines = [_line(mark, f"Vùng {grade} · {zone['score']:g}/10 · {zone['count']} vùng trùng nhau"
+    lines = [_line(mark, f"Vùng {grade} · {zone['score']:g}/10 · {zone['count']} vùng{' trùng nhau' if zone['count'] > 1 else ''}"
                    if zone["enough"] else f"Vùng {grade} ({zone['count']} vùng)")]
 
     def span(z: dict) -> str:
