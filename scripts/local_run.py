@@ -538,7 +538,7 @@ def run(symbol: str | None, dry_run: bool, method_name: str | None = None) -> No
             with print_lock:
                 print("\n".join(lines), flush=True)
 
-    with ThreadPoolExecutor(max_workers=cfg.agent.max_parallel) as pool:
+    with ThreadPoolExecutor(max_workers=method.max_parallel) as pool:
         list(pool.map(_worker, symbols))
     if save_scan:
         _save_scan(base_url, token, method.name, total_found,

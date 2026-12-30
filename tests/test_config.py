@@ -245,3 +245,9 @@ def test_real_trade_settings():
     assert {m.name: m.real_pending_hours for m in cfg.resolved_methods()} == {
         "trend-pullback": 4, "liquidity-sweep": 1, "breakout-volume": 1, "daily-breakout": 4,
         "wave-pullback": 4}
+
+
+def test_a_method_can_run_its_coins_one_after_the_other():
+    cfg = load_config()
+    assert cfg.resolve_method("wave-pullback").max_parallel == 1       # strongest zone first to the Desk
+    assert cfg.resolve_method("trend-pullback").max_parallel == cfg.agent.max_parallel > 1

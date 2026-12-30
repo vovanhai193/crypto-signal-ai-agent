@@ -406,6 +406,10 @@ def _signed(value: float, digits: int = 1) -> str:
     return f"{value:+.{digits}f}".replace("-", "−") if value else f"{0:.{digits}f}"
 
 
+def _usd(value: float) -> str:
+    return f"${value / 1e9:.1f} tỷ" if value >= 999.5e6 else f"${value / 1e6:.0f} triệu"
+
+
 def context(facts: dict, direction: str) -> str:
     """The "Bối cảnh" lines (toolkit/context.py::read_context). ⚠️ only for what
     the replay or the trader calls a risk: D1 against the trade, extreme
@@ -415,6 +419,12 @@ def context(facts: dict, direction: str) -> str:
     def mark(part: dict) -> str:
         return OK if part["label"] == "with" else INFO
 
+    if seen := facts["activity"]:
+        ratio, days = seen["vs_usual"], seen["days"]
+        said = f"Coin 24h {_signed(seen['change_24h'])}%, volume {_usd(seen['volume_24h'])}"
+        out.append(_line(INFO, said if ratio is None else f"{said} ({ratio:.1f}× trung bình {days} ngày)"))
+    else:
+        out.append(_line(INFO, "Volume 24h: không có dữ liệu"))
     d1 = facts["d1"]
     if d1 is None:
         out.append(_line(INFO, "D1: không đủ dữ liệu"))
@@ -433,7 +443,7 @@ def context(facts: dict, direction: str) -> str:
         out.append(_line(mark(market), f"Thị trường: {market['up_share']:.0%} coin tăng trong 24h"))
     if strength := facts["strength"]:
         ahead = strength["ahead_24h"]
-        out.append(_line(mark(strength), f"{'Mạnh' if ahead > 0 else 'Yếu'} hơn BTC {abs(ahead):.1f}% trong 24h"))
+        out.append(_line(mark(strength), f"{'Mạnh' if ahead > 0 else 'Yếu'} hơn BTC {abs(ahead):.1f}% (24h)"))
     if funding := facts["funding"]:
         said = f"Funding {_signed(funding['rate'] * 100, 3)}%/{funding['hours']:g}h (APR {_signed(funding['apr'], 0)}%)"
         out.append(_line(INFO, f"{said}, bình thường") if funding["label"] == "normal"

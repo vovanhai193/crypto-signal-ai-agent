@@ -123,6 +123,9 @@ class MethodSettings(BaseModel):
     shadow_watch: bool = False
     timeframes: str | None = None  # a preset name in timeframes.presets
     max_candidates_per_run: int | None = Field(default=None, gt=0)
+    # Overrides agent.max_parallel. 1 = one coin after the other in the screener's
+    # order, so its best one also reaches the service (and the Desk) first.
+    max_parallel: int | None = Field(default=None, ge=1)
     expire_after_bars: int | None = Field(default=None, gt=0)  # in this method's LTF bars
     # Cron schedule (5 fields) of this method's agent run; deploy/provision.sh
     # writes one cron line per method from it (scripts/deploy_cron.py). None =
@@ -179,6 +182,7 @@ class ResolvedMethod:
     preset: TimeframePreset
     max_candidates_per_run: int
     expire_after_bars: int
+    max_parallel: int = 1
     cron: str | None = None
     max_active: int | None = None
     is_default: bool = False  # = method.active, run when local_run gets no --method
@@ -629,6 +633,9 @@ class ContextConfig(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
+    volume_days: int = Field(default=20, gt=0)                # 24h volume is compared with the mean of these closed days
+    volume_high: float = Field(default=1.5, gt=0)             # labels only: high from here, low up to volume_low
+    volume_low: float = Field(default=0.7, gt=0)
     d1_ema: int = Field(default=50, gt=1)
     market_coins: int = Field(default=100, gt=0)              # the coins traded most in 24h
     market_with: float = Field(default=0.6, gt=0.5, le=1)     # this share moving with the trade = the market is with it
@@ -768,6 +775,7 @@ class AppConfig(BaseModel):
             preset=self.timeframes.presets[preset_name],
             max_candidates_per_run=o.max_candidates_per_run or self.method.max_candidates_per_run,
             expire_after_bars=o.expire_after_bars or self.signals.expire_after_bars,
+            max_parallel=o.max_parallel or self.agent.max_parallel,
             cron=o.cron,
             max_active=o.max_active,
             is_default=name == self.method.active,

@@ -99,7 +99,8 @@ method:                        # ===== phương pháp trade =====
       timeframes: swing
       cron: "9 * * * *"        # mỗi giờ phút :09 — sau các method khác và tin theo dõi (:06)
       d1_zone_check: false     # method này không có fact vùng D1
-      max_candidates_per_run: 10  # vùng mạnh nhất trước; thiếu volume/EMA34 thì code tự ghi, không tốn AI
+      max_parallel: 1          # lần lượt từng coin, vùng mạnh nhất trước: Desk chỉ cho 2 lệnh cùng hướng / 45 phút thì 2 lệnh đó phải là mạnh nhất
+      max_candidates_per_run: 10  # tín hiệu đủ điều kiện trước, rồi tới vùng mạnh; thiếu volume/EMA34 thì code tự ghi, không tốn AI
       max_active: 25           # 31/12/2026, trader chọn: mỗi lệnh giữ ~4 ngày; 10 + 5 + 25 = trần chung 40 (breakout-volume đang shadow)
       dedupe_hours: 6          # như trend-pullback
       repeat_by: score         # còn lệnh mở cùng coin + hướng: chỉ gửi khi điểm vùng cao hơn
@@ -252,6 +253,9 @@ wave:                          # ===== wave-pullback (toolkit/wave.py) — đị
   confidence: 0.5              # cố định
 
 context:                       # ===== khối "Bối cảnh" trong tin (toolkit/context.py) — chỉ hiện và lưu, không chặn, không cộng điểm =====
+  volume_days: 20              # volume 24h so với trung bình N ngày đã đóng
+  volume_high: 1.5             # nhãn thống kê: ≥ 1.5× = high, ≤ 0.7× = low; dòng trong tin luôn là ➖
+  volume_low: 0.7
   d1_ema: 50                   # D1 tăng/giảm = giá đóng ngày so với EMA50
   market_coins: 100            # thị trường = N coin giao dịch nhiều nhất 24h
   market_with: 0.6             # ≥ 60% coin đi cùng hướng lệnh = thị trường thuận

@@ -49,6 +49,16 @@ def test_funding_is_compared_as_a_yearly_rate():
     assert C.funding_context(-0.0004, 8, "LONG", CFG)["label"] == "receive"
 
 
+def test_24h_volume_is_compared_with_the_closed_days_before():
+    days = RISING.assign(volume=1e6 / RISING["close"])
+    seen = lambda volume, d1=days: C.activity_context({"percentage": -0.614, "quoteVolume": volume}, d1, CFG)
+    assert seen(1e6) == {"label": "normal", "change_24h": -0.61, "volume_24h": 1e6, "vs_usual": 1.0, "days": 20}
+    assert [seen(v)["label"] for v in (0.7e6, 1.5e6)] == ["low", "high"]
+    assert seen(1e6, days.head(19))["vs_usual"] is None and seen(1e6, None)["label"] == "unknown"
+    assert C.activity_context(None, days, CFG) is None and C.activity_context({"percentage": 1.0}, days, CFG) is None
+    assert [scorecard._usd(x) for x in (45.3e6, 999.9e6, 12.34e9)] == ["$45 triệu", "$1.0 tỷ", "$12.3 tỷ"]
+
+
 def test_open_interest_says_new_or_closed_contracts():
     assert [C.oi_context(x, 1.0, CFG)["label"] for x in (3.1, -2.5, 0.4)] == ["opened", "closed", "flat"]
 
@@ -76,10 +86,10 @@ class _Exchange:
         return value
 
     def fetch_tickers(self):
-        return self._answer({C.BTC: {"percentage": 1.2, "quoteVolume": 9}, COIN: {"percentage": 5.7, "quoteVolume": 5}})
+        return self._answer({C.BTC: {"percentage": 1.2, "quoteVolume": 9}, COIN: {"percentage": 5.7, "quoteVolume": 269e6}})
 
     def fetch_ohlcv(self, symbol, timeframe, since=None, limit=None):
-        return self._answer([[int(r.timestamp.timestamp() * 1000), r.open, r.high, r.low, r.close, 1.0] for r in RISING.itertuples()])
+        return self._answer([[int(r.timestamp.timestamp() * 1000), r.open, r.high, r.low, r.close, 150e6 / r.close] for r in RISING.itertuples()])
 
     def fetch_funding_rate(self, symbol):
         return self._answer({"fundingRate": 0.0004})
@@ -108,12 +118,13 @@ def test_read_context_and_its_lines():
     facts = C.read_context(_Exchange(), COIN, "LONG", 102.0, H1, CFG)
     json.dumps(facts)
     assert {k: v["label"] for k, v in facts.items()} == {
-        "d1": "with", "btc": "with", "market": "with", "strength": "with", "funding": "pay", "oi": "opened"}
+        "activity": "high", "d1": "with", "btc": "with", "market": "with", "strength": "with", "funding": "pay", "oi": "opened"}
     assert scorecard.context(facts, "LONG").split("\n") == [
+        "➖ Coin 24h +5.7%, volume $269 triệu (1.8× trung bình 20 ngày)",
         "✅ D1 tăng, cùng chiều lệnh",
         "✅ BTC tăng trên H4, 24h +1.2%",
         "✅ Thị trường: 100% coin tăng trong 24h",
-        "✅ Mạnh hơn BTC 4.5% trong 24h",
+        "✅ Mạnh hơn BTC 4.5% (24h)",
         "⚠️ Funding +0.040%/4h (APR +88%), lệch mạnh, lệnh này phải trả",
         "➖ OI 4h +3.1%, giá tăng: có lệnh mới đẩy giá lên",
     ]
@@ -122,7 +133,7 @@ def test_read_context_and_its_lines():
 
 
 def test_oi_lines_say_who_closed():
-    facts = dict(d1=None, btc=None, market=None, strength=None, funding=None)
+    facts = dict(activity=None, d1=None, btc=None, market=None, strength=None, funding=None)
     line = lambda oi, price: scorecard.context({**facts, "oi": C.oi_context(oi, price, CFG)}, "LONG").split("\n")[-1]
     assert line(-2.5, 1.0) == "➖ OI 4h −2.5%, giá tăng: chủ yếu do short đóng lệnh"
     assert line(-2.5, -1.0) == "➖ OI 4h −2.5%, giá giảm: chủ yếu do long đóng lệnh"
@@ -136,7 +147,7 @@ def test_a_change_that_rounds_to_zero_has_no_sign():
 def test_binance_down_leaves_the_parts_empty_and_is_not_remembered():
     facts = C.read_context(_Exchange(broken=True), COIN, "LONG", 102.0, H1, CFG)
     assert set(facts.values()) == {None}
-    assert scorecard.context(facts, "LONG").count("không") == 4   # D1, BTC, funding, OI say so
+    assert scorecard.context(facts, "LONG").count("không") == 5   # volume, D1, BTC, funding, OI say so
     assert C.read_context(_Exchange(), COIN, "LONG", 102.0, H1, CFG)["btc"] is not None
 
 

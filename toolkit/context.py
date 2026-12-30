@@ -1,4 +1,4 @@
-"""What surrounds a setup: the coin's D1 trend, Bitcoin, the whole market, the
+"""What surrounds a setup: the coin's 24h volume and change, its D1 trend, Bitcoin, the whole market, the
 coin against Bitcoin, funding and open interest. Facts for the trader and for
 later statistics: nothing here blocks a setup or adds to its score
 (docs/research/wave-pullback.md). A part Binance does not answer for is None."""
@@ -23,6 +23,20 @@ _market: dict = {}     # {"at": time, "value": ...}
 
 def _side(direction: str, move: float) -> str:
     return "with" if (move > 0) == (direction == "LONG") else "against"
+
+
+def activity_context(ticker: dict | None, d1: pd.DataFrame | None, cfg: AppConfig) -> dict | None:
+    """The coin's last 24h: its change, its volume in USDT, and that volume
+    against the average of the closed days before (None with too few days)."""
+    change, volume = (ticker or {}).get("percentage"), (ticker or {}).get("quoteVolume")
+    if change is None or not volume:
+        return None
+    p, ratio = cfg.context, None
+    if d1 is not None and len(d1) >= p.volume_days:
+        usual = float((d1["volume"] * d1["close"]).tail(p.volume_days).mean())
+        ratio = round(float(volume) / usual, 2) if usual > 0 else None
+    label = "unknown" if ratio is None else "high" if ratio >= p.volume_high else "low" if ratio <= p.volume_low else "normal"
+    return {"label": label, "change_24h": round(float(change), 2), "volume_24h": float(volume), "vs_usual": ratio, "days": p.volume_days}
 
 
 def d1_context(d1: pd.DataFrame | None, direction: str, entry: float, cfg: AppConfig) -> dict | None:
@@ -127,6 +141,7 @@ def _read(exchange, symbol: str, direction: str, entry: float, h1: pd.DataFrame,
         ahead = float(coin_24h) - float(btc_24h)
         strength = {"label": _side(direction, ahead), "ahead_24h": round(ahead, 2)}
     return {
+        "activity": activity_context(tickers.get(symbol), d1, cfg),
         "d1": d1_context(d1, direction, entry, cfg),
         "btc": btc,
         "market": market_context(market_moves(tickers, market["markets"], cfg), direction, cfg),

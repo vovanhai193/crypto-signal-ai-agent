@@ -60,6 +60,11 @@ Hiện trong tin và lưu, không chặn, không cộng điểm. Mỗi yếu t�
 | ≥ 60% coin đi cùng hướng 24h | −0.030 ± 0.046 | +0.008 ± 0.055 |
 | Mạnh hơn BTC 24h | −0.021 ± 0.040 | −0.024 ± 0.045 |
 
+Coin 24h: volume < 0.7× trung bình 20 ngày +0.046 ± 0.055, 0.7–1.5× −0.048 ± 0.043, ≥ 1.5× −0.064 ± 0.065. Giá đã đi cùng hướng lệnh 5–15% −0.146 ± 0.063 (666)
+nhưng > 15% +0.347 ± 0.251 (43), còn lại gần 0: không đủ nhất quán để cảnh báo, dòng này luôn là ➖.
+
+Thứ tự gửi: Desk cho 2 lệnh cùng hướng / 45 phút. Chạy song song thì ~151 / 693 tín hiệu điểm ≥ 5 bị giữ lại, lần lượt vùng mạnh trước thì 30 → `max_parallel: 1`.
+
 Funding quy ra năm vượt ±33%: −0.238 ± 0.085 (278 lệnh, cả bên trả lẫn bên nhận), còn lại +0.007 ± 0.052: ứng viên đầu tiên để thành luật nếu dữ liệu mới cũng vậy.
 OI 4h tăng ≥ 2% +0.002, giảm ≥ 2% +0.058, ở giữa +0.042: không khác. BTC ngược chiều tốt hơn nhưng 2022 và 2026 không giữ được.
 

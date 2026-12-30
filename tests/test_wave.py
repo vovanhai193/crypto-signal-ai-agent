@@ -232,7 +232,7 @@ def test_live_snapshot_enters_at_the_price_now(monkeypatch):
     snap = W.build_snapshot(_Exchange(now, 0.0477), SYMBOL, CFG, METHOD)
     assert snap["geometry"]["entry_reference"] == 0.0477 and snap["geometry"]["entry_source"] == "orderbook_mid"
     # the exchange above answers for little of the context: those parts are missing, the setup is still there
-    assert snap["context"]["d1"] is None and snap["context"]["funding"] is None and "\n\nBối cảnh\n➖ D1: không đủ dữ liệu" in snap["watch_note"]
+    assert snap["context"]["d1"] is None and snap["context"]["funding"] is None and "\n\nBối cảnh\n➖ Volume 24h: không có dữ liệu\n➖ D1: không đủ dữ liệu" in snap["watch_note"]
 
 
 def test_screener_keeps_the_low_volume_setup_and_skips_a_broken_coin(monkeypatch):
