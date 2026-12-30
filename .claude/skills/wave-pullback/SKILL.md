@@ -1,14 +1,14 @@
 ---
 name: wave-pullback
-description: Vào thuận một sóng H4 khi giá hồi về một vùng đáng chú ý, càng nhiều vùng trùng càng mạnh (order block và breaker có FVG, PoC, đỉnh cũ ở Fibo 0.5–0.618, đáy cũ) mà chưa phá đáy cũ, và H1 có nến đảo chiều kèm volume. SL dưới đáy hồi. Đang chạy shadow.
+description: Vào thuận một sóng H4 khi giá hồi về một vùng đáng chú ý, càng nhiều vùng trùng càng mạnh (order block và breaker có FVG, PoC, đỉnh cũ ở Fibo 0.5–0.618, đáy cũ) mà chưa phá đáy cũ, và H1 có nến đảo chiều kèm volume. SL dưới đáy hồi. Entry/SL/TP chỉ là tham khảo, trader quyết định.
 ---
 
 Một sóng tăng còn sống chừng nào nhịp hồi **chưa phá đáy cũ**. Giá có thể hồi về bất cứ đâu bên trên đáy đó; chỗ đáng vào là
 chỗ có nhiều lý do để giá quay lại. Điều quan trọng nhất là **vùng setup mạnh hay yếu**, sau đó mới tới nến phản ứng và volume.
 Mọi câu dưới đây viết cho LONG; SHORT thì ngược lại (đáy ↔ đỉnh, trên ↔ dưới).
 
-Phương pháp đang chạy thử để đo đúng **luật cơ học** dưới đây. Việc của bạn là chép đúng số của code, không chọn lọc thêm:
-tự bỏ một lệnh vì "thấy không đẹp" làm hỏng phép đo.
+Đây là **scanner cho trader**: gửi mọi setup đủ điều kiện kèm điểm của vùng, trader tự quyết định. Việc của bạn là chép đúng số của
+code, không chọn lọc thêm: không tự bỏ một setup vì "thấy không đẹp" hay vì vùng yếu.
 
 ## Khi nào KHÔNG dùng được
 

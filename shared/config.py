@@ -117,8 +117,9 @@ class MethodSettings(BaseModel):
     # (skip_reason=method_shadow_mode) — scored, never sent to Telegram, never
     # counted against the live caps/dedupe.
     mode: Literal["live", "shadow"] = "live"
-    # mode: shadow only — one THEO DÕI message (no entry/SL/TP) per shadow
-    # stored. Needs a `watch_note` in the method's snapshot (breakout-volume, daily-breakout, wave-pullback).
+    # One THEO DÕI message (no entry/SL/TP) per shadow stored: every valid setup
+    # in mode shadow; in any mode, one code dropped for a `watch_reasons` of the
+    # method (toolkit/strategies.py). Needs a `watch_note` in the method's snapshot (breakout-volume, daily-breakout, wave-pullback).
     shadow_watch: bool = False
     timeframes: str | None = None  # a preset name in timeframes.presets
     max_candidates_per_run: int | None = Field(default=None, gt=0)
@@ -147,7 +148,7 @@ class MethodSettings(BaseModel):
     # A coin + direction this method already has open, after dedupe_hours:
     # send it only if it beats every open one by this score (service/repeat.py).
     # None = no comparison, always sent.
-    repeat_by: Literal["zones", "confidence"] | None = None
+    repeat_by: Literal["zones", "confidence", "score"] | None = None
 
     @field_validator("cron")
     @classmethod

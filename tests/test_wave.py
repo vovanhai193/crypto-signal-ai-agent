@@ -266,4 +266,30 @@ def test_config_needs_points_for_every_zone():
 
     with pytest.raises(ValueError, match="zone_points"):
         WaveConfig(zone_points={"poc": 2})
-    assert (METHOD.mode, METHOD.shadow_watch, METHOD.expire_after_bars) == ("shadow", True, 240)
+    assert (METHOD.mode, METHOD.shadow_watch, METHOD.expire_after_bars) == ("live", True, 240)
+
+
+def test_the_picture_points_at_the_zones_touched():
+    from toolkit import chart
+
+    snap = _snapshot(_facts(ENGULFING))
+    notes = STRATEGY.chart_notes(snap)
+    assert [(z["text"], z["low"], z["high"]) for z in notes["zones"]] == [("OB H4", 0.04463, 0.04599), ("BB H4", 0.04233, 0.04615)]
+    assert [x["text"] for x in notes["levels"]] == ["Đáy cũ H4 0.04365", "PoC 0.0458739"]
+    assert notes["marks"][0]["high"] is False
+    assert chart.wave_notes({"wave_pullback": None}) is None
+    json.dumps(notes)
+
+
+def test_scanner_message_of_the_engulfing_candle():
+    from service.telegram import format_signal_message
+    from shared.schemas import SignalPayload
+
+    f = _facts(ENGULFING)
+    g = W.wave_geometry(f, CFG, "last_close")
+    text = format_signal_message(SignalPayload(
+        symbol=SYMBOL, direction="LONG", entry=g["entry_reference"], stop_loss=g["stop_loss"], take_profits=g["take_profits"],
+        rr=g["rr"], confidence=0.5, reasons=["x"], method=METHOD.name, htf="4h", ltf="1h", candle_ts=g["candle_ts"],
+        scorecard=scorecard.wave_pullback(f, 1.4)), CFG.risk.risk_per_trade_usd, signal_id=1)
+    assert "SCANNER" in text and "STRK LONG" in text and "0.04766" in text and "Vùng RẤT MẠNH · 8/10" in text
+    assert "TP " in text and "SL " in text

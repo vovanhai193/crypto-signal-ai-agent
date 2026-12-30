@@ -326,13 +326,13 @@ def _journal(store: SignalStore, payload: SignalPayload, outcome: str, **kw) -> 
 
 
 def _send_watch_note(payload: SignalPayload | ShadowSetupPayload) -> bool:
-    """The THEO DÕI message of a newly stored shadow, when its method runs in
-    shadow mode with `shadow_watch` and code wrote a note. Best effort."""
+    """The THEO DÕI message of a newly stored shadow, when its method has
+    `shadow_watch` and code wrote a note. Best effort."""
     try:
         method = cfg.resolve_method(payload.method)
     except ConfigError:
         return False
-    if method.mode != "shadow" or not method.shadow_watch or not payload.watch_note:
+    if not method.shadow_watch or not payload.watch_note:
         return False
     try:
         return send_telegram(format_watch_note(payload), os.environ["TELEGRAM_BOT_TOKEN"],
@@ -350,9 +350,10 @@ def _open_shadow_of(store: SignalStore, payload: SignalPayload, reason: SkipReas
 
 
 def _beats_open_shadows(store: SignalStore, payload: SignalPayload | ShadowSetupPayload, reason: SkipReason | None = None) -> bool:
-    """True when code scored this setup above every open shadow of its coin,
-    side and method (of `reason` only, when given)."""
-    rivals = [s for s in store.list_open_shadows()
+    """True when code scored this setup above everything open of its coin, side
+    and method: signals and shadows, or the shadows of `reason` only."""
+    opens = store.list_open_shadows() + (store.list_open() if reason is None else [])
+    rivals = [s for s in opens
               if (s.symbol, s.direction, s.method) == (payload.symbol, payload.direction.value, payload.method)
               and (reason is None or s.skip_reason == reason.value)]
     return payload.setup_score is not None and all(

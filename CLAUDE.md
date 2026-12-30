@@ -166,7 +166,7 @@ signal live đã nhận (mọi method), chưa có review, tạo trong `reviewer.
   phân biệt được lệnh không, chi phí; không chứng minh có lãi) — tốn tiền, dùng chung key OpenRouter với hệ thống live, chỉ chạy tay
   ([kết quả các lần thử đầu](./docs/research/single-reviewer.md)).
 
-**Nhiều chiến lược chạy song song** (`trend-pullback` + `liquidity-sweep` + `breakout-volume` + `daily-breakout` + `wave-pullback`; hai cái đầu `live`, breakout-volume `shadow` từ 26/12/2026, hai cái cuối `shadow` từ đầu).
+**Nhiều chiến lược chạy song song** (`trend-pullback` + `liquidity-sweep` + `breakout-volume` + `daily-breakout` + `wave-pullback`; trend-pullback, liquidity-sweep, wave-pullback `live`; breakout-volume `shadow` từ 26/12/2026, daily-breakout `shadow` từ đầu).
 Một method = 3 thứ, không có `if method == ...` ở chỗ nào khác:
 - **Code**: `toolkit/strategies.py` (registry) trỏ tới screener (`run_screener(cfg, method)`, chỉ
   loại) và snapshot (`build_snapshot(exchange, symbol, cfg, method, now=None)`) của nó.
@@ -191,7 +191,7 @@ Luật giữa các method (`service/validate.py`):
 - `max_active` của method: trần riêng (`max_active_method_exceeded`), để method chạy dày
   (liquidity-sweep, 15'/lần) không chiếm hết chỗ.
 - **Không method nào chặn method khác** (bất biến có test ở `tests/test_breakout.py`): mọi method live
-  có `max_active` và tổng ≤ `max_active_total` (10 + 5 + 5 = 20); `max_active_per_symbol` ≥ số method
+  có `max_active` và tổng ≤ `max_active_total` (10 + 5 + 5 = 20; wave-pullback dùng chỗ của breakout-volume đang shadow); `max_active_per_symbol` ≥ số method
   live (3: mỗi method 1 lệnh/coin); mỗi method một phút cron, một khoá, một log riêng.
 
 **Desk** (`service/desk.py`, config `desk`, 24/12/2026; [thiết kế](./docs/superpowers/specs/2026-12-24-prefilter-desk-design.md)): sau
@@ -204,7 +204,7 @@ khác". Mục đích là giảm thua dồn, chưa chứng minh tăng lãi: so �
 `dedupe_hours`: trend-pullback 6h, liquidity-sweep 12h = `signals.dedupe_hours`) thì tín hiệu mới chỉ được gửi khi **hơn mọi lệnh đang mở**, không thì shadow `repeat_not_better`. Xét sau `validate.py`, trước Desk, cùng khoá ghi.
 Tốt hơn nhưng còn trong `dedupe_hours`: vẫn `422 duplicate_recent_signal`, kèm shadow `repeat_too_soon` để chấm luật này.
 Điểm so = `setup_score` do code chấm, `local_run` tự gắn như `zone_type`: trend-pullback = `setup_zone.confluence` (`zones`), liquidity-sweep = `review.confidence.score`
-(`confidence`). Lệnh cũ chưa có điểm: so số vùng trong `zone_type` / `confidence` đã lưu. Tin được gửi có thêm dòng 🔁 ([`docs/research/better-repeat.md`](./docs/research/better-repeat.md)).
+(`confidence`), wave-pullback = điểm vùng 0–10 (`score`). Lệnh cũ chưa có điểm: so số vùng trong `zone_type` / `confidence` đã lưu. Tin được gửi có thêm dòng 🔁 ([`docs/research/better-repeat.md`](./docs/research/better-repeat.md)).
 
 **Nhãn tin** (26/12/2026): dòng đầu luôn là `💼 LỆNH REAL` (`service/real_messages.py::_head`) hoặc `📡 SCANNER` (`service/telegram.py::_scanner_head`: tín hiệu mới,
 chạm TP1, dời SL, đóng) — không gửi tin nào về lệnh mà thiếu nhãn (tin Review và THEO DÕI có tiêu đề riêng). Mọi mức SL/TP ghi kèm R (trừ SL ở tin tín hiệu), tối đa 7 chữ số; tiền ở tin scanner ghi "giả định". **🟢/🔴 chỉ nghĩa là LONG/SHORT** (`side_icon`); kết quả: 🏆 thắng, ❌ thua, 🤝 hoà; lệnh real đang chạy: 💰 đang lãi, 🩸 đang lỗ; `/scan`: ✅ đạt, ⬜ chưa đạt. **Một sự việc một tin**: tín hiệu đang có lệnh real chờ khớp/đang mở (hoặc vừa đóng vì chính sự việc đó) thì tracker không gửi tin 📡 chạm TP1 / dời SL / đóng (`service/tracker.py::told_by_real_trade`); DB và Sheet vẫn ghi đủ.
@@ -245,11 +245,11 @@ hết giờ 5 nến D1, không chốt từng phần. Luật gốc không có TP:
 THEO DÕI (`shadow_watch`). ~8 lệnh/tháng, nên không chứng minh được có lãi trong vài tháng; không chỉnh ngưỡng giữa chừng. Replay BTC +0.43 ± 0.22R:
 [`docs/research/daily-breakout.md`](./docs/research/daily-breakout.md); các chiến lược ngoài khác đã thử: [`docs/research/outside-strategies.md`](./docs/research/outside-strategies.md).
 
-wave-pullback (30/12/2026, định nghĩa nhịp hồi của trader, chạy cạnh trend-pullback để so): preset `swing`, `:09` mỗi giờ; fact ở `toolkit/wave.py` (config `wave`). Sóng H4 còn sống khi nhịp hồi **chưa phá đáy cũ**,
+wave-pullback (30/12/2026, định nghĩa nhịp hồi của trader, `live` theo yêu cầu 31/12, chạy cạnh trend-pullback): preset `swing`, `:09` mỗi giờ; fact ở `toolkit/wave.py` (config `wave`). Sóng H4 còn sống khi nhịp hồi **chưa phá đáy cũ**,
 EMA34 cách EMA89 ≥ 0.3 ATR H4, giá trên EMA34; không xét EMA H1. Giá phải chạm ≥ 1 trong 5 loại vùng (trader chọn, điểm vùng nói mạnh yếu): OB H4 và breaker H4 (cả hai **phải để lại FVG**), PoC của cả sóng (M15), đỉnh cũ **nằm trong** Fibo 0.5–0.618 kéo từ đáy cũ (HL H4 gần nhất) tới đỉnh sóng (đứng riêng không tính), sát đáy cũ.
 Nến H1 đảo chiều (nhấn chìm = đóng vượt thân 3 nến trước hoặc nhấn chìm thường, sao mai, hammer, doji, piercing) + volume ≥ 1.4×. SL dưới đáy hồi 0.5 ATR H1, TP 3R, giữ 10 ngày, không chốt từng phần.
 **Độ mạnh của vùng** (`zone_strength`: điểm 0–10 → YẾU / VỪA / MẠNH / RẤT MẠNH) là dòng đầu của tin, lưu ở `setup_score`; không chặn. Tên nến lưu ở cột `pattern` (`by_pattern`). Cùng nến mà volume thấp (`low_volume`) hoặc chưa qua EMA34 (`below_fast_ema`)
-thì code ghi shadow và vẫn gửi tin THEO DÕI (`Strategy.watch_reasons`; `watch_note` chỉ do code gắn, không bao giờ của LLM). Shadow đó không che tín hiệu đủ điều kiện ở nến sau; shadow vùng yếu không che vùng điểm cao hơn (`_beats_open_shadows`). Snapshot tự đưa nhãn lưu DB trong khối `labels`.
+thì code ghi shadow và gửi tin THEO DÕI, không entry/SL/TP (`Strategy.watch_reasons`, cần `shadow_watch`, chạy cả ở mode live; `watch_note` chỉ do code gắn, không bao giờ của LLM). Shadow đó không che tín hiệu đủ điều kiện ở nến sau; shadow vùng yếu không che vùng điểm cao hơn (`_beats_open_shadows`). Snapshot tự đưa nhãn lưu DB trong khối `labels`.
 Replay hoà vốn, chưa chứng minh có lãi: [`docs/research/wave-pullback.md`](./docs/research/wave-pullback.md).
 
 **Bản rà soát chiến lược** (áp 19/12/2026; file gốc `docs/strategies-review.md` đã xoá có chủ đích, code và SKILL còn nhắc tên nó):

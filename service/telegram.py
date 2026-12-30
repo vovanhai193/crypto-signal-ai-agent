@@ -103,6 +103,8 @@ def _repeat_lines(coin: str, direction: str, repeat: Repeat) -> str:
         opens.append(f"#{trade.id} {direction} đang mở{f' ({_signed_r(r)})' if r is not None else ''}")
     if repeat.by == "confidence":
         why = f"tin cậy {repeat.score:.0%}, lệnh trước {repeat.best:.0%}"
+    elif repeat.by == "score":
+        why = f"điểm vùng {repeat.score:g}/10, lệnh trước {repeat.best:g}/10"
     else:
         why = f"{repeat.score:g} vùng trùng nhau, lệnh trước {repeat.best:g}"
     return (f"\n🔁 Lệnh thứ {len(opens) + 1} trên {coin}: {', '.join(opens)}\n"
@@ -110,12 +112,14 @@ def _repeat_lines(coin: str, direction: str, repeat: Repeat) -> str:
 
 
 def format_watch_note(payload: SignalPayload | ShadowSetupPayload) -> str:
-    """A shadow-mode method's setup as a "open the chart" note, same head as
-    scripts/watch.py: not a signal, so no entry, stop, target or agent text."""
+    """A setup as a "open the chart" note, same head as scripts/watch.py: not a
+    signal, so no entry, stop, target or agent text. It comes from a method in
+    shadow mode, or misses a condition of its method (then it has a skip_reason)."""
     coin = html.escape(payload.symbol.split("/")[0])
+    missing = isinstance(payload, ShadowSetupPayload)
     return (
         f"👀 <b>THEO DÕI · {coin} {payload.direction.value}</b> · {html.escape(payload.method)}\n"
-        "Đang chạy thử, chưa phải tín hiệu vào lệnh\n"
+        f"{'Chưa đủ điều kiện vào lệnh' if missing else 'Đang chạy thử, chưa phải tín hiệu vào lệnh'}\n"
         "\n"
         f"Giá {_code(plain_number(_round_price(payload.entry)))}\n"
         f"{html.escape((payload.watch_note or '')[:800])}"

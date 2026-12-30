@@ -1,7 +1,7 @@
 # wave-pullback: nhịp hồi trong một sóng H4 chưa phá đáy cũ (30/12/2026)
 
-Từ STRK: cả sóng H4 0.03745 (17/12) → 0.06845 (24/12) trend-pullback không ra tín hiệu nào. Trader định nghĩa lại nhịp hồi; luật mới chạy thử
-(shadow) **bên cạnh** trend-pullback, không thay nó.
+Từ STRK: cả sóng H4 0.03745 (17/12) → 0.06845 (24/12) trend-pullback không ra tín hiệu nào. Trader định nghĩa lại nhịp hồi; luật mới chạy
+**bên cạnh** trend-pullback, không thay nó. Tin SCANNER đủ entry/SL/TP từ 31/12 (trader yêu cầu); chỉ volume thấp / chưa qua EMA34 mới là THEO DÕI.
 
 ## Luật (LONG; SHORT ngược lại)
 
@@ -49,7 +49,7 @@ của phần nông hơn; bỏ, quay về vùng "sát đáy cũ").
   Xem nhiều nhóm cùng lúc: không dùng để chọn luật.
 - SL cách đáy hồi 0.25–1 ATR gần như không khác nhau.
 
-Dữ liệu cũ đã xem nhiều lần, không chỉnh thêm trên đó. Xem lại sau ~50 lệnh shadow đã đóng: `GET /stats?source=shadow&method=wave-pullback` (`by_skip_reason`,
-`by_pattern`, `by_zone_type`) và nhóm `setup_score` ở tab Shadow Summary.
+Dữ liệu cũ đã xem nhiều lần, không chỉnh thêm trên đó. Xem lại sau ~50 lệnh đã đóng: `GET /stats?method=wave-pullback` (`by_pattern`,
+`by_zone_type`) cho tín hiệu, thêm `source=shadow` cho tin theo dõi.
 
 Script: `scripts/research/wave_pullback.py events|report`, gọi thẳng `toolkit/wave.py`.

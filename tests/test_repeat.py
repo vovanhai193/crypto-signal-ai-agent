@@ -68,13 +68,20 @@ def test_confidence_uses_the_code_score_and_falls_back_to_the_stored_one():
     assert better([trade(0.3)], by="confidence", score=0.1 + 0.2) is False
 
 
+def test_the_zone_score_never_falls_back_to_counting_zones():
+    r = compare_repeat(new(score=8), [trade(4)], "score")
+    assert r.better and (r.score, r.best) == (8, 4)
+    assert not compare_repeat(new(score=4), [trade(4)], "score").better
+    assert not compare_repeat(new(score=8), [trade(None)], "score").better
+
+
 def test_config():
     cfg = load_config()
     assert {m.name: m.repeat_by for m in cfg.resolved_methods()} == {
         "trend-pullback": "zones", "liquidity-sweep": "confidence", "breakout-volume": None,
-        "daily-breakout": None, "wave-pullback": None}
+        "daily-breakout": None, "wave-pullback": "score"}
     assert {m.name: m.dedupe_hours for m in cfg.resolved_methods()} == {
-        "trend-pullback": 6, "liquidity-sweep": 12, "breakout-volume": 12, "daily-breakout": 12, "wave-pullback": 12}
+        "trend-pullback": 6, "liquidity-sweep": 12, "breakout-volume": 12, "daily-breakout": 12, "wave-pullback": 6}
     with pytest.raises(ValidationError):
         MethodSettings(repeat_by="price")
 

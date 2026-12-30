@@ -280,7 +280,7 @@ luật từ `docs/strategies-review.md` (19/12/2026): `weak_trend` |
 `rejected_by_service` | `method_shadow_mode` (hai mã cuối do service đặt) | `other`.
 Mỗi (symbol, direction, **method**) chỉ có 1 shadow ACTIVE; ngoại lệ: tín hiệu hợp lệ của method `mode: shadow`
 (`method_shadow_mode`) được lưu cạnh một shadow có lý do khác, để nến yếu trước đó không che mất nó; và shadow có tin THEO DÕI được lưu thêm khi `setup_score` cao hơn mọi shadow đang mở của coin đó.
-`watch_note` (tùy chọn, không lưu): thân tin THEO DÕI do code viết; method có `mode: shadow` + `shadow_watch: true` thì gửi khi shadow vừa được lưu.
+`watch_note` (tùy chọn, không lưu): thân tin THEO DÕI do code viết; method có `shadow_watch: true` thì gửi khi shadow vừa được lưu.
 
 Signal bị `POST /signals` từ chối (`422`) cũng được service **tự** lưu thành shadow với
 `skip_reason: rejected_by_service` và `errors` của guardrail — trừ khi sai hình học

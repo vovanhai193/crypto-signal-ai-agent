@@ -94,12 +94,15 @@ method:                        # ===== phương pháp trade =====
         lock_at_r: null
 
     wave-pullback:             # docs/research/wave-pullback.md — nhịp hồi trong sóng H4 chưa phá đáy cũ, phản ứng ở một vùng, có chấm điểm vùng
-      mode: shadow             # chạy thử cạnh trend-pullback (30/12/2026); bật live chỉ khi trader đồng ý
-      shadow_watch: true       # mỗi shadow mới gửi 1 tin THEO DÕI, kể cả khi chỉ thiếu volume hoặc chưa qua EMA34
+      mode: live               # tin SCANNER đủ entry/SL/TP (31/12/2026, trader yêu cầu)
+      shadow_watch: true       # chỉ thiếu volume hoặc chưa qua EMA34: shadow + 1 tin THEO DÕI, không có entry/SL/TP
       timeframes: swing
       cron: "9 * * * *"        # mỗi giờ phút :09 — sau các method khác và tin theo dõi (:06)
       d1_zone_check: false     # method này không có fact vùng D1
       max_candidates_per_run: 10  # vùng mạnh nhất trước; thiếu volume/EMA34 thì code tự ghi, không tốn AI
+      max_active: 5            # chỗ breakout-volume bỏ trống khi ở shadow: 10 + 5 + 5 = trần chung 20
+      dedupe_hours: 6          # như trend-pullback
+      repeat_by: score         # còn lệnh mở cùng coin + hướng: chỉ gửi khi điểm vùng cao hơn
       expire_after_bars: 240   # 240 × 1h = 10 ngày, như replay
       management:              # như replay: không chốt từng phần, không dời SL
         partials_one_tp: []
