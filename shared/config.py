@@ -430,6 +430,8 @@ class LiquidityConfig(BaseModel):
     choch_window_bars: int = Field(default=16, ge=1)  # M15 bars after the sweep hour
     # Early CHoCH: newest swing of candle bodies, close beyond it by N ATR M15 (toolkit/liquidity.py::find_choch).
     choch_break_atr: float | None = Field(default=None, ge=0)
+    choch_min_fvg_atr: float | None = Field(default=None, gt=0)  # the CHoCH must leave a gap >= N ATR M15; None = not required
+    choch_break_wick: bool = False       # ...and its wick must pass the swing's lowest wick
     # Targets / nearest opposite level: skip H4 swings a later H4 bar closed through.
     standing_levels_only: bool = False
     # Old D1 high/low still standing: ±N daily bars; "reached" within N ATR D1. A fact, never a check.
@@ -472,6 +474,7 @@ class LiquidityConfig(BaseModel):
     min_pool_score: float = 2.5
     min_wick_atr: float = 0.35           # wick beyond the pool, H1 ATR
     min_sweep_volume: float = 1.7        # sweep bar volume / median of the 20 H1 before
+    min_wick_ratio: float = Field(default=0.0, ge=0, le=1)  # sweep bar: rejection wick / whole candle
     weekdays_only: bool = True           # sweep bar on Saturday/Sunday (UTC) = shadow `weekend`, not sent
     max_entry_to_pool_atr: float = 1.8   # H1 ATR
     fail_close_back_bars: int = 4        # M15 closes back beyond the pool within N bars = invalid

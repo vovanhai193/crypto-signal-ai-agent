@@ -175,6 +175,7 @@ def find_choch(
     window: int = 16,
     lookback: int = 48,
     break_atr: float | None = None,
+    break_wick: bool = False,
 ) -> Choch | None:
     """Walk M15 bars that open at or after `sweep_end_ts` (the close of the
     sweep H1 bar) for at most `window` bars. Cancel when a completed hour
@@ -186,6 +187,9 @@ def find_choch(
     after the sweep), and the close must lie `break_atr` x ATR M15 below it.
     None = the rule until 2026-12-24, kept for the older replays: the last WICK
     low confirmed before the sweep hour ended, any close below it.
+    `break_wick` (live since STRK #102, 2026-12-30; needs `break_atr`): the closing
+    bar's wick must also go below the lowest wick of the swing's 2 x fractal + 1
+    bars. Body breaks body, wick breaks wick; the close may stay above the old wick.
 
     `pool_level` and `extreme` are in SHORT orientation (as Pool/Sweep hold them;
     negated for LONG), and so are the returned prices."""
@@ -199,21 +203,21 @@ def find_choch(
     margin = break_atr * _atr(h, l, c) if early else np.zeros(len(h))
     lo = max(fractal, s - lookback)
 
-    def last_swing(before: int) -> float | None:  # confirmed by the close of bar `before` - 1
+    def last_swing(before: int) -> tuple[float, float] | None:  # (level, lowest wick around it), confirmed by the close of bar `before` - 1
         for i in range(before - 1 - fractal, lo - 1, -1):
             if low[i] == low[i - fractal:i + fractal + 1].min():
-                return float(low[i])
+                return float(low[i]), float(l[i - fractal:i + fractal + 1].min())
         return None
 
-    level = last_swing(s)
+    swing = last_swing(s)
     for j in range(s, min(s + window, len(h))):
         extreme = max(extreme, h[j])
         if (ts[j] + M15_MS) % H1_MS == 0 and c[j] > pool_level:
             return None
         if early:
-            level = last_swing(j)
-        if level is not None and c[j] < level - margin[j]:
-            return Choch(m15=j, level=level, extreme=float(extreme), bars=j - s + 1)
+            swing = last_swing(j)
+        if swing is not None and c[j] < swing[0] - margin[j] and (not (early and break_wick) or l[j] < swing[1]):
+            return Choch(m15=j, level=swing[0], extreme=float(extreme), bars=j - s + 1)
     return None
 
 
@@ -320,7 +324,7 @@ def pool_score(pool: Pool, pools: list[Pool], h4: pd.DataFrame, h1: pd.DataFrame
 
 def sweep_quality(h1: pd.DataFrame, sw: Sweep, direction: str, taker_buy_ratio: float | None, cfg) -> dict:
     """The sweep candle (H1 index sw.h1): wick beyond the pool and its whole
-    upper wick (lower for LONG) in H1 ATR, volume vs the median of the 20
+    upper wick (lower for LONG) in H1 ATR and as a share of the candle, volume vs the median of the 20
     bars before, where it closed in its range (0 = at the far end from the
     wick: absorption), and whether aggressive buyers (sellers for LONG) were
     absorbed: taker share >= taker_absorbed yet the close in the lower half."""
@@ -337,6 +341,7 @@ def sweep_quality(h1: pd.DataFrame, sw: Sweep, direction: str, taker_buy_ratio: 
     return {
         "wick_beyond_pool_atr": round(float(sw.depth_atr), 3),
         "wick_atr": round(float((h[j] - max(o[j], c[j])) / a[j]), 3),
+        "wick_ratio": round(float((h[j] - max(o[j], c[j])) / rng), 3) if rng > 0 else 0.0,
         "wick": float(h[j] - max(o[j], c[j])),
         "atr_h1": float(a[j]),
         "rel_volume": round(float(vol[j] / med), 3) if med > 0 else None,
@@ -363,10 +368,11 @@ def old_d1_level(d1: pd.DataFrame | None, direction: str, extreme: float, near_a
     return None
 
 
-def leg_fvg(m15: pd.DataFrame, sweep_ts: int, choch_bar: int, direction: str) -> dict | None:
+def leg_fvg(m15: pd.DataFrame, sweep_ts: int, choch_bar: int, direction: str, after: int = 0) -> dict | None:
     """Widest fair value gap left by the move from the sweep's extreme to the
     CHoCH bar (displacement): three candles whose first and third do not
-    overlap, the third at or before `choch_bar`. Real prices; size in M15 ATR.
+    overlap, the third at or before `choch_bar` + `after`. `after=1`: also the gap
+    the CHoCH bar itself makes, known when the next bar closes. Real prices; size in M15 ATR.
     `sweep_ts`: open of the sweep hour. A fact about the move's strength, NOT an
     entry: waiting for price to return to it keeps the losers and misses the
     winners (docs/research/sweep-smc.md)."""
@@ -375,7 +381,7 @@ def leg_fvg(m15: pd.DataFrame, sweep_ts: int, choch_bar: int, direction: str) ->
     if start > choch_bar:
         return None
     top = start + int(np.argmax(h[start:choch_bar + 1]))
-    gaps = [(l[i - 2] - h[i], h[i], l[i - 2]) for i in range(max(2, top + 1), choch_bar + 1) if l[i - 2] > h[i]]
+    gaps = [(l[i - 2] - h[i], h[i], l[i - 2]) for i in range(max(2, top + 1), min(choch_bar + after, len(h) - 1) + 1) if l[i - 2] > h[i]]
     if not gaps:
         return None
     size, a, b = max(gaps)

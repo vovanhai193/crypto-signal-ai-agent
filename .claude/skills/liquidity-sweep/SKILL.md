@@ -103,8 +103,8 @@ Một lần gọi `snapshot <symbol>` trả về (giá thật, timestamp là ms 
   - `pool_score` = `{score, parts, tests, poc}` — điểm pool: có đỉnh/đáy swing khác cách ≤ 0.25 ATR H4
     (+1, sát ≤ 0.15 ATR thêm +0.5), ≥ 3 nến H4 trong 20 nến gần nhất đã test vùng này (+1), trùng
     đỉnh/đáy ngày hoặc tuần trước (+1.5), POC volume profile H1 gần đó (+1).
-  - `sweep_quality` = `{wick_beyond_pool_atr, wick_atr, rel_volume, close_position,
-    taker_aggressor_share, absorbed}` — `close_position`: 0 = nến quét đóng ở đầu xa râu (hấp thụ tốt);
+  - `sweep_quality` = `{wick_beyond_pool_atr, wick_atr, wick_ratio, rel_volume, close_position,
+    taker_aggressor_share, absorbed}` — `wick_ratio`: râu từ chối chiếm bao nhiêu phần cả nến quét; `close_position`: 0 = nến quét đóng ở đầu xa râu (hấp thụ tốt);
     `absorbed`: phe đuổi theo chiếm ≥ 55% volume mà nến vẫn đóng ở nửa ngược lại.
   - `choch_bars`, `entry_to_pool_atr`, `closed_back_within_fail_bars`,
     `oi_change_after_sweep_pct` (OI đổi bao nhiêu % trong `oi_after_bars` giờ sau cú quét).
@@ -122,12 +122,13 @@ Một lần gọi `snapshot <symbol>` trả về (giá thật, timestamp là ms 
     quét; −0.15 OI **tăng** ≥ 2% sau cú quét; −0.10 funding cực đoan cùng hướng cú phá; −0.10 `near_obstacle`: pool đối diện cách < 0.5R
     (vẫn gửi, tin đã có dòng ⚠️ riêng nên không lặp trong `reasons`); −0.05 volume
     cực lớn kèm OI tăng (dấu hiệu breakout thật).
-  - `checks` — các điều kiện **bắt buộc**: `no_close_back`, `sweep_volume`, `confidence`, `weekday`.
+  - `checks` — các điều kiện **bắt buộc**: `no_close_back`, `sweep_volume`, `internal_fvg`, `confidence`, `weekday`.
   - `flags` — các tiêu chí khác của bản rà soát, **chỉ là dữ kiện** (không chặn setup): `pool_score`
-    (điểm pool ≥ 2.5), `wick` (râu vượt pool ≥ 0.35 ATR H1), `entry_near_pool` (entry ≤ 1.8 ATR H1 từ
+    (điểm pool ≥ 2.5), `wick` (râu vượt pool ≥ 0.35 ATR H1),
+    `rejection_wick` (râu từ chối ≥ 33% chiều dài nến quét; thiếu là phe kia chưa yếu, dễ là sắp breakout, tin đã có dòng ⚠️ riêng), `entry_near_pool` (entry ≤ 1.8 ATR H1 từ
     pool), `room` (pool đối diện ≥ 1.4R). Replay 19/12/2026: điểm pool cao và entry gần pool còn làm kết
     quả **tệ hơn** (`docs/research/strategies-review-replay.md`) — không coi là điểm cộng.
-  - `high_q` = `{..., passed}` — nhãn **High-Q**: mọi `checks` đạt, `confidence` ≥ 0.75, volume ≥ 2×, RR1 ≥ 1.6, `flags.wick` và `flags.room` đạt.
+  - `high_q` = `{..., passed}` — nhãn **High-Q**: mọi `checks` đạt, `confidence` ≥ 0.75, volume ≥ 2×, RR1 ≥ 1.6, `flags.wick`, `flags.rejection_wick` và `flags.room` đạt.
   - `invalidation_level` (= mức pool) và `invalidation_bars`: mức để hệ thống thoát sớm.
   - `filters` = `{volatility, session, crowding}` — như trend-pullback; chỉ để ghi trong `reasons`.
 - **`replay_note`**: tóm tắt kết quả replay.
@@ -178,7 +179,8 @@ Crypto hay quét một vùng 2–3 lần. Đọc **cả cụm** (các cú có c�
 
 **CHoCH** do code xác định: một nến M15 **đóng cửa qua hẳn** (≥ `choch_break_atr` ATR M15) swing M15 **mới nhất**,
 kể cả swing hình thành sau cú quét. Swing tính theo **thân nến**, không theo râu (SHORT: đáy thân nến; LONG: đỉnh
-thân nến). Luật này báo sớm hơn luật cũ nhưng cũng nhiều lần phá giả hơn. Phải xảy ra trong tối đa
+thân nến). Râu của chính nến đó cũng phải **vượt râu** của swing (thân phá thân, râu phá râu; giá đóng không cần
+vượt râu). Luật này báo sớm hơn luật cũ nhưng cũng nhiều lần phá giả hơn. Phải xảy ra trong tối đa
 `choch_window_bars` nến M15 sau giờ quét. Nếu có một nến H1 đóng vượt pool trước đó thì không tính.
 
 **`entry` = `sweep_geometry.entry_reference`**: giá thật lúc snapshot (giữa bid/ask), không phải giá đóng nến.
@@ -201,10 +203,12 @@ Từ `review.checks`, xét đúng thứ tự dưới đây. Điều kiện đầ
 |---|---|---|
 | `no_close_back` | Không nến M15 nào sau CHoCH đóng lại vượt pool (fail cứng) | `closed_back_beyond_pool` |
 | `sweep_volume` | Volume nến quét ≥ 1.7× trung vị 20 nến H1 trước | `weak_sweep` |
+| `internal_fvg` | Nhịp tới CHoCH để lại FVG ≥ 0.1 ATR M15, kể cả FVG do chính nến CHoCH tạo ra | `no_internal_fvg` |
 | `confidence` | `review.confidence.score` ≥ 0.40 | `low_confidence` |
 | `weekday` | Nến quét không thuộc thứ 7/CN (UTC) | `weekend` |
 
-Volume quét lớn và tránh cuối tuần là hai luật replay thấy giúp, cộng fail cứng và sàn độ tin cậy. CHoCH nhanh
+FVG do nến CHoCH tạo chỉ thấy được khi nến kế tiếp đóng: lượt trước bỏ vì `no_internal_fvg`, lượt này `checks` đạt thì **gửi bình thường**.
+Volume quét lớn, có FVG và tránh cuối tuần là ba luật replay thấy giúp, cộng fail cứng và sàn độ tin cậy. CHoCH nhanh
 hay chậm **không** phải lý do bỏ. Setup cuối tuần đạt mọi điều kiện khác vẫn **không gửi**: ghi shadow `weekend`.
 Mọi `checks` đạt → **gửi**, kèm `confidence` để trader lọc; `flags` không đạt thì nêu trong
 `reasons` như một rủi ro, không phải lý do bỏ. Không tự bỏ qua một điều kiện bắt buộc vì setup "trông

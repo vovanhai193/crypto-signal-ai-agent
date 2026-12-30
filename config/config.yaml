@@ -149,6 +149,9 @@ liquidity:                     # ===== fact của liquidity-sweep (toolkit/liqui
   choch_fractal: 2             # swing M15: ±N nến
   choch_window_bars: 16        # chờ CHoCH tối đa N nến M15 sau giờ quét (4h)
   choch_break_atr: 0.1         # CHoCH sớm: đáy/đỉnh M15 tính theo THÂN nến, lấy cái mới nhất, nến phải đóng qua ≥ N ATR M15 (bỏ trống = luật cũ: râu, trước cú quét)
+  choch_break_wick: true       # ...và râu nến phá phải vượt râu của đáy/đỉnh đó (thân phá thân, râu phá râu; giá đóng không cần vượt râu) — từ STRK #102, docs/research/sweep-rejection.md
+  choch_min_fvg_atr: 0.1       # nhịp từ râu quét tới CHoCH phải để lại FVG ≥ 0.1 ATR M15 (kể cả FVG do chính nến CHoCH tạo, biết sau 1 nến), không thì shadow `no_internal_fvg`; bỏ trống = tắt
+  min_wick_ratio: 0.33         # râu từ chối của nến H1 quét < 33% chiều dài nến: dòng ⚠️ "dễ là sắp breakout" + không có ⭐, vẫn gửi; 0 = tắt
   sl_buffer_atr: 0.1           # SL cũ (khi sl_min_atr bỏ trống) = đỉnh/đáy cụm quét ± N × ATR H1
   # --- docs/strategies-review.md (19/12/2026). Fact + checks trong snapshot (`review`), SKILL quyết.
   period_pools: true           # PDH/PDL, PWH/PWL cũng là pool
@@ -162,7 +165,7 @@ liquidity:                     # ===== fact của liquidity-sweep (toolkit/liqui
   d1_swing: 2                  # "đỉnh/đáy cũ D1": swing D1 ±N nến mới nhất chưa bị nến ngày nào đóng vượt. CHỈ là dòng trên Telegram + nhãn, không chặn
   d1_near_atr: 0.25            # râu quét tới cách mức đó ≤ N ATR D1 = đã tới
   weekdays_only: true          # cú quét thứ 7/CN (UTC) chỉ ghi shadow `weekend` (docs/research/sweep-smc.md)
-  # Bắt buộc (review.checks): volume nến quét ≥ 1.7×, không đóng lại vượt pool, ngày trong tuần,
+  # Bắt buộc (review.checks): volume nến quét ≥ 1.7×, FVG ≥ choch_min_fvg_atr, không đóng lại vượt pool, ngày trong tuần,
   # độ tin cậy ≥ min_confidence (0.40). Chỉ là fact (review.flags, High-Q): điểm pool ≥ 2.5, râu ≥ 0.35 ATR,
   # entry ≤ 1.8 ATR từ pool, khoảng tới pool ≥ 1.4R. Mặc định ở shared/config.py::LiquidityConfig;
   # vì sao: docs/research/strategies-review-replay.md.

@@ -40,7 +40,7 @@ def view(symbol="XMR", *missing, **changes):
 
 def sweep(*missing, **changes):
     return dict(symbol="BCH/USDT:USDT", direction="SHORT", candle_ts=OPEN_TS, price=500.0,
-                checks={c: c not in missing for c in ("no_close_back", "sweep_volume", "confidence", "weekday")},
+                checks={c: c not in missing for c in ("no_close_back", "sweep_volume", "internal_fvg", "confidence", "weekday")},
                 pool=510.0, kind="day", extreme=512.5, choch_level=505.0, turned=True, fresh=True, volume=1.2,
                 min_volume=1.7, confidence=0.55, min_confidence=0.4) | changes
 

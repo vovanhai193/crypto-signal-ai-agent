@@ -31,7 +31,7 @@ SWEEP_SNAP = {
     "sweep_geometry": {"direction": "SHORT", "entry_reference": 100.0, "stop_loss": 103.0, "sl_distance_atr": 1.5,
                        "valid_geometry": True, "take_profits": [94.9], "targets": [{"level": 92.0}, {"level": 95.0}],
                        "candle_ts": 1_700_000_000},
-    "review": {"checks": {k: True for k in ("no_close_back", "sweep_volume", "confidence", "weekday")},
+    "review": {"checks": {k: True for k in ("no_close_back", "sweep_volume", "internal_fvg", "confidence", "weekday")},
                "confidence": {"score": 0.55}, "invalidation_level": 102.0, "pool_kind": "day",
                "high_q": {"passed": False}},
 }
@@ -58,6 +58,7 @@ def test_the_first_failed_condition_in_the_skills_order_names_the_reason():
     assert failure(snap(TREND_SNAP)) is None
     assert failure(snap(TREND_SNAP, "volatility", "confirmation")) == ("confirmation", SkipReason.NO_CONFIRMATION)
     assert failure(snap(SWEEP_SNAP, "weekday", "sweep_volume"), SWEEP) == ("sweep_volume", SkipReason.WEAK_SWEEP)
+    assert failure(snap(SWEEP_SNAP, "weekday", "internal_fvg"), SWEEP) == ("internal_fvg", SkipReason.NO_INTERNAL_FVG)
 
 
 def test_what_code_cannot_judge_goes_to_the_model():

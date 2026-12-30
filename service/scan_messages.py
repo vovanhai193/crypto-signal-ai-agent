@@ -23,6 +23,7 @@ _TREND_MISS = {
 _SWEEP_MISS = {
     "no_close_back": "giá đã đóng ngược lại qua mức bị quét", "sweep_volume": "volume cú quét nhỏ",
     "confidence": "độ tin cậy thấp", "weekday": "quét vào cuối tuần",
+    "internal_fvg": "CHoCH không để lại FVG",
 }
 _HELD = {
     "desk_same_time": "đã có nhiều lệnh cùng hướng cùng lúc", "desk_week_full": "đã đủ số tín hiệu trong tuần",
@@ -298,7 +299,7 @@ def _sweep_detail(v: dict, fates: dict) -> str:
     if v["volume"] is not None:
         lines.append(f"{'✅' if ok['sweep_volume'] else '⬜'} Volume cú quét {v['volume']:.1f}× (cần {v['min_volume']:g}×)")
     lines.append(f"{'✅' if ok['confidence'] else '⬜'} Độ tin cậy {v['confidence']:.0%} (cần {v['min_confidence']:.0%})")
-    lines += [f"⬜ {_SWEEP_MISS[c][0].upper()}{_SWEEP_MISS[c][1:]}" for c in ("no_close_back", "weekday") if not ok.get(c, True)]
+    lines += [f"⬜ {_SWEEP_MISS[c][0].upper()}{_SWEEP_MISS[c][1:]}" for c in ("no_close_back", "internal_fvg", "weekday") if not ok.get(c, True)]
     if v["fresh"] and not _missing(v):
         lines.append(fates[("liquidity-sweep", v["symbol"])])
     return "\n".join(lines)
