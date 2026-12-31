@@ -103,7 +103,7 @@ STRATEGIES: dict[str, Strategy] = {
                  skip_reasons=(("structure", "weak_trend"), ("ema_gap", "weak_trend"), ("depth", "shallow_pullback"), ("delta", "no_confirmation"),
                                ("zone", "no_setup_zone"), ("volume", "low_volume"), ("fast_ema", "below_fast_ema"),
                                ("d1_adx", "d1_adx_high")),
-                 watch_reasons=("low_volume", "below_fast_ema"), chart="toolkit.chart:wave_notes"),
+                 watch_reasons=("low_volume", "below_fast_ema", "d1_adx_high"), chart="toolkit.chart:wave_notes"),
     )
 }
 

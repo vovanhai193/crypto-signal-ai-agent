@@ -1,7 +1,7 @@
 # wave-pullback: nhịp hồi trong một sóng H4 chưa phá đáy cũ (30/12/2026)
 
 Từ STRK: cả sóng H4 0.03745 (17/12) → 0.06845 (24/12) trend-pullback không ra tín hiệu nào. Trader định nghĩa lại nhịp hồi; luật mới chạy
-**bên cạnh** trend-pullback, không thay nó. Tin SCANNER đủ entry/SL/TP từ 31/12 (trader yêu cầu); chỉ volume thấp / chưa qua EMA34 mới là THEO DÕI.
+**bên cạnh** trend-pullback, không thay nó. Tin SCANNER đủ entry/SL/TP từ 31/12 (trader yêu cầu); volume thấp, chưa qua EMA34, hoặc chỉ sai ADX D1 là THEO DÕI.
 
 ## Bản 2 (31/12/2026, đang chạy)
 

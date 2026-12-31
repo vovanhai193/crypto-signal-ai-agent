@@ -280,7 +280,7 @@ luật từ `docs/strategies-review.md` (19/12/2026): `weak_trend` |
 (`low_ob_score`, `low_pool_score`, `entry_far_from_pool`, `no_room_to_pool`: luật đã bỏ sau replay 19/12, agent không còn gửi) |
 `rejected_by_service` | `method_shadow_mode` (hai mã cuối do service đặt) | `other`.
 Mỗi (symbol, direction, **method**) chỉ có 1 shadow ACTIVE; ngoại lệ: tín hiệu hợp lệ của method `mode: shadow`
-(`method_shadow_mode`) được lưu cạnh một shadow có lý do khác, để nến yếu trước đó không che mất nó; và shadow có tin THEO DÕI được lưu thêm khi coin đó chỉ đang có shadow `d1_adx_high` (loại không báo ai).
+(`method_shadow_mode`) được lưu cạnh một shadow có lý do khác, để nến yếu trước đó không che mất nó; và shadow `d1_adx_high` có tin THEO DÕI được lưu thêm cạnh shadow lý do khác (chỉ shadow cùng loại hoặc tín hiệu đang mở mới che nó).
 `watch_note` (tùy chọn, không lưu): thân tin THEO DÕI do code viết; method có `shadow_watch: true` thì gửi khi shadow vừa được lưu.
 
 Signal bị `POST /signals` từ chối (`422`) cũng được service **tự** lưu thành shadow với

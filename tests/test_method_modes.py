@@ -362,17 +362,25 @@ def test_a_second_wave_signal_waits_until_the_first_is_closed(client, store):
 
 
 @respx.mock
-def test_a_silent_adx_shadow_does_not_hide_the_next_note(client, store):
+def test_a_setup_that_only_misses_the_d1_adx_sends_one_note(client, store):
+    import json
+
     telegram = respx.post(url__regex=r"https://api\.telegram\.org/.*").respond(200, json={"ok": True, "result": {"message_id": 1}})
 
     def shadow(reason, hours, **over):
         return client.post("/shadow-setups", json={**WAVE, "setup_score": None, "skip_reason": reason,
                                                    "candle_ts": WAVE["candle_ts"] + hours * 3600, **over}, headers=AUTH)
 
-    assert shadow("d1_adx_high", 0, watch_note=None).status_code == 201 and not telegram.called
-    assert shadow("d1_adx_high", 1, watch_note=None).json() == {"duplicate": True}
-    assert shadow("low_volume", 2).json()["notified"] is True and telegram.call_count == 1
-    assert shadow("below_fast_ema", 3).json() == {"duplicate": True} and telegram.call_count == 1    # one note a coin
+    # a weaker shadow left open (up to 10 days) must not hide it
+    assert shadow("low_volume", 0).json()["notified"] is True
+    assert shadow("d1_adx_high", 1).json()["notified"] is True and telegram.call_count == 2
+    text = json.loads(telegram.calls[1].request.content)["text"]
+    assert "Chưa đủ điều kiện vào lệnh: chỉ sai ADX D1" in text and "2960" not in text and "3120" not in text
+    assert [s.skip_reason for s in store.list_open_shadows()] == ["low_volume", "d1_adx_high"]
+    # told once: neither the next candle nor a weaker one says it again
+    assert shadow("d1_adx_high", 2).json() == shadow("below_fast_ema", 3).json() == {"duplicate": True}
+    assert shadow("d1_adx_high", 0, symbol="BTC/USDT:USDT").json()["notified"] is True
+    assert shadow("low_volume", 1, symbol="BTC/USDT:USDT").json() == {"duplicate": True} and telegram.call_count == 3
     # an open signal silences the notes too
     assert client.post("/signals", json={**WAVE, "symbol": "SOL/USDT:USDT", "rr": 3.0}, headers=AUTH).status_code == 201
-    assert shadow("low_volume", 4, symbol="SOL/USDT:USDT").json() == {"duplicate": True} and telegram.call_count == 2
+    assert shadow("d1_adx_high", 4, symbol="SOL/USDT:USDT").json() == {"duplicate": True} and telegram.call_count == 4

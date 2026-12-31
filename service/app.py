@@ -356,9 +356,12 @@ def _open_of(records, payload) -> list:
 
 def _hides_note(store: SignalStore, payload: ShadowSetupPayload) -> bool:
     """One THEO DÕI note a coin and side: an open signal or shadow of the method
-    is enough, except a shadow nobody was told of (the D1 trend too strong)."""
-    return bool(_open_of(store.list_open(), payload)
-                or [s for s in _open_of(store.list_open_shadows(), payload) if s.skip_reason != SkipReason.D1_ADX_HIGH.value])
+    is enough. A setup that only misses the D1 ADX is the strongest of them, so
+    only its own kind hides it, not a weaker shadow left open for days."""
+    shadows = _open_of(store.list_open_shadows(), payload)
+    if payload.skip_reason == SkipReason.D1_ADX_HIGH:
+        shadows = [s for s in shadows if s.skip_reason == SkipReason.D1_ADX_HIGH.value]
+    return bool(_open_of(store.list_open(), payload) or shadows)
 
 
 def _beats_open_shadows(store: SignalStore, payload: SignalPayload, reason: SkipReason) -> bool:
