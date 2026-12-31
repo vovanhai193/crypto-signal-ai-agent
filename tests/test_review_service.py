@@ -218,19 +218,18 @@ def test_the_reviewers_odds_are_checked_against_what_happened():
 
 def test_sheet_has_a_review_read_tab():
     from service.sheets_sync import sync_to_sheet
-    from tests.test_sheets_sync import _FakeClient, _FakeRecord, _FakeWorksheet
+    from tests.test_sheets_sync import _FakeClient, _FakeRecord
 
     rec = _FakeRecord()
     rec.review, rec.review_verdict, rec.mfe_r = REVIEW, "CAUTION", 99.0
     client = _FakeClient()
-    client.opened.worksheets["Review Read"] = _FakeWorksheet()
     sync_to_sheet("s", [rec], compute_stats([rec]), risk_per_trade_usd=20.0, client=client)
-    rows = client.opened.worksheets["Review Read"].updated_rows
-    assert rows[0] == ["Nhóm", "Giá trị", "total", "wins", "losses", "win_rate", "overall_avg_rr"]
-    assert [r[:2] for r in rows[1:5]] == [["Kết luận", "CAUTION"], ["Tự đọc chart", "vào, cùng hướng lệnh"],
-                                         ["Rủi ro chính", "chasing"], ["Kiểu thị trường", "đang tăng"]]
-    assert rows[5] == [] and rows[6][0] == "Reviewer đoán chạm TP1" and rows[7] == ["40-49%", 1, 45.0, 100.0]
-    assert rows[1][2:] == [1, 1, 0, 1.0, 2.0]
+    rows = client.tab("Review Read").rows
+    assert rows[0] == ["Nhóm", "Tổng lệnh", "Thắng", "Thua", "Winrate", "R TB mỗi lệnh"]
+    assert [r[0] for r in rows[1:9]] == ["Kết luận", "Thận trọng", "Tự đọc chart", "Vào, cùng hướng lệnh",
+                                         "Rủi ro chính", "Đuổi giá", "Kiểu thị trường", "Đang tăng"]
+    assert rows[2][1:] == [1, 1, 0, 1.0, 2.0]
+    assert rows[10][0] == "Reviewer đoán % chạm TP1" and rows[11][:4] == ["40-49%", 1, 0.45, 1.0]
 
 
 def test_reviewer_never_sees_shadows(ctx):

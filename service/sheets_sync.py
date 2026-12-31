@@ -2,9 +2,10 @@
 module (run by its own cron), never by the agent. The
 agent reads performance back through GET /stats, not through Sheets.
 
-Overwrites both tabs completely on every run rather than diffing — the
-signal count here is small (max_active_total + accumulated closed), so a
-full rewrite is simpler and more robust than tracking partial updates.
+Every tab is rewritten whole on every run (service/sheet_layout.py: looks,
+service/sheet_labels.py: words); this module decides what is in it. The Sheet
+is a mirror of the DB: newest trades first, at most `max_rows` of them, the
+summaries always over all.
 """
 
 from __future__ import annotations
@@ -12,64 +13,17 @@ from __future__ import annotations
 import json
 import math
 import os
-
-from loguru import logger
 from datetime import datetime, timedelta, timezone
 
+from loguru import logger
+
+from service import sheet_labels as words
 from service.management import open_r, plan_for, status_of
-from service.sizing import suggested_notional_usdt, suggested_volume
-from shared.config import ManagementConfig
 from service.real_stats import choice_stats, compute_real_stats, net_usd, typed_by_review
+from service.sheet_layout import BLUE, GREEN, GREY, ICT, RED, YELLOW, Block, Col, sheet_time, write_tab
+from service.sizing import suggested_notional_usdt, suggested_volume
 from service.stats import compute_shadow_stats, compute_stats, fib_label, review_label, weekly_stats
-
-_SIGNALS_HEADER = [
-    "id", "created_at", "symbol", "direction", "entry", "stop_loss", "take_profits",
-    "rr", "confidence", "method", "status", "closed_at",
-    "outcome_rr", "net_r", "suggested_volume", "suggested_volume_usdt", "quality_tier", "fib_zone", "poc_zone", "zone_type", "close_reason",
-    "model", "mfe_r", "mae_r",
-    "last_price", "current_r", "price_at", "tp1_hit_at", "review_verdict",
-    "setup_score", "pattern", "context",
-]
-
-_SHADOW_HEADER = [
-    "id", "created_at", "symbol", "direction", "skip_reason", "errors", "entry", "stop_loss",
-    "take_profits", "rr", "confidence", "method", "status", "closed_at", "outcome_rr",
-    "quality_tier", "fib_zone", "poc_zone", "zone_type", "setup_score", "pattern", "close_reason", "model",
-    "mfe_r", "mae_r", "last_price", "current_r", "price_at", "tp1_hit_at", "context",
-]
-
-# Scalar fields of compute_stats() shown per group on the Shadow Summary tab.
-_SHADOW_SUMMARY_METRICS = [
-    "total_signals", "active", "closed", "wins", "losses", "expired", "breakeven", "win_rate",
-    "avg_win_rr", "avg_loss_rr", "expectancy_rr", "overall_avg_rr", "total_rr",
-]
-
-# Giờ Việt Nam cho người đọc Sheet — khác GET /signals (service/app.py),
-# vốn trả UTC cho máy tiêu thụ (Telegram, agent). Đây là nơi duy nhất người
-# thật đọc trực tiếp các cột thời gian này.
-_ICT = timezone(timedelta(hours=7))
-
-
-def _format_ts(dt: datetime | None) -> str:
-    if dt is None:
-        return ""
-    return dt.astimezone(_ICT).isoformat(timespec="seconds")
-
-
-# Màu nhạt, chỉ để quét mắt nhanh trạng thái — không phải trạng thái nào
-# cũng cần tô (status lạ/chưa biết thì bỏ qua, không raise, không tô bừa).
-_STATUS_COLORS = {
-    "ACTIVE": {"red": 0.91, "green": 0.95, "blue": 1.0},
-    # Open, TP1 taken and stop at entry: the rest can no longer lose.
-    "ACTIVE · TP1": {"red": 1.0, "green": 0.96, "blue": 0.8},
-    "ACTIVE · 3R": {"red": 1.0, "green": 0.96, "blue": 0.8},
-    # Past 2R before the first target: stop at entry, nothing taken yet.
-    "ACTIVE · SL entry": {"red": 1.0, "green": 0.98, "blue": 0.9},
-    "CLOSED_BE": {"red": 0.96, "green": 0.96, "blue": 0.96},
-    "CLOSED_WIN": {"red": 0.85, "green": 0.94, "blue": 0.85},
-    "CLOSED_LOSS": {"red": 0.97, "green": 0.85, "blue": 0.85},
-    "EXPIRED": {"red": 0.92, "green": 0.92, "blue": 0.92},
-}
+from shared.config import ManagementConfig
 
 
 def _get_client():
@@ -79,53 +33,10 @@ def _get_client():
     return gspread.service_account_from_dict(creds)
 
 
-def _worksheet(sh, title: str):
-    import gspread
-
-    try:
-        return sh.worksheet(title)
-    except gspread.WorksheetNotFound:
-        return sh.add_worksheet(title=title, rows=1000, cols=26)
-
-
-def _write(ws, rows: list) -> None:
-    """Write rows from A1, widening the tab first if needed: the Sheets API
-    rejects a write wider than the tab's grid ("exceeds grid limits"), and
-    tabs created before a column was added keep their old width."""
-    width = max(len(r) for r in rows)
-    if ws.col_count < width:
-        ws.add_cols(width - ws.col_count)
-    ws.update(rows)
-
-
-def _style_header(ws, num_cols: int) -> None:
-    """Bold + frozen header row, columns auto-sized to content. Re-applied
-    on every sync (not a one-time UI tweak) because sync_to_sheet rewrites
-    both tabs from scratch each run — formatting set by hand would survive
-    a .clear() (Sheets only clears values), but the header row itself
-    would stop being row 1 the moment the row count changes."""
-    from gspread.utils import rowcol_to_a1
-
-    last_col = rowcol_to_a1(1, num_cols)
-    ws.format(
-        f"A1:{last_col}1",
-        {
-            # foregroundColor set rõ ràng, không chỉ dựa vào mặc định của
-            # Sheets — một header từng bị đổi màu chữ thủ công (hoặc kế
-            # thừa format cũ, .clear() không xoá formatting) sẽ mãi trắng
-            # trên nền sáng nếu không ép lại mỗi lần sync.
-            "textFormat": {"bold": True, "foregroundColor": {"red": 0.1, "green": 0.1, "blue": 0.15}},
-            "backgroundColor": {"red": 0.85, "green": 0.88, "blue": 0.95},
-        },
-    )
-    ws.freeze(rows=1)
-    ws.columns_auto_resize(0, num_cols)
-
-
 def _display_status(r) -> str:
-    """Status as shown on the Sheet: an open trade past its first partial exit
+    """Status and stage of a trade: an open trade past its first partial exit
     reads "ACTIVE · <its label>" ("TP1", "3R", "2.5R"...); one past the lock
-    level before that "ACTIVE · SL entry" (or "SL +0.15R"). Display only — the
+    level before that "ACTIVE · SL entry" (or "SL +0.15R"). Display only (sheet_labels.status puts it in words) — the
     DB status stays ACTIVE, which is what the tracker, caps and dedupe key on."""
     if r.status != "ACTIVE":
         return r.status
@@ -141,32 +52,10 @@ def _display_status(r) -> str:
 
 
 def _status_color(status: str):
-    if status in _STATUS_COLORS:
-        return _STATUS_COLORS[status]
-    if status.startswith("ACTIVE · SL"):
-        return _STATUS_COLORS["ACTIVE · SL entry"]
-    if status.startswith("ACTIVE · "):
-        return _STATUS_COLORS["ACTIVE · TP1"]
-    return None
-
-
-def _color_rows_by_status(ws, records: list, num_cols: int, status_of=_display_status) -> None:
-    """Tô nền từng dòng theo status, một batch_format duy nhất (không phải
-    N lệnh format() riêng lẻ) — cron gọi sync_to_sheet mỗi 30 phút, số lệnh
-    gọi Sheets API càng ít càng tránh được rate limit khi signal tích lũy
-    nhiều."""
-    from gspread.utils import rowcol_to_a1
-
-    last_col = rowcol_to_a1(1, num_cols).rstrip("0123456789")
-    formats = []
-    for i, r in enumerate(records):
-        color = _status_color(status_of(r))
-        if color is None:
-            continue
-        row_num = i + 2  # dòng 1 là header
-        formats.append({"range": f"A{row_num}:{last_col}{row_num}", "format": {"backgroundColor": color}})
-    if formats:
-        ws.batch_format(formats)
+    """Colour of the status cell; an unknown status gets none."""
+    if status.startswith("ACTIVE · "):  # a part banked, or the stop moved to entry or better
+        return YELLOW
+    return {"ACTIVE": BLUE, "CLOSED_WIN": GREEN, "CLOSED_LOSS": RED, "CLOSED_BE": GREY, "EXPIRED": GREY}.get(status)
 
 
 # Làm tròn chỉ để người đọc Sheet — DB giữ nguyên giá trị đầy đủ (tracker
@@ -186,57 +75,136 @@ def _round_sig(value: float, sig: int) -> float:
     return int(rounded) if decimals <= 0 else rounded
 
 
-def _round_price(value):
-    return "" if value is None else _round_sig(float(value), _PRICE_SIG)
+def _price(value):
+    return None if value is None else _round_sig(float(value), _PRICE_SIG)
 
 
-def _tp_text(take_profits) -> str:
-    return ", ".join(str(_round_price(tp)) for tp in (take_profits or []))
+def _round(value, digits: int = 2):
+    """R, RR, USD: 2 digits. `+ 0.0` turns -0.0 into 0.0."""
+    return None if value is None else round(value, digits) + 0.0
 
 
-def _round_r(value):
-    """R multiples, RR, confidence: 2 chữ số thập phân."""
-    return "" if value is None else round(value, 2)
-
-
-def _current_cells(r) -> list:
-    """last_price / current_r / price_at / tp1_hit_at. The first three only
-    for ACTIVE rows (a closed trade's result is outcome_rr; a leftover
-    "current" price would mislead); current_r is the whole position, counting
-    the half banked at TP1. tp1_hit_at shows on closed rows too."""
-    tp1_at = getattr(r, "tp1_hit_at", None)
-    price = getattr(r, "last_price", None)
-    if r.status != "ACTIVE" or price is None:
-        return ["", "", "", _format_ts(tp1_at)]
-    return [
-        _round_price(price),
-        _round_r(open_r(r, price, ManagementConfig())),
-        _format_ts(getattr(r, "price_at", None)),
-        _format_ts(tp1_at),
-    ]
-
-
-def _round_stat(key: str, value):
-    """Chỉ số Summary: tỉ lệ 3 chữ số thập phân, còn lại (R) 2; số nguyên giữ nguyên."""
-    if not isinstance(value, float):
-        return value
-    return round(value, 3 if "rate" in key else 2)
+def _tp(take_profits, i: int):
+    return _price(take_profits[i]) if take_profits and len(take_profits) > i else None
 
 
 def _pnl_usd(total_rr, risk_per_trade_usd: float):
-    return None if total_rr is None else round(total_rr * risk_per_trade_usd, 2)
+    return None if total_rr is None else _round(total_rr * risk_per_trade_usd)
 
 
-def _context_cell(r) -> str:
-    """The labels of toolkit/context.py in one cell: "d1 with, btc against..."."""
-    context = getattr(r, "context", None) or {}
-    return ", ".join(f"{part} {facts['label']}" for part, facts in context.items() if facts)
-
-
-def _label_cell(r, field: str) -> str:
-    """fib_zone / poc_zone shown as ✓ / ✗, blank when unlabelled (other methods, old rows)."""
-    value = getattr(r, field, None)
+def _tick(value: bool | None) -> str:
+    """fib_zone / poc_zone; blank when unlabelled (other methods, old rows)."""
     return "" if value is None else "✓" if value else "✗"
+
+
+_TP_NOTE = "wave-pullback, breakout-volume: chỉ là mốc tham khảo, không chốt ở đây"
+_R_NOTE = "1R = số tiền rủi ro của lệnh. Chưa trừ phí và funding"
+_HEAD = [
+    Col("id", "#", "int", 48),
+    Col("created_at", "Thời gian", "time"),
+    Col("symbol", "Coin", "text", 92),
+    Col("direction", "Hướng", "text", 88),
+]
+_RESULT = [
+    Col("method", "Chiến lược", "text", 122),
+    Col("status", "Trạng thái", "text", 140, "Màu: xanh dương = đang mở, vàng = đang mở và đã chốt một phần hoặc đã dời SL"),
+    Col("outcome_rr", "Kết quả R", "r", note=_R_NOTE),
+]
+_CURRENT = Col("current_r", "R hiện tại", "r", note="Chỉ lệnh đang mở, tính cả phần đã chốt")
+_LEVELS = [
+    Col("entry", "Entry", "price"), Col("stop_loss", "SL", "price"),
+    Col("take_profits", "TP1", "price", note=_TP_NOTE), Col("tp2", "TP2", "price"),
+    Col("rr", "RR", "ratio", 60),
+    Col("last_price", "Giá hiện tại", "price"), Col("price_at", "Giá lúc", "time"),
+    Col("closed_at", "Đóng lúc", "time"), Col("close_reason", "Lý do đóng", "text", 100),
+    Col("mfe_r", "Lãi cao nhất (R)", "ratio", note="Giá đi thuận xa nhất khi lệnh còn mở"),
+    Col("mae_r", "Lỗ sâu nhất (R)", "ratio", note="Giá đi nghịch xa nhất khi lệnh còn mở"),
+    Col("tp1_hit_at", "Chốt lần đầu", "time"),
+]
+_LABELS = [
+    Col("zone_type", "Vùng vào", "text", 230), Col("pattern", "Mẫu nến", "text", 150),
+    Col("setup_score", "Điểm setup", "ratio", note="Dùng để so với lệnh đang mở cùng coin; mỗi chiến lược một thang điểm"),
+    Col("fib_zone", "Fibo", "center", note="✓ = vùng vào nằm trong Fibo 0,5–0,618"),
+    Col("poc_zone", "PoC", "center", note="✓ = trùng mức giá nhiều volume nhất"),
+    Col("context", "Bối cảnh", "text", 430), Col("model", "Model", "text", 150),
+]
+_STAR = Col("quality_tier", "⭐", "center", 48, "⭐ = High-Q")
+_CONFIDENCE = Col("confidence", "Độ tin cậy", "pct")
+_SIGNAL_COLS = [
+    *_HEAD, *_RESULT, Col("net_r", "R sau phí", "r", note="Đã trừ phí và funding"), _CURRENT, *_LEVELS, _STAR,
+    Col("review_verdict", "Review", "text", 100, "Kết luận của Trade Reviewer, chỉ để tham khảo"), _CONFIDENCE,
+    Col("suggested_volume_usdt", "Volume (USDT)", "int", 84, "Khối lượng gợi ý theo số tiền rủi ro 1R"),
+    Col("suggested_volume", "Volume (coin)", "price", 84), *_LABELS,
+]
+_SHADOW_COLS = [
+    *_HEAD, *_RESULT, _CURRENT, Col("skip_reason", "Lý do không gửi", "text", 200),
+    Col("errors", "Lỗi service báo", "text", 200), *_LEVELS, _STAR, _CONFIDENCE, *_LABELS,
+]
+
+
+def _record_cells(r) -> dict:
+    """The cells a signal and a shadow share. Price now, its time and R now
+    only for open trades: a closed one has a result, and a leftover price would
+    mislead."""
+    get = lambda name: getattr(r, name, None)
+    price = get("last_price") if r.status == "ACTIVE" else None
+    model = get("model")
+    return {
+        "id": r.id, "created_at": sheet_time(r.created_at), "symbol": words.coin(r.symbol),
+        "direction": words.say(words.SIDE, r.direction), "method": r.method, "status": words.status(_display_status(r)),
+        "outcome_rr": _round(r.outcome_rr), "net_r": _round(get("net_r")),
+        "current_r": None if price is None else _round(open_r(r, price, ManagementConfig())),
+        "entry": _price(r.entry), "stop_loss": _price(r.stop_loss),
+        "take_profits": _tp(r.take_profits, 0), "tp2": _tp(r.take_profits, 1), "rr": _round(r.rr),
+        "last_price": _price(price), "price_at": None if price is None else sheet_time(get("price_at")),
+        "closed_at": sheet_time(r.closed_at), "close_reason": words.say(words.ENDED, get("close_reason")),
+        "mfe_r": _round(get("mfe_r")), "mae_r": _round(get("mae_r")), "tp1_hit_at": sheet_time(get("tp1_hit_at")),
+        "quality_tier": "⭐" if get("quality_tier") == "high_q" else "", "confidence": _round(r.confidence),
+        "zone_type": words.zone(get("zone_type")), "pattern": words.say(words.PATTERN, get("pattern")),
+        "setup_score": get("setup_score"), "fib_zone": _tick(get("fib_zone")), "poc_zone": _tick(get("poc_zone")),
+        "context": words.context(get("context")), "model": model.split("/")[-1] if model else "",
+    }
+
+
+def _list_block(cols: list[Col], records: list, cells, color) -> Block:
+    """One row per record, newest first."""
+    records = records[::-1]
+    fills = {(i, "status"): c for i, r in enumerate(records) if (c := color(r))}
+    return Block(cols, [[row[c.key] for c in cols] for row in map(cells, records)], fills=fills)
+
+
+# Bảng tổng kết: mỗi nhóm một dòng, cùng bộ cột cho Summary và Shadow Summary.
+_STAT_COLS = [
+    Col("total_signals", "Tổng lệnh", "int"), Col("active", "Đang mở", "int"),
+    Col("closed", "Đã đóng", "int", note="Thắng + thua + hoà"),
+    Col("wins", "Thắng", "int", 64), Col("losses", "Thua", "int", 64),
+    Col("breakeven", "Hoà", "int", 64, "Lãi dưới mức tính là thắng, chưa âm"),
+    Col("win_rate", "Winrate", "pct", note="Thắng / (thắng + thua), không tính hoà"),
+    Col("total_rr", "Tổng R", "r", note=_R_NOTE),
+]
+_STAT_NET_COLS = [
+    Col("total_net_r", "Tổng R sau phí", "r", note="Đã trừ phí và funding, chỉ gồm lệnh đã tính được phí"),
+    Col("total_pnl_usd", "Lãi/lỗ (USD)", "usd", note="Tổng R × số tiền rủi ro hiện tại, chưa trừ phí và funding"),
+]
+_NET_COUNT = Col("net_count", "Số lệnh đã tính phí", "int", 84)
+_STAT_MORE_COLS = [
+    Col("overall_avg_rr", "R TB mỗi lệnh", "r", note="Tính cả lệnh hoà"),
+    Col("avg_win_rr", "R TB khi thắng", "r"), Col("avg_loss_rr", "R TB khi thua", "r"),
+    Col("expectancy_rr", "Kỳ vọng R", "r", note="Như R TB mỗi lệnh nhưng không tính lệnh hoà"),
+    Col("expired", "Đóng vì hết giờ", "int", note="Đã nằm trong thắng, thua hoặc hoà"),
+    Col("avg_expired_rr", "R TB khi hết giờ", "r"),
+]
+
+
+def _stat_cells(cols: list[Col], stats: dict, risk_per_trade_usd: float = 0.0) -> list:
+    """`closed` here is every trade that ended; compute_stats leaves breakevens out of its own."""
+    s = {**stats, "closed": stats["total_signals"] - stats["active"],
+         "total_pnl_usd": _pnl_usd(stats["total_rr"], risk_per_trade_usd)}
+    return [_stat(c, s[c.key]) for c in cols]
+
+
+def _stat(col: Col, value):
+    return _round(value, 4 if col.kind == "pct" else 2) if isinstance(value, float) else value
 
 
 def sync_to_sheet(
@@ -246,119 +214,86 @@ def sync_to_sheet(
     client = client or _get_client()
     sh = client.open_by_key(spreadsheet_id)
 
-    # DB giữ signal mãi mãi (không prune) — Sheet chỉ là mirror để nhìn
-    # nhanh, không phải nguồn sự thật (module docstring), nên không để nó
-    # phình vô hạn theo DB: ghi lại + tô màu N dòng ngày càng lớn mỗi 5
-    # phút sẽ ngày càng chậm và tốn quota Sheets API. `stats` (tính win_rate)
-    # không bị ảnh hưởng — caller tính trên toàn bộ records trước khi gọi
-    # hàm này. records giả định tới theo thứ tự cũ->mới (list_all() không
-    # ORDER BY, SQLite trả theo rowid = thứ tự chèn) nên lấy N phần tử cuối.
-    display_records = records[-max_rows:] if len(records) > max_rows else records
+    # DB giữ signal mãi mãi, Sheet chỉ chiếu N lệnh gần nhất để không phình vô
+    # hạn; `stats` vẫn tính trên toàn bộ. records tới theo thứ tự cũ->mới
+    # (list_all() trả theo rowid = thứ tự chèn) nên lấy N phần tử cuối.
+    def cells(r) -> dict:
+        return {
+            **_record_cells(r), "review_verdict": words.say(words.VERDICT, getattr(r, "review_verdict", None)),
+            "suggested_volume": _round_sig(suggested_volume(r.entry, r.stop_loss, risk_per_trade_usd), _VOLUME_SIG),
+            "suggested_volume_usdt": _round(suggested_notional_usdt(r.entry, r.stop_loss, risk_per_trade_usd)),
+        }
 
-    signals_ws = _worksheet(sh, "Signals")
-    signals_ws.clear()
-    rows = [
-        [
-            r.id, _format_ts(r.created_at), r.symbol, r.direction,
-            _round_price(r.entry), _round_price(r.stop_loss), _tp_text(r.take_profits),
-            _round_r(r.rr), _round_r(r.confidence), r.method, _display_status(r),
-            _format_ts(r.closed_at),
-            _round_r(r.outcome_rr), _round_r(getattr(r, "net_r", None)),
-            _round_sig(suggested_volume(r.entry, r.stop_loss, risk_per_trade_usd), _VOLUME_SIG),
-            round(suggested_notional_usdt(r.entry, r.stop_loss, risk_per_trade_usd), 2),
-            getattr(r, "quality_tier", None) or "", _label_cell(r, "fib_zone"), _label_cell(r, "poc_zone"), getattr(r, "zone_type", None) or "",
-            getattr(r, "close_reason", None) or "",
-            getattr(r, "model", None) or "",
-            _round_r(getattr(r, "mfe_r", None)),
-            _round_r(getattr(r, "mae_r", None)),
-            *_current_cells(r),
-            getattr(r, "review_verdict", None) or "",
-            "" if getattr(r, "setup_score", None) is None else r.setup_score, getattr(r, "pattern", None) or "",
-            _context_cell(r),
-        ]
-        for r in display_records
-    ]
-    _write(signals_ws, [_SIGNALS_HEADER] + rows)
-    _style_header(signals_ws, len(_SIGNALS_HEADER))
-    _color_rows_by_status(signals_ws, display_records, len(_SIGNALS_HEADER))
+    signals = _list_block(_SIGNAL_COLS, records[-max_rows:], cells, lambda r: _status_color(_display_status(r)))
+    write_tab(sh, "Signals", [signals], frozen_cols=4, filtered=True)
 
-    summary_ws = _worksheet(sh, "Summary")
-    summary_ws.clear()
-    # "Tất cả" = every method (the `stats` passed in), then one column per
-    # method: each strategy is judged on its own numbers.
-    # Excludes by_method (dict) and recent_outcomes (list of dicts) — a
-    # Sheets cell can only hold a scalar; gspread performs no client-side
-    # validation, so an object value either gets rejected by the API (400,
-    # which tracker.py's catch-all then silently freezes this tab forever
-    # on) or writes garbage.
+    # Each strategy is judged on its own numbers; "Tất cả" = the `stats` passed in.
     methods = sorted({r.method for r in records})
-    columns = [(m, [r for r in records if r.method == m]) for m in methods]
-    # High-Q only (docs/strategies-review.md): the label the snapshot gave.
     high_q = [r for r in records if getattr(r, "quality_tier", None) == "high_q"]
-    if high_q:
-        columns.append(("High-Q", high_q))
-        columns += [(f"{m} · High-Q", [r for r in high_q if r.method == m]) for m in methods
-                    if any(r.method == m for r in high_q)]
-    # trend-pullback's fib and PoC labels (review.ob_fib, review.poc): forward test of a fact.
-    for field, label, name in (("fib_zone", "in_zone", "Fibo ✓"), ("fib_zone", "outside", "Fibo ✗"),
-                               ("poc_zone", "in_zone", "PoC ✓"), ("poc_zone", "outside", "PoC ✗")):
-        group = [r for r in records if fib_label(getattr(r, field, None)) == label]
-        if group:
-            columns.append((name, group))
-    # Trade Reviewer verdicts (advisory), forward-tested like the labels above.
-    for verdict in ("CONFIRM", "CAUTION", "REJECT"):
-        group = [r for r in records if review_label(r) == verdict]
-        if group:
-            columns.append((f"Review {verdict}", group))
-    per_column = [compute_stats(group) for _, group in columns]
-    summary_rows = [["Metric", "Tất cả"] + [name for name, _ in columns]] + [
-        [key, _round_stat(key, value)] + [_round_stat(key, s[key]) for s in per_column]
-        for key, value in stats.items() if not isinstance(value, (dict, list))
+    sections: list[tuple[str, list[tuple[str, list]]]] = [
+        ("Theo chiến lược", [(m, [r for r in records if r.method == m]) for m in methods]),
+        ("⭐ High-Q", [("Mọi chiến lược", high_q)] + [(m, [r for r in high_q if r.method == m]) for m in methods]),
+        # trend-pullback's fib and PoC labels (review.ob_fib, review.poc): forward test of a fact.
+        ("Nhãn của trend-pullback", [
+            (name, [r for r in records if fib_label(getattr(r, field, None)) == label])
+            for field, label, name in (("fib_zone", "in_zone", "Fibo ✓"), ("fib_zone", "outside", "Fibo ✗"),
+                                       ("poc_zone", "in_zone", "PoC ✓"), ("poc_zone", "outside", "PoC ✗"))]),
+        # Trade Reviewer verdicts (advisory), forward-tested like the labels above.
+        ("Kết luận của Reviewer", [(words.VERDICT[v], [r for r in records if review_label(r) == v])
+                                   for v in ("CONFIRM", "CAUTION", "REJECT")]),
     ]
-    # Money at today's risk_per_trade_usd, before fees/funding (like the close
-    # message on Telegram). Old trades sized at another 1R are re-priced too.
-    summary_rows.append(
-        ["total_pnl_usd"] + [_pnl_usd(s["total_rr"], risk_per_trade_usd) for s in [stats, *per_column]]
-    )
-    _write(summary_ws, summary_rows)
-    _style_header(summary_ws, len(summary_rows[0]))
+    stat_cols = [*_STAT_COLS, *_STAT_NET_COLS, *_STAT_MORE_COLS, _NET_COUNT]
+    summary = Block([Col("group", "Nhóm", "text", 190), *stat_cols],
+                    [["Tất cả", *_stat_cells(stat_cols, stats, risk_per_trade_usd)]], strong={0})
+    for title, groups in sections:
+        groups = [(name, group) for name, group in groups if group]
+        if groups:
+            summary.strong.add(len(summary.rows))
+            summary.rows.append([title])
+            summary.rows += [[name, *_stat_cells(stat_cols, compute_stats(group), risk_per_trade_usd)] for name, group in groups]
+    # Money at today's risk_per_trade_usd: old trades sized at another 1R are re-priced too.
+    write_tab(sh, "Summary", [summary], footer=f"1R = {risk_per_trade_usd:g} USD. Rê chuột vào tên cột để xem cách tính.")
 
     # One row per week (Monday–Sunday, UTC+7) of the trades that closed in it.
-    weekly = weekly_stats(records, _ICT)
+    weekly = weekly_stats(records, ICT)
     if weekly:
-        header = ["Tuần (T2–CN)", "Lệnh mới", "Đã đóng", "Thắng", "Thua", "Hoà", "Trong đó hết giờ", "Winrate",
-                  "Tổng R", "Lãi/lỗ USD", "R TB/lệnh"] + [f"R {m}" for m in methods]
-        rows = [[f"{w['week_start']:%d/%m} – {w['week_start'] + timedelta(days=6):%d/%m/%Y}", w["opened"],
-                 w["closed"], w["wins"], w["losses"], w["breakeven"], w["expired"],
-                 _round_stat("win_rate", w["win_rate"]), _round_r(w["total_rr"]),
-                 _pnl_usd(w["total_rr"], risk_per_trade_usd), _round_r(w["avg_rr"])]
-                + [_round_r(w["by_method"].get(m)) if m in w["by_method"] else "" for m in methods]
-                for w in weekly]
-        weekly_ws = _worksheet(sh, "Weekly")
-        weekly_ws.clear()
-        _write(weekly_ws, [header] + rows)
-        _style_header(weekly_ws, len(header))
+        cols = [
+            Col("week", "Tuần (T2–CN)", "text", 160), Col("opened", "Lệnh mới", "int"),
+            Col("closed", "Đã đóng", "int", note="Tính vào tuần lệnh đóng"),
+            Col("wins", "Thắng", "int", 64), Col("losses", "Thua", "int", 64), Col("breakeven", "Hoà", "int", 64),
+            Col("win_rate", "Winrate", "pct", note="Thắng / (thắng + thua), không tính hoà"),
+            Col("total_rr", "Tổng R", "r", note=_R_NOTE),
+            Col("usd", "Lãi/lỗ (USD)", "usd", note="Chưa trừ phí và funding"),
+            Col("avg_rr", "R TB mỗi lệnh", "r"),
+            Col("expired", "Đóng vì hết giờ", "int", note="Đã nằm trong thắng, thua hoặc hoà"),
+        ]
+        rows = [[f"{w['week_start']:%d/%m} – {w['week_start'] + timedelta(days=6):%d/%m/%Y}",
+                 *(_stat(c, {**w, "usd": _pnl_usd(w["total_rr"], risk_per_trade_usd)}[c.key]) for c in cols[1:]),
+                 *(_round(w["by_method"].get(m)) for m in methods)] for w in weekly]
+        cols += [Col(f"r_{m}", f"R {m}", "r", 110) for m in methods]
+        write_tab(sh, "Weekly", [Block(cols, rows)], footer=f"1R = {risk_per_trade_usd:g} USD.")
 
     # Trade Reviewer: results by its verdict, its own blind read and the risk it named.
-    rows = [[title, _REVIEW_READ_LABELS.get(value, value), g["total"], g["wins"], g["losses"],
-             _round_stat("win_rate", g["win_rate"]), _round_stat("overall_avg_rr", g["overall_avg_rr"])]
-            for title, key in (("Kết luận", "by_review_verdict"), ("Tự đọc chart", "by_review_read"),
-                               ("Rủi ro chính", "by_review_risk"), ("Kiểu thị trường", "by_review_regime"))
-            for value, g in (stats.get(key) or {}).items() if value not in ("unreviewed", "old")]
-    if rows:
-        header = ["Nhóm", "Giá trị", "total", "wins", "losses", "win_rate", "overall_avg_rr"]
-        review_ws = _worksheet(sh, "Review Read")
-        review_ws.clear()
-        odds = [[name, g["total"], g["predicted_pct"], g["reached_pct"]] for name, g in (stats.get("review_odds") or {}).items()]
-        if odds:
-            odds = [[], ["Reviewer đoán chạm TP1", "Lệnh đã đóng", "Đoán trung bình %", "Thực tế chạm %"]] + odds
-        _write(review_ws, [header] + rows + odds)
-        _style_header(review_ws, len(header))
-
-
-_REVIEW_READ_LABELS = {"enter_same": "vào, cùng hướng lệnh", "enter_opposite": "vào, ngược hướng lệnh",
-                       "aside_same": "đứng ngoài, nghiêng cùng hướng", "aside_opposite": "đứng ngoài, nghiêng ngược hướng",
-                       "trend_up": "đang tăng", "trend_down": "đang giảm", "range": "đi ngang", "turning": "đang chuyển hướng"}
+    review = Block([Col("value", "Nhóm", "text", 250), Col("total", "Tổng lệnh", "int"), Col("wins", "Thắng", "int"),
+                    Col("losses", "Thua", "int"), Col("win_rate", "Winrate", "pct"),
+                    Col("overall_avg_rr", "R TB mỗi lệnh", "r")], [])
+    for title, key, names in (("Kết luận", "by_review_verdict", words.VERDICT), ("Tự đọc chart", "by_review_read", words.READ),
+                              ("Rủi ro chính", "by_review_risk", words.RISK), ("Kiểu thị trường", "by_review_regime", words.REGIME)):
+        groups = {k: g for k, g in (stats.get(key) or {}).items() if k not in ("unreviewed", "old")}
+        if groups:
+            review.strong.add(len(review.rows))
+            review.rows.append([title])
+            review.rows += [[words.say(names, k), *(_stat(c, g[c.key]) for c in review.cols[1:])]
+                            for k, g in sorted(groups.items(), key=lambda x: -x[1]["total"])]
+    if review.rows:
+        blocks = [review]
+        if odds := stats.get("review_odds"):
+            blocks.append(Block(
+                [Col("odds", "Reviewer đoán % chạm TP1", "text"), Col("total", "Lệnh đã đóng", "int"),
+                 Col("predicted", "Đoán trung bình", "pct"), Col("reached", "Thực tế chạm", "pct")],
+                [[name, g["total"], round(g["predicted_pct"] / 100, 4), round(g["reached_pct"] / 100, 4)]
+                 for name, g in sorted(odds.items(), key=lambda x: (x[0][0] != "<", x[0]))]))
+        write_tab(sh, "Review Read", blocks, footer="Chỉ gồm review của bản Reviewer hiện tại.")
 
 
 def sync_shadow_to_sheet(spreadsheet_id: str, shadows: list, client=None, max_rows: int = 500) -> None:
@@ -372,78 +307,77 @@ def sync_shadow_to_sheet(spreadsheet_id: str, shadows: list, client=None, max_ro
     client = client or _get_client()
     sh = client.open_by_key(spreadsheet_id)
 
-    display = shadows[-max_rows:] if len(shadows) > max_rows else shadows
-    shadow_ws = _worksheet(sh, "Shadow")
-    shadow_ws.clear()
-    rows = [
-        [
-            r.id, _format_ts(r.created_at), r.symbol, r.direction, r.skip_reason,
-            ", ".join(r.errors or []), _round_price(r.entry), _round_price(r.stop_loss),
-            _tp_text(r.take_profits), _round_r(r.rr), _round_r(r.confidence), r.method,
-            _display_status(r), _format_ts(r.closed_at), _round_r(r.outcome_rr),
-            getattr(r, "quality_tier", None) or "", _label_cell(r, "fib_zone"), _label_cell(r, "poc_zone"), getattr(r, "zone_type", None) or "",
-            "" if getattr(r, "setup_score", None) is None else r.setup_score, getattr(r, "pattern", None) or "",
-            getattr(r, "close_reason", None) or "",
-            getattr(r, "model", None) or "",
-            _round_r(getattr(r, "mfe_r", None)),
-            _round_r(getattr(r, "mae_r", None)),
-            *_current_cells(r), _context_cell(r),
-        ]
-        for r in display
-    ]
-    _write(shadow_ws, [_SHADOW_HEADER] + rows)
-    _style_header(shadow_ws, len(_SHADOW_HEADER))
-    _color_rows_by_status(shadow_ws, display, len(_SHADOW_HEADER))
+    def cells(r) -> dict:
+        return {**_record_cells(r), "skip_reason": words.say(words.WHY, r.skip_reason),
+                "errors": ", ".join(words.say(words.WHY, e) for e in r.errors or [])}
+
+    block = _list_block(_SHADOW_COLS, shadows[-max_rows:], cells, lambda r: _status_color(_display_status(r)))
+    write_tab(sh, "Shadow", [block], frozen_cols=4, filtered=True)
 
     # Per method: the same skip_reason (rr_below_min, rejected_by_service...)
     # judges a different SKILL rule in each method, so never blend them.
-    groups = [("(all methods)", "all", "", compute_shadow_stats(shadows))]
+    cols = [Col("method", "Chiến lược", "text", 130), Col("group", "Nhóm", "text", 130),
+            Col("value", "Giá trị", "text", 250), *_STAT_COLS, *_STAT_MORE_COLS,
+            Col("code", "Mã", "text", 220, "Tên trong code, SKILL.md và GET /stats")]
+    stat_cols = [*_STAT_COLS, *_STAT_MORE_COLS]
+    out = Block(cols, [["Tất cả", "", "", *_stat_cells(stat_cols, compute_shadow_stats(shadows)), ""]], strong={0})
     for method in sorted({r.method for r in shadows}):
-        stats = compute_shadow_stats([r for r in shadows if r.method == method])
-        groups.append((method, "all", "", stats))
-        groups += [(method, "skip_reason", k, v) for k, v in stats["by_skip_reason"].items()]
-        groups += [(method, "service_error", k, v) for k, v in stats["by_service_error"].items()]
-        for field in ("fib_zone", "poc_zone"):
-            for k in ("in_zone", "outside"):
-                group = [r for r in shadows if r.method == method and fib_label(getattr(r, field, None)) == k]
-                if group:
-                    groups.append((method, field, k, compute_shadow_stats(group)))
-        zone_types = sorted({r.zone_type for r in shadows if r.method == method and getattr(r, "zone_type", None)})
-        groups += [(method, "zone_type", k, compute_shadow_stats([r for r in shadows if r.method == method
-                                                                 and getattr(r, "zone_type", None) == k]))
-                   for k in zone_types]
+        mine = [r for r in shadows if r.method == method]
+        stats = compute_shadow_stats(mine)
+        out.strong.add(len(out.rows))
+        out.rows.append([method, "Tất cả", "", *_stat_cells(stat_cols, stats), ""])
+
+        def add(group: str, found: list[tuple[str, str, dict]]) -> None:
+            """(words, code, stats) of each value, the most setups first."""
+            out.rows.extend([method, group, name, *_stat_cells(stat_cols, s), code]
+                            for name, code, s in sorted(found, key=lambda x: -x[2]["total_signals"]))
+
+        def split(records: list, field: str, name) -> list[tuple[str, str, dict]]:
+            values = sorted({v for r in records if (v := getattr(r, field, None)) is not None and v != ""})
+            return [(name(v), f"{v:g}" if isinstance(v, float) else str(v),
+                     compute_stats([r for r in records if getattr(r, field, None) == v])) for v in values]
+
+        add("Lý do không gửi", [(words.say(words.WHY, k), k, v) for k, v in stats["by_skip_reason"].items()])
+        add("Lỗi service báo", [(words.say(words.WHY, k), k, v) for k, v in stats["by_service_error"].items()])
+        for field, name in (("fib_zone", "Fibo"), ("poc_zone", "PoC")):
+            add(name, [(words.ZONE_LABEL[fib_label(v)], fib_label(v), s) for v in (True, False)
+                       if (s := compute_stats([r for r in mine if getattr(r, field, None) is v]))["total_signals"]])
+        add("Vùng vào", split(mine, "zone_type", words.zone))
         # wave-pullback only: does one candle do better? (setup_score: its zone score until 2026-12-31)
-        labelled = [r for r in shadows if r.method == method and getattr(r, "pattern", None)]
-        for field in ("setup_score", "pattern"):
-            for k in sorted({getattr(r, field) for r in labelled if getattr(r, field, None) is not None}):
-                groups.append((method, field, k, compute_shadow_stats([r for r in labelled if getattr(r, field) == k])))
-    summary_header = ["method", "group", "value"] + _SHADOW_SUMMARY_METRICS
-    summary_rows = [summary_header] + [
-        [method, group, value] + [_round_stat(m, g[m]) for m in _SHADOW_SUMMARY_METRICS]
-        for method, group, value, g in groups
-    ]
-    summary_ws = _worksheet(sh, "Shadow Summary")
-    summary_ws.clear()
-    _write(summary_ws, summary_rows)
-    _style_header(summary_ws, len(summary_header))
+        labelled = [r for r in mine if getattr(r, "pattern", None)]
+        add("Điểm setup", split(labelled, "setup_score", lambda v: f"{v:g} điểm"))
+        add("Mẫu nến", split(labelled, "pattern", lambda v: words.say(words.PATTERN, v)))
+    write_tab(sh, "Shadow Summary", [out], frozen_cols=3, filtered=True)
 
 
-_REAL_HEADER = [
-    "id", "signal_id", "created_at", "symbol", "direction", "method", "status",
-    "signal_entry", "entry", "fill_price", "signal_stop_loss", "initial_stop", "stop_loss",
-    "signal_take_profits", "take_profits", "risk_usd", "qty", "filled_at", "fill_source", "closed_at", "exit_price",
-    "reason", "partials_hit", "mfe_r", "mae_r", "gross_r", "fee_r", "funding_r", "net_r", "net_usd", "signal_net_r",
-    "review", "ly_do",  # of the trades the trader typed
+_REAL_COLS = [
+    *_HEAD, Col("method", "Chiến lược", "text", 122), Col("status", "Trạng thái", "text", 110),
+    Col("net_r", "R sau phí", "r", note="Đã trừ phí và funding"), Col("net_usd", "Lãi/lỗ (USD)", "usd", note="Đã trừ phí và funding"),
+    Col("signal_net_r", "R của tín hiệu gốc", "r", note="Tín hiệu scanner nếu cứ để chạy theo kế hoạch, sau phí"),
+    Col("entry", "Entry", "price"), Col("fill_price", "Giá khớp", "price"),
+    Col("initial_stop", "SL lúc khớp", "price"), Col("stop_loss", "SL hiện tại", "price"),
+    Col("take_profits", "TP1", "price", note=_TP_NOTE), Col("tp2", "TP2", "price"),
+    Col("exit_price", "Giá đóng", "price"), Col("filled_at", "Khớp lúc", "time"), Col("closed_at", "Đóng lúc", "time"),
+    Col("reason", "Lý do đóng/huỷ", "text", 160), Col("partials_hit", "Số lần chốt", "int"),
+    Col("mfe_r", "Lãi cao nhất (R)", "ratio"), Col("mae_r", "Lỗ sâu nhất (R)", "ratio"),
+    Col("gross_r", "R trước phí", "r"), Col("fee_r", "Phí (R)", "ratio3"),
+    Col("funding_r", "Funding (R)", "ratio3", note="Dương = phải trả, âm = được nhận"),
+    Col("risk_usd", "Rủi ro 1R (USD)", "int", 84), Col("qty", "Số coin", "price"),
+    Col("fill_source", "Cách khớp", "text", 140), Col("signal_id", "Tín hiệu #", "int"),
+    Col("signal_entry", "Entry gốc", "price"), Col("signal_stop_loss", "SL gốc", "price"),
+    Col("signal_take_profits", "TP1 gốc", "price"), Col("signal_tp2", "TP2 gốc", "price"),
+    Col("review", "Review", "text", 100, "Lệnh tự nhập: kết luận của Reviewer trước khi vào"),
+    Col("ly_do", "Lý do vào lệnh", "text", 360),
 ]
 _CHOICE_LABELS = {"entered": "Đã vào", "skipped": "Bỏ qua", "no_answer": "Không trả lời"}
 
 
-def _real_color(trade, min_win_r: float = 0.0) -> str:
-    """The signal status whose colour fits a real trade."""
+def _real_status(trade, min_win_r: float = 0.0) -> str:
+    """The signal status a real trade is shown as; its own when it has no result."""
     result = trade.net_r if trade.net_r is not None else trade.gross_r
     if trade.status == "CLOSED" and result is not None:
         return status_of(result, min_win_r=min_win_r)
-    return {"OPEN": "ACTIVE", "CANCELLED": "EXPIRED"}.get(trade.status, "")
+    return {"OPEN": "ACTIVE"}.get(trade.status, trade.status)
 
 
 def sync_real_to_sheet(spreadsheet_id: str, signals: list, trades: list, client=None, max_rows: int = 500,
@@ -457,47 +391,56 @@ def sync_real_to_sheet(spreadsheet_id: str, signals: list, trades: list, client=
     sh = client.open_by_key(spreadsheet_id)
     by_id = {s.id: s for s in signals}
 
-    def row(t) -> list:
-        s = by_id.get(t.signal_id)
-        usd = net_usd(t)
-        return [
-            t.id, t.signal_id, _format_ts(t.created_at), t.symbol, t.direction, t.method, t.status,
-            _round_price(s.entry if s else None), _round_price(t.entry), _round_price(t.fill_price),
-            _round_price(s.stop_loss if s else None), _round_price(t.initial_stop), _round_price(t.stop_loss),
-            _tp_text(s.take_profits if s else None), _tp_text(t.take_profits), t.risk_usd,
-            _round_sig(t.qty, _VOLUME_SIG), _format_ts(t.filled_at), t.fill_source or "", _format_ts(t.closed_at),
-            _round_price(t.exit_price), t.close_reason or t.cancel_reason or "", t.partials_hit,
-            _round_r(t.mfe_r), _round_r(t.mae_r), _round_r(t.gross_r),
-            "" if t.fee_r is None else round(t.fee_r, 3), "" if t.funding_r is None else round(t.funding_r, 3),
-            _round_r(t.net_r), "" if usd is None else round(usd, 2), _round_r(s.net_r if s else None),
-            verdicts.get(t.review_id, ""), t.reason or "",
-        ]
+    def cells(t) -> dict:
+        s, status = by_id.get(t.signal_id), _real_status(t, min_win_r)
+        return {
+            "id": t.id, "created_at": sheet_time(t.created_at), "symbol": words.coin(t.symbol),
+            "direction": words.say(words.SIDE, t.direction), "method": t.method,
+            "status": words.STATUS.get(status) or words.say(words.REAL_STATUS, status),
+            "net_r": _round(t.net_r), "net_usd": _round(net_usd(t)), "signal_net_r": _round(s.net_r if s else None),
+            "entry": _price(t.entry), "fill_price": _price(t.fill_price), "initial_stop": _price(t.initial_stop),
+            "stop_loss": _price(t.stop_loss), "take_profits": _tp(t.take_profits, 0), "tp2": _tp(t.take_profits, 1),
+            "exit_price": _price(t.exit_price), "filled_at": sheet_time(t.filled_at), "closed_at": sheet_time(t.closed_at),
+            "reason": words.say(words.ENDED, t.close_reason) or words.say(words.CANCELLED, t.cancel_reason),
+            "partials_hit": t.partials_hit, "mfe_r": _round(t.mfe_r), "mae_r": _round(t.mae_r),
+            "gross_r": _round(t.gross_r), "fee_r": _round(t.fee_r, 3), "funding_r": _round(t.funding_r, 3),
+            "risk_usd": t.risk_usd, "qty": _round_sig(t.qty, _VOLUME_SIG),
+            "fill_source": words.say(words.FILLED, t.fill_source), "signal_id": t.signal_id,
+            "signal_entry": _price(s.entry if s else None), "signal_stop_loss": _price(s.stop_loss if s else None),
+            "signal_take_profits": _tp(s.take_profits if s else None, 0), "signal_tp2": _tp(s.take_profits if s else None, 1),
+            "review": words.say(words.VERDICT, verdicts.get(t.review_id)), "ly_do": t.reason or "",
+        }
 
-    display = trades[-max_rows:]
-    ws = _worksheet(sh, "Real")
-    ws.clear()
-    _write(ws, [_REAL_HEADER] + [row(t) for t in display])
-    _style_header(ws, len(_REAL_HEADER))
-    _color_rows_by_status(ws, display, len(_REAL_HEADER), status_of=lambda t: _real_color(t, min_win_r))
+    def color(t):
+        return GREY if t.status in ("CANCELLED", "SKIPPED") else _status_color(_real_status(t, min_win_r))
+
+    write_tab(sh, "Real", [_list_block(_REAL_COLS, trades[-max_rows:], cells, color)], frozen_cols=4, filtered=True)
+
+    count = lambda key, label, note="": Col(key, label, "int", 84, note)
+    net = [count("breakeven", "Hoà"), Col("win_rate", "Winrate", "pct", note="Thắng / (thắng + thua), không tính hoà"),
+           Col("total_net_r", "Tổng R sau phí", "r"), Col("avg_net_r", "R TB mỗi lệnh", "r")]
+
+    def table(title: str, cols: list[Col], groups: dict, strong=()) -> Block:
+        return Block([Col("name", title, "text", 210), *cols],
+                     [[name, *(_stat(c, g[c.key]) for c in cols)] for name, g in groups.items()], strong=set(strong))
 
     stats = compute_real_stats(trades, min_win_r)
     methods = stats.pop("by_method")
-    rows = [["Metric", "Tất cả", *methods]]
-    rows += [[k, _round_stat(k, v), *(_round_stat(k, g[k]) for g in methods.values())] for k, v in stats.items()]
-    fields = ["count", "closed", "breakeven", "win_rate", "total_net_r", "avg_net_r"]
-    rows += [[], ["Tín hiệu gốc", *fields]]
-    rows += [[_CHOICE_LABELS[name], *(_round_stat(f, g[f]) for f in fields)]
-             for name, g in choice_stats(signals, trades, min_win_r).items()]
+    blocks = [
+        table("Lệnh real", [
+            count("total", "Tổng lệnh", "Không gồm lệnh bỏ qua"), count("filled", "Đã khớp"), count("closed", "Đã đóng"), *net,
+            Col("total_net_usd", "Lãi/lỗ (USD)", "usd", note="Đã trừ phí và funding"),
+            count("pending", "Chờ khớp"), count("cancelled", "Đã huỷ"),
+            Col("fill_rate", "Tỷ lệ khớp", "pct"), count("skipped", "Bỏ qua"),
+        ], {"Tất cả": stats, **methods}, strong=[0]),
+        table("Tín hiệu scanner, theo kết quả của tín hiệu gốc", [count("count", "Tổng lệnh"), count("closed", "Đã đóng"), *net],
+              {_CHOICE_LABELS[k]: g for k, g in choice_stats(signals, trades, min_win_r).items()}),
+    ]
     if typed := typed_by_review(trades, verdicts, min_win_r):
-        fields = ["entered", "skipped", "closed", "breakeven", "win_rate", "total_net_r", "avg_net_r"]
-        rows += [[], ["Lệnh tự nhập, theo review", *fields]]
-        rows += [[{"NONE": "Chưa có review"}.get(name, name), *(_round_stat(f, g[f]) for f in fields)] for name, g in typed.items()]
-    width = max(len(r) for r in rows)
-    rows = [["" if v is None else v for v in r] + [""] * (width - len(r)) for r in rows]
-    ws = _worksheet(sh, "Real Summary")
-    ws.clear()
-    _write(ws, rows)
-    _style_header(ws, width)
+        blocks.append(table("Lệnh tự nhập, theo review", [count("entered", "Đã vào"), count("skipped", "Bỏ qua"),
+                                                          count("closed", "Đã đóng"), *net],
+                            {words.VERDICT[k]: g for k, g in typed.items()}))
+    write_tab(sh, "Real Summary", blocks, footer="Mọi R và tiền ở tab này đã trừ phí và funding.")
 
 
 def sync_all(cfg, store) -> bool:

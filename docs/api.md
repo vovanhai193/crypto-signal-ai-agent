@@ -82,7 +82,7 @@ việc này; xem mục `POST /agent-runs` bên dưới để biết nhánh kết
 | `method` | string | ✓ | Tên phương pháp, ví dụ `trend-pullback` |
 | `htf` / `ltf` | string | ✓ | Khung giờ dùng, ví dụ `4h` / `1h` |
 | `candle_ts` | int | ✓ | Unix timestamp (giây) của nến xác nhận — dùng để dedupe và tránh double-fire |
-| `quality_tier` | `"high_q"` \| `"standard"` | | Nhãn High-Q chép từ snapshot (`review.high_q.passed`); Telegram hiện ⭐, Sheet `Summary` có cột High-Q riêng |
+| `quality_tier` | `"high_q"` \| `"standard"` | | Nhãn High-Q chép từ snapshot (`review.high_q.passed`); Telegram hiện ⭐, Sheet `Summary` có nhóm High-Q riêng |
 | `scorecard` | string | | Khối "Phân tích" trên Telegram (mỗi ý một dòng ✅/⚠️/➖; không có ⭐ thì dòng cuối `Chưa đạt ⭐: <lý do>`), `scripts/local_run.py` tự gắn field `scorecard` của snapshot cuối (`toolkit/scorecard.py`, code tạo; LLM không điền). Chỉ hiển thị, không lưu DB |
 | `watch_note` | string | | Thân tin THEO DÕI (snapshot của breakout-volume, daily-breakout và wave-pullback tạo, `scripts/local_run.py` tự gắn). Ở `POST /signals` chỉ dùng khi method ở `mode: shadow`; ở `POST /shadow-setups` thì mode nào cũng gửi; đều cần `shadow_watch: true`; không lưu DB |
 | `fib_zone` | bool | | trend-pullback: vùng đã chạm chồng lên Fibo 0.5–0.618 của sóng đẩy (`review.ob_fib.in_zone`). `scripts/local_run.py` tự gắn từ snapshot cuối, cả ở `POST /shadow-setups`; LLM không điền. Lưu DB, có ở `GET /signals`, cột `fib_zone` (✓/✗) trên Sheet, `GET /stats` có `by_fib_zone` (`in_zone`/`outside`/`unlabelled`). Chỉ là nhãn để forward test, không phải điều kiện |

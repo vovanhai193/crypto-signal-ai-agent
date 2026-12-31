@@ -159,7 +159,7 @@ signal live đã nhận (mọi method), chưa có review, tạo trong `reviewer.
 - **Chỉ tư vấn**: `POST /signals/{id}/review` lưu `review` (JSON, `version: 3`) + `review_verdict` (1 lần, lần 2 → 409) và gửi tin trả lời vào
   tin tín hiệu gốc; không đổi signal, không chặn. Không funding/OI/orderbook, không review shadow. Signal đóng trước lượt review thì bỏ.
 - **Đo**: `GET /stats` có `by_review_verdict` (review của bản cũ gom vào `old`), `by_review_read` (`enter_same`, `enter_opposite`, `aside_same`,
-  `aside_opposite` — cách đọc mù có giá trị không), `by_review_risk`, `by_review_regime`, `review_odds` (% đoán so với % thực tế chạm TP1); chỉ đếm bản 3, bản 1–2 vào `old`; Sheet: cột Summary `Review <verdict>`, tab `Review Read` (tab
+  `aside_opposite` — cách đọc mù có giá trị không), `by_review_risk`, `by_review_regime`, `review_odds` (% đoán so với % thực tế chạm TP1); chỉ đếm bản 3, bản 1–2 vào `old`; Sheet: nhóm Reviewer ở Summary, tab `Review Read` (tab
   `Review Criteria` cũ không còn được ghi). **Chưa chứng minh có ích**: xem lại sau ~30 lệnh.
 - ~$0.005/review. Thử: `uv run python -m scripts.trade_review --trade ETH/USDT:USDT LONG 1565 1534 1612,1658 --method trend-pullback` (luôn
   dry-run). Trước khi đổi prompt/model của Reviewer: chạy bộ đề cố định ở [`evaluation/`](./evaluation/README.md) (đúng quy trình, ổn định khi hỏi lại, có
@@ -216,7 +216,7 @@ LLM không gõ số này): mỗi ý một dòng ✅/⚠️/➖ (Xu hướng, Vù
 ngược chiều lệnh; fact chỉ ở mức bình thường thì không in, fact xấu luôn in; không có ⭐ thì dòng cuối `Chưa đạt ⭐: <lý do>`; (4) "AI" = `reasons` tối đa 2 ý (service cắt, ý ⚠️ lên trước), **không lặp** số đã có
 ở trên, không ghi giờ nến (dữ liệu là UTC). **Không in cách quản lý lệnh** (chốt từng phần, dời SL, thoát sớm, giờ giữ): plan vẫn lưu và chấm như cũ, tin lệnh real vẫn nhắc. **Ảnh chart** (26/12/2026, `toolkit/chart.py`): tin tín hiệu là ảnh + chữ trong một tin (`send_signal`). `local_run` lấy từ snapshot cuối những gì cần chỉ vào (`Strategy.chart_notes`, field `chart`, gắn như
 `scorecard`, không lưu DB); service tải nến đã đóng rồi vẽ bằng matplotlib. Chữ > 1.024 ký tự → tin chữ trước, ảnh trả lời dưới; không vẽ/gửi được ảnh → chỉ tin chữ, không bao giờ mất tín hiệu. Method không có `chart` thì
-không có ảnh. Nút `📈 Mở <coin> trên Binance` (`binance_button`) chỉ là link web tới trang Futures, có cả ở lệnh real chờ khớp/đang mở; link `app.binance.com` mở app nhưng không vào đúng coin nên không dùng. Tab `Summary` có cột `Tất cả` + 1 cột mỗi method (kèm dòng `total_rr` và `total_pnl_usd` = tổng R × `risk_per_trade_usd`, chưa trừ phí),
+không có ảnh. Nút `📈 Mở <coin> trên Binance` (`binance_button`) chỉ là link web tới trang Futures, có cả ở lệnh real chờ khớp/đang mở; link `app.binance.com` mở app nhưng không vào đúng coin nên không dùng. Tab `Summary` có dòng `Tất cả` + 1 dòng mỗi method (kèm cột `Tổng R` và `Lãi/lỗ (USD)` = tổng R × `risk_per_trade_usd`, chưa trừ phí),
 `Shadow Summary` tách theo method. `mode: shadow`: tín hiệu hợp lệ thành shadow
 `method_shadow_mode` (không Telegram, không chiếm trần; `agent_runs.outcome = SHADOW`). DB cũ có
 khoá (symbol, direction, candle_ts) được `SignalStore._migrate_candle_key` dựng lại bảng một lần
@@ -264,7 +264,7 @@ High-Q). trend-pullback: điểm OB (`toolkit/order_blocks.py::score_order_block
 độ mạnh xu hướng; từ 20/12 vùng setup + nến xác nhận (xem bảng config, `setup_geometry`). liquidity-sweep: điểm pool,
 chất lượng cú quét, điểm tin cậy (`toolkit/liquidity.py::sweep_confidence`), fail cứng. Lọc chung
 (`toolkit/filters.py`, config `filters`): ATR% H1, phiên (UTC+7), funding + OI. SKILL chép
-`quality_tier` ("high_q"/"standard"; Telegram ⭐, Sheet Summary có cột High-Q, `GET /stats` có
+`quality_tier` ("high_q"/"standard"; Telegram ⭐, Sheet Summary có nhóm High-Q, `GET /stats` có
 `by_quality_tier`/`by_close_reason`) và (sweep) `invalidation_level` = pool. Setup thiếu điều kiện
 nào thì shadow với mã riêng (`weak_trend`, `shallow_pullback`, `no_confirmation`, `weak_sweep`, `weekend`...).
 Sau replay, 3 luật làm tệ hơn **không còn bắt buộc**, chỉ là fact: điểm OB ≥ 3.5 (trend), điểm pool
@@ -282,7 +282,7 @@ không có dòng ([`docs/research/sweep-d1-level.md`](./docs/research/sweep-d1-l
 trend-pullback còn có `review.ob_fib` (`toolkit/market.py::ob_fib`, config `setup_geometry.fib_*`): vùng
 đã chạm ở Fibo nào của sóng đẩy 48 nến H1; `in_zone` = chồng lên 0.5–0.618. **Chỉ là fact + nhãn** (dòng
 "✅ OB ở vùng Fibo đẹp" / "➖ Hồi nông/sâu"), `local_run` tự gắn `fib_zone` vào signal/shadow như `scorecard` — lưu DB, Sheet có cột
-`fib_zone` + cột Summary `Fibo ✓`/`Fibo ✗` + nhóm `fib_zone` ở Shadow Summary, `GET /stats` có
+`fib_zone` + dòng Summary `Fibo ✓`/`Fibo ✗` + nhóm `fib_zone` ở Shadow Summary, `GET /stats` có
 `by_fib_zone`. Đang forward test, chưa thành luật: [`docs/research/trend-fib.md`](./docs/research/trend-fib.md).
 **Nhãn PoC** (`review.poc`, `toolkit/setup_zones.py::impulse_poc`, config `setup_geometry.poc_*`, 28/12/2026): mức giá nhiều volume nhất của chính sóng đẩy đó, tính từ nến
 M15. `at_poc` = nến xác nhận hoặc nến trước chạm tới (≤ 0.25 ATR) và entry vượt PoC ≤ `max_entry_to_zone_atr`. Cùng đường đi với `fib_zone`: `local_run` gắn `poc_zone`, DB, cột Sheet
@@ -527,11 +527,16 @@ nên các trần này tự giải phóng theo thời gian — không cần xóa 
 Sheet chỉ được `service/sheets_sync.py::sync_all` ghi một chiều (cron riêng, mỗi 30') — agent không bao giờ có
 credential này.
 
+**Trình bày** (31/12/2026): `service/sheet_layout.py` (cột, định dạng số, màu; mỗi tab ghi bằng **một** `batch_update` nên lỗi giữa chừng không để lại tab trống), `service/sheet_labels.py` (mã trong DB → chữ tiếng Việt; thêm `SkipReason`
+thì thêm chữ ở đây, có test), `service/sheets_sync.py` (nội dung). Mỗi lượt ghi thay hết định dạng, bảng (Table) và quy tắc màu làm tay; chỉ giữ **cột trader ẩn** (theo tên cột, không theo vị trí) và **bộ lọc**. Danh sách xếp lệnh mới nhất lên
+đầu, giờ là ngày thật (giờ VN), màu chỉ ở ô trạng thái; bảng tổng kết mỗi nhóm một dòng, `Đã đóng` = thắng + thua + hoà (khác `closed` của `GET /stats`, không tính hoà). Mã gốc của `skip_reason`/`zone_type` ở cột `Mã` của `Shadow Summary`.
+Các chỗ khác trong file này gọi cột Sheet theo tên trong DB.
+
 Tab trên Sheet: `Signals` + `Summary` (signal thật), `Real` + `Real Summary` (lệnh real, chỉ có khi đã có ít nhất một lệnh), `Weekly` (mỗi tuần T2–CN giờ UTC+7 một dòng, lệnh tính vào tuần nó **đóng**: số lệnh mới/đã đóng, thắng/thua/hoà/hết hạn, winrate, tổng R, lãi/lỗ USD, R theo từng method — `service/stats.py::weekly_stats`, không có trong `GET /stats` để không làm dài kết quả tool của agent), `Shadow` + `Shadow Summary` (shadow setup —
 `Shadow Summary` có 1 dòng cho tổng, mỗi `skip_reason`, mỗi mã lỗi guardrail: winrate/expectancy
 để quyết định quy tắc nào trong SKILL.md quá chặt). Lệnh mở đã chốt từng phần hiện status
-`ACTIVE · <nhãn mức chốt>` (`TP1`, `2.5R`, `3R`...), đã chạm mức khoá mà chưa chốt hiện
-`ACTIVE · SL entry` / `ACTIVE · SL +0.15R` (màu riêng) — chỉ hiển thị, DB vẫn `ACTIVE`. Cột
+`Đang mở · <nhãn mức chốt>` (`TP1`, `2.5R`, `3R`...), đã chạm mức khoá mà chưa chốt hiện
+`Đang mở · SL entry` / `Đang mở · SL +0.15R` (màu vàng) — chỉ hiển thị, DB vẫn `ACTIVE`. Cột
 `quality_tier`, `close_reason` trên cả `Signals` và `Shadow`. Tab chưa có thì tự tạo; sync shadow nằm trong
 `try` riêng, lỗi không ảnh hưởng tab signal thật.
 
