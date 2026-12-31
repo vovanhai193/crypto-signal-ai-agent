@@ -252,7 +252,7 @@ hết giờ 5 nến D1, không chốt từng phần. Luật gốc không có TP:
 THEO DÕI (`shadow_watch`). ~8 lệnh/tháng, nên không chứng minh được có lãi trong vài tháng; không chỉnh ngưỡng giữa chừng. Replay BTC +0.43 ± 0.22R:
 [`docs/research/daily-breakout.md`](./docs/research/daily-breakout.md); các chiến lược ngoài khác đã thử: [`docs/research/outside-strategies.md`](./docs/research/outside-strategies.md).
 
-wave-pullback (30/12/2026, định nghĩa nhịp hồi của trader; bản 2 ngày 31/12: delta, ADX, SL chạy theo giá, bỏ điểm vùng; `live`, chạy cạnh trend-pullback): preset `swing`, `:09` mỗi giờ; fact ở `toolkit/wave.py` (config `wave`).
+wave-pullback (30/12/2026, định nghĩa nhịp hồi của trader; bản 2 ngày 31/12: delta, ADX, SL chạy theo giá, bỏ điểm vùng; `live`, chạy cạnh trend-pullback): preset `swing`, `:03` mỗi giờ; fact ở `toolkit/wave.py` (config `wave`).
 **Chỉ đọc 30 coin trong `wave.symbols`** (trader chọn; 20 coin đầu + 10 coin thêm ngày 31/12 để có nhiều lệnh hơn, vàng = `XAU/USDT:USDT`), không quét universe; khi review tính riêng hai nhóm. Sóng H4 còn sống khi nhịp hồi **chưa phá đáy cũ**, EMA34 cách EMA89 ≥ 0.3 ATR H4, giá trên EMA34; không xét EMA H1. Đáy cũ = đáy của một nhịp hồi ≥ 0.382 (`leg_depth`) mà từ đó có
 nến H4 **đóng** vượt đỉnh ngay trước nó (chỉ râu vượt = đi ngang); nhịp hồi hiện tại ≥ 0.382 (`min_depth`). Giá phải chạm ≥ 1 trong 5 loại vùng: OB H4 và breaker H4 (cả hai **phải để lại FVG**), PoC của cả sóng (M15), đỉnh cũ **nằm trong** Fibo 0.5–0.618 (đứng riêng không tính), sát đáy cũ.
 **Vào lệnh**: nến H1 vừa đóng có ≥ 55% volume là mua chủ động (SHORT: bán; `min_delta`, từ taker volume của kline: `toolkit/binance_client.py::fetch_ohlcv_taker`) + volume ≥ 1.4× trung vị 12 nến. Không cần mẫu nến; có mẫu nến thì code gắn ⭐ (`is_star`, `labels.quality_tier`).
@@ -348,7 +348,7 @@ Deploy lên EC2 (service + agent loop chạy chung 1 máy, qua `localhost`): `de
 - agent: mỗi method một dòng `deploy/run_agent.sh --method <tên>` (bọc `uv run python -m
   scripts.local_run` bằng `flock` — lượt trước chưa xong thì lượt sau tự bỏ qua), lịch lấy từ
   `method.methods.<tên>.cron` (`scripts/deploy_cron.py`): trend-pullback `:02` mỗi giờ,
-  liquidity-sweep `1,16,31,46`, breakout-volume `:04` mỗi giờ, daily-breakout `8 0 * * *`, wave-pullback `:09` mỗi giờ (monitor so với lượt đáng lẽ phải chạy gần nhất theo cron). Đổi lịch/khung giờ = sửa config rồi chạy lại `provision.sh`.
+  liquidity-sweep `1,16,31,46`, breakout-volume `:04` mỗi giờ, daily-breakout `8 0 * * *`, wave-pullback `:03` mỗi giờ (monitor so với lượt đáng lẽ phải chạy gần nhất theo cron). Đổi lịch/khung giờ = sửa config rồi chạy lại `provision.sh`.
 
 `service.base_url` trong `config/config.yaml` trỏ `http://localhost:8000` theo đúng kiến trúc này —
 chỉ đổi sang domain thật khi làm dashboard public (Caddy + TLS, chưa xây).

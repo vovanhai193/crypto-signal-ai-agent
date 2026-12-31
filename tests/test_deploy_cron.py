@@ -13,7 +13,7 @@ def test_one_cron_line_per_method_with_its_own_log():
         ">> /app/agent_liquidity-sweep.log 2>&1",
         "4 * * * * ubuntu /app/deploy/run_agent.sh --method breakout-volume >> /app/agent_breakout-volume.log 2>&1",
         "8 0 * * * ubuntu /app/deploy/run_agent.sh --method daily-breakout >> /app/agent_daily-breakout.log 2>&1",
-        "9 * * * * ubuntu /app/deploy/run_agent.sh --method wave-pullback >> /app/agent_wave-pullback.log 2>&1",
+        "3 * * * * ubuntu /app/deploy/run_agent.sh --method wave-pullback >> /app/agent_wave-pullback.log 2>&1",
         "*/5 * * * * ubuntu /app/deploy/run_review.sh >> /app/review.log 2>&1",
         "6 * * * * ubuntu /app/deploy/run_watch.sh >> /app/watch.log 2>&1",
     ]

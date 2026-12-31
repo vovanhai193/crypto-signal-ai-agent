@@ -97,7 +97,7 @@ method:                        # ===== phương pháp trade =====
       mode: live               # tin SCANNER đủ entry/SL/TP (31/12/2026, trader yêu cầu)
       shadow_watch: true       # chỉ thiếu volume, chưa qua EMA34, hoặc chỉ sai ADX D1: shadow + 1 tin THEO DÕI, không có entry/SL/TP
       timeframes: swing
-      cron: "9 * * * *"        # mỗi giờ phút :09 — sau các method khác và tin theo dõi (:06)
+      cron: "3 * * * *"        # mỗi giờ phút :03 — giữa trend-pullback (:02) và breakout-volume (:04); trước 31/12/2026 là :09, tin tới chậm ~10 phút sau khi nến đóng
       d1_zone_check: false     # method này không có fact vùng D1
       max_parallel: 1          # lần lượt từng coin, ⭐ rồi delta cao trước: Desk chỉ cho 2 lệnh cùng hướng / 45 phút
       max_candidates_per_run: 10  # tín hiệu đủ điều kiện trước; thiếu volume/EMA34/ADX thì code tự ghi, không tốn AI
