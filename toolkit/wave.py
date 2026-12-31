@@ -39,7 +39,7 @@ _REACTION_BARS = 6    # the zone must have been touched by one of the last N H1 
 _VOLUME_BARS = 12
 _D1_BARS = 300        # enough for the ADX to forget where it started
 
-REPLAY_NOTE = ("Replay 20 coin 2022–2026: +0.29 ± 0.09R/lệnh, nhưng luật được chọn trên chính dữ liệu đó; mọi coin +0.18 ± 0.06R. "
+REPLAY_NOTE = ("Replay 2023–2026: 20 coin đầu +0.27 ± 0.08R/lệnh, 10 coin thêm sau +0.01 ± 0.09R, nhưng luật được chọn trên chính dữ liệu đó; mọi coin +0.18 ± 0.06R. "
                "Khoảng 57% lệnh thua, lãi nằm ở vài lệnh chạy xa. Chưa chứng minh có lãi (docs/research/wave-pullback.md).")
 
 

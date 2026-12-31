@@ -7,7 +7,7 @@ Từ STRK: cả sóng H4 0.03745 (17/12) → 0.06845 (24/12) trend-pullback khô
 
 Phần này thay cho mọi mục phía dưới (bản 1), giữ lại để tra cứu. Luật:
 
-1. **20 coin** trader chọn (`wave.symbols`).
+1. **30 coin** trader chọn (`wave.symbols`): 20 coin đầu, và 10 coin thêm cùng ngày (xem "Thêm 10 coin").
 2. **Sóng**: đáy cũ là đáy của một nhịp hồi ≥ 0.382, rồi có nến H4 đóng vượt đỉnh ngay trước nó. Từ lệnh SHORT BTC 25/10/2026: sóng thật là 84,875 → 79,178, không phải từ nhịp nhún 82,035.
 3. **ADX(14) D1 ≤ 30** (nến ngày đã đóng).
 4. **Nến H1**: ≥ 55% volume là mua chủ động (SHORT: bán), volume ≥ 1.4× trung vị 12 nến. Mẫu nến không bắt buộc, có thì ⭐.
@@ -42,6 +42,30 @@ Phần này thay cho mọi mục phía dưới (bản 1), giữ lại để tra 
 | Mọi coin, chỉ sai ADX (> 30) | 1.218 | −0.039 ± 0.070 |
 
 Thắng ~19%, hoà ~23%, thua ~57%; lãi nằm ở vài lệnh chạy rất xa. Sụt sâu nhất 27R, chuỗi thua dài nhất 14.
+
+**Thêm 10 coin** (31/12/2026, trader yêu cầu vì 20 coin ra quá ít lệnh để chạy thử). Code live, 1/1/2023–31/12/2026, đủ 20 coin cũ, mỗi coin + hướng một lệnh một lúc:
+
+| | Lệnh | R/lệnh | Tổng | 2023 / 24 / 25 / 26 |
+|---|---|---|---|---|
+| 20 coin đầu | 1.078 | +0.267 ± 0.079 | +288 | +67 / +62 / +75 / +84 |
+| 10 coin thêm | 535 | +0.007 ± 0.088 | +4 | −7 / +5 / +22 / −16 |
+| Cả 30 | 1.613 | +0.181 ± 0.066 | +292 | +61 / +67 / +97 / +68 |
+
+Từng coin (lệnh, tổng R): WLD 49 +20; UNI 69 +13; ARB 63 +9; ONDO 52 +4; XAU 10 +3; PENGU 26 −2; XMR 87 −3; XRP 61 −11; BCH 69 −13; 1000PEPE 49 −15. Không chọn lọc theo bảng này: mỗi coin
+quá ít lệnh. Nhóm thêm chỉ hoà vốn, nên một phần lãi của 20 coin đầu có thể là may khi chọn coin; lúc review live phải tính riêng hai nhóm. Vàng dùng XAU (~2 tỷ USD/ngày) thay PAXG (~50 triệu)
+vì luật dựa vào volume và lực chủ động; XAU chỉ có dữ liệu từ 12/2025.
+
+**Xếp loại 30 coin** (31/12/2026, trader yêu cầu; chốt trước để kiểm bằng lệnh live, **chưa dùng để chặn gì**). A: tính mỗi lệnh lãi tối đa 5R thì vẫn ≥ ~+0.2R/lệnh; C: R/lệnh âm; B: còn lại.
+
+| Loại | Coin | Lệnh | R/lệnh | Tổng |
+|---|---|---|---|---|
+| A | BTC ZEC LINK AVAX ETH WLD VVV STRK ENA | 472 | +0.52 | +247 |
+| B | BNB LTC UNI DOGE SOL ARB HYPE SUI NEAR ONDO PUMP XAU | 657 | +0.16 | +103 |
+| C | PENGU TAO ADA XMR JUP LIT XRP BCH 1000PEPE | 484 | −0.12 | −57 |
+
+Khoảng cách này phần lớn do xếp loại bằng chính kết quả: trộn ngẫu nhiên lệnh giữa các coin cũng ra mức chênh như vậy (p = 0.62). Xếp hạng bằng quá khứ rồi xem đoạn sau (tốt / vừa / yếu, R/lệnh):
+từ 7/2024 +0.25 / +0.07 / +0.15; từ 2025 +0.24 / +0.18 / +0.02; từ 7/2025 +0.14 / +0.15 / +0.09; từ 2026 +0.08 / +0.23 / +0.12; từ 7/2026 −0.15 / −0.17 / +0.03. Sai số mỗi số ~0.15R. Xếp theo biên độ ngày
+(ít / vừa / mạnh): +0.24 / +0.08 / +0.23, không có chiều.
 
 **Chọn SL** (20 coin, cùng điểm vào). "Quét oan" = lệnh thua mà sau khi chạm SL giá vẫn đi thuận ≥ 6 ATR từ entry:
 
