@@ -13,7 +13,7 @@ from typing import Literal
 from service.management import Plan, status_of
 from service.real_models import MANUAL
 from service.real_trades import final_target, open_targets, plan_of
-from service.sizing import plain_number, r_multiple
+from service.sizing import plain_number, qty_text, r_multiple
 from service.telegram import _REGIME, _code, _factor_lines, _held, _move, _pct, _said, _side_reasons, _signed_r, _signed_usd, side_icon
 
 _VIETNAM = timezone(timedelta(hours=7))
@@ -103,11 +103,7 @@ def _no_target(trade) -> bool:
 
 
 def _size(trade) -> str:
-    return f"Volume {_code(_qty(trade.qty))} {_coin(trade)} · rủi ro ${trade.risk_usd:g}"
-
-
-def _qty(value: float) -> str:
-    return f"{value:.0f}" if value >= 100 else format(float(f"{value:.3g}"), "g")
+    return f"Volume {_code(qty_text(trade.qty))} {_coin(trade)} · rủi ro ${trade.risk_usd:g}"
 
 
 def _usd(trade, r: float) -> float:
@@ -169,14 +165,22 @@ def draft_keyboard(trade, enter: str = "Vào lệnh", again: bool = True) -> dic
     return keys
 
 
-def _filled(trade) -> str:
-    text = f"{_head('▶️ ĐÃ KHỚP', trade, f'giá khớp {_num(trade.fill_price)}')}\n{_levels(trade)}\n{_size(trade)}"
+def _filled(trade, edited: bool = False) -> str:
+    title = "✏️ ĐÃ SỬA" if edited else "▶️ ĐÃ KHỚP"
+    text = f"{_head(title, trade, f'giá khớp {_num(trade.fill_price)}')}\n{_taken(trade)}{_levels(trade)}\n{_size(trade)}"
     text += _ends_early(trade)
     if trade.fill_source == "candle" and not trade.edits:
         text += '\nTính theo giá chạm. Nếu lệnh trên sàn chưa khớp, bấm "Chưa khớp".'
     if trade.fill_source == "market" and not trade.edits:
         text += "\nGiá đang bằng hoặc tốt hơn entry nên tính là khớp ngay."
     return text
+
+
+def _taken(trade) -> str:
+    """The parts already banked, on their own line."""
+    if not trade.exits:
+        return ""
+    return f"Đã chốt {sum(e['fraction'] for e in trade.exits):.0%} ở {', '.join(e['label'] for e in trade.exits)}\n"
 
 
 def _ends_early(trade) -> str:
@@ -270,10 +274,12 @@ def _why_closed(trade) -> str:
 
 
 def trade_message(trade, warnings: list[str] = (), min_win_r: float = 0.0, price: float | None = None,
-                  review: str | None = None, reading: bool = False, now: datetime | None = None) -> dict:
+                  review: str | None = None, reading: bool = False, now: datetime | None = None,
+                  edited: bool = False) -> dict:
     """Where the trade stands now, with what can be done about it. `min_win_r`:
     config signals.min_win_r, a smaller profit reads as a breakeven. For a
-    draft: `price` now, a line about its `review`, `reading`: one is on its way."""
+    draft: `price` now, a line about its `review`, `reading`: one is on its way.
+    `edited`: the answer to a change of an open trade's numbers."""
     def button(label: str, action: str) -> tuple[str, str]:
         return label, f"r:{trade.id}:{action}"
 
@@ -284,7 +290,7 @@ def trade_message(trade, warnings: list[str] = (), min_win_r: float = 0.0, price
         text = _waiting(trade, now or datetime.now(timezone.utc))
         keys = _keyboard(button("Đã khớp", "fill"), button("✏️ Sửa", "edit"), button("Huỷ", "cancel"), open_symbol=trade.symbol)
     elif trade.status == "OPEN":
-        text = _filled(trade)
+        text = _filled(trade, edited)
         keys = _keyboard(button("Chưa khớp", "unfill"), button("✏️ Sửa SL/TP", "edit"), button("Đóng lệnh", "close"),
                          open_symbol=trade.symbol)
     elif trade.status == "CANCELLED":

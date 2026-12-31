@@ -19,9 +19,13 @@ COMMANDS = {"lenh": "Các lệnh real đang mở", "tinhieu": "Tín hiệu còn 
             "sua": "Sửa lệnh real, ví dụ /sua xrp tp 0.818",
             "dong": "Ghi nhận đã đóng lệnh real, ví dụ /dong xrp",
             "scan": "Coin đang chờ gì, hoặc /scan SOL",
-            "review": "AI đọc lại lệnh hoặc tín hiệu đang mở, hoặc /review SOL"}  # shown in Telegram's "/" menu
+            "review": "AI đọc lại lệnh hoặc tín hiệu đang mở, hoặc /review SOL",
+            "thongke": "Số lệnh, lời lỗ theo ngày, tuần, chiến lược, hoặc /thongke sweep",
+            "help": "Danh sách lệnh của bot"}  # shown in Telegram's "/" menu
 _COMMAND = re.compile(r"/([a-z]+)(?:@[a-z0-9_]+)?(?:\s+(\S{1,40}))?")  # a group's menu adds @<bot name>
-_TYPED = re.compile(r"/(sua|vao|dong)(?:@\w+)?(?:\s+(.*))?", re.IGNORECASE | re.DOTALL)  # commands followed by numbers
+_TYPED = re.compile(r"/(sua|vao|dong|thongke)(?:@\w+)?(?:\s+(.*))?", re.IGNORECASE | re.DOTALL)  # commands followed by numbers
+_UNKNOWN = re.compile(r"/[a-z]\w*(?:\s.*)?", re.IGNORECASE | re.DOTALL)  # one with @<bot name> is for that bot
+_REPORT = re.compile(r"t:(day|week|last|weeks):(real|signal)")
 _COIN = re.compile(r"c:(\w{1,30}):scan")  # some coins have non-Latin names
 _BUTTON = re.compile(r"([srw]):(\d+):([a-z]+)", re.ASCII)
 
@@ -47,10 +51,14 @@ def handle_update(update: dict, api: ServiceApi, tg: Telegram, owner_id: int, ch
         typed = _TYPED.fullmatch((message.get("text") or "").strip())
         if typed:
             if _allowed(message.get("from") or {}, message.get("chat") or {}, owner_id, chat_id):
-                run = {"sua": _edit_command, "vao": _new_command, "dong": _close_command}[typed[1].lower()]
+                run = {"sua": _edit_command, "vao": _new_command, "dong": _close_command,
+                       "thongke": _report_command}[typed[1].lower()]
                 run(typed[2] or "", message["message_id"], api, tg)
         elif command and command[1] in COMMANDS:
             if _allowed(message.get("from") or {}, message.get("chat") or {}, owner_id, chat_id):
+                if command[1] == "help":
+                    _help(message["message_id"], api, tg)
+                    return
                 if command[1] == "review":
                     _request(api, tg, message["message_id"], "POST", "/held-reviews",
                              {"coin": command[2], "reply_to": message["message_id"]})
@@ -58,10 +66,23 @@ def handle_update(update: dict, api: ServiceApi, tg: Telegram, owner_id: int, ch
                 path = {"lenh": "/real-trades/overview", "tinhieu": "/open-signals/message"}.get(
                     command[1]) or _scan_path(command[2])
                 _request(api, tg, message["message_id"], "GET", path)
+        elif _UNKNOWN.fullmatch((message.get("text") or "").strip()):
+            if _allowed(message.get("from") or {}, message.get("chat") or {}, owner_id, chat_id):
+                _help(message["message_id"], api, tg, "Bot không hiểu lệnh này.")
         elif replied and message.get("text") and _allowed(message.get("from") or {}, message.get("chat") or {},
                                                         owner_id, chat_id):
             tg.replied_to(replied["message_id"])
             _reply(message["text"], message["message_id"], replied["message_id"], api, tg)
+
+
+def _help(message_id: int, api: ServiceApi, tg: Telegram, first: str = "") -> None:
+    lines = [f"/{name}: {html.escape(what)}" for name, what in COMMANDS.items()]
+    _say(api, tg, {"text": "\n".join([*([first, ""] if first else []), "<b>Các lệnh của bot</b>", *lines])}, message_id, None)
+
+
+def _report_command(text: str, message_id: int, api: ServiceApi, tg: Telegram) -> None:
+    about = quote(text.strip()[:40], safe="")
+    _request(api, tg, message_id, "GET", "/report/message" + (f"?about={about}" if about else ""))
 
 
 def _scan_path(coin: str | None) -> str:
@@ -71,6 +92,9 @@ def _scan_path(coin: str | None) -> str:
 def _button(data: str, message_id: int | None, api: ServiceApi, tg: Telegram) -> None:
     if coin := _COIN.fullmatch(data):
         _request(api, tg, message_id, "GET", _scan_path(coin[1]))
+        return
+    if asked := _REPORT.fullmatch(data):
+        _request(api, tg, message_id, "GET", f"/report/message?about={asked[1]}&source={asked[2]}")
         return
     match = _BUTTON.fullmatch(data)
     if match is None:
@@ -85,6 +109,8 @@ def _button(data: str, message_id: int | None, api: ServiceApi, tg: Telegram) ->
     elif kind == "s" and action == "review":
         _request(api, tg, message_id, "POST", "/held-reviews", {"signal_id": int(target), "reply_to": message_id},
                  {"signal_id": int(target)})
+    elif kind == "s" and action == "full":
+        _request(api, tg, message_id, "GET", f"/signals/{target}/review/message", link={"signal_id": int(target)})
     elif kind == "s" and action == "edit":
         _request(api, tg, message_id, "GET", f"/signals/{target}/edit-prompt", link={"signal_id": int(target)})
     elif kind == "r" and action in ("enter", "skip", "fill", "unfill", "cancel", "close"):

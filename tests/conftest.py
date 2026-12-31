@@ -11,6 +11,13 @@ def _no_telegram_retry_sleep(monkeypatch):
     monkeypatch.setattr(tg, "_sleep", lambda seconds: None)
 
 
+@_pytest.fixture(autouse=True)
+def _alerts_forgotten(monkeypatch, tmp_path):
+    # service/alerts.py tells each kind once a day: not across tests, nor in the repo.
+    monkeypatch.setattr("scripts.local_run.ALERTS", tmp_path / "agent_alerts.json")
+    monkeypatch.setattr("service.app._ALERTS", tmp_path / "service_alerts.json")
+
+
 @_pytest.fixture
 def sent_as_a_candle_opens():
     """Records are created at the start of a 15-minute candle, so the fake

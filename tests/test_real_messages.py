@@ -204,7 +204,7 @@ def test_targets_already_taken_are_not_offered_again():
     runner = trade(**dict(OPEN, take_profits=[188.0], exits=taken))
     assert "sl 178.5" in text(edit_prompt(runner, 20)) and "tp" not in text(edit_prompt(runner, 20))
     runner.edits = [{"at": "x", "stop_loss": 180.0}]
-    assert "TP" not in text(trade_message(runner))
+    assert "Đã chốt 40% ở TP1\nSL 178.5" in text(trade_message(runner)) and "\nTP" not in text(trade_message(runner))
 
 
 def test_a_small_profit_reads_as_a_breakeven_with_its_money():

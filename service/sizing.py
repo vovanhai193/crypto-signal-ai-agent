@@ -27,6 +27,11 @@ def suggested_notional_usdt(entry: float, stop_loss: float, risk_per_trade_usd: 
     return suggested_volume(entry, stop_loss, risk_per_trade_usd) * entry
 
 
+def qty_text(value: float) -> str:
+    """A number of coins, as precise as an order needs: 59457, 5.97."""
+    return f"{value:.0f}" if value >= 100 else format(float(f"{value:.3g}"), "g")
+
+
 def r_multiple(direction: str, entry: float, stop_loss: float, price: float | None) -> float | None:
     """Where `price` sits relative to entry, in R (1R = |entry − stop_loss|),
     signed by direction: +1 = one risk unit in profit, −1 = at the SL.

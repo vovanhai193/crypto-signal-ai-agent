@@ -20,3 +20,5 @@ data/
 .watch.lock
 .watch_sent.json
 .watch_sent.tmp
+.alerts_sent.json
+.alerts_sent.tmp

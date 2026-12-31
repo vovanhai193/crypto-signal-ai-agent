@@ -368,11 +368,11 @@ def _read(exchange, symbol: str, cfg: AppConfig, method: ResolvedMethod, now: da
 
 
 def run_screener(cfg: AppConfig, method: ResolvedMethod | None = None,
-                 now: datetime | None = None) -> list[WaveCandidate]:
+                 now: datetime | None = None, seen: list[dict] | None = None) -> list[WaveCandidate]:
     """The coins of `wave.symbols` with a setup on the last closed candle, full
     ones first, then ⭐, then the highest delta: `max_candidates_per_run` must
     never cut a signal for a note. One without the volume, the fast EMA or a calm
-    enough D1 is kept: code stores it as a shadow."""
+    enough D1 is kept: code stores it as a shadow. `seen`: gets every coin read, for /scan."""
     from toolkit.binance_client import make_exchange
 
     method = method or cfg.resolve_method(METHOD)
@@ -386,6 +386,8 @@ def run_screener(cfg: AppConfig, method: ResolvedMethod | None = None,
             print(f"LỖI khi đọc nến của {symbol}: {type(e).__name__}: {e} — bỏ qua coin này lượt này.")
             errors.append(e)
             continue
+        if seen is not None:
+            seen.append({"symbol": symbol, "wave_pullback": f})
         if _is_setup(f):
             found.append(WaveCandidate(symbol, f["direction"], f["reaction"]["delta"], f["reaction"]["pattern"], all(f["checks"].values())))
     if errors and len(errors) == len(symbols):

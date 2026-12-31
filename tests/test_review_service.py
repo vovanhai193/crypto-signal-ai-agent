@@ -153,6 +153,26 @@ def test_the_message():
     ]
 
 
+def test_the_short_message_and_its_button(ctx, monkeypatch):
+    from service.telegram import format_review_brief
+
+    monkeypatch.setenv("TELEGRAM_OWNER_ID", "7")
+    assert format_review_brief(_Rec(), ReviewPayload(**REVIEW)).splitlines() == [
+        "🧐 <b>REVIEW #61</b> · SOL LONG", "<b>⚠️ THẬN TRỌNG</b> · chạm TP <b>45%</b> · chạm SL <b>40%</b>", "",
+        "⚠️ Phản ứng: Nến H1 râu trên dài &amp; khối lượng cao", "Chờ: nến H1 đóng trên 50500"]
+    agreed = format_review_brief(_Rec(), ReviewPayload(**dict(REVIEW, verdict="CONFIRM", review=dict(OPINION, verdict="CONFIRM"))))
+    assert agreed.splitlines()[3].startswith("✅ Xu hướng") and "Chờ" not in agreed
+    client, _ = ctx
+    sid = _signal(client)
+    assert client.get(f"/signals/{sid}/review/message", headers=AUTH).status_code == 404
+    with respx.mock:
+        route = respx.post(TG).mock(return_value=httpx.Response(200, json={"ok": True, "result": {"message_id": 5}}))
+        client.post(f"/signals/{sid}/review", json=REVIEW, headers=AUTH)
+    import json
+    assert json.loads(route.calls[0].request.content)["reply_markup"]["inline_keyboard"][0][0]["callback_data"] == f"s:{sid}:full"
+    assert "Thị trường đang tăng" in client.get(f"/signals/{sid}/review/message", headers=AUTH).json()["message"]["text"]
+
+
 def test_the_message_of_a_reviewer_who_would_stand_aside():
     lines = message(verdict="REJECT", read=ASIDE, review=dict(OPINION, verdict="REJECT", wait_for="")).splitlines()
     assert lines[1] == "<b>⛔ PHẢN ĐỐI</b>: nên bỏ qua lệnh này"
