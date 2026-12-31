@@ -54,6 +54,17 @@ Thắng ~19%, hoà ~23%, thua ~57%; lãi nằm ở vài lệnh chạy rất xa. 
 
 Trên cùng 995 lệnh, 3 × ATR chỉ hơn +0.013 ± 0.046R: gần như bằng nhau.
 
+**H4 đi ngang / doji trước khi vào** (ý của trader, chỉ đo, chưa thành luật; nến H4 đã đóng gần nhất, SL 3 × ATR):
+
+| 20 coin | Có | Không |
+|---|---|---|
+| Doji (thân ≤ 10%) | 90 lệnh, +0.11 ± 0.28, thua 57% | 834, +0.31 ± 0.09, thua 57% |
+| 2 nến đi ngang (thân ≤ 0.3 ATR, cả cụm ≤ 1.5 ATR) | 172, +0.13 ± 0.16, thua 60% | 752, +0.33 ± 0.10, thua 57% |
+| 3 nến trong ≤ 1.5 ATR | 438, +0.13 ± 0.10, thua 60% | 486, +0.43 ± 0.13, thua 55% |
+
+Mọi coin: doji thì ngược lại (+0.28 so với +0.17), đi ngang cùng chiều (2 nến +0.08 / +0.20; 3 nến +0.12 / +0.24). Đi ngang có vẻ kém hơn nhưng hầu như không đổi tỉ lệ thua;
+định nghĩa 3 nến là một trong 9 cách đã xem, cần lệnh live xác nhận.
+
 Đã thử thêm ngày 31/12, 20 coin, **còn dùng SL cũ**; trader chọn giữ luật hiện tại:
 
 | Vùng | Hồi | Volume | Lệnh | R/lệnh | Tổng | Sụt sâu nhất |
