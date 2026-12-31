@@ -12,7 +12,7 @@ from typing import Literal
 
 from service.management import Plan, status_of
 from service.real_models import MANUAL
-from service.real_trades import final_target, open_targets
+from service.real_trades import final_target, open_targets, plan_of
 from service.sizing import plain_number, r_multiple
 from service.telegram import _REGIME, _code, _factor_lines, _held, _move, _pct, _said, _side_reasons, _signed_r, _signed_usd, side_icon
 
@@ -88,9 +88,18 @@ def _levels(trade) -> str:
     filled = trade.fill_price is not None
     base, stop = (trade.fill_price, trade.initial_stop) if filled else (trade.entry, trade.stop_loss)
     ahead, many = open_targets(trade), len(trade.take_profits) > 1
-    lines = [("SL", trade.stop_loss)] + [(f"TP{i}" if many else "TP", tp)
+    lines = [("SL", trade.stop_loss)] + [(f"TP{i}" if many else _tp_name(trade), tp)
                                          for i, tp in enumerate(trade.take_profits, 1) if tp in ahead]
     return "\n".join(f"{label} {_num(level)} {_move(trade.direction, base, stop, level)}" for label, level in lines)
+
+
+def _tp_name(trade) -> str:
+    """A single target: "TP", or "Mốc" when the plan does not close there."""
+    return "Mốc" if _no_target(trade) else "TP"
+
+
+def _no_target(trade) -> bool:
+    return final_target(trade) is None and not trade.exits and bool((trade.management or {}).get("trail_distance"))
 
 
 def _size(trade) -> str:
@@ -107,6 +116,7 @@ def _usd(trade, r: float) -> float:
 
 def _waiting(trade, now) -> str:
     text = f"{_head('⏳ CHỜ KHỚP', trade)}\nEntry {_num(trade.entry)}\n{_levels(trade)}\n{_size(trade)}"
+    text += _ends_early(trade) if _no_target(trade) else ""
     return text + _deadline(trade, now)
 
 
@@ -171,8 +181,14 @@ def _filled(trade) -> str:
 
 def _ends_early(trade) -> str:
     ahead, final = open_targets(trade), final_target(trade)
-    if final is None and not trade.exits and (trade.management or {}).get("trail_distance"):
-        return "\nTP chỉ là mốc tham khảo, không chốt ở đó: SL dời theo giá"
+    if _no_target(trade):
+        plan, filled = plan_of(trade), trade.fill_price is not None
+        base, stop = (trade.fill_price, trade.initial_stop) if filled else (trade.entry, trade.stop_loss)
+        lock = ""
+        if plan.lock_trigger is not None:
+            at, to = (r_multiple(trade.direction, base, stop, p) for p in (plan.lock_trigger, plan.lock_stop))
+            lock = f". Đạt +{at:.2g}R thì SL lên {f'+{to:.2g}R' if to > 0.005 else 'entry'}, rồi bám theo giá"
+        return f"\nKhông đặt TP, mốc chỉ để tham khảo{lock or ': SL dời theo giá'}"
     if final not in ahead[:-1]:
         return ""
     i = trade.take_profits.index(final) + 1  # tp1_bank_r: too near to bank 1R with a part of it
@@ -187,7 +203,7 @@ def _cancelled(trade) -> str:
         hours = (trade.expires_at - since).total_seconds() / 3600
         why = f"sau {hours:g} giờ giá chưa về {entry}"
     elif trade.cancel_reason == "TP_BEFORE_FILL":
-        first = "TP1" if len(trade.take_profits) > 1 else "TP"
+        first = "TP1" if len(trade.take_profits) > 1 else "mốc" if _no_target(trade) else "TP"
         why = f"giá đã chạm {first} {_num(trade.take_profits[0])} trước khi về {entry}"
     return _head("🚫 ĐÃ HUỶ THEO DÕI", trade, why) + "\nNhớ huỷ lệnh chờ trên Binance."
 
@@ -245,7 +261,7 @@ def _why_closed(trade) -> str:
     sign = 1 if trade.direction == "LONG" else -1
     ahead = open_targets(trade)
     if sign * (trade.exit_price - trade.fill_price) > 0:
-        if ahead and sign * (ahead[0] - trade.exit_price) > 0:
+        if ahead and not _no_target(trade) and sign * (ahead[0] - trade.exit_price) > 0:
             name = f"TP{trade.take_profits.index(ahead[0]) + 1}" if len(trade.take_profits) > 1 else "TP"
             return f"bạn chốt sớm, trước {name}"
     elif not trade.exits and trade.exit_price != trade.fill_price and sign * (trade.exit_price - trade.stop_loss) > 0:
@@ -360,7 +376,7 @@ def detail_message(trade, price: float | None, now) -> dict:
         done = sum(e["fraction"] for e in trade.exits)
         taken = f"Đã chốt {done:.0%} ở {', '.join(e['label'] for e in trade.exits)}, còn chạy {1 - done:.0%}\n"
     lines = [level("SL", trade.stop_loss, -up)]
-    lines += [level(f"TP{i}" if many else "TP", tp, up) for i, tp in enumerate(trade.take_profits, 1) if tp in ahead]
+    lines += [level(f"TP{i}" if many else _tp_name(trade), tp, up) for i, tp in enumerate(trade.take_profits, 1) if tp in ahead]
     text = (f"💼 <b>LỆNH REAL</b> · 📊 ĐANG MỞ\n{_result_now(trade, price)}\n"
             f"Vào {_num(trade.fill_price)} · {_held(trade.filled_at, now)}\n\n"
             f"{taken}{chr(10).join(lines)}{_ends_early(trade)}\n{_size(trade)}{_reason(trade)}")
@@ -453,7 +469,7 @@ def _running(trade, price: float | None, now) -> str:
     levels = f"SL {_num(trade.stop_loss)} {_r_text(trade, trade.stop_loss)}"
     ahead = open_targets(trade)
     if ahead:
-        label = f"TP{trade.take_profits.index(ahead[0]) + 1}" if len(trade.take_profits) > 1 else "TP"
+        label = f"TP{trade.take_profits.index(ahead[0]) + 1}" if len(trade.take_profits) > 1 else _tp_name(trade)
         levels += f" · {label} {_num(ahead[0])} {_r_text(trade, ahead[0])}"
     held = _held(trade.filled_at, now)
     return f"{_result_now(trade, price)}\nVào {_num(trade.fill_price)}{taken}\n{levels}\n{held[0].upper()}{held[1:]}"

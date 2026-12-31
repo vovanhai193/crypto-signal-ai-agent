@@ -73,7 +73,7 @@ def compute_stats(records: list, recent_limit: int = 5) -> dict:
     by_poc_zone = _counts(records, lambda r: fib_label(getattr(r, "poc_zone", None)))
     # trend-pullback's setup zone (toolkit/setup_zones.py), e.g. "order_block+ema50".
     by_zone_type = _counts(records, lambda r: getattr(r, "zone_type", None) or "unlabelled")
-    # wave-pullback's reaction candle and how strong its zone was (toolkit/wave.py).
+    # wave-pullback's reaction candle, its ⭐ (toolkit/wave.py); none = entered on delta alone.
     by_pattern = _counts(records, lambda r: getattr(r, "pattern", None) or "unlabelled")
     # What surrounded it (toolkit/context.py): one breakdown per fact.
     seen = [r for r in records if getattr(r, "context", None)]

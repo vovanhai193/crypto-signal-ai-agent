@@ -88,7 +88,7 @@ việc này; xem mục `POST /agent-runs` bên dưới để biết nhánh kết
 | `fib_zone` | bool | | trend-pullback: vùng đã chạm chồng lên Fibo 0.5–0.618 của sóng đẩy (`review.ob_fib.in_zone`). `scripts/local_run.py` tự gắn từ snapshot cuối, cả ở `POST /shadow-setups`; LLM không điền. Lưu DB, có ở `GET /signals`, cột `fib_zone` (✓/✗) trên Sheet, `GET /stats` có `by_fib_zone` (`in_zone`/`outside`/`unlabelled`). Chỉ là nhãn để forward test, không phải điều kiện |
 | `poc_zone` | bool | | trend-pullback: nến xác nhận phản ứng tại PoC (mức giá nhiều volume nhất) của sóng đẩy (`review.poc.at_poc`). Gắn và lưu như `fib_zone`; có ở `GET /signals`, cột `poc_zone` trên Sheet, `GET /stats` có `by_poc_zone`. `null` = không đo được. Không chặn lệnh; là một điều kiện của nhãn High-Q từ 29/12/2026 |
 | `zone_type` | string | | liquidity-sweep: loại pool bị quét (`pool_day`, `pool_week`, `pool_swing`), kèm `+at_d1` / `+off_d1` = cú quét đã tới / chưa tới đỉnh (đáy) cũ D1. trend-pullback: các vùng nến xác nhận đã phản ứng, nối bằng "+" (`order_block`, `prior_high`, `ema50`; `setup_geometry.setup_zone.zone_type`). `scripts/local_run.py` tự gắn từ snapshot cuối như `fib_zone`; LLM không điền. Lưu DB, có ở `GET /signals`, cột `zone_type` trên Sheet (Signals, Shadow, nhóm ở Shadow Summary), `GET /stats` có `by_zone_type` |
-| `setup_score` | float | | Điểm setup do code chấm, chỉ so trong cùng method: trend-pullback = số vùng trùng nhau (`setup_zone.confluence`), liquidity-sweep = `review.confidence.score`, wave-pullback = độ mạnh của vùng (0–10). `scripts/local_run.py` tự gắn từ snapshot cuối; LLM không điền. Lưu DB |
+| `setup_score` | float | | Điểm setup do code chấm, chỉ so trong cùng method: trend-pullback = số vùng trùng nhau (`setup_zone.confluence`), liquidity-sweep = `review.confidence.score`, wave-pullback không còn gửi (điểm vùng, bỏ 31/12/2026). `scripts/local_run.py` tự gắn từ snapshot cuối; LLM không điền. Lưu DB |
 | `pattern` | string | | wave-pullback: nến phản ứng (`engulfing`, `morning_star`/`evening_star`, `hammer`/`shooting_star`, `dragonfly_doji`/`gravestone_doji`, `piercing`/`dark_cloud`). Gắn và lưu như `zone_type`; có ở `GET /signals`, cột `pattern` trên tab Shadow, `GET /stats` có `by_pattern` |
 | `context` / `context_lines` | object / string | | wave-pullback: bối cảnh lúc ra tín hiệu (`activity`, `d1`, `btc`, `market`, `strength`, `funding`, `oi`, mỗi mục có `label`; `null` = không có dữ liệu) và các dòng chữ của nó cho Telegram. `scripts/local_run.py` tự gắn. `context` lưu DB, có ở `GET /signals`, `GET /stats` có `by_context`; `context_lines` không lưu |
 | `invalidation_level` | float | | Mức mà một nến **đã đóng** quay lại vượt qua trong vài nến đầu thì lệnh hỏng (liquidity-sweep: chính pool bị quét). Phải nằm **giữa** `entry` và `stop_loss` (`invalid_invalidation_level`). Chỉ có tác dụng khi plan quản lý lệnh của method có `invalidation_bars` |
@@ -276,11 +276,11 @@ luật từ `docs/strategies-review.md` (19/12/2026): `weak_trend` |
 `volatility_out_of_band` | `crowded_futures` | `weak_sweep` | `no_internal_fvg` | `closed_back_beyond_pool` | `weekend` |
 (`choch_too_fast`: luật đã bỏ 22/12/2026, agent không còn gửi) |
 `small_breakout` | `weak_breakout_volume` | `weak_breakout_candle` | `against_htf_trend` (breakout-volume) |
-`low_volume` | `below_fast_ema` (wave-pullback, do `scripts/prefilter.py` đặt) |
+`low_volume` | `below_fast_ema` | `d1_adx_high` (wave-pullback, do `scripts/prefilter.py` đặt) |
 (`low_ob_score`, `low_pool_score`, `entry_far_from_pool`, `no_room_to_pool`: luật đã bỏ sau replay 19/12, agent không còn gửi) |
 `rejected_by_service` | `method_shadow_mode` (hai mã cuối do service đặt) | `other`.
 Mỗi (symbol, direction, **method**) chỉ có 1 shadow ACTIVE; ngoại lệ: tín hiệu hợp lệ của method `mode: shadow`
-(`method_shadow_mode`) được lưu cạnh một shadow có lý do khác, để nến yếu trước đó không che mất nó; và shadow có tin THEO DÕI được lưu thêm khi `setup_score` cao hơn mọi shadow đang mở của coin đó.
+(`method_shadow_mode`) được lưu cạnh một shadow có lý do khác, để nến yếu trước đó không che mất nó; và shadow có tin THEO DÕI được lưu thêm khi coin đó chỉ đang có shadow `d1_adx_high` (loại không báo ai).
 `watch_note` (tùy chọn, không lưu): thân tin THEO DÕI do code viết; method có `shadow_watch: true` thì gửi khi shadow vừa được lưu.
 
 Signal bị `POST /signals` từ chối (`422`) cũng được service **tự** lưu thành shadow với
@@ -444,7 +444,7 @@ curl -s "localhost:8000/stats?method=trend-pullback&symbol=BTC/USDT:USDT&directi
 |---|---|
 | `active` / `closed` | Đếm theo `status`: `ACTIVE`, (`CLOSED_WIN` + `CLOSED_LOSS`) |
 | `expired` | Lệnh đóng vì hết giờ giữ (`close_reason` = `EXPIRED`). **Đếm chồng** lên `wins`/`losses`/`breakeven`: kết quả của nó xếp theo R như mọi lệnh |
-| `breakeven` | Số signal `CLOSED_BE`: về entry, hoặc lãi dưới `signals.min_win_r` (0.5R) — không tính là thắng hay thua, nhưng R vẫn cộng vào `total_rr` / `overall_avg_rr` |
+| `breakeven` | Số signal `CLOSED_BE`: về entry, hoặc lãi không quá `signals.min_win_r` (0.5R) — không tính là thắng hay thua, nhưng R vẫn cộng vào `total_rr` / `overall_avg_rr` |
 | `win_rate`, `expectancy_rr` | **Chỉ** tính trên WIN/LOSS, gồm cả lệnh hết giờ giữ (từ 26/12/2026); không gồm `CLOSED_BE` |
 | `avg_win_rr` / `avg_loss_rr` / `avg_expired_rr` | RR trung bình theo từng nhóm — RR ở đây là RR **thực đạt được**, tính lại bởi `service/tracker.py` khi đóng signal, không phải RR agent khai lúc gửi |
 | `overall_avg_rr` | RR trung bình gộp cả WIN + LOSS + BE — cái nhìn toàn cảnh hơn `expectancy_rr` |

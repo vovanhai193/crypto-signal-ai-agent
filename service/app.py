@@ -24,7 +24,7 @@ from loguru import logger
 from service.deps import cfg, get_price_fetcher, get_store, require_api_token
 from service.desk import blocked_by, week_start
 from service.held_review import router as held_review_router
-from service.management import open_r, resolve
+from service.management import open_r, plan_for, resolve
 from service.open_signals import router as open_signals_router
 from service.manual_api import router as manual_router
 from service.real_api import router as real_router
@@ -286,7 +286,7 @@ def create_signal(
     message_id = send_signal(
         format_signal_message(payload, cfg.risk.risk_per_trade_usd, signal_id=record.id, repeat=repeat,
                               # Shown only where it ranks setups; trend-pullback's own grade does not.
-                              show_confidence=method.repeat_by == "confidence"),
+                              show_confidence=method.repeat_by == "confidence", plan=plan_for(record, ManagementConfig())),
         _draw(draw_chart, payload, record.id),
         bot_token,
         chat_id,
@@ -349,13 +349,22 @@ def _open_shadow_of(store: SignalStore, payload: SignalPayload, reason: SkipReas
                for s in store.list_open_shadows())
 
 
-def _beats_open_shadows(store: SignalStore, payload: SignalPayload | ShadowSetupPayload, reason: SkipReason | None = None) -> bool:
-    """True when code scored this setup above everything open of its coin, side
-    and method: signals and shadows, or the shadows of `reason` only."""
-    opens = store.list_open_shadows() + (store.list_open() if reason is None else [])
-    rivals = [s for s in opens
-              if (s.symbol, s.direction, s.method) == (payload.symbol, payload.direction.value, payload.method)
-              and (reason is None or s.skip_reason == reason.value)]
+def _open_of(records, payload) -> list:
+    return [s for s in records
+            if (s.symbol, s.direction, s.method) == (payload.symbol, payload.direction.value, payload.method)]
+
+
+def _hides_note(store: SignalStore, payload: ShadowSetupPayload) -> bool:
+    """One THEO DÕI note a coin and side: an open signal or shadow of the method
+    is enough, except a shadow nobody was told of (the D1 trend too strong)."""
+    return bool(_open_of(store.list_open(), payload)
+                or [s for s in _open_of(store.list_open_shadows(), payload) if s.skip_reason != SkipReason.D1_ADX_HIGH.value])
+
+
+def _beats_open_shadows(store: SignalStore, payload: SignalPayload, reason: SkipReason) -> bool:
+    """True when code scored this setup above every open shadow of `reason` of
+    its coin, side and method."""
+    rivals = [s for s in _open_of(store.list_open_shadows(), payload) if s.skip_reason == reason.value]
     return payload.setup_score is not None and all(
         s.setup_score is not None and payload.setup_score > s.setup_score for s in rivals)
 
@@ -451,7 +460,7 @@ def create_agent_run(payload: AgentRunPayload, store: SignalStore = Depends(get_
 @app.post("/shadow-setups", status_code=201, dependencies=[Depends(require_api_token)])
 def create_shadow_setup(payload: ShadowSetupPayload, store: SignalStore = Depends(get_store)):
     with _SIGNAL_WRITE_LOCK:
-        status_code, body = _record_shadow(store, payload, again=bool(payload.watch_note) and _beats_open_shadows(store, payload))
+        status_code, body = _record_shadow(store, payload, again=bool(payload.watch_note) and not _hides_note(store, payload))
     if status_code == 201 and _send_watch_note(payload):
         body = body | {"notified": True}
     return JSONResponse(status_code=status_code, content=body)

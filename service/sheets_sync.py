@@ -412,7 +412,7 @@ def sync_shadow_to_sheet(spreadsheet_id: str, shadows: list, client=None, max_ro
         groups += [(method, "zone_type", k, compute_shadow_stats([r for r in shadows if r.method == method
                                                                  and getattr(r, "zone_type", None) == k]))
                    for k in zone_types]
-        # wave-pullback only: does a stronger zone, or one candle, do better?
+        # wave-pullback only: does one candle do better? (setup_score: its zone score until 2026-12-31)
         labelled = [r for r in shadows if r.method == method and getattr(r, "pattern", None)]
         for field in ("setup_score", "pattern"):
             for k in sorted({getattr(r, field) for r in labelled if getattr(r, field, None) is not None}):

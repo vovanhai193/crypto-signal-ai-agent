@@ -204,7 +204,9 @@ def _labels(snapshot: dict) -> dict:
     return {"fib_zone": _fib_zone(snapshot), "poc_zone": _poc_zone(snapshot),
             "zone_type": own.get("zone_type") or _zone_type(snapshot),
             "setup_score": own["setup_score"] if own.get("setup_score") is not None else _setup_score(snapshot),
-            "pattern": own.get("pattern"), "context": snapshot.get("context")}
+            "pattern": own.get("pattern"), "context": snapshot.get("context"),
+            # Only from a method whose ⭐ is code's alone; elsewhere the model copies it.
+            **({"quality_tier": own["quality_tier"]} if own.get("quality_tier") else {})}
 
 
 def _fib_zone(snapshot: dict) -> bool | None:
@@ -615,7 +617,7 @@ def _dropped_by_code(symbol: str, snapshot: dict, strategy, cfg, method, tool_fn
     out(summary)
     payload = shadow_payload(snapshot, strategy, cfg, method, check, reason)
     if payload is not None:
-        result = tool_fns["record_shadow_setup"](**payload, **_labels(snapshot))
+        result = tool_fns["record_shadow_setup"](**(payload | _labels(snapshot)))
         out(f"shadow: {json.dumps(result, ensure_ascii=False, default=str)[:300]}")
     _log_no_setup(symbol, cfg, summary, base_url, token, dry_run, out=out, method=method.name)
     return True

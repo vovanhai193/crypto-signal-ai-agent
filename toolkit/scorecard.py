@@ -333,8 +333,6 @@ def daily_watch(facts: dict | None, hold_days: int) -> str | None:
     return "\n".join([*_daily_lines(facts), _line(INFO, f"Theo dõi tối đa {hold_days} ngày")])
 
 
-_ZONE_GRADES = {"very_strong": (OK, "RẤT MẠNH"), "strong": (OK, "MẠNH"), "normal": (INFO, "VỪA"),
-                "weak": (WEAK, "YẾU")}
 _WAVE_PATTERNS = {
     "engulfing": "Nến nhấn chìm", "morning_star": "Sao mai", "evening_star": "Sao hôm", "hammer": "Nến hammer",
     "shooting_star": "Nến shooting star", "dragonfly_doji": "Dragonfly doji", "gravestone_doji": "Gravestone doji",
@@ -343,15 +341,12 @@ _WAVE_PATTERNS = {
 
 
 def _wave_zones(facts: dict) -> list[str]:
-    """How strong the place price turned at is, then each zone it touched."""
-    zone, zones, long = facts["zone"], facts["zones"], facts["direction"] == "LONG"
+    """Each zone price turned at."""
+    zones, long = facts["zones"], facts["direction"] == "LONG"
     if not zones:
         return [_line(WEAK, "Không chạm vùng nào")]
-    mark, grade = _ZONE_GRADES[zone["grade"]]
-    if not zone["enough"]:
-        mark, grade = WEAK, "chưa đủ vùng trùng nhau"
-    lines = [_line(mark, f"Vùng {grade} · {zone['score']:g}/10 · {zone['count']} vùng{' trùng nhau' if zone['count'] > 1 else ''}"
-                   if zone["enough"] else f"Vùng {grade} ({zone['count']} vùng)")]
+    n = len(zones)
+    lines = [_line(OK if facts["zone"]["enough"] else WEAK, f"Chạm {n} vùng{' trùng nhau' if n > 1 else ''}")]
 
     def span(z: dict) -> str:
         return f"{_num(z['low'])}–{_num(z['high'])}"
@@ -369,17 +364,21 @@ def _wave_zones(facts: dict) -> list[str]:
     return lines
 
 
-def wave_pullback(facts: dict | None, min_volume: float) -> str | None:
-    """`facts`: toolkit.wave.wave_facts. No ⭐ for this method: the strength of
-    the zone is its grade."""
+def wave_pullback(facts: dict | None, rules) -> str | None:
+    """`facts`: toolkit.wave.wave_facts, `rules`: its config (WaveConfig)."""
     if not facts or not facts.get("zone"):
         return None
     long, r, checks = facts["direction"] == "LONG", facts["reaction"], facts["checks"]
     ends = ("đáy", "trên") if long else ("đỉnh", "dưới")
-    volume = f"volume {r['volume_ratio']:.1f}×"
     lines = _wave_zones(facts) + [""]
-    lines.append(_line(OK, f"{_WAVE_PATTERNS[r['pattern']]}, {volume}") if checks["volume"]
-                 else _line(WEAK, f"{_WAVE_PATTERNS[r['pattern']]}, nhưng {volume} còn thấp (cần {min_volume:g}×)"))
+    traded, volume = f"{'Mua' if long else 'Bán'} chủ động {r['delta']:.0%}", f"volume {r['volume_ratio']:.1f}×"
+    lines.append(_line(OK, f"{traded}, {volume}") if checks["volume"]
+                 else _line(WEAK, f"{traded}, nhưng {volume} còn thấp (cần {rules.min_volume:g}×)"))
+    if r["pattern"]:
+        lines.append(_line(OK, _WAVE_PATTERNS[r["pattern"]]))
+    if facts.get("d1_adx") is not None:
+        lines.append(_line(OK, f"ADX D1 {facts['d1_adx']:.0f}, xu hướng ngày chưa quá mạnh") if checks["d1_adx"]
+                     else _line(WEAK, f"ADX D1 {facts['d1_adx']:.1f}, quá {rules.max_d1_adx:g}"))
     lines.append(_line(OK, f"Hồi {facts['wave']['depth']:.0%} về {ends[0]} cũ {_num(facts['wave']['old_low'])}, chưa phá"))
     if not checks["fast_ema"]:
         lines.append(_line(WEAK, f"Giá chưa về {ends[1]} EMA34 H4 {_num(facts['ema_fast'])}"))
@@ -387,13 +386,15 @@ def wave_pullback(facts: dict | None, min_volume: float) -> str | None:
         lines.append(_line(WEAK, "Sóng H4 đã chạy lâu, dễ hết đà"))
     if not facts.get("poc_measured"):
         lines.append(_line(INFO, "Không đo được PoC"))
+    if not r["pattern"]:
+        lines.append(_line(INFO, "Chưa đạt ⭐: không có nến đảo chiều"))
     return "\n".join(lines)
 
 
-def wave_watch(facts: dict | None, min_volume: float, context_lines: str | None = None) -> str | None:
+def wave_watch(facts: dict | None, rules, context_lines: str | None = None) -> str | None:
     """The body of the THEO DÕI note: the same lines, the price that ends the
     idea, and the context. No entry, stop or target."""
-    body = wave_pullback(facts, min_volume)
+    body = wave_pullback(facts, rules)
     if body is None:
         return None
     end = "đáy" if facts["direction"] == "LONG" else "đỉnh"

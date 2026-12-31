@@ -62,7 +62,7 @@ class SignalPayload(BaseModel):
     zone_type: str | None = Field(default=None, max_length=64)
     # How good the setup is by the method's own code-computed number, stamped
     # like `zone_type`: trend-pullback setup_zone.confluence, liquidity-sweep
-    # review.confidence.score, wave-pullback the strength of its zone (0-10). Only compared within one method (service/repeat.py).
+    # review.confidence.score (wave-pullback: a zone score until 2026-12-31, none since). Only compared within one method (service/repeat.py).
     setup_score: float | None = Field(default=None, ge=0, allow_inf_nan=False)
     # wave-pullback: the reaction candle ("engulfing", "morning_star"...), stamped and stored like `zone_type`.
     pattern: str | None = Field(default=None, max_length=32)
@@ -194,6 +194,7 @@ class SkipReason(str, Enum):
     # price is not back beyond the fast H4 EMA. Both still send a note to watch.
     LOW_VOLUME = "low_volume"
     BELOW_FAST_EMA = "below_fast_ema"
+    D1_ADX_HIGH = "d1_adx_high"                  # all else held, but the D1 trend is too strong
     # Both methods.
     VOLATILITY_OUT_OF_BAND = "volatility_out_of_band"
     CROWDED_FUTURES = "crowded_futures"          # funding + OI against the trade

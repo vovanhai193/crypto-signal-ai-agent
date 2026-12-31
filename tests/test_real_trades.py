@@ -398,3 +398,29 @@ def test_a_runner_without_target_ends_at_a_tp_the_trader_types():
     before = pending(sig, edit=Edit(take_profits=(107.0,)))
     filled = Plan.from_json(confirm_fill(before, 100.0, NOW, "candle", CFG, sig)["management"])
     assert filled.final == 107.0 and filled.trail_distance == pytest.approx(3.0)
+
+
+def test_a_waiting_trade_already_says_it_has_no_target():
+    """The trader sets the orders from this message: no TP order at the mark."""
+    import re
+
+    from service.real_messages import trade_message
+
+    def text(t):
+        shown = NS(**{**vars(t), "last_price": None, "price_at": None, "net_r": None, "telegram_message_id": None})
+        return re.sub("<[^>]+>", "", trade_message(shown)["text"])
+
+    sig = signal(method="wave-pullback", take_profits=[106.0])
+    waiting = pending(sig)
+    assert "Mốc 106" in text(waiting) and "\nTP " not in text(waiting)
+    assert "Không đặt TP" in text(waiting) and "Đạt +1.5R thì SL lên +0.5R" in text(waiting)
+    moved = after(waiting, edit_trade(waiting, Edit(entry=99.0), 101.0, LIVE, sig, NOW))
+    assert moved.status == "PENDING" and "Đạt +1.5R thì SL lên +0.5R" in text(moved)
+    typed = after(waiting, edit_trade(waiting, Edit(take_profits=(105.0,)), 101.0, LIVE, sig, NOW))
+    assert "TP 105" in text(typed) and "Mốc" not in text(typed) and "Không đặt TP" not in text(typed)
+    back = after(typed, edit_trade(typed, Edit(take_profits=(106.0,)), 101.0, LIVE, sig, NOW))
+    assert "Mốc 106" in text(back)
+    filled = after(waiting, confirm_fill(waiting, 100.0, NOW, "candle", LIVE, sig))
+    assert "Mốc 106" in text(after(filled, unfill(filled, NOW)))
+    # a method with a target waits as before
+    assert pending().management is None and "TP2 108" in text(pending())
