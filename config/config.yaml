@@ -237,7 +237,8 @@ wave:                          # ===== wave-pullback (toolkit/wave.py) — đị
   leg_depth: 0.382             # đáy cũ = đáy của một nhịp hồi ≥ 0.382 đoạn tăng trước nó, và sau đó có nến H4 ĐÓNG vượt đỉnh gần nhất trước đáy
   min_depth: 0.382             # nhịp hồi hiện tại ≥ Fibo 0.382 của sóng (đáy cũ → đỉnh)
   symbols: [BTC/USDT:USDT, ETH/USDT:USDT, BNB/USDT:USDT, SOL/USDT:USDT, HYPE/USDT:USDT, ADA/USDT:USDT, LINK/USDT:USDT, LTC/USDT:USDT, AVAX/USDT:USDT, DOGE/USDT:USDT,
-            PUMP/USDT:USDT, STRK/USDT:USDT, NEAR/USDT:USDT, SUI/USDT:USDT, TAO/USDT:USDT, ZEC/USDT:USDT, JUP/USDT:USDT, VVV/USDT:USDT, LIT/USDT:USDT, ENA/USDT:USDT]   # chỉ 20 coin này, không quét universe (31/12/2026, trader chọn)
+            PUMP/USDT:USDT, STRK/USDT:USDT, NEAR/USDT:USDT, SUI/USDT:USDT, TAO/USDT:USDT, ZEC/USDT:USDT, JUP/USDT:USDT, VVV/USDT:USDT, LIT/USDT:USDT, ENA/USDT:USDT,   # 20 coin đầu
+            1000PEPE/USDT:USDT, WLD/USDT:USDT, XRP/USDT:USDT, UNI/USDT:USDT, ONDO/USDT:USDT, ARB/USDT:USDT, BCH/USDT:USDT, PENGU/USDT:USDT, XMR/USDT:USDT, XAU/USDT:USDT]   # 10 coin thêm để có nhiều lệnh hơn (XAU = vàng); replay nhóm này chỉ hoà vốn, khi review tính riêng. Chỉ đọc 30 coin này, không quét universe (31/12/2026, trader chọn)
   max_d1_adx: 30               # ADX D1 (nến ngày đã đóng) trên mức này thì không vào, ghi shadow d1_adx_high + tin THEO DÕI; null = tắt
   d1_adx_period: 14
   min_delta: 0.55              # nến H1 cuối: ≥ 55% volume là mua chủ động (SHORT: bán chủ động)

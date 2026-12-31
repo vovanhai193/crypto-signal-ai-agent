@@ -1,6 +1,6 @@
 ---
 name: wave-pullback
-description: Vào thuận một sóng H4 khi giá hồi về một vùng (order block và breaker có FVG, PoC, đỉnh cũ ở Fibo 0.5–0.618, đáy cũ) mà chưa phá đáy cũ, nến H1 có ≥ 55% volume là mua chủ động kèm volume lớn, và xu hướng D1 chưa quá mạnh (ADX ≤ 30). Chỉ 20 coin. SL cách entry 3 × ATR H1, không có TP, SL bám theo giá. Entry/SL chỉ là tham khảo, trader quyết định.
+description: Vào thuận một sóng H4 khi giá hồi về một vùng (order block và breaker có FVG, PoC, đỉnh cũ ở Fibo 0.5–0.618, đáy cũ) mà chưa phá đáy cũ, nến H1 có ≥ 55% volume là mua chủ động kèm volume lớn, và xu hướng D1 chưa quá mạnh (ADX ≤ 30). Chỉ 30 coin. SL cách entry 3 × ATR H1, không có TP, SL bám theo giá. Entry/SL chỉ là tham khảo, trader quyết định.
 ---
 
 Một sóng tăng còn sống chừng nào nhịp hồi **chưa phá đáy cũ**. Giá có thể hồi về bất cứ đâu bên trên đáy đó; chỗ đáng vào là

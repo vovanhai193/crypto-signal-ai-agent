@@ -376,9 +376,10 @@ def test_the_screener_puts_full_setups_then_stars_then_delta_first(monkeypatch):
     assert [c.symbol for c in W.run_screener(_with(symbols=list(found)), METHOD)] == ["STAR", "PLAIN", "LOW", "NOTE"]
 
 
-def test_the_twenty_coins_the_trader_chose():
+def test_the_thirty_coins_the_trader_chose():
     coins = [s.split("/")[0] for s in LIVE.wave.symbols]
-    assert coins == ("BTC ETH BNB SOL HYPE ADA LINK LTC AVAX DOGE PUMP STRK NEAR SUI TAO ZEC JUP VVV LIT ENA").split()
+    assert coins == ("BTC ETH BNB SOL HYPE ADA LINK LTC AVAX DOGE PUMP STRK NEAR SUI TAO ZEC JUP VVV LIT ENA "
+                     "1000PEPE WLD XRP UNI ONDO ARB BCH PENGU XMR XAU").split()
     assert all(s.endswith("/USDT:USDT") for s in LIVE.wave.symbols)
 
 
