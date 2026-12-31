@@ -11,7 +11,7 @@ import httpx
 from loguru import logger
 
 from service.format import CLOSE_HEAD, code_tag, held_text, move_text, pct_text, price_text, round_price, side_icon, signed_r, signed_usd, trade_name
-from service.management import Exit, Plan, open_r, plan_for
+from service.management import Exit, Plan, open_r, plan_for, to_r
 from service.repeat import Repeat
 from service.sizing import plain_number, qty_text, r_multiple, suggested_notional_usdt, suggested_volume
 from shared.config import ManagementConfig
@@ -33,8 +33,8 @@ def format_signal_message(payload: SignalPayload, risk_per_trade_usd: float, sig
     trader's choice, 2026-12-29): the real trade's own messages say it.
     `repeat`: the open signals of the same coin + direction it was found better
     than (service/repeat.py). `show_confidence`: only where the grade says
-    something about the outcome. `plan`: without a target in it, the TP is
-    shown as the mark it is."""
+    something about the outcome. `plan`: without a target in it, the message
+    says how the stop follows, the only way such a trade ends (2027-01-01)."""
     many = len(payload.take_profits) > 1
     entry = payload.entry
     tp_lines = "\n".join(
@@ -42,7 +42,7 @@ def format_signal_message(payload: SignalPayload, risk_per_trade_usd: float, sig
         for i, tp in enumerate(payload.take_profits)
     )
     if plan is not None and plan.no_target:
-        tp_lines = f"Mốc {price_text(payload.take_profits[-1])} {move_text(payload.direction.value, entry, payload.stop_loss, payload.take_profits[-1])}, không chốt ở đây"
+        tp_lines = "TP: không đặt, SL dời theo giá"
     # Reasons (and, in principle, method/symbol) are free text the agent
     # writes from SKILL.md — must be HTML-escaped now that parse_mode=HTML
     # is in use, or a stray "<"/"&" breaks Telegram's HTML parsing entirely.
@@ -67,10 +67,29 @@ def format_signal_message(payload: SignalPayload, risk_per_trade_usd: float, sig
         f"SL {price_text(payload.stop_loss)} ({pct_text(entry, payload.stop_loss)})\n"
         f"{tp_lines}\n"
         f"Volume {code_tag(qty_text(volume))} {coin} (~{code_tag(f'${notional_usdt:.0f}')}) · rủi ro ${risk_per_trade_usd:g}\n"
+        f"{_stop_moves(plan, direction, entry, payload.stop_loss) if plan is not None and plan.no_target else ''}"
         f"{analysis}"
         f"{around}"
         f"\n<b>AI</b>\n{reasons_lines}"
     )
+
+
+def _stop_moves(plan: Plan, direction: str, entry: float, stop_loss: float) -> str:
+    """When the stop moves and where to, for a trade without a target."""
+    rule, risk = to_r(plan, direction, entry, stop_loss), abs(entry - stop_loss)
+    sign = 1 if direction == "LONG" else -1
+
+    def at(r: float) -> str:
+        return f"{price_text(entry + sign * r * risk)} ({'+' if r >= 0 else '−'}{abs(r):.3g}R)"
+
+    lines, held = [], -1.0  # where the stop is, in R
+    if rule.lock is not None:
+        trigger, held = rule.lock
+        lines.append(f"• Giá chạm {at(trigger)} → SL về {at(held)}")
+    if rule.trail_width is not None:
+        lines.append(f"• Giá qua {at(held + rule.trail_width)} → SL bám sau giá {'cao' if sign > 0 else 'thấp'} nhất "
+                     f"{rule.trail_width:.4g}R ({price_text(rule.trail_width * risk)})")
+    return "\n<b>Dời SL</b>\n" + "\n".join(lines) + "\n" if lines else ""
 
 
 def _repeat_lines(coin: str, direction: str, repeat: Repeat) -> str:

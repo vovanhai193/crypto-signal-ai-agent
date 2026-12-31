@@ -252,6 +252,27 @@ def test_snapshot_describes_the_sweep_that_qualifies_then_the_newest(monkeypatch
     assert snap["review"]["checks"]["sweep_volume"] is (want >= 1.7)
 
 
+@pytest.mark.parametrize("flip", [False, True])
+def test_a_sweep_waits_for_its_choch_until_an_hour_closes_beyond_the_pool(monkeypatch, flip):
+    cfg, (h4, h1, m15) = _review_cfg(), _double_sweep(3.0, 3.0)
+    def waits(*closes):
+        """The M15 closes after the second sweep's hour."""
+        ts = int(m15["ts"].iloc[11])
+        more = pd.DataFrame([{"ts": ts + i * L.M15_MS, "open": c, "high": c + 0.2, "low": c - 0.2, "close": c, "volume": 1.0}
+                             for i, c in enumerate(closes, 1)])
+        cut = pd.concat([m15.iloc[:12], more], ignore_index=True)
+        return S.waiting_sweeps(*(mirror(x) if flip else x for x in (h4, h1, cut)), cfg)
+
+    end = int(m15["ts"].iloc[11]) + L.M15_MS
+    still = [{"direction": "LONG" if flip else "SHORT", "kind": "swing", "pool": 90.0 if flip else 110.0,
+              "until_ts": (end + cfg.liquidity.choch_window_bars * L.M15_MS) // 1000}]
+    assert waits() == waits(109, 109, 109, 109) == still
+    assert waits(109, 109, 111) == still         # only a full hour's close says it was a breakout
+    assert waits(109, 109, 109, 111) == []
+    assert waits(*[109] * 15) == still and waits(*[109] * 16) == []      # the window is over
+    assert S.waiting_sweeps(*(mirror(x) if flip else x for x in (h4, h1, m15)), cfg) == []       # turned
+
+
 def test_pick_setup_ranks_by_checks_in_order_then_sl_range():
     cfg = _review_cfg()
 

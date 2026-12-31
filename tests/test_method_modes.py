@@ -321,8 +321,8 @@ def test_live_wave_pullback_sends_entry_stop_and_target(client, store):
     r = client.post("/signals", json=signal, headers=AUTH)
     assert r.status_code == 201 and r.json()["accepted"] and r.json()["notified"], r.json()
     assert "SCANNER" in text(1) and "Chạm 2 vùng" in text(1) and "⭐" in text(1)
-    assert all(level in text(1) for level in ("Entry", "3000", "SL", "2960", "Mốc", "3120", "không chốt ở đây"))
-    assert "TP" not in text(1)
+    assert all(level in text(1) for level in ("Entry", "3000", "SL", "2960", "TP: không đặt, SL dời theo giá", "3060", "3020", "3140"))
+    assert "Mốc" not in text(1) and "3120" not in text(1)
     (opened,) = store.list_open()
     assert (opened.pattern, opened.setup_score) == ("engulfing", 6)
     assert opened.context == {"d1": {"label": "with"}, "btc": None}

@@ -27,6 +27,7 @@ _TYPED = re.compile(r"/(sua|vao|dong|thongke)(?:@\w+)?(?:\s+(.*))?", re.IGNORECA
 _UNKNOWN = re.compile(r"/[a-z]\w*(?:\s.*)?", re.IGNORECASE | re.DOTALL)  # one with @<bot name> is for that bot
 _REPORT = re.compile(r"t:(day|week|last|weeks):(real|signal)")
 _COIN = re.compile(r"c:(\w{1,30}):scan")  # some coins have non-Latin names
+_SCAN = re.compile(r"scan:(short|full)")
 _BUTTON = re.compile(r"([srw]):(\d+):([a-z]+)", re.ASCII)
 
 
@@ -92,6 +93,9 @@ def _scan_path(coin: str | None) -> str:
 def _button(data: str, message_id: int | None, api: ServiceApi, tg: Telegram) -> None:
     if coin := _COIN.fullmatch(data):
         _request(api, tg, message_id, "GET", _scan_path(coin[1]))
+        return
+    if scan := _SCAN.fullmatch(data):
+        _request(api, tg, message_id, "GET", "/scan?full=true" if scan[1] == "full" else "/scan")
         return
     if asked := _REPORT.fullmatch(data):
         _request(api, tg, message_id, "GET", f"/report/message?about={asked[1]}&source={asked[2]}")

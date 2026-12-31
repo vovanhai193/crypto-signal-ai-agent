@@ -504,7 +504,7 @@ field lạ → `422`.
 | `GET /report/message` | `?about=` (`day`, `week`, `last`, `weeks`, hoặc chữ gõ sau `/thongke`), `?source=real\|signal` | `{"message"}`: thống kê lệnh đã đóng. `404 unknown_report` |
 | `GET /signals/{id}/review/message` | | `{"message"}`: review đầy đủ của tín hiệu (nút "Xem đầy đủ"). `404 review_not_found` |
 | `POST /scans` | `{"method", "found", "coins"}` | Agent lưu những gì lượt quét thấy (`toolkit/scan.py`), giữ 90 ngày |
-| `GET /scan`, `GET /scan?coin=SOL` | | `{"message"}`: lượt quét gần nhất, hoặc một coin đọc ngay lúc này. `404 unknown_coin`, `503 market_data_unavailable` |
+| `GET /scan`, `GET /scan?full=true`, `GET /scan?coin=SOL` | | `{"message"}`: lượt quét gần nhất (rút gọn hoặc đủ mọi coin), hoặc một coin đọc ngay lúc này. `404 unknown_coin`, `503 market_data_unavailable` |
 | `GET /signals/{id}/edit-prompt`, `GET /real-trades/{id}/edit-prompt` | | `{"message"}` hỏi số mới |
 | `POST /telegram-messages` | `{"message_id", "signal_id"?, "real_trade_id"?}` | `201`: nhớ tin này nói về lệnh nào |
 | `GET /telegram-messages/{message_id}` | | `{"signal_id", "real_trade_id"}`, `404` nếu không biết |

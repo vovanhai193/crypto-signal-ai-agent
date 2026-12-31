@@ -898,7 +898,7 @@ def test_run_with_method_uses_that_methods_screener_cap_and_tools(monkeypatch):
     monkeypatch.setattr("toolkit.screener.run_screener", lambda cfg, method: (_ for _ in ()).throw(AssertionError("trend screener")))
     seen_method = []
     monkeypatch.setattr("toolkit.sweep.run_screener",
-                        lambda cfg, method: seen_method.append(method.name) or [_FakeCandidate(f"S{i}/USDT:USDT") for i in range(9)])
+                        lambda cfg, method, seen=None: seen_method.append(method.name) or [_FakeCandidate(f"S{i}/USDT:USDT") for i in range(9)])
     monkeypatch.setattr("toolkit.binance_client.make_exchange", lambda: object())
     monkeypatch.setattr("openai.OpenAI", lambda *a, **k: object())
     analyzed = []

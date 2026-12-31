@@ -328,7 +328,8 @@ def test_the_command_menu_is_best_effort():
 
 @pytest.mark.parametrize("update, path", [
     (reply("/scan", to=None), "/scan"), (reply("/scan@some_bot SOL", to=None), "/scan?coin=sol"),
-    (reply("/scan sol/usdt", to=11), "/scan?coin=sol%2Fusdt"), (tap("c:1000PEPE:scan"), "/scan?coin=1000PEPE")])
+    (reply("/scan sol/usdt", to=11), "/scan?coin=sol%2Fusdt"), (tap("c:1000PEPE:scan"), "/scan?coin=1000PEPE"),
+    (tap("scan:full"), "/scan?full=true"), (tap("scan:short"), "/scan")])
 def test_scan_commands_and_buttons(update, path):
     answer = {("GET", path): (200, {"message": {"text": "SCAN", "reply_markup": None}})}
     api, tg = go(update, answer)

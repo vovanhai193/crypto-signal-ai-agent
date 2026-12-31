@@ -630,8 +630,9 @@ def run(symbol: str | None, dry_run: bool, method_name: str | None = None) -> No
     with ThreadPoolExecutor(max_workers=method.max_parallel) as pool:
         list(pool.map(scan.read, symbols))
     if save_scan:
+        waiting = {s["symbol"]: {"waiting": s["waiting"]} for s in seen if s.get("waiting")}
         _save_scan(base_url, token, method.name, total_found,
-                   [views.get(s) or {"symbol": s, "direction": None} for s in dict.fromkeys([*symbols, *views])])
+                   [(views.get(s) or {"symbol": s, "direction": None}) | waiting.get(s, {}) for s in dict.fromkeys([*symbols, *views])])
 
     if scan.no_credit:
         alert("no_credit", NO_CREDIT)
