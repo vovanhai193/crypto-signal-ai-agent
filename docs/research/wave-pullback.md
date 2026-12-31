@@ -42,6 +42,17 @@ Phần này thay cho mọi mục phía dưới (bản 1), giữ lại để tra 
 | Mọi coin, chỉ sai ADX (> 30) | 1.316 | −0.018 ± 0.068 |
 
 Thắng ~18%, hoà ~23%, thua ~59%; lãi nằm ở vài lệnh chạy rất xa. 15 coin, 2023–2026: 890 lệnh, +230R, sụt sâu nhất 48R, chuỗi thua dài nhất 15.
+Đã thử thêm ngày 31/12, 20 coin, trader chọn **giữ luật hiện tại**:
+
+| Vùng | Hồi | Volume | Lệnh | R/lệnh | Tổng | Sụt sâu nhất |
+|---|---|---|---|---|---|---|
+| **có** | **≥ 0.382** | **1.4×** | 995 | +0.244 ± 0.085 | +242R | 29R |
+| có | ≥ 0.5 | 1.4× | 789 | +0.278 ± 0.097 | +219R | 39R |
+| không | ≥ 0.5 | 1.4× | 1.387 | +0.168 ± 0.070 | +232R | 46R |
+| không | ≥ 0.5 | 2× | 932 | +0.246 ± 0.094 | +230R | 29R |
+| có | ≥ 0.382 | 2× | 613 | +0.332 ± 0.112 | +204R | 23R |
+| có | ≥ 0.5 | 2× | 488 | +0.405 ± 0.128 | +197R | 19R |
+
 **Chưa chứng minh có lãi**: luật và danh sách coin được chọn trên chính dữ liệu này, sau khi thử nhiều cách. Thước đo là lệnh live từ 31/12.
 STRK 22/12 (lệnh trader thích, +7.6R) có ADX D1 35 nên luật mới bỏ qua.
 
