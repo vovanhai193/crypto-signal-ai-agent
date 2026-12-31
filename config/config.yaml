@@ -95,7 +95,7 @@ method:                        # ===== phương pháp trade =====
 
     wave-pullback:             # docs/research/wave-pullback.md — nhịp hồi trong sóng H4 chưa phá đáy cũ, phản ứng ở một vùng bằng nến có delta và volume, D1 không quá mạnh
       mode: live               # tin SCANNER đủ entry/SL/TP (31/12/2026, trader yêu cầu)
-      shadow_watch: true       # chỉ thiếu volume hoặc chưa qua EMA34: shadow + 1 tin THEO DÕI, không có entry/SL/TP
+      shadow_watch: true       # chỉ thiếu volume, chưa qua EMA34, hoặc chỉ sai ADX D1: shadow + 1 tin THEO DÕI, không có entry/SL/TP
       timeframes: swing
       cron: "9 * * * *"        # mỗi giờ phút :09 — sau các method khác và tin theo dõi (:06)
       d1_zone_check: false     # method này không có fact vùng D1
@@ -238,7 +238,7 @@ wave:                          # ===== wave-pullback (toolkit/wave.py) — đị
   min_depth: 0.382             # nhịp hồi hiện tại ≥ Fibo 0.382 của sóng (đáy cũ → đỉnh)
   symbols: [BTC/USDT:USDT, ETH/USDT:USDT, BNB/USDT:USDT, SOL/USDT:USDT, HYPE/USDT:USDT, ADA/USDT:USDT, LINK/USDT:USDT, LTC/USDT:USDT, AVAX/USDT:USDT, DOGE/USDT:USDT,
             PUMP/USDT:USDT, STRK/USDT:USDT, NEAR/USDT:USDT, SUI/USDT:USDT, TAO/USDT:USDT, ZEC/USDT:USDT, JUP/USDT:USDT, VVV/USDT:USDT, LIT/USDT:USDT, ENA/USDT:USDT]   # chỉ 20 coin này, không quét universe (31/12/2026, trader chọn)
-  max_d1_adx: 30               # ADX D1 (nến ngày đã đóng) trên mức này thì không vào, ghi shadow d1_adx_high; null = tắt
+  max_d1_adx: 30               # ADX D1 (nến ngày đã đóng) trên mức này thì không vào, ghi shadow d1_adx_high + tin THEO DÕI; null = tắt
   d1_adx_period: 14
   min_delta: 0.55              # nến H1 cuối: ≥ 55% volume là mua chủ động (SHORT: bán chủ động)
   engulf_bars: 3               # mẫu nến không bắt buộc, có thì tin có ⭐. Nhấn chìm: đóng vượt thân của N nến trước...

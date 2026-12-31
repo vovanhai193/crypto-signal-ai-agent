@@ -66,10 +66,19 @@ def test_the_live_rule_keeps_it_out_for_its_d1_adx():
     now = ENGULFING + timedelta(minutes=9)
     snap = W.build_snapshot(_Exchange(now, 0.0477), SYMBOL, LIVE, METHOD, now=now)
     failure = first_failure(snap, STRATEGY)
-    assert failure[1].value == "d1_adx_high" and snap["watch_note"] is None and snap["labels"]["quality_tier"] == "standard"
+    assert failure[1].value == "d1_adx_high" and snap["labels"]["quality_tier"] == "standard"
     payload = shadow_payload(snap, STRATEGY, LIVE, METHOD, *failure)
-    assert payload["skip_reason"] == "d1_adx_high" and payload["watch_note"] is None
-    assert "⚠️ ADX D1 35.2, quá 30" in snap["scorecard"]
+    assert payload["skip_reason"] == "d1_adx_high" and "⚠️ ADX D1 35.2, quá 30" in payload["watch_note"]
+    assert "Hỏng nếu giá phá đáy phản ứng 0.04556" in payload["watch_note"]
+
+
+def test_a_strong_d1_and_another_miss_stay_silent():
+    cfg = LIVE.model_copy(deep=True)
+    cfg.wave.min_volume = 1.6      # the candle has 1.59x
+    now = ENGULFING + timedelta(minutes=9)
+    snap = W.build_snapshot(_Exchange(now, 0.0477), SYMBOL, cfg, METHOD, now=now)
+    failure = first_failure(snap, STRATEGY)
+    assert failure[1].value == "low_volume" and shadow_payload(snap, STRATEGY, cfg, METHOD, *failure)["watch_note"] is None
 
 
 @pytest.mark.parametrize("limit, passes", [(35.25, True), (35.24, False)])

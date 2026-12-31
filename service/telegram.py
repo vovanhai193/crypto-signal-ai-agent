@@ -14,7 +14,7 @@ from service.management import Exit, Plan, open_r, plan_for
 from service.repeat import Repeat
 from service.sizing import plain_number, r_multiple, suggested_notional_usdt, suggested_volume
 from shared.config import ManagementConfig
-from shared.schemas import ShadowSetupPayload, SignalPayload
+from shared.schemas import ShadowSetupPayload, SignalPayload, SkipReason
 
 
 def _code(value: object) -> str:
@@ -120,9 +120,10 @@ def format_watch_note(payload: SignalPayload | ShadowSetupPayload) -> str:
     shadow mode, or misses a condition of its method (then it has a skip_reason)."""
     coin = html.escape(payload.symbol.split("/")[0])
     missing = isinstance(payload, ShadowSetupPayload)
+    only_adx = missing and payload.skip_reason == SkipReason.D1_ADX_HIGH
     return (
         f"👀 <b>THEO DÕI · {coin} {payload.direction.value}</b> · {html.escape(payload.method)}\n"
-        f"{'Chưa đủ điều kiện vào lệnh' if missing else 'Đang chạy thử, chưa phải tín hiệu vào lệnh'}\n"
+        f"{('Chưa đủ điều kiện vào lệnh' + (': chỉ sai ADX D1' if only_adx else '')) if missing else 'Đang chạy thử, chưa phải tín hiệu vào lệnh'}\n"
         "\n"
         f"Giá {_code(plain_number(_round_price(payload.entry)))}\n"
         f"{html.escape((payload.watch_note or '')[:1600])}"

@@ -34,6 +34,7 @@ from service.real_stats import choice_stats, compute_real_stats, typed_by_review
 from service.real_store import RealTradeStore
 from service.repeat import compare_repeat
 from service.sizing import suggested_notional_usdt, suggested_volume
+from service.shadow_view import router as shadow_view_router, view_button
 from service.stats import compute_shadow_stats, compute_stats
 from service.store import SignalStore
 from service.telegram import (
@@ -50,6 +51,7 @@ app.include_router(manual_router)
 app.include_router(scan_router)
 app.include_router(held_review_router)
 app.include_router(open_signals_router)
+app.include_router(shadow_view_router)
 
 # Count-then-save must be atomic: the agent emits from parallel threads, and
 # uvicorn runs these sync endpoints in a threadpool — two requests that both
@@ -325,7 +327,7 @@ def _journal(store: SignalStore, payload: SignalPayload, outcome: str, **kw) -> 
         logger.exception("record_agent_run ({}) thất bại cho symbol={}", outcome, payload.symbol)
 
 
-def _send_watch_note(payload: SignalPayload | ShadowSetupPayload) -> bool:
+def _send_watch_note(payload: SignalPayload | ShadowSetupPayload, shadow_id: int) -> bool:
     """The THEO DÕI message of a newly stored shadow, when its method has
     `shadow_watch` and code wrote a note. Best effort."""
     try:
@@ -334,10 +336,12 @@ def _send_watch_note(payload: SignalPayload | ShadowSetupPayload) -> bool:
         return False
     if not method.shadow_watch or not payload.watch_note:
         return False
+    # Only the bot reads a press, and it does not run without an owner.
+    view = [[view_button(shadow_id)]] if os.environ.get("TELEGRAM_OWNER_ID") else []
     try:
         return send_telegram(format_watch_note(payload), os.environ["TELEGRAM_BOT_TOKEN"],
                              os.environ["TELEGRAM_CHAT_ID"], client=get_telegram_client(),
-                             reply_markup={"inline_keyboard": [[binance_button(payload.symbol)]]}) is not None
+                             reply_markup={"inline_keyboard": [*view, [binance_button(payload.symbol)]]}) is not None
     except Exception:
         logger.exception("tin THEO DÕI thất bại cho symbol={}", payload.symbol)
         return False
@@ -356,9 +360,12 @@ def _open_of(records, payload) -> list:
 
 def _hides_note(store: SignalStore, payload: ShadowSetupPayload) -> bool:
     """One THEO DÕI note a coin and side: an open signal or shadow of the method
-    is enough, except a shadow nobody was told of (the D1 trend too strong)."""
-    return bool(_open_of(store.list_open(), payload)
-                or [s for s in _open_of(store.list_open_shadows(), payload) if s.skip_reason != SkipReason.D1_ADX_HIGH.value])
+    is enough. A setup that only misses the D1 ADX is the strongest of them, so
+    only its own kind hides it, not a weaker shadow left open for days."""
+    shadows = _open_of(store.list_open_shadows(), payload)
+    if payload.skip_reason == SkipReason.D1_ADX_HIGH:
+        shadows = [s for s in shadows if s.skip_reason == SkipReason.D1_ADX_HIGH.value]
+    return bool(_open_of(store.list_open(), payload) or shadows)
 
 
 def _beats_open_shadows(store: SignalStore, payload: SignalPayload, reason: SkipReason) -> bool:
@@ -390,7 +397,7 @@ def _shadow_mode_signal(store: SignalStore, payload: SignalPayload, live_price: 
              summary=f"mode=shadow, shadow={body}")
     notified = False
     if result.accepted and status == 201:
-        notified = _send_watch_note(payload)
+        notified = _send_watch_note(payload, body["id"])
     if not result.accepted:
         return JSONResponse(status_code=422, content={"accepted": False, "errors": result.errors, "shadow": body})
     return JSONResponse(status_code=201 if status == 201 else 200,
@@ -461,7 +468,7 @@ def create_agent_run(payload: AgentRunPayload, store: SignalStore = Depends(get_
 def create_shadow_setup(payload: ShadowSetupPayload, store: SignalStore = Depends(get_store)):
     with _SIGNAL_WRITE_LOCK:
         status_code, body = _record_shadow(store, payload, again=bool(payload.watch_note) and not _hides_note(store, payload))
-    if status_code == 201 and _send_watch_note(payload):
+    if status_code == 201 and _send_watch_note(payload, body["id"]):
         body = body | {"notified": True}
     return JSONResponse(status_code=status_code, content=body)
 

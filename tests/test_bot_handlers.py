@@ -426,3 +426,10 @@ def test_the_loop_looks_for_unanswered_prompts_after_each_good_poll(tmp_path):
     poll([updates(7), httpx.ConnectError("x"), updates()], lambda u: done.append("update"), tmp_path,
          after_poll=lambda: done.append("tidy"))
     assert done == ["update", "tidy", "tidy"]
+
+
+def test_the_view_shadow_button_asks_for_that_shadow():
+    api, tg = go(tap("w:57:show"), {("GET", "/shadow-setups/57/message"): (200, {"message": {"text": "shadow"}})})
+    assert api.calls == [("GET", "/shadow-setups/57/message", None)] and tg.sent == [("shadow", 11)] and tg.answered == ["cb"]
+    for data in ("w:57:enter", "w:57:edit", "w:57:review"):   # a shadow is only looked at
+        assert go(tap(data))[0].calls == []

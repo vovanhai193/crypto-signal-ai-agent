@@ -408,8 +408,9 @@ def build_snapshot(exchange, symbol: str, cfg: AppConfig, method: ResolvedMethod
     geometry = wave_geometry(facts, cfg, source)
     context = read_context(exchange, symbol, facts["direction"], facts["price"], h1, cfg) if geometry and now is None else None
     context_lines = scorecard.context(context, facts["direction"]) if context else None
-    # A strong D1 trend is no "nearly there": its shadow is stored in silence.
-    watch = geometry and facts["checks"].get("d1_adx", True)
+    # A strong D1 trend is worth a note only when it is all that is wrong.
+    failed = [name for name, ok in facts["checks"].items() if not ok] if geometry else []
+    watch = geometry and ("d1_adx" not in failed or failed == ["d1_adx"])
     return {
         "symbol": symbol,
         "method": method.name,

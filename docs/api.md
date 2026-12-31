@@ -280,7 +280,7 @@ luật từ `docs/strategies-review.md` (19/12/2026): `weak_trend` |
 (`low_ob_score`, `low_pool_score`, `entry_far_from_pool`, `no_room_to_pool`: luật đã bỏ sau replay 19/12, agent không còn gửi) |
 `rejected_by_service` | `method_shadow_mode` (hai mã cuối do service đặt) | `other`.
 Mỗi (symbol, direction, **method**) chỉ có 1 shadow ACTIVE; ngoại lệ: tín hiệu hợp lệ của method `mode: shadow`
-(`method_shadow_mode`) được lưu cạnh một shadow có lý do khác, để nến yếu trước đó không che mất nó; và shadow có tin THEO DÕI được lưu thêm khi coin đó chỉ đang có shadow `d1_adx_high` (loại không báo ai).
+(`method_shadow_mode`) được lưu cạnh một shadow có lý do khác, để nến yếu trước đó không che mất nó; và shadow `d1_adx_high` có tin THEO DÕI được lưu thêm cạnh shadow lý do khác (chỉ shadow cùng loại hoặc tín hiệu đang mở mới che nó).
 `watch_note` (tùy chọn, không lưu): thân tin THEO DÕI do code viết; method có `shadow_watch: true` thì gửi khi shadow vừa được lưu.
 
 Signal bị `POST /signals` từ chối (`422`) cũng được service **tự** lưu thành shadow với
@@ -497,6 +497,7 @@ field lạ → `422`.
 | `GET /real-trades/{id}/message` | | Chi tiết một lệnh kèm giá hiện tại; lệnh đã đóng thì là kết quả |
 | `POST /held-reviews` | `{"trade_id"?, "signal_id"?, "coin"?, "reply_to"?}` | `/review`: AI đọc lại chart cho một lệnh real đang mở, một lệnh nháp (`trade_id`), hoặc một tín hiệu chưa vào **ở giá hiện tại**; trả lời ngay, kết quả gửi bằng tin riêng sau khoảng 1 phút, trả lời vào tin tín hiệu gốc (`reply_to` chỉ dùng khi không có tin gốc). Không rõ lệnh nào → `{"message"}` để chọn. `409 wrong_state`/`busy`/`no_target`/`setup_over`, `404 trade_not_found`, `429 daily_limit`, `503 live_price_unavailable` |
 | `GET /open-signals/message` | | `{"message"}`: tín hiệu còn mở mà trader chưa vào, kèm giá hiện tại (lệnh `/tinhieu`) |
+| `GET /shadow-setups/{id}/message` | | `{"message"}`: lệnh shadow của một tin THEO DÕI lúc này (nút 👻 View Shadow) |
 | `GET /signals/{id}/message` | | `{"message", "reply_to"}`: một tín hiệu lúc này, kèm nút Vào lệnh; `reply_to` = tin tín hiệu gốc |
 | `POST /scans` | `{"method", "found", "coins"}` | Agent lưu những gì lượt quét thấy (`toolkit/scan.py`), giữ 90 ngày |
 | `GET /scan`, `GET /scan?coin=SOL` | | `{"message"}`: lượt quét gần nhất, hoặc một coin đọc ngay lúc này. `404 unknown_coin`, `503 market_data_unavailable` |

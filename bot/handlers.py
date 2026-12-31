@@ -23,7 +23,7 @@ COMMANDS = {"lenh": "Các lệnh real đang mở", "tinhieu": "Tín hiệu còn 
 _COMMAND = re.compile(r"/([a-z]+)(?:@[a-z0-9_]+)?(?:\s+(\S{1,40}))?")  # a group's menu adds @<bot name>
 _TYPED = re.compile(r"/(sua|vao|dong)(?:@\w+)?(?:\s+(.*))?", re.IGNORECASE | re.DOTALL)  # commands followed by numbers
 _COIN = re.compile(r"c:(\w{1,30}):scan")  # some coins have non-Latin names
-_BUTTON = re.compile(r"([sr]):(\d+):([a-z]+)", re.ASCII)
+_BUTTON = re.compile(r"([srw]):(\d+):([a-z]+)", re.ASCII)
 
 
 def _allowed(sender: dict, chat: dict, owner_id: int, chat_id: str) -> bool:
@@ -95,6 +95,8 @@ def _button(data: str, message_id: int | None, api: ServiceApi, tg: Telegram) ->
         _request(api, tg, message_id, "GET", f"/real-trades/{target}/message", link={"real_trade_id": int(target)})
     elif kind == "r" and action == "review":
         _request(api, tg, message_id, "POST", "/held-reviews", {"trade_id": int(target), "reply_to": message_id})
+    elif kind == "w" and action == "show":
+        _request(api, tg, message_id, "GET", f"/shadow-setups/{target}/message")
     elif kind == "r" and action == "keep":
         tg.clear_buttons(message_id)
     else:
