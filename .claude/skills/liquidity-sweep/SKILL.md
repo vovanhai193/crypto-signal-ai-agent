@@ -255,8 +255,7 @@ Khoảng cho phép: `sl_distance_atr` trong **0.5–3.5** ATR H1. Ngoài khoản
 Chép nguyên, không thêm, bớt hay đổi mức.
 
 **Hệ thống quản lý lệnh** (tự làm, Telegram tự in):
-- Chạm 1.3R: SL dời về entry + 0.15R.
-- Chạm TP1: chốt 59% (đủ lời ≥ 1R); 41% còn lại tới TP2, SL vẫn ở entry + 0.15R. Chỉ có 1 TP thì đóng hết ở TP1.
+- Chạm TP1: chốt 59% (đủ lời ≥ 1R); 41% còn lại tới TP2, SL dời về entry. Trước TP1 không dời SL. Chỉ có 1 TP thì đóng hết ở TP1.
 - **Thoát sớm**: trong 4 nến M15 đầu, một nến **đóng** lại vượt pool (`invalidation_level`) thì đóng
   lệnh ngay ở giá đóng cửa đó — đây là dấu hiệu breakout thật, rủi ro số 1 của phương pháp.
 

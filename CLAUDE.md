@@ -76,8 +76,8 @@ còn mở). Lệnh cũ không có plan (`management` NULL) dùng luật cũ = m�
 ([`docs/research/trade-management.md`](./docs/research/trade-management.md)).
 Plan hiện tại (26/12/2026, trader yêu cầu; [`docs/research/tp1-one-r.md`](./docs/research/tp1-one-r.md)):
 **chốt ở TP1 phải lời ≥ 1R** (`management.tp1_bank_r`: tỷ lệ = 1 / R của TP1, làm tròn lên) và **TP2 ≥ 3R, không có thì đóng hết ở TP1**.
-trend-pullback: phần còn lại trailing swing H1 tới TP2 (TP1 < `two_tp_min_rr1` 1.1R thì chỉ đặt 1 TP); liquidity-sweep: khoá
-+0.15R ở 1.3R, 59% ở TP1 (1.7R), thoát sớm khi nến M15 đóng lại vượt pool trong 4 nến đầu.
+trend-pullback: phần còn lại trailing swing H1 tới TP2 (TP1 < `two_tp_min_rr1` 1.1R thì chỉ đặt 1 TP); liquidity-sweep: 59%
+ở TP1 (1.7R) rồi SL về entry, trước đó không dời SL (bỏ khoá +0.15R ở 1.3R ngày 31/12/2026, trader yêu cầu), thoát sớm khi nến M15 đóng lại vượt pool trong 4 nến đầu.
 `current_r` = `open_r` (tính cả phần đã chốt). Tracker quét lại từ đầu mỗi lần (không có state).
 
 **MFE/MAE**: `service/tracker.py` ghi `mfe_r`/`mae_r` (giá đi thuận/nghịch xa nhất, tính bằng R)
@@ -489,7 +489,7 @@ Tab trên Sheet: `Signals` + `Summary` (signal thật), `Real` + `Real Summary` 
 `Shadow Summary` có 1 dòng cho tổng, mỗi `skip_reason`, mỗi mã lỗi guardrail: winrate/expectancy
 để quyết định quy tắc nào trong SKILL.md quá chặt). Lệnh mở đã chốt từng phần hiện status
 `Đang mở · <nhãn mức chốt>` (`TP1`, `2.5R`, `3R`...), đã chạm mức khoá mà chưa chốt hiện
-`Đang mở · SL entry` / `Đang mở · SL +0.15R` (màu vàng) — chỉ hiển thị, DB vẫn `ACTIVE`. Cột
+`Đang mở · SL entry` / `Đang mở · SL +0.5R` (màu vàng) — chỉ hiển thị, DB vẫn `ACTIVE`. Cột
 `quality_tier`, `close_reason` trên cả `Signals` và `Shadow`. Tab chưa có thì tự tạo; sync shadow nằm trong
 `try` riêng, lỗi không ảnh hưởng tab signal thật.
 

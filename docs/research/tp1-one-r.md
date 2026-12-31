@@ -41,3 +41,19 @@ cả hai giai đoạn cùng dấu âm). 77% lệnh trend-pullback giờ chỉ c�
 
 **Kèm theo:** ⭐ High-Q của trend-pullback đòi TP1 ≥ 1.8R; với luật mới chỉ 4% số lệnh đạt điều kiện này (trước: 71%), nên hạ xuống
 1.5R (42%). ⭐ trước và sau 26/12 vì vậy không so trực tiếp được.
+
+## Bỏ khoá +0.15R ở 1.3R của liquidity-sweep (31/12/2026, trader yêu cầu)
+
+Trước đó chạm 1.3R thì SL lên entry + 0.15R. Từ nay SL đứng yên tới TP1 (1.7R), chốt 59% rồi SL về entry. Replay cơ học, luật vào lệnh đang chạy,
+chênh lệch R sau phí mỗi lệnh khi bỏ khoá (± sai số gộp theo ngày):
+
+| Dữ liệu | Số lệnh | Có khoá | Bỏ khoá | Chênh |
+|---|---|---|---|---|
+| Mọi coin, mọi giai đoạn | 7262 | −0.048 | −0.046 | +0.002 ± 0.003 |
+| 7/2024 – 6/2025 | 1666 | −0.090 | −0.097 | −0.007 ± 0.007 |
+| 7/2025 – 6/2026 | 2198 | −0.051 | −0.051 | +0.001 ± 0.004 |
+| 7/2022 – 5/2024 | 2780 | −0.032 | −0.031 | +0.002 ± 0.004 |
+| 7/2026 – 12/2026 | 618 | +0.010 | +0.038 | +0.028 ± 0.011 |
+
+Lệnh lãi > 0.5R: 30.4% → 31.8%; lệnh âm: 54.9% → 56.6%. Riêng BTC 4 năm (189 lệnh, 13 lệnh đổi kết quả): +6.3R → +11.4R.
+Tức là trung tính, không phải cải thiện đã chứng minh. Lệnh mở trước khi đổi giữ kế hoạch đã lưu.
