@@ -15,7 +15,7 @@ import os
 import threading
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
-from typing import Callable
+from typing import Callable, Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends
 from fastapi.responses import JSONResponse
@@ -24,16 +24,16 @@ from sqlalchemy.orm import Session
 
 from service.chart_review import HOLD_VERSION, VERSION
 from service.deps import cfg, get_price_fetcher, get_store, require_api_token
-from service.format import coin_name, pct_text, price_text, trade_name
+from service.format import coin_name, pct_text, price_text, side_icon, trade_name
 from service.management import Plan, resolve
 from service.open_signals import age_text, not_entered, payoff, where
 from service.real_api import price_or_none, get_real_store
-from service.real_messages import keyboard, r_now, draft_keyboard, held_review_message, review_choice, signal_keyboard
+from service.real_messages import keyboard, r_now, draft_keyboard, held_review_message, review_choice, signal_keyboard, with_full_button
 from service.real_models import EntryReviewRecord, HeldReviewRecord, SignalRecheckRecord
 from service.real_store import RealTradeStore, same_levels, thread_of
 from service.real_trades import RealTradeError, marketable, rules_of, still_ahead, final_target, open_targets
 from service.store import SignalStore, with_utc
-from service.telegram import format_review_message, reason_lines, send_telegram
+from service.telegram import format_review_brief, format_review_message, reason_lines, send_telegram
 from shared.clock import VIETNAM
 from shared.schemas import HeldReviewPayload
 
@@ -163,7 +163,7 @@ def _begin(store: SignalStore, record, same: Callable) -> int | dict | JSONRespo
         for r in reversed(made):
             if (type(r) is type(record) and getattr(r, column) == getattr(record, column) and r.status == "DONE"
                     and int(r.created_at.timestamp()) // 900 == int(now.timestamp()) // 900 and same(r.result)):
-                return dict(r.result)
+                return {**r.result, "review_id": r.id}
         if any(r.status == "RUNNING" and now - r.created_at < _GIVEN_UP for r in made):
             return _refuse(409, "busy", "Đang đọc chart cho một lệnh rồi, chờ xong rồi thử lại nhé.")
         if sum(r.created_at >= _day_start(now) for r in made) >= cfg.reviewer.held_max_per_day:
@@ -196,7 +196,7 @@ def _trade_review(trade, reply_to: int | None, tasks: BackgroundTasks, store: Si
     def finish(result: dict) -> tuple[dict, dict]:
         now = real.get(trade.id)  # it may have closed or moved its stop meanwhile
         price = price_or_none(fetch, trade.symbol)
-        message = (held_review_message(now, result, price) if now.status == "OPEN" else
+        message = (held_review_message(now, {**result, "review_id": begun}, price) if now.status == "OPEN" else
                    {"text": f"🧐 {coin_name(now)} đã đóng trong lúc AI đọc chart nên bỏ qua review này.", "reply_markup": None})
         return dict(verdict=result["hold"]["verdict"], r_now=r_now(now, price or result["price"])), message
 
@@ -204,16 +204,17 @@ def _trade_review(trade, reply_to: int | None, tasks: BackgroundTasks, store: Si
     return {"trade": {"id": trade.id}, "message": _reading(coin_name(trade))}
 
 
-def recheck_message(signal, result: dict) -> dict:
+def recheck_message(signal, result: dict, full: bool = False) -> dict:
     """The opinion on entering at the price of the review, with the signal's own buttons."""
-    price = result["entry"]
-    lines = [f"Giá lúc đọc chart {price_text(price)} ({pct_text(signal.entry, price)} so với entry gốc {price_text(signal.entry)})",
-             payoff(signal, price)]
-    at_price = SimpleNamespace(id=signal.id, symbol=signal.symbol, direction=signal.direction, entry=price,
-                               take_profits=signal.take_profits)
+    price, away = result["entry"], pct_text(signal.entry, result["entry"])
+    at_price = SimpleNamespace(id=signal.id, symbol=signal.symbol, direction=signal.direction, entry=price, stop_loss=signal.stop_loss,
+                               take_profits=signal.take_profits, management=signal.management)
+    if full:
+        lines = [f"Giá lúc đọc chart {price_text(price)} ({away} so với entry gốc {price_text(signal.entry)})", payoff(signal, price)]
+        return {"text": format_review_message(at_price, SimpleNamespace(**result), now=[line for line in lines if line]), "reply_markup": None}
     can_enter = cfg.real.enabled and bool(os.environ.get("TELEGRAM_OWNER_ID"))
-    return {"text": format_review_message(at_price, SimpleNamespace(**result), now=[line for line in lines if line]),
-            "reply_markup": signal_keyboard(signal.id, signal.symbol, can_enter=can_enter)}
+    return {"text": format_review_brief(at_price, SimpleNamespace(**result), now=[f"Giá {price_text(price)} ({away} so với entry)"]),
+            "reply_markup": with_full_button(signal_keyboard(signal.id, signal.symbol, can_enter=can_enter), "k", result)}
 
 
 def _signal_review(signal, tasks: BackgroundTasks, store: SignalStore, real: RealTradeStore, read: Callable, fetch: Callable):
@@ -233,7 +234,7 @@ def _signal_review(signal, tasks: BackgroundTasks, store: SignalStore, real: Rea
     def finish(result: dict) -> tuple[dict, dict]:
         result["entry"] = price
         now = store.get(signal.id)
-        message = (recheck_message(now, result) if now.status == "ACTIVE" else
+        message = (recheck_message(now, {**result, "review_id": begun}) if now.status == "ACTIVE" else
                    {"text": f"🧐 Tín hiệu {coin_name(now)} đã đóng trong lúc AI đọc chart nên bỏ qua review này.", "reply_markup": None})
         return dict(verdict=result["verdict"]), message
 
@@ -242,14 +243,14 @@ def _signal_review(signal, tasks: BackgroundTasks, store: SignalStore, real: Rea
     return {"message": _reading(coin_name(signal))}
 
 
-def _entry_review_message(trade, result: dict) -> dict:
+def _entry_review_message(trade, result: dict, full: bool = False) -> dict:
     """The opinion on a trade the trader typed, with what can still be done."""
     coin, entry, price = coin_name(trade), result["entry"], result["price"]
     judged = SimpleNamespace(stop_loss=result["stop_loss"], take_profits=result["take_profits"], entry=entry)
     if entry == price:
         lines = [f"Vào theo giá lúc đọc chart {price_text(price)}"]
     else:
-        lines = [f"Entry {price_text(entry)} · giá lúc đọc chart {price_text(price)}"]
+        lines = [f"Entry {price_text(entry)} · giá {price_text(price)}"]
     keys = keyboard(open_symbol=trade.symbol)
     if trade.status in ("DRAFT", "SKIPPED"):
         old = not same_levels(trade, judged)
@@ -259,9 +260,30 @@ def _entry_review_message(trade, result: dict) -> dict:
                 keyboard(("Vào lệnh", f"r:{trade.id}:enter"), open_symbol=trade.symbol))
     record = SimpleNamespace(id=trade.id, symbol=trade.symbol, direction=trade.direction, entry=entry,
                              take_profits=result["take_profits"])
-    title = f"🧐 <b>REVIEW</b> · {coin} {trade.direction} · lệnh tự nhập"
-    return {"text": format_review_message(record, SimpleNamespace(**result), now=lines, title=title,
-                                          more=reason_lines(result)), "reply_markup": keys}
+    title = f"🧐 <b>REVIEW</b> · {side_icon(trade.direction)} {coin} {trade.direction} · lệnh tự nhập"
+    text = (format_review_message if full else format_review_brief)(record, SimpleNamespace(**result), now=lines, title=title,
+                                                                    more=reason_lines(result, short=not full))
+    return {"text": text, "reply_markup": None if full else with_full_button(keys, "v", result)}
+
+
+@router.get("/held-reviews/{kind}/{review_id}/message")
+def show_full(kind: Literal["trade", "signal", "entry"], review_id: int, store: SignalStore = Depends(get_store),
+              real: RealTradeStore = Depends(get_real_store)):
+    """The whole of a review already made, for the button under the short one."""
+    table = {"trade": HeldReviewRecord, "signal": SignalRecheckRecord, "entry": EntryReviewRecord}[kind]
+    with Session(store.engine) as session:
+        record = session.get(table, review_id)
+        result, about = (record.result, record.signal_id if kind == "signal" else record.real_trade_id) if record else (None, None)
+    if result is None:
+        return _refuse(404, "review_not_found", "Không tìm thấy review này.")
+    try:
+        if kind == "signal":
+            return {"signal": {"id": about}, "message": recheck_message(store.get(about), result, full=True)}
+        trade = real.get(about)
+        return {"trade": {"id": about}, "message": held_review_message(trade, result, None, full=True) if kind == "trade"
+                else _entry_review_message(trade, result, full=True)}
+    except Exception:  # one of an older reviewer
+        return _refuse(404, "review_not_found", "Không tìm thấy review này.")
 
 
 def start_entry_review(trade, price: float, tasks: BackgroundTasks, store: SignalStore, real: RealTradeStore,
@@ -280,7 +302,7 @@ def start_entry_review(trade, price: float, tasks: BackgroundTasks, store: Signa
 
     def finish(result: dict) -> tuple[dict, dict]:
         result.update(levels, price=price, reason=trade.reason)
-        return dict(verdict=result["verdict"]), _entry_review_message(real.get(trade.id), result)
+        return dict(verdict=result["verdict"]), _entry_review_message(real.get(trade.id), {**result, "review_id": begun})
 
     tasks.add_task(_run, EntryReviewRecord, begun, lambda: read(facts), finish, store, real, trade.source_message_id,
                    None, trade.id, lambda: _entry_failed(real.get(trade.id)))

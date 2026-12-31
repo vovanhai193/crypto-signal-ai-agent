@@ -9,12 +9,12 @@ import html
 from datetime import datetime, timezone
 from typing import Literal
 
-from service.format import code_tag, coin_name, held_text, move_text, num_text, pct_text, signed_r, signed_usd, trade_name
+from service.format import code_tag, coin_name, held_text, move_text, num_text, pct_text, price_text, signed_r, signed_usd, trade_name
 from service.management import Plan, status_of
 from service.real_models import MANUAL
 from service.real_trades import final_target, open_targets, plan_of
 from service.sizing import plain_number, qty_text, r_multiple
-from service.telegram import REGIME, factor_lines, said_text, side_reasons
+from service.telegram import factor_lines, main_factors, odds_text, own_read, said_text
 from shared.clock import VIETNAM
 
 
@@ -418,30 +418,43 @@ _EXIT_OPENING = r"(?:nên )?(?:thoát|đóng)(?: lệnh)?(?: long| short)? (?:n�
 _HOLD_HEAD = {"HOLD": "✅ GIỮ", "CAREFUL": "⚠️ CẨN THẬN, vẫn giữ được", "EXIT": "🚪 NÊN THOÁT"}
 
 
-def _own_side(read: dict) -> str:
-    """Which side the reviewer took before it knew of the trade, and why."""
-    side, chosen = read["lean"], read["decision"] != "NONE"
-    lines = [f"Tự đọc chart: thị trường {REGIME[read['regime']]}, {'chọn' if chosen else 'chưa muốn vào lệnh, nghiêng'} {side}"]
-    lines += side_reasons(read)
-    lines.append(f"AI nhắm giá {'lên' if side == 'LONG' else 'xuống'} "
-                 + ", ".join(num_text(float(f"{tp:.7g}")) for tp in read["take_profits"]))
-    return "\n".join(lines)
-
-
-def held_review_message(trade, result: dict, price: float | None) -> dict:
+def held_review_message(trade, result: dict, price: float | None, full: bool = False) -> dict:
     """The reviewer's opinion on a trade being held. `price`: now, not the
-    candle close the reviewer read. Everything but the labels
-    and numbers was written by an LLM: trimmed and escaped by said_text."""
+    candle close the reviewer read. `full`: all of it, for the button of the
+    short one. Everything but the labels and numbers was written by an LLM:
+    trimmed and escaped by said_text."""
     read, hold = result["read"], result["hold"]
-    chance = f"Khả năng tới {result['target_name']} {num_text(float(f'{result["target"]:.7g}'))}: <b>{hold['target_chance']:.0f}%</b> · chạm SL: <b>{hold['sl_chance']:.0f}%</b>"
-    blocks = [f"🧐 <b>REVIEW LỆNH ĐANG MỞ</b>\n{_result_now(trade, price)}",
-              f"<b>{_HOLD_HEAD[hold['verdict']]}</b>",
-              _own_side(read),
-              chance, "\n".join(factor_lines(hold["factors"])), f"Nên thoát nếu: {said_text(hold['exit_if'], _EXIT_OPENING)}",
-              "<i>Ý kiến tham khảo của AI, chưa đo được đúng bao nhiêu. Bạn quyết định.</i>"]
-    return {"text": "\n\n".join(b for b in blocks if b),
-            "reply_markup": keyboard(("✏️ Sửa SL/TP", f"r:{trade.id}:edit"), ("Đóng lệnh", f"r:{trade.id}:close"),
-                                      open_symbol=trade.symbol)}
+    aim = f"chạm {result['target_name']}"
+    if result["target_name"] == "mốc":  # nothing closes there: how far it is, in R
+        aim = f"tới +{r_multiple(trade.direction, trade.fill_price, trade.initial_stop, result['target']):.2g}R"
+    head = f"🧐 <b>REVIEW</b> · 💼 {trade_name(trade)}"
+    verdict = f"<b>{_HOLD_HEAD[hold['verdict']]}</b> · {odds_text(aim, hold['target_chance'], hold['sl_chance'])}"
+    leave = f"🚪 <b>Nên thoát nếu:</b> {said_text(hold['exit_if'], _EXIT_OPENING)}"
+    if full:
+        blocks = [f"{head}\n{verdict}\nGiá lúc đọc chart {price_text(result['price'])}", "\n".join(factor_lines(hold["factors"])), leave,
+                  "\n".join(own_read(read, result["price"])),
+                  "<i>Ý kiến tham khảo của AI, chưa đo được đúng bao nhiêu. Bạn quyết định.</i>"]
+        return {"text": "\n\n".join(b for b in blocks if b), "reply_markup": None}
+    blocks = [f"{head}\n{verdict}\n{_profit_now(trade, price)}", "\n".join(main_factors(hold["factors"], hold["verdict"] == "HOLD")),
+              leave if hold["verdict"] != "EXIT" else ""]
+    keys = keyboard(("✏️ Sửa SL/TP", f"r:{trade.id}:edit"), ("Đóng lệnh", f"r:{trade.id}:close"), open_symbol=trade.symbol)
+    return {"text": "\n\n".join(b for b in blocks if b), "reply_markup": with_full_button(keys, "h", result)}
+
+
+def with_full_button(keys: dict, kind: str, result: dict) -> dict:
+    """`kind`: h = a held trade, k = a signal looked at again, v = a typed trade (bot/handlers.py)."""
+    if result.get("review_id") is None:
+        return keys
+    return {"inline_keyboard": [[{"text": "Xem đầy đủ", "callback_data": f"{kind}:{result['review_id']}:full"}], *keys["inline_keyboard"]]}
+
+
+def _profit_now(trade, price: float | None) -> str:
+    if price is None:
+        return "Giá hiện tại: chưa lấy được"
+    r = r_now(trade, price)
+    usd = _usd(trade, r)
+    icon = "💰 " if usd > 0 else "🩸 " if usd < 0 else ""
+    return f"{icon}<b>{signed_r(r)}</b> ({signed_usd(usd, 1)}) · giá {price_text(price)}"
 
 
 def _result_now(trade, price: float | None) -> str:

@@ -498,6 +498,7 @@ field lạ → `422`.
 | `GET /real-trades/overview` | | `{"message"}`: mọi lệnh đang mở / chờ khớp kèm giá hiện tại (lệnh `/lenh`) |
 | `GET /real-trades/{id}/message` | | Chi tiết một lệnh kèm giá hiện tại; lệnh đã đóng thì là kết quả |
 | `POST /held-reviews` | `{"trade_id"?, "signal_id"?, "coin"?, "reply_to"?}` | `/review`: AI đọc lại chart cho một lệnh real đang mở, một lệnh nháp (`trade_id`), hoặc một tín hiệu chưa vào **ở giá hiện tại**; trả lời ngay, kết quả gửi bằng tin riêng sau khoảng 1 phút, trả lời vào tin tín hiệu gốc (`reply_to` chỉ dùng khi không có tin gốc). Không rõ lệnh nào → `{"message"}` để chọn. `409 wrong_state`/`busy`/`no_target`/`setup_over`, `404 trade_not_found`, `429 daily_limit`, `503 live_price_unavailable` |
+| `GET /held-reviews/{kind}/{id}/message` | | `{"trade" \| "signal": {"id"}, "message"}`: bản đầy đủ của một `/review` đã làm (nút "Xem đầy đủ"); `kind` = `trade` (lệnh real), `signal` (tín hiệu chưa vào), `entry` (lệnh tự nhập). `404 review_not_found` |
 | `GET /open-signals/message` | | `{"message"}`: tín hiệu còn mở mà trader chưa vào, kèm giá hiện tại (lệnh `/tinhieu`) |
 | `GET /shadow-setups/{id}/message` | | `{"message"}`: lệnh shadow của một tin THEO DÕI lúc này (nút 👻 View Shadow) |
 | `GET /signals/{id}/message` | | `{"message", "reply_to"}`: một tín hiệu lúc này, kèm nút Vào lệnh; `reply_to` = tin tín hiệu gốc |

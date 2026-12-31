@@ -135,7 +135,7 @@ chạm TP; code đưa mức xuất phát theo khoảng cách TP/SL và trả l�
 **đóng** (giờ VN), tiền theo `net_r` (chưa có thì dùng R chưa trừ phí và tin nói rõ). `/thongke` = tuần này; `ngay`, `tuan`, `tuan truoc`, hoặc tên chiến lược (`sweep`, gõ có dấu hay không đều được); nút `t:<kỳ>:<real|signal>`. Chỉ đọc.
 **`/help`** và lệnh gõ sai: bot (`bot/handlers.py`) trả lời danh sách `COMMANDS`; lệnh có `@<bot khác>` thì bỏ qua.
 
-**Tin rút gọn** (31/12/2026, trader duyệt): review của tín hiệu mới chỉ còn kết luận, % chạm TP/SL và tối đa 3 yếu tố ⚠️ (`format_review_brief`), nút "Xem đầy đủ" → `GET /signals/{id}/review/message`; `/review` do trader gọi vẫn in đủ. Cảnh báo hệ thống bằng lời thường,
+**Tin rút gọn** (31/12/2026, trader duyệt): review của tín hiệu mới chỉ còn kết luận, % chạm TP/SL và tối đa 3 yếu tố ⚠️ (`format_review_brief`), nút "Xem đầy đủ" → `GET /signals/{id}/review/message`. Từ 01/01/2027 `/review` (lệnh real, tín hiệu chưa vào, lệnh `/vao`) cũng ngắn như vậy, nút "Xem đầy đủ" (`h:`/`k:`/`v:<id review>:full`) → `GET /held-reviews/{trade|signal|entry}/{id}/message`. AI đồng ý thì in yếu tố ✅ trước. Lệnh không có TP ghi "tới +3R 21%" thay cho "chạm TP". Cảnh báo hệ thống bằng lời thường,
 mỗi loại 1 tin/ngày (`service/alerts.py`; `.alerts_sent.json` trên host, file tạm trong container). Sửa lệnh real đang mở thì tin ghi "✏️ ĐÃ SỬA".
 
 **net_r** (`service/costs.py`, config `costs`) = R − phí − funding (lịch sử công khai của Binance), cho signal (giả định taker hai chiều; cột

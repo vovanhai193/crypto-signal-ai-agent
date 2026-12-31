@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from service import chart_review as C
 from service import held_review as H
 from service.app import app
+from service.real_messages import held_review_message
 from service.real_models import HeldReviewRecord
 from shared import review as R
 from shared.config import load_config
@@ -123,7 +124,7 @@ def test_a_review_answers_at_once_then_sends_the_opinion(desk):
     assert r.status_code == 200 and "Đang đọc lại chart SOL" in r.json()["message"]["text"]
     assert rows(desk) == [("DONE", "HOLD", 0.5)]
     m = told(desk)
-    assert "REVIEW LỆNH ĐANG MỞ" in m["text"] and "✅ GIỮ" in m["text"] and m["reply_parameters"]["message_id"] == 55
+    assert "REVIEW</b> · 💼 🟢" in m["text"] and "✅ GIỮ" in m["text"] and m["reply_parameters"]["message_id"] == 55
     assert desk.real.find_message("chat1", 900)[1] == desk.tid      # a reply to it edits the trade
     assert desk.real.get(desk.tid).version == before                # advice only
     assert desk.asked[0]["target"] == 104 and desk.asked[0]["target_name"] == "TP1"
@@ -200,8 +201,15 @@ def test_the_message_says_why_the_reviewer_took_its_side(desk):
         "hold": {**HOLD, "exit_if": "Thoát LONG nếu nến H1 đóng dưới 98."}}
     ask(desk, trade_id=desk.tid)
     t = told(desk)["text"]
-    assert "chọn SHORT\n• lý do SHORT\nAI nhắm giá xuống" in t and "lý do LONG" not in t
-    assert "So với lệnh" not in t and "Nên thoát nếu: nến H1 đóng dưới 98\n" in t
+    assert "chọn SHORT" not in t and "lý do" not in t and "<b>Nên thoát nếu:</b> nến H1 đóng dưới 98" in t
+    full = desk.get("/held-reviews/trade/1/message").json()["message"]
+    assert "AI chọn SHORT" in full["text"] and "lý do" not in full["text"] and "Ý kiến tham khảo" in full["text"] and full["reply_markup"] is None
+    assert desk.get("/held-reviews/trade/99/message").status_code == desk.get("/held-reviews/entry/1/message").status_code == 404
+    first = json.loads(desk.sent.calls[-1].request.content)["reply_markup"]["inline_keyboard"][0]
+    assert first == [{"text": "Xem đầy đủ", "callback_data": "h:1:full"}]
+    assert "Nên thoát nếu" not in held_review_message(desk.real.get(desk.tid), {**desk.answer, "hold": {**HOLD, "verdict": "EXIT"}}, None)["text"]
+    runner = held_review_message(desk.real.get(desk.tid), {**desk.answer, "target_name": "mốc"}, None)["text"]
+    assert " · tới +" in runner and "mốc" not in runner
 
 
 @pytest.mark.parametrize("written", ["Thoát nếu nến H1 đóng dưới 98", "nếu nến H1 đóng dưới 98", "Đóng lệnh khi nến H1 đóng dưới 98",
@@ -254,10 +262,12 @@ def test_a_signal_is_judged_at_the_price_now(waiting, how):
     assert "Setup được tìm thấy 0 phút trước, khi giá ở 100." in shown and "Entry 101 " in shown
     assert (facts["entry"], facts["stop_loss"], facts["take_profits"]) == (101.0, 98, [104, 108])
     m = told(waiting)
-    for part in ("theo giá hiện tại", "✅ ỦNG HỘ", "101</code>", "entry gốc", "RR mới (tới TP1): 1:1.0", "chạm SL: <b>40%</b>"):
+    for part in ("✅ ỦNG HỘ", "101</code> (+1.0% so với entry)", "chạm TP1 <b>45%</b>", "chạm SL <b>40%</b>", "AI đang nghiêng về SHORT"):
         assert part in m["text"], part
     assert m["reply_parameters"]["message_id"] == 321 and rechecks(waiting) == [("DONE", "CONFIRM", 101.0)]
     assert waiting.store.get(waiting.sid).review is None            # the first review is another matter
+    full = waiting.get("/held-reviews/signal/1/message").json()
+    assert full["signal"] == {"id": waiting.sid} and "entry gốc" in full["message"]["text"] and "RR mới (tới TP1): 1:1.0" in full["message"]["text"]
     assert waiting.real.find_message("chat1", 901)[0] == waiting.sid
 
 

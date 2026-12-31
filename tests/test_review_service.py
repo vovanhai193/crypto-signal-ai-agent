@@ -137,19 +137,18 @@ def message(**change):
 
 def test_the_message():
     assert message().splitlines() == [
-        "🧐 <b>REVIEW #61</b> · SOL LONG",
+        "🧐 <b>REVIEW #61</b> · 🟢 SOL LONG",
         "<b>⚠️ THẬN TRỌNG</b>: chờ thêm rồi hãy vào",
-        "",
-        "Thị trường đang tăng, chọn LONG",
-        "• a",
-        "Lệnh của AI: chờ mua 49000–49500, SL 48000, TP 52000, 53000",
-        "<b>Khả năng chạm TP: 45%</b> · chạm SL: <b>40%</b>",
+        "Chạm TP <b>45%</b> · chạm SL <b>40%</b>",
         "",
         "✅ Xu hướng: H4 tăng, nhịp hồi khối lượng giảm dần",
         "⚠️ Phản ứng: Nến H1 râu trên dài &amp; khối lượng cao",
         "➖ BTC: đi ngang",
-        "",
         "Chờ: nến H1 đóng trên 50500",
+        "",
+        "<b>AI tự đọc chart, trước khi biết lệnh này</b>",
+        "Thị trường đang tăng, AI chọn LONG",
+        "Lệnh AI tự chọn: chờ mua 49000–49500, SL 48000, TP 52000, 53000",
     ]
 
 
@@ -158,7 +157,7 @@ def test_the_short_message_and_its_button(ctx, monkeypatch):
 
     monkeypatch.setenv("TELEGRAM_OWNER_ID", "7")
     assert format_review_brief(_Rec(), ReviewPayload(**REVIEW)).splitlines() == [
-        "🧐 <b>REVIEW #61</b> · SOL LONG", "<b>⚠️ THẬN TRỌNG</b> · chạm TP <b>45%</b> · chạm SL <b>40%</b>", "",
+        "🧐 <b>REVIEW #61</b> · 🟢 SOL LONG", "<b>⚠️ THẬN TRỌNG</b> · chạm TP <b>45%</b> · chạm SL <b>40%</b>", "",
         "⚠️ Phản ứng: Nến H1 râu trên dài &amp; khối lượng cao", "Chờ: nến H1 đóng trên 50500"]
     agreed = format_review_brief(_Rec(), ReviewPayload(**dict(REVIEW, verdict="CONFIRM", review=dict(OPINION, verdict="CONFIRM"))))
     assert agreed.splitlines()[3].startswith("✅ Xu hướng") and "Chờ" not in agreed
@@ -176,9 +175,9 @@ def test_the_short_message_and_its_button(ctx, monkeypatch):
 def test_the_message_of_a_reviewer_who_would_stand_aside():
     lines = message(verdict="REJECT", read=ASIDE, review=dict(OPINION, verdict="REJECT", wait_for="")).splitlines()
     assert lines[1] == "<b>⛔ PHẢN ĐỐI</b>: nên bỏ qua lệnh này"
-    assert lines[3:6] == ["Thị trường đang chuyển hướng, chưa vào lệnh, nghiêng SHORT",
+    assert lines[-3:] == ["Thị trường đang chuyển hướng, AI chưa muốn vào, nghiêng về SHORT",
                           "Nếu vào SHORT: chờ bán 50500–51000, SL 52000, TP 47000",
-                          "Điều kiện để vào: H1 đóng dưới 49000"]
+                          "AI chỉ vào khi: H1 đóng dưới 49000"]
     assert not any(l.startswith("Chờ:") for l in lines)
 
 
@@ -188,10 +187,10 @@ def test_empty_parts_leave_no_blank_blocks():
 
 
 def test_an_entry_inside_the_own_zone_is_not_something_to_wait_for():
-    assert "Lệnh của AI: mua 49000–51000" in message(read=dict(READ, entry_high=51000.0))
+    assert "Lệnh AI tự chọn: mua 49000–51000" in message(read=dict(READ, entry_high=51000.0))
     short = dict(READ, decision="SHORT", lean="SHORT", entry_low=50500.0, entry_high=50500.0, stop_loss=52000.0,
                  take_profits=[47000.0])
-    assert "Lệnh của AI: chờ bán 50500, SL 52000, TP 47000" in message(read=short)
+    assert "Lệnh AI tự chọn: chờ bán 50500, SL 52000, TP 47000" in message(read=short)
 
 
 def test_long_text_is_trimmed_and_escaped():
@@ -273,8 +272,27 @@ def test_reviewer_never_sees_shadows(ctx):
     assert pending(listed, 90, datetime.now(timezone.utc)) == []
 
 
-def test_the_message_gives_only_the_reasons_for_the_side_the_reviewer_took():
-    said = [{"timeframe": "1h", "bars": [-1], "price": 1.0, "side": side, "text": text} for side, text in (
-        ("for_long", "mua 1"), ("for_short", "bán 1"), ("for_short", "bán 2"), ("for_short", "bán 3"))]
-    lines = message(read=dict(ASIDE, observations=said)).splitlines()
-    assert [l for l in lines if l.startswith("•")] == ["• bán 1", "• bán 2"]
+def test_at_most_three_reasons_and_what_agrees_first():
+    from service.telegram import main_factors
+
+    fs = [{"factor": n, "effect": e, "text": f"{n} KL 2.3"} for n, e in (
+        ("path", "bad"), ("trend", "good"), ("reaction", "bad"), ("stop", "bad"), ("btc", "bad"))]
+    assert main_factors(fs, False) == ["⚠️ Đường tới TP: path volume 2.3", "⚠️ Phản ứng: reaction volume 2.3", "⚠️ SL: stop volume 2.3"]
+    assert [line[0] for line in main_factors(fs, True)] == ["✅", "⚠", "⚠"]
+    assert main_factors(fs[1:2], False) == []
+
+
+def test_a_trade_without_a_target_is_not_said_to_touch_one():
+    from service.management import resolve
+    from service.telegram import format_review_brief
+    from shared.config import load_config
+
+    rules = load_config().resolve_method("sweep-shift").management
+
+    class Runner(_Rec):
+        stop_loss, take_profits = 49000.0, [53000.0]
+        management = resolve("LONG", 50000.0, 49000.0, [53000.0], rules).to_json()
+
+    for form in (format_review_brief, format_review_message):
+        text = form(Runner(), ReviewPayload(**REVIEW))
+        assert "ới +3R <b>45%</b> · chạm SL <b>40%</b>" in text and "hạm TP" not in text
