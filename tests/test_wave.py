@@ -423,7 +423,6 @@ def test_the_picture_points_at_the_zones_touched():
     snap = _snapshot(_facts(ENGULFING))
     notes = STRATEGY.chart_notes(snap)
     assert [(z["text"], z["low"], z["high"]) for z in notes["zones"]] == [("OB H4", 0.04463, 0.04599), ("BB H4", 0.04233, 0.04615)]
-    assert notes["tp_name"] == "Mốc"
     assert [x["text"] for x in notes["levels"]] == ["Đáy cũ H4 0.04365"]
     assert notes["marks"][0]["high"] is False
     assert chart.wave_notes({"wave_pullback": None}) is None
@@ -432,6 +431,7 @@ def test_the_picture_points_at_the_zones_touched():
 
 def test_scanner_message_of_the_engulfing_candle():
     from service.management import resolve
+    from service.format import price_text
     from service.telegram import format_signal_message
     from shared.schemas import SignalPayload
 
@@ -443,4 +443,7 @@ def test_scanner_message_of_the_engulfing_candle():
         scorecard=scorecard.wave_pullback(f, CFG.wave)), CFG.risk.risk_per_trade_usd, signal_id=1,
         plan=resolve("LONG", g["entry_reference"], g["stop_loss"], g["take_profits"], METHOD.management))
     assert "SCANNER" in text and "STRK LONG" in text and "0.04766" in text and "Chạm 2 vùng" in text
-    assert "TP" not in text and "SL " in text and "Mốc " in text and "+3.00R), không chốt ở đây" in text
+    risk, entry = g["entry_reference"] - g["stop_loss"], g["entry_reference"]
+    assert "TP: không đặt, SL dời theo giá" in text and "Mốc" not in text
+    assert (f"• Giá chạm {price_text(entry + 1.5 * risk)} (+1.5R) → SL về {price_text(entry + 0.5 * risk)} (+0.5R)\n"
+            f"• Giá qua {price_text(entry + 3.5 * risk)} (+3.5R) → SL bám sau giá cao nhất 3R ({price_text(3 * risk)})\n") in text

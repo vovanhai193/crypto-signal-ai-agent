@@ -93,6 +93,25 @@ def latest_setups(h4, h1, m15, cfg: AppConfig) -> list[dict]:
     return out
 
 
+def waiting_sweeps(h4, h1, m15, cfg: AppConfig) -> list[dict]:
+    """For /scan: per direction, the newest sweep still waiting for its CHoCH.
+    An hour that closed beyond the pool, or the end of the window, ends the wait
+    (as in toolkit.liquidity.find_choch)."""
+    m15 = _with_ts(m15)
+    ts = m15["ts"].to_numpy(np.int64)
+    out: dict[str, dict] = {}
+    for s in latest_setups(h4, h1, m15, cfg):
+        d, pool, end_ts = s["direction"], s["sweep"].pool, s["sweep_end_ts"]
+        until = end_ts + cfg.liquidity.choch_window_bars * L.M15_MS
+        if s["choch"] is not None or d in out or int(ts[-1]) + L.M15_MS >= until:
+            continue
+        _, _, _, close = L.oriented(m15, d)
+        if ((ts >= end_ts) & ((ts + L.M15_MS) % L.H1_MS == 0) & (close > pool.level)).any():
+            continue
+        out[d] = {"direction": d, "kind": pool.kind, "pool": float(L.real_price(pool.level, d)), "until_ts": until // 1000}
+    return list(out.values())
+
+
 def closed_back_beyond_pool(m15, setup: dict) -> bool:
     """Has any M15 bar after the CHoCH closed back beyond the swept pool? In the
     replay (docs/research/liquidity-sweep.md, loss anatomy) that is how most
@@ -126,9 +145,10 @@ def screen_symbol(symbol: str, h4, h1, m15, cfg: AppConfig) -> SweepCandidate | 
     return None
 
 
-def run_screener(cfg: AppConfig, method: ResolvedMethod | None = None) -> list[SweepCandidate]:
+def run_screener(cfg: AppConfig, method: ResolvedMethod | None = None, seen: list[dict] | None = None) -> list[SweepCandidate]:
     """CLI glue: universe → per-coin screen. Not unit tested. Fetches M15 only
-    for coins with a recent H1 sweep, to keep the 15-minute run light."""
+    for coins with a recent H1 sweep, to keep the 15-minute run light. `seen`:
+    gets the coins that wait for their CHoCH, for /scan."""
     from toolkit.binance_client import fetch_ohlcv, fetch_top_symbols, make_exchange
 
     method = method or cfg.resolve_method(METHOD)
@@ -141,6 +161,8 @@ def run_screener(cfg: AppConfig, method: ResolvedMethod | None = None) -> list[S
         if not _recent_sweep(h4, h1, cfg):
             continue
         m15 = fetch_ohlcv(exchange, symbol, preset.ltf, preset.ltf_bars)
+        if seen is not None and (waiting := waiting_sweeps(h4, h1, m15, cfg)):
+            seen.append({"symbol": symbol, "waiting": waiting})
         candidate = screen_symbol(symbol, h4, h1, m15, cfg)
         if candidate is not None:
             found.append(candidate)
@@ -482,7 +504,8 @@ REPLAY_NOTE = (
 
 
 def build_snapshot(exchange, symbol: str, cfg: AppConfig, method: ResolvedMethod | None = None,
-                   now: datetime | None = None) -> dict:
+                   now: datetime | None = None, waiting: list | None = None) -> dict:
+    """`waiting`: filled with waiting_sweeps, from the same candles."""
     from toolkit.binance_client import fetch_ohlcv
 
     method = method or cfg.resolve_method(METHOD)
@@ -491,6 +514,8 @@ def build_snapshot(exchange, symbol: str, cfg: AppConfig, method: ResolvedMethod
     h1 = _with_ts(fetch_ohlcv(exchange, symbol, pr.mid, pr.mid_bars, now=now))
     m15 = _with_ts(fetch_ohlcv(exchange, symbol, pr.ltf, pr.ltf_bars, now=now))
     price = float(m15["close"].iloc[-1])
+    if waiting is not None:
+        waiting += waiting_sweeps(h4, h1, m15, cfg)
     try:
         book = exchange.fetch_order_book(symbol, limit=500)
         # Live: enter at the price of the moment, so the scan's own delay does not end in

@@ -11,7 +11,7 @@ import httpx
 from loguru import logger
 
 from service.format import CLOSE_HEAD, code_tag, held_text, move_text, pct_text, price_text, round_price, side_icon, signed_r, signed_usd, trade_name
-from service.management import Exit, Plan, open_r, plan_for
+from service.management import Exit, Plan, open_r, plan_for, to_r
 from service.repeat import Repeat
 from service.sizing import plain_number, qty_text, r_multiple, suggested_notional_usdt, suggested_volume
 from shared.config import ManagementConfig
@@ -33,8 +33,8 @@ def format_signal_message(payload: SignalPayload, risk_per_trade_usd: float, sig
     trader's choice, 2026-12-29): the real trade's own messages say it.
     `repeat`: the open signals of the same coin + direction it was found better
     than (service/repeat.py). `show_confidence`: only where the grade says
-    something about the outcome. `plan`: without a target in it, the TP is
-    shown as the mark it is."""
+    something about the outcome. `plan`: without a target in it, the message
+    says how the stop follows, the only way such a trade ends (2027-01-01)."""
     many = len(payload.take_profits) > 1
     entry = payload.entry
     tp_lines = "\n".join(
@@ -42,7 +42,7 @@ def format_signal_message(payload: SignalPayload, risk_per_trade_usd: float, sig
         for i, tp in enumerate(payload.take_profits)
     )
     if plan is not None and plan.no_target:
-        tp_lines = f"Mốc {price_text(payload.take_profits[-1])} {move_text(payload.direction.value, entry, payload.stop_loss, payload.take_profits[-1])}, không chốt ở đây"
+        tp_lines = "TP: không đặt, SL dời theo giá"
     # Reasons (and, in principle, method/symbol) are free text the agent
     # writes from SKILL.md — must be HTML-escaped now that parse_mode=HTML
     # is in use, or a stray "<"/"&" breaks Telegram's HTML parsing entirely.
@@ -67,10 +67,29 @@ def format_signal_message(payload: SignalPayload, risk_per_trade_usd: float, sig
         f"SL {price_text(payload.stop_loss)} ({pct_text(entry, payload.stop_loss)})\n"
         f"{tp_lines}\n"
         f"Volume {code_tag(qty_text(volume))} {coin} (~{code_tag(f'${notional_usdt:.0f}')}) · rủi ro ${risk_per_trade_usd:g}\n"
+        f"{_stop_moves(plan, direction, entry, payload.stop_loss) if plan is not None and plan.no_target else ''}"
         f"{analysis}"
         f"{around}"
         f"\n<b>AI</b>\n{reasons_lines}"
     )
+
+
+def _stop_moves(plan: Plan, direction: str, entry: float, stop_loss: float) -> str:
+    """When the stop moves and where to, for a trade without a target."""
+    rule, risk = to_r(plan, direction, entry, stop_loss), abs(entry - stop_loss)
+    sign = 1 if direction == "LONG" else -1
+
+    def at(r: float) -> str:
+        return f"{price_text(entry + sign * r * risk)} ({'+' if r >= 0 else '−'}{abs(r):.3g}R)"
+
+    lines, held = [], -1.0  # where the stop is, in R
+    if rule.lock is not None:
+        trigger, held = rule.lock
+        lines.append(f"• Giá chạm {at(trigger)} → SL về {at(held)}")
+    if rule.trail_width is not None:
+        lines.append(f"• Giá qua {at(held + rule.trail_width)} → SL bám sau giá {'cao' if sign > 0 else 'thấp'} nhất "
+                     f"{rule.trail_width:.4g}R ({price_text(rule.trail_width * risk)})")
+    return "\n<b>Dời SL</b>\n" + "\n".join(lines) + "\n" if lines else ""
 
 
 def _repeat_lines(coin: str, direction: str, repeat: Repeat) -> str:
@@ -423,7 +442,7 @@ _NOTE_MAX = 160
 def _clause(value, limit: int) -> str:
     """LLM text shortened to `limit` characters at the last clause (";", ",")
     or word boundary, then HTML-escaped."""
-    s = " ".join(str(value or "").split())
+    s = re.sub(r"\bKL\b", "volume", " ".join(str(value or "").split()))  # the candle table's own shorthand
     if len(s) > limit:
         cut = s[:limit - 1]
         at = max(cut.rfind("; "), cut.rfind(", "))
@@ -441,106 +460,118 @@ def said_text(value, opening: str = "") -> str:
 REGIME = {"trend_up": "đang tăng", "trend_down": "đang giảm", "range": "đi ngang", "turning": "đang chuyển hướng"}
 
 
-def side_reasons(read: dict) -> list[str]:
-    """Why the reviewer took the side it leans to: its own observations for
-    that side, never the ones against it."""
-    return [f"• {said_text(o['text'])}" for o in read["observations"] if o["side"] == f"for_{read['lean'].lower()}"][:2]
-
-
-def _own_read(read: dict, price_now: float) -> list[str]:
-    """What the reviewer would do, decided before it saw the signal."""
+def own_read(read: dict, price_now: float) -> list[str]:
+    """What the reviewer would do, decided before it saw the trade."""
     def price(value) -> str:
         return plain_number(round_price(value))
 
     side, low, high = read["lean"], read["entry_low"], read["entry_high"]
     zone = price(low) if low == high else f"{price(low)}–{price(high)}"
-    verb = "mua" if side == "LONG" else "bán"
-    trade = (f"{'' if low <= price_now <= high else 'chờ '}{verb} {zone}, SL {price(read['stop_loss'])}, "
+    trade = (f"{'' if low <= price_now <= high else 'chờ '}{'mua' if side == 'LONG' else 'bán'} {zone}, SL {price(read['stop_loss'])}, "
              f"TP {', '.join(price(tp) for tp in read['take_profits'])}")
-    market = f"Thị trường {REGIME[read['regime']]}"
-    if read["decision"] != "NONE":
-        return [f"{market}, chọn {side}", *side_reasons(read), f"Lệnh của AI: {trade}"]
-    condition = said_text(read.get("would_act_if"))
-    return [f"{market}, chưa vào lệnh, nghiêng {side}", *side_reasons(read), f"Nếu vào {side}: {trade}",
-            *([f"Điều kiện để vào: {condition}"] if condition else [])]
+    chosen = read["decision"] != "NONE"
+    condition = "" if chosen else said_text(read.get("would_act_if"))
+    return ["<b>AI tự đọc chart, trước khi biết lệnh này</b>",
+            f"Thị trường {REGIME[read['regime']]}, {'AI chọn' if chosen else 'AI chưa muốn vào, nghiêng về'} {side}",
+            f"{'Lệnh AI tự chọn' if chosen else f'Nếu vào {side}'}: {trade}",
+            *([f"AI chỉ vào khi: {condition}"] if condition else [])]
 
 
 _FACTOR_NAMES = {"path": "Đường tới TP", "trend": "Xu hướng", "reaction": "Phản ứng", "stop": "SL", "btc": "BTC"}
 _FACTOR_ICONS = {"good": "✅", "bad": "⚠️", "neutral": "➖"}
 
 
+def _factor_line(f: dict, limit: int) -> str:
+    name = _FACTOR_NAMES[f["factor"]]
+    text = re.sub(rf"^{name}\s+", "", str(f["text"]).strip().rstrip("."))  # "BTC: BTC vượt ..."
+    return f"{_FACTOR_ICONS[f['effect']]} {name}: {_clause(text, limit)}"
+
+
 def factor_lines(factors: list[dict]) -> list[str]:
     """One line per factor behind the chance, helping, hurting or neither."""
-    return [f"{_FACTOR_ICONS[f['effect']]} {_FACTOR_NAMES[f['factor']]}: {said_text(f['text'])}" for f in factors]
+    return [_factor_line(f, _NOTE_MAX) for f in factors]
 
 
-def _odds(record, payload) -> str:
-    """The chances of TP1 and of the stop."""
-    return (f"<b>Khả năng chạm TP{'1' if len(record.take_profits) > 1 else ''}: {payload.review['tp1_chance']:.0f}%</b>"
-            f" · chạm SL: <b>{payload.review['sl_chance']:.0f}%</b>")
+def odds_text(aim: str, chance: float, sl_chance: float) -> str:
+    return f"{aim} <b>{chance:.0f}%</b> · chạm SL <b>{sl_chance:.0f}%</b>"
+
+
+def _odds(record, review: dict) -> str:
+    """The chances of the first target and of the stop. A trade without a TP
+    has none to touch: how far the mark is, in R."""
+    aim = "chạm TP1" if len(record.take_profits) > 1 else "chạm TP"
+    if getattr(record, "management", None) and _plan(record).no_target:
+        aim = f"tới +{_rr_at(record, record.take_profits[0]):.2g}R"
+    return odds_text(aim, review["tp1_chance"], review["sl_chance"])
+
+
+_SHORT_NOTE = 80
+
+
+def main_factors(factors: list[dict], agrees: bool) -> list[str]:
+    """The (up to) three that matter: what speaks against the trade, or first
+    what speaks for it when the reviewer agrees."""
+    bad, good = ([f for f in factors if f["effect"] == effect] for effect in ("bad", "good"))
+    return [_factor_line(f, _SHORT_NOTE) for f in ((good[:2] + bad)[:3] if agrees else bad[:3])]
 
 
 _REASON_FITS = {"RIGHT": "✅ Đúng với chart", "PARTLY": "➖ Đúng một phần", "WRONG": "⚠️ Không khớp với chart",
                 "UNCLEAR": "➖ Không kiểm được trên chart"}
 
 
-def reason_lines(result: dict) -> list[str]:
+def reason_lines(result: dict, short: bool = False) -> list[str]:
     """What the reviewer found of the reason the trader wrote (`result`: an
     entry review), judged apart from the trade."""
     if not result.get("reason"):
         return []
     check = result.get("reason_check")
     said = f"{_REASON_FITS[check['fit']]}: {said_text(check['text'])}" if check else "AI chưa đánh giá được lý do này"
-    return [f"Lý do của bạn: {html.escape(result['reason'])}", said]
+    return [f"<b>Lý do của bạn:</b> {said}"] if short else [f"Lý do của bạn: {html.escape(result['reason'])}", said]
+
+
+def _review_title(record) -> str:
+    direction = str(getattr(record.direction, "value", record.direction))
+    return f"🧐 <b>REVIEW #{record.id}</b> · {side_icon(direction)} {html.escape(record.symbol.split('/')[0])} {direction}"
+
+
+def _wait_line(review: dict, verdict: str) -> list[str]:
+    wait = said_text(review.get("wait_for"), "chờ|đợi")
+    return [f"Chờ: {wait}"] if wait and verdict == "CAUTION" else []
 
 
 def format_review_message(record, payload, now: list[str] | None = None, title: str | None = None,
                           more: list[str] = ()) -> str:
-    """The Trade Reviewer's opinion, sent as a reply to the signal message.
+    """The Trade Reviewer's whole opinion, behind the button of the short one.
     `now`: lines about the price, when it judged entering later than the signal
     (`record.entry` is then that price). `title`: the first line's own words for
     a trade that is no scanner signal; `more`: a block of lines at the end.
     Everything but the labels was written by an LLM: trimmed and escaped."""
     review = payload.review
     head, action = _VERDICT_HEAD[payload.verdict]
-    direction = str(getattr(record.direction, "value", record.direction))
-    wait = said_text(review.get("wait_for"), "chờ|đợi")
     blocks = [
-        [title or f"🧐 <b>REVIEW #{record.id}</b> · {html.escape(record.symbol.split('/')[0])} {direction}{' · theo giá hiện tại' if now else ''}",
-         f"<b>{head}</b>: {action}"],
+        [title or _review_title(record), f"<b>{head}</b>: {action}", _odds(record, review)[0].upper() + _odds(record, review)[1:]],
         now or [],
-        _own_read(payload.read, getattr(payload, "price", None) or record.entry) + [_odds(record, payload)],
-        factor_lines(review["factors"]),
-        [f"Chờ: {wait}"] if wait and payload.verdict == "CAUTION" else [],
+        factor_lines(review["factors"]) + _wait_line(review, payload.verdict),
+        own_read(payload.read, getattr(payload, "price", None) or record.entry),
         more,
     ]
     return "\n\n".join("\n".join(block) for block in blocks if block)
 
 
-_SHORT_NOTE = 80
-
-
-def format_review_brief(record, payload) -> str:
-    """The review of a new signal, sent under it: the verdict, the odds, what
-    speaks against the trade (for it too when the reviewer agrees). The whole
-    of it (format_review_message) is behind the button."""
-    review, many = payload.review, len(record.take_profits) > 1
+def format_review_brief(record, payload, now: list[str] | None = None, title: str | None = None, more: list[str] = ()) -> str:
+    """The review as it is sent: the verdict, the odds, at most three reasons
+    (trader's design, 2026-12-31 and 2027-01-01). `now`, `title`, `more`: as in
+    format_review_message; `now` also says when the reviewer leans the other way."""
+    review = payload.review
     direction = str(getattr(record.direction, "value", record.direction))
-    factors = [f for f in review["factors"] if f["effect"] == "bad"][:3]
-    if payload.verdict == "CONFIRM":
-        factors = [f for f in review["factors"] if f["effect"] == "good"][:2] + factors
-    lines = []
-    for f in factors:
-        name = _FACTOR_NAMES[f["factor"]]
-        text = re.sub(rf"^{name}\s+", "", str(f["text"]).strip().rstrip("."))  # "BTC: BTC vượt ..."
-        lines.append(f"{_FACTOR_ICONS[f['effect']]} {name}: {_clause(text, _SHORT_NOTE)}")
-    wait = said_text(review.get("wait_for"), "chờ|đợi")
-    if wait and payload.verdict == "CAUTION":
-        lines.append(f"Chờ: {wait}")
-    head = (f"🧐 <b>REVIEW #{record.id}</b> · {html.escape(record.symbol.split('/')[0])} {direction}\n"
-            f"<b>{_VERDICT_HEAD[payload.verdict][0]}</b> · chạm TP{'1' if many else ''} <b>{review['tp1_chance']:.0f}%</b>"
-            f" · chạm SL <b>{review['sl_chance']:.0f}%</b>")
-    return head + ("\n\n" + "\n".join(lines) if lines else "")
+    lean = payload.read["lean"]
+    blocks = [
+        [title or _review_title(record), f"<b>{_VERDICT_HEAD[payload.verdict][0]}</b> · {_odds(record, review)}", *(now or [])],
+        main_factors(review["factors"], payload.verdict == "CONFIRM") + _wait_line(review, payload.verdict),
+        [f"AI đang nghiêng về {lean}"] if now and lean != direction else [],
+        more,
+    ]
+    return "\n\n".join("\n".join(block) for block in blocks if block)
 
 
 def review_button(signal_id: int) -> dict:

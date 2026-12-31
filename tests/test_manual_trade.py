@@ -225,8 +225,8 @@ def test_typed_reviewed_then_entered(desk):
     assert "ĐANG CÂN NHẮC" in text and "Lý do: đáy &lt;cũ&gt;" in text and "đang đọc chart" in text
     assert labels(body["message"])[:3] == ["Vào luôn", "✏️ Sửa", "Bỏ qua"]
     m = told(desk)
-    assert "REVIEW</b> · SOL LONG · lệnh tự nhập" in m["text"] and "PHẢN ĐỐI" in m["text"]
-    assert m["reply_parameters"]["message_id"] == 70 and labels(m)[0] == "Vào lệnh"   # advice only: still enterable
+    assert "REVIEW</b> · 🟢 SOL LONG · lệnh tự nhập" in m["text"] and "PHẢN ĐỐI" in m["text"]
+    assert m["reply_parameters"]["message_id"] == 70 and labels(m)[:2] == ["Xem đầy đủ", "Vào lệnh"]   # advice only: still enterable
     assert desk.real.find_message("chat1", 900) == (None, tid)
     assert "CHỜ KHỚP" not in desk.get("/real-trades/overview").json()["message"]["text"]
     entered = desk.post(f"/real-trades/{tid}/enter").json()
@@ -284,7 +284,9 @@ def test_the_reason_is_judged_in_the_message(desk):
     desk.answer = {**verdict(), "reason_check": {**FIT, "fit": "PARTLY", "text": "có đỡ nhưng <chưa> nén."}}
     tid = vao(desk, entry=100, reason="giá <nén>").json()["trade"]["id"]
     m = told(desk)["text"]
-    assert "PHẢN ĐỐI" in m and "Lý do của bạn: giá &lt;nén&gt;\n➖ Đúng một phần: có đỡ nhưng &lt;chưa&gt; nén" in m
+    assert "PHẢN ĐỐI" in m and "<b>Lý do của bạn:</b> ➖ Đúng một phần: có đỡ nhưng &lt;chưa&gt; nén" in m
+    full = desk.get("/held-reviews/entry/1/message").json()
+    assert "Lý do của bạn: giá &lt;nén&gt;\n➖ Đúng một phần: có đỡ" in full["message"]["text"] and full["trade"] == {"id": tid}
     desk.post("/held-reviews", json={"trade_id": tid})
     assert len(desk.asked) == 1                              # the same reason: the answer it has
     r = desk.patch(f"/real-trades/{tid}", json={"reason": "đáy cũ"}).json()
@@ -292,19 +294,23 @@ def test_the_reason_is_judged_in_the_message(desk):
     desk.answer = verdict()                                  # and this time the third question fails
     desk.post("/held-reviews", json={"trade_id": tid})
     assert desk.asked[-1]["trader_reason"] == "đáy cũ" and len(desk.asked) == 2
-    assert "Lý do của bạn: đáy cũ\nAI chưa đánh giá được lý do này" in told(desk)["text"]
+    assert "<b>Lý do của bạn:</b> AI chưa đánh giá được lý do này" in told(desk)["text"]
     desk.post("/held-reviews", json={"trade_id": tid})
     assert len(desk.asked) == 3                              # asked again, as there was no answer
 
 
 def test_the_reviewers_zone_is_told_against_the_price_not_the_entry(desk):
     """READ buys 99.5-100: with the price in it there is nothing to wait for."""
+    def full(c):
+        button = told(c)["reply_markup"]["inline_keyboard"][0][0]["callback_data"]
+        return c.get(f"/held-reviews/entry/{button.split(':')[1]}/message").json()["message"]["text"]
+
     desk.price["now"] = 99.8
     vao(desk, entry=99)
-    assert "Lệnh của AI: mua 99.5–100" in re.sub("<[^>]+>", "", told(desk)["text"])
+    assert "Lệnh AI tự chọn: mua 99.5–100" in re.sub("<[^>]+>", "", full(desk))
     desk.price["now"] = 101.0
     vao(desk, message_id=71, entry=99.8)
-    assert "Lệnh của AI: chờ mua 99.5–100" in re.sub("<[^>]+>", "", told(desk)["text"])
+    assert "Lệnh AI tự chọn: chờ mua 99.5–100" in re.sub("<[^>]+>", "", full(desk))
 
 
 def test_no_reason_no_line_about_it(desk):
@@ -455,7 +461,7 @@ def test_an_open_typed_trade_is_reviewed_as_any_real_trade(desk):
     assert desk.post("/held-reviews", json={"coin": "sol", "reply_to": 80}).status_code in (200, 409)
     if not held:  # the signal on SOL is open too: a choice was offered
         desk.post("/held-reviews", json={"trade_id": 1, "reply_to": 80})
-    assert held[0]["target"] == 104 and "REVIEW LỆNH ĐANG MỞ" in told(desk)["text"]
+    assert held[0]["target"] == 104 and "REVIEW</b> · 💼" in told(desk)["text"]
     assert told(desk)["reply_parameters"]["message_id"] == 70
 
 

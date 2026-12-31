@@ -27,7 +27,10 @@ _TYPED = re.compile(r"/(sua|vao|dong|thongke)(?:@\w+)?(?:\s+(.*))?", re.IGNORECA
 _UNKNOWN = re.compile(r"/[a-z]\w*(?:\s.*)?", re.IGNORECASE | re.DOTALL)  # one with @<bot name> is for that bot
 _REPORT = re.compile(r"t:(day|week|last|weeks):(real|signal)")
 _COIN = re.compile(r"c:(\w{1,30}):scan")  # some coins have non-Latin names
-_BUTTON = re.compile(r"([srw]):(\d+):([a-z]+)", re.ASCII)
+_SCAN = re.compile(r"scan:(short|full)")
+_BUTTON = re.compile(r"([srwhkv]):(\d+):([a-z]+)", re.ASCII)
+
+_REVIEWS = {"h": "trade", "k": "signal", "v": "entry"}  # the three kinds of /review, for "Xem đầy đủ"
 
 
 def _allowed(sender: dict, chat: dict, owner_id: int, chat_id: str) -> bool:
@@ -93,6 +96,9 @@ def _button(data: str, message_id: int | None, api: ServiceApi, tg: Telegram) ->
     if coin := _COIN.fullmatch(data):
         _request(api, tg, message_id, "GET", _scan_path(coin[1]))
         return
+    if scan := _SCAN.fullmatch(data):
+        _request(api, tg, message_id, "GET", "/scan?full=true" if scan[1] == "full" else "/scan")
+        return
     if asked := _REPORT.fullmatch(data):
         _request(api, tg, message_id, "GET", f"/report/message?about={asked[1]}&source={asked[2]}")
         return
@@ -123,6 +129,8 @@ def _button(data: str, message_id: int | None, api: ServiceApi, tg: Telegram) ->
         _request(api, tg, message_id, "POST", "/held-reviews", {"trade_id": int(target), "reply_to": message_id})
     elif kind == "w" and action == "show":
         _request(api, tg, message_id, "GET", f"/shadow-setups/{target}/message")
+    elif kind in _REVIEWS and action == "full":
+        _request(api, tg, message_id, "GET", f"/held-reviews/{_REVIEWS[kind]}/{target}/message")
     elif kind == "r" and action == "keep":
         tg.clear_buttons(message_id)
     else:
@@ -220,7 +228,8 @@ def _request(api: ServiceApi, tg: Telegram, reply_to: int | None, method: str, p
     if status in (200, 201):
         message = answer["message"]
         reply_to = answer.get("reply_to") or reply_to  # the service knows a better message to thread it under
-        link = {"real_trade_id": answer["trade"]["id"]} if "trade" in answer else link
+        link = ({"real_trade_id": answer["trade"]["id"]} if "trade" in answer else
+                {"signal_id": answer["signal"]["id"]} if "signal" in answer else link)
     else:
         message = {"text": html.escape(answer.get("message") or (HELP if status == 422 else _DOWN))}
     _say(api, tg, message, reply_to, link)

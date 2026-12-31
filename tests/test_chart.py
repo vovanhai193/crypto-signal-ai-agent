@@ -119,6 +119,17 @@ def test_draws_a_png_a_phone_can_show(direction, ltf, stop, tps, snapshot, notes
     assert png.startswith(PNG) and 10_000 < len(png) < 1_000_000
 
 
+def test_a_trade_without_a_target_shows_where_its_stop_moves(monkeypatch):
+    from matplotlib.axes import Axes
+
+    said, real = [], Axes.text
+    monkeypatch.setattr(Axes, "text", lambda self, x, y, s, **kw: said.append(s) or real(self, x, y, s, **kw))
+    signal = SignalPayload(**{**GOOD, "entry": 100.0, "ltf": "1h", "stop_loss": 95.0, "take_profits": [115.0], "candle_ts": ts(24) - 3600},
+                           chart=json.loads(json.dumps(chart.trend_notes(trend_snapshot()))))
+    assert chart.signal_chart(Exchange(3600), signal, 7, now=START + timedelta(hours=24), stop_moves_at=107.5).startswith(PNG)
+    assert "Dời SL  +1.50R" in said and not any(s.startswith(("TP", "Mốc")) for s in said)
+
+
 def test_marks_and_levels_off_the_picture_are_left_out():
     bars = pd.DataFrame([[START + timedelta(hours=k), 100, 103, 97, 101, 5.0] for k in range(40)],
                         columns=["timestamp", "open", "high", "low", "close", "volume"])

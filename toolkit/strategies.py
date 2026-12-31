@@ -56,6 +56,7 @@ class Strategy:
 
     coins: str | None = None  # the config block whose `symbols` are the only coins it reads; None = the universe
     scan_all: bool = False  # its screener also tells what it saw of the coins it dropped, for /scan
+    waits: bool = False  # its snapshot function can also list the sweeps that wait for their turn (`waiting`), for /scan
 
     def screen(self, cfg: AppConfig, method: ResolvedMethod, seen: list | None = None) -> list:
         """`seen`: filled with what `scan` reads of every coin, where `scan_all`."""
@@ -64,7 +65,10 @@ class Strategy:
         return _load(self.screener)(cfg, method)
 
     def build_snapshot(self, exchange, symbol: str, cfg: AppConfig, method: ResolvedMethod,
-                       now: datetime | None = None) -> dict:
+                       now: datetime | None = None, waiting: list | None = None) -> dict:
+        """`waiting`: filled where `waits`. Never part of the snapshot, which the agent reads."""
+        if self.waits and waiting is not None:
+            return _load(self.snapshot)(exchange, symbol, cfg, method, now=now, waiting=waiting)
         return _load(self.snapshot)(exchange, symbol, cfg, method, now=now)
 
     def reads(self, symbol: str, cfg: AppConfig) -> bool:
@@ -99,7 +103,7 @@ STRATEGIES: dict[str, Strategy] = {
                  skip_reasons=(("no_close_back", "closed_back_beyond_pool"), ("sweep_volume", "weak_sweep"),
                                ("internal_fvg", "no_internal_fvg"),
                                ("confidence", "low_confidence"), ("weekday", "weekend")),
-                 chart="toolkit.chart:sweep_notes", scan="toolkit.scan:sweep_view"),
+                 chart="toolkit.chart:sweep_notes", scan="toolkit.scan:sweep_view", scan_all=True, waits=True),
         Strategy("breakout-volume", "toolkit.breakout:run_screener", "toolkit.breakout:build_snapshot",
                  "theo đà ngay sau khi phá một đỉnh/đáy (vốn vào sau một nến mạnh)",
                  "toolkit.breakout:computed_setup", facts="breakout"),  # its screener already applies the checks
@@ -117,7 +121,7 @@ STRATEGIES: dict[str, Strategy] = {
         Strategy("sweep-shift", "toolkit.sweep_shift:run_screener", "toolkit.sweep_shift:build_snapshot",
                  "giá quét một đỉnh/đáy lớn rồi H1 đổi hướng, giữ nhiều ngày để ăn sóng (SL xa, không có TP)",
                  "toolkit.sweep_shift:computed_setup", facts="sweep_shift", skip_reasons=(("stop", "sl_out_of_range"),),
-                 chart="toolkit.chart:shift_notes", coins="sweep_shift"),
+                 chart="toolkit.chart:shift_notes", scan="toolkit.scan:shift_view", scan_all=True, waits=True, coins="sweep_shift"),
     )
 }
 

@@ -44,6 +44,8 @@ def trend_view(snapshot: dict, cfg: AppConfig) -> dict[str, Any]:
 
 
 def sweep_view(snapshot: dict, cfg: AppConfig) -> dict[str, Any]:
+    if "trigger_15m" not in snapshot:  # from the screener: only what it waits for
+        return {"symbol": snapshot["symbol"], "direction": None, "waiting": snapshot["waiting"]}
     trigger, review, geometry = snapshot["trigger_15m"], snapshot.get("review"), snapshot.get("sweep_geometry")
     out: dict[str, Any] = {"symbol": snapshot["symbol"], "direction": None, "candle_ts": trigger["last_closed_ts"] // 1000}
     if not review or not geometry:
@@ -80,6 +82,18 @@ def wave_view(snapshot: dict, cfg: AppConfig) -> dict[str, Any]:
     }
 
 
+def shift_view(snapshot: dict, cfg: AppConfig) -> dict[str, Any]:
+    """`waiting`: from the screener, else added by scan_coin."""
+    f = snapshot["sweep_shift"]
+    out: dict[str, Any] = {"symbol": snapshot["symbol"], "direction": None}
+    if "waiting" in snapshot:
+        out["waiting"] = snapshot["waiting"]
+    if not f:
+        return out
+    return out | {"direction": f["direction"], "candle_ts": f["choch_ts"], "price": f["price"], "checks": f["checks"],
+                  "kind": f["pools"][0], "pool": f["pool_level"], "choch_level": f["choch_level"], "mode": f["mode"]["label"]}
+
+
 def find_symbol(coin: str, markets) -> str | None:
     """"sol", "SOLUSDT", "SOL/USDT:USDT" or "pepe" (1000PEPE) -> the ccxt symbol."""
     base = coin.strip().upper().split("/")[0]
@@ -113,7 +127,9 @@ def scan_coin(coin: str) -> dict | None:
             views[name] = {"symbol": symbol, "direction": None, "listed": False}
             continue
         try:
-            views[name] = strategy.scan_view(strategy.build_snapshot(exchange, symbol, cfg, cfg.resolve_method(name)), cfg)
+            waiting: list[dict] = []
+            snapshot = strategy.build_snapshot(exchange, symbol, cfg, cfg.resolve_method(name), waiting=waiting)
+            views[name] = strategy.scan_view(snapshot, cfg) | ({"waiting": waiting} if strategy.waits else {})
         except Exception as exc:  # noqa: BLE001 — a young coin may lack candles for one method
             logging.getLogger(__name__).warning("scan of %s for %s failed: %r", symbol, name, exc)
     return {"symbol": symbol, "views": views}

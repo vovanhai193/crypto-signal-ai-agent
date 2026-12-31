@@ -181,7 +181,7 @@ def test_the_screener_puts_trend_first_and_survives_one_bad_coin(monkeypatch, ca
     cfg = CFG.model_copy(deep=True)
     cfg.sweep_shift.symbols = ["BAD", "A", "B", "C"]
 
-    def read(exchange, symbol, btc, cfg, now, price=None):
+    def read(exchange, symbol, btc, cfg, now, price=None, waiting=None):
         if symbol == "BAD":
             raise RuntimeError("boom")
         return {"A": {"direction": "LONG", "mode": {"label": "sideway"}, "checks": {"stop": True}},
@@ -191,9 +191,31 @@ def test_the_screener_puts_trend_first_and_survives_one_bad_coin(monkeypatch, ca
     monkeypatch.setattr(S, "read_btc", lambda *a: None)
     assert [c.symbol for c in STRATEGY.screen(cfg, METHOD)] == ["B", "A"]
     assert "LỖI khi đọc nến của BAD" in capsys.readouterr().out
+    seen = []
+    assert len(STRATEGY.screen(cfg, METHOD, seen)) == 2 and [s["symbol"] for s in seen] == ["A", "B", "C"]
     cfg.sweep_shift.symbols = ["BAD"]
     with pytest.raises(RuntimeError):
         S.run_screener(cfg, METHOD)
+
+
+@pytest.mark.parametrize("flip", [False, True])
+def test_a_sweep_waits_until_its_choch_and_scan_can_read_it(flip):
+    side, sign = ("LONG", -1) if flip else ("SHORT", 1)
+
+    def waits(hours):
+        now, waiting = NOW - timedelta(hours=hours), []
+        s = S.build_snapshot(_Exchange(now=now, flip=flip), SYMBOL, CFG, METHOD, now=now, waiting=waiting)
+        assert "waiting" not in s                      # the agent never reads it
+        return s["sweep_shift"], {w["direction"]: w for w in waiting}
+
+    done, after = waits(0)
+    for hours in (1, 10, 30):
+        facts, waiting = waits(hours)
+        w = waiting[side]
+        assert facts is None and sign * (w["level"] - done["choch_level"]) >= 0   # the nearest level of those that wait
+        assert sign * (w["price"] - w["level"]) >= 0 and w["until_ts"] > (NOW - timedelta(hours=hours)).timestamp()
+        assert w["until_ts"] - w["sweep_ts"] == 49 * 3600 and w["kind"].startswith("pool_")
+    assert side not in after or sign * (after[side]["level"] - done["close"]) <= 0   # what was broken waits no more
 
 
 def test_the_choch_swing_must_be_known_before_the_sweep():
@@ -251,7 +273,8 @@ def test_the_signal_through_the_service(client, store):  # noqa: F811
     assert r.status_code == 201 and r.json()["notified"], r.json()
     text = json.loads(telegram.calls[0].request.content)["text"]
     assert "SCANNER</b> #1 · sweep-shift" in text and "🔴 <b>BTC SHORT</b>" in text and "✅ TREND" in text
-    assert "Mốc" in text and "không chốt ở đây" in text and "TP" not in text and "tin cậy" not in text
+    assert "TP: không đặt, SL dời theo giá" in text and "Mốc" not in text and "tin cậy" not in text
+    assert "<b>Dời SL</b>\n• Giá chạm" in text and "(+1.5R) → SL về" in text and "(+3.5R) → SL bám sau giá thấp nhất 3R" in text
     (opened,) = store.list_open()
     plan = opened.management
     assert (plan["final"], plan["exits"], plan["invalidation_level"]) == (None, [], None)

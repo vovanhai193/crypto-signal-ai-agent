@@ -26,7 +26,7 @@ _DEFAULT_BARS = 96
 
 # --- what to point at (agent side) ---------------------------------------------
 # {"levels": [{price, text, blue?, poc?, until_ts?, from_ts?}], "zones": [{low, high, text}],
-#  "marks": [{ts, seconds, text, high}], "ema": period | None, "tp_name"?}; times in epoch seconds.
+#  "marks": [{ts, seconds, text, high}], "ema": period | None}; times in epoch seconds.
 
 def _in_the_way(levels: list[float], entry: float, first_tp: float) -> float | None:
     """The first of `levels` between entry and the first target."""
@@ -97,7 +97,7 @@ def wave_notes(snapshot: dict) -> dict | None:
     if "poc" in found:
         level = float(f"{found['poc']['level']:.6g}")
         levels.append({"price": level, "text": f"PoC {plain_number(level)}", "poc": True, "from_ts": f["wave"]["start_ts"]})
-    return {"levels": levels, "zones": zones, "ema": None, "tp_name": "Mốc",  # not closed there (method management)
+    return {"levels": levels, "zones": zones, "ema": None,
             "marks": [{"ts": None, "seconds": 1, "text": "Nến vào lệnh", "high": not long}]}
 
 
@@ -109,21 +109,22 @@ def shift_notes(snapshot: dict) -> dict | None:
     pool = {"pool_day": "ngày trước", "pool_week": "tuần trước", "pool_swing": "H4", "pool_d1": "D1"}[f["pools"][0]]
     return {"levels": [{"price": f["pool_level"], "text": f"{'Đỉnh' if short else 'Đáy'} {pool} {plain_number(f['pool_level'])}"},
                        {"price": f["choch_level"], "text": f"CHoCH {plain_number(f['choch_level'])}", "blue": True, "until_ts": f["choch_ts"]}],
-            "zones": [], "ema": None, "tp_name": "Mốc",  # not closed there (method management)
+            "zones": [], "ema": None,
             "marks": [{"ts": f["sweep_ts"], "seconds": 3600, "text": "Nến quét", "high": short}]}
 
 
 # --- drawing (service side) ----------------------------------------------------
 
-def signal_chart(exchange, signal, signal_id: int | None, now: datetime | None = None) -> bytes:
-    """PNG for a signal (shared/schemas.py::SignalPayload) with `signal.chart` notes."""
+def signal_chart(exchange, signal, signal_id: int | None, now: datetime | None = None, stop_moves_at: float | None = None) -> bytes:
+    """PNG for a signal (shared/schemas.py::SignalPayload) with `signal.chart`
+    notes. `stop_moves_at`: for a trade without a target, shown in its place."""
     from toolkit.binance_client import fetch_ohlcv
     from toolkit.indicators import ema
 
     keep, period = _BARS.get(signal.ltf, _DEFAULT_BARS), signal.chart.get("ema")
     candles = fetch_ohlcv(exchange, signal.symbol, signal.ltf, limit=keep + (period or 0) * 5 + 1, now=now)
     line = ema(candles["close"], period).tail(keep).tolist() if period else None
-    return render(signal, signal_id, candles.tail(keep).reset_index(drop=True), line)
+    return render(signal, signal_id, candles.tail(keep).reset_index(drop=True), line, stop_moves_at)
 
 
 def _window(bars: pd.DataFrame, ts: int, seconds: int) -> list[int]:
@@ -150,13 +151,14 @@ def _spread(wanted: list[float], gap: float) -> list[float]:
     return out
 
 
-def render(c, signal_id: int | None, b: pd.DataFrame, line: list[float] | None) -> bytes:
+def render(c, signal_id: int | None, b: pd.DataFrame, line: list[float] | None, stop_moves_at: float | None = None) -> bytes:
     """PNG, sized for a phone. The object API only: pyplot is not thread-safe."""
     from matplotlib.backends.backend_agg import FigureCanvasAgg
     from matplotlib.figure import Figure
     from matplotlib.patches import Rectangle
 
     n, notes = len(b), c.chart
+    targets = list(c.take_profits) if stop_moves_at is None else [stop_moves_at]
     sign = 1 if c.direction == "LONG" else -1
     zones = notes.get("zones") or []
     marks = []  # (candle, text, above it)
@@ -170,12 +172,12 @@ def render(c, signal_id: int | None, b: pd.DataFrame, line: list[float] | None) 
     span = top - bottom
     # A target further than this would squash the candles: an arrow at the edge.
     limit = (top + 0.45 * span) if sign > 0 else (bottom - 0.45 * span)
-    shown = [tp for tp in c.take_profits if (limit - tp) * sign >= 0]
+    shown = [tp for tp in targets if (limit - tp) * sign >= 0]
     prices = [top, bottom, c.entry, c.stop_loss, *shown, *(z[side] for z in zones for side in ("low", "high"))]
     lo, hi = min(prices), max(prices)
     pad = 0.09 * (hi - lo)
     lo, hi = lo - pad, hi + pad
-    if len(shown) < len(c.take_profits):  # room for the name of a target beyond the edge
+    if len(shown) < len(targets):  # room for the name of a target beyond the edge
         lo, hi = (lo, hi + pad) if sign > 0 else (lo - pad, hi)
 
     fig = Figure(figsize=(10.8, 10.2), dpi=100, facecolor=BG)
@@ -247,9 +249,9 @@ def render(c, signal_id: int | None, b: pd.DataFrame, line: list[float] | None) 
                     color=INK, fontsize=16, ha=side, va="bottom" if high else "top", bbox=box, zorder=8,
                     arrowprops=dict(arrowstyle="-|>", color=INK, linewidth=1.8, shrinkB=3))
 
-    many = len(c.take_profits) > 1
+    many = len(targets) > 1
     rows = [("SL", c.stop_loss, DOWN), ("Entry", c.entry, INK)]
-    rows += [(f"TP{i}" if many else c.chart.get("tp_name") or "TP", tp, UP) for i, tp in enumerate(c.take_profits, 1)]
+    rows += [(f"TP{i}" if many else "TP" if stop_moves_at is None else "Dời SL", tp, UP) for i, tp in enumerate(targets, 1)]
     at = [price if lo <= price <= hi else (hi if price > hi else lo) for _, price, _ in rows]
     heights = _spread([min(max(p, lo + 0.03 * (hi - lo)), hi - 0.03 * (hi - lo)) for p in at], 0.078 * (hi - lo))
     for (name, price, color), y in zip(rows, heights):

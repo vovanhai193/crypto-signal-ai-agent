@@ -114,7 +114,9 @@ def draw_signal_chart(payload: SignalPayload, signal_id: int) -> bytes:
     from toolkit.binance_client import make_exchange
     from toolkit.chart import signal_chart
 
-    return signal_chart(make_exchange(), payload, signal_id)
+    plan = resolve(payload.direction.value, payload.entry, payload.stop_loss, payload.take_profits,
+                   cfg.resolve_method(payload.method).management)
+    return signal_chart(make_exchange(), payload, signal_id, stop_moves_at=plan.lock_trigger if plan.no_target else None)
 
 
 def get_chart_drawer() -> Callable[[SignalPayload, int], bytes]:

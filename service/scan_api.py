@@ -12,12 +12,11 @@ from fastapi.responses import JSONResponse
 from loguru import logger
 
 from service.deps import cfg, get_price_fetcher, get_store, require_api_token
-from service.scan_messages import coin_message, fate, next_run, scan_message, stage, wave_stage
+from service.scan_messages import METHODS, coin_message, fate, needs_price, next_run, scan_message
 from service.store import SignalStore
 from shared.schemas import ScanPayload
 
 router = APIRouter(dependencies=[Depends(require_api_token)])
-_TREND, _SWEEP, _WAVE = "trend-pullback", "liquidity-sweep", "wave-pullback"
 
 
 def scan_now(coin: str) -> dict | None:
@@ -36,24 +35,21 @@ def store_scan(payload: ScanPayload, store: SignalStore = Depends(get_store)):
     return {"id": store.record_scan(payload.method, payload.found, payload.coins)}
 
 
-def _fates(store: SignalStore, views: list[tuple[str, dict]]) -> dict[tuple[str, str], str]:
+def _fates(store: SignalStore, views: list[tuple[str, dict]]) -> dict[tuple[str, str], tuple[bool, str]]:
     """What became of each coin that met every condition, by its candle."""
     return {(method, v["symbol"]): fate(*store.outcome_of(method, v["symbol"], v["direction"], v["candle_ts"]))
             for method, v in views if v.get("direction") and all(v["checks"].values())}
 
 
 @router.get("/scan")
-def scan(coin: str | None = None, store: SignalStore = Depends(get_store),
+def scan(coin: str | None = None, full: bool = False, store: SignalStore = Depends(get_store),
          fetch: Callable[[str], float] = Depends(get_price_fetcher), read: Callable = Depends(get_coin_scanner)):
-    trend = store.latest_scan(_TREND)
-    return _one(coin, trend, store, read) if coin else _all(trend, store, fetch)
+    return _one(coin, store, read) if coin else _all(store, fetch, full)
 
 
-def _all(trend, store: SignalStore, fetch):
-    sweep, wave = store.latest_scan(_SWEEP), store.latest_scan(_WAVE)
-    views = [(run.method, v) for run in (trend, sweep, wave) if run for v in run.coins if v.get("direction")]
-    priced = sorted({v["symbol"] for method, v in views if method == _SWEEP
-                     or (wave_stage if method == _WAVE else stage)(v) != "FAR"})
+def _all(store: SignalStore, fetch, full: bool):
+    runs = {m: store.latest_scan(m) for m in METHODS if m in cfg.method.methods}
+    views = [(m, v) for m, run in runs.items() if run for v in run.coins if v.get("direction")]
 
     def price(symbol: str) -> float | None:
         try:
@@ -62,14 +58,15 @@ def _all(trend, store: SignalStore, fetch):
             logger.warning("price of {} for /scan failed: {!r}", symbol, exc)
             return None
 
-    with ThreadPoolExecutor(max_workers=4) as pool:
+    priced = sorted(needs_price(runs))
+    with ThreadPoolExecutor(max_workers=6) as pool:
         prices = dict(zip(priced, pool.map(price, priced)))
     now = datetime.now(timezone.utc)
-    runs = {m: next_run(cfg.method.methods[m].cron, now) for m in (_TREND, _SWEEP, _WAVE) if m in cfg.method.methods}
-    return {"message": scan_message(trend, sweep, prices, _fates(store, views), now, cfg.liquidity.weekdays_only, runs, wave)}
+    next_runs = {m: next_run(cfg.method.methods[m].cron, now) for m in runs}
+    return {"message": scan_message(runs, prices, _fates(store, views), now, cfg.liquidity.weekdays_only, next_runs, full)}
 
 
-def _one(coin: str, trend, store: SignalStore, read):
+def _one(coin: str, store: SignalStore, read):
     try:
         found = read(coin)
     except Exception as exc:
@@ -83,6 +80,7 @@ def _one(coin: str, trend, store: SignalStore, read):
             "errors": ["market_data_unavailable"], "message": "Chưa lấy được dữ liệu của coin này, bạn thử lại sau ít phút."})
     symbol, views = found["symbol"], found["views"]
     active = [s for s in store.list_all("ACTIVE") if s.symbol == symbol]
+    trend = store.latest_scan(METHODS[0])
     scanned = trend is None or any(v["symbol"] == symbol for v in trend.coins)
     return {"message": coin_message(symbol, views, _fates(store, list(views.items())), scanned, active,
-                                    datetime.now(timezone.utc))}
+                                    datetime.now(timezone.utc), cfg.liquidity.weekdays_only)}

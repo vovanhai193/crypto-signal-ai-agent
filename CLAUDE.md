@@ -112,8 +112,9 @@ Route ở `service/manual_api.py`, số ở `real.manual`. Không đụng `signa
 **`/dong`**: `/dong sol [190]` ghi nhận đã đóng lệnh real (mọi loại); không rõ lệnh nào thì hiện nút chọn. Chỉ ghi nhận, không đóng gì trên sàn.
 
 **`/scan`** (26/12/2026): coin nào đang chờ gì. Cuối mỗi lượt quét thật, `local_run` gửi `POST /scans` (bảng `scan_runs`, giữ 90 ngày) phần tóm tắt snapshot của từng
-coin (`Strategy.scan` → `toolkit/scan.py`; breakout-volume, daily-breakout không có; wave-pullback gửi cả coin bị screener loại: `scan_all`). `GET /scan` (`service/scan_api.py`, lời ở `service/scan_messages.py`) xếp theo việc đang chờ: đủ điều
-kiện / chờ nến xác nhận / chờ hồi thêm / còn xa, kèm giá hiện tại; `/scan SOL` đọc lại ngay một coin. Không gọi AI, không tạo tín hiệu, không entry/SL/TP. Thiếu đúng nến xác
+coin (`Strategy.scan` → `toolkit/scan.py`; breakout-volume, daily-breakout không có; `scan_all`: screener gửi cả coin nó loại). `GET /scan` (`service/scan_api.py`, lời ở `service/scan_messages.py`) (thiết kế lại 01/01/2027, trader duyệt): mỗi nhóm là một việc đang chờ của **một** chiến lược,
+điều kiện chung ghi một lần, mỗi coin một dòng, coin thiếu ít nhất lên đầu, tối đa 5 dòng (nút "Xem đủ" = `?full=true`); `/scan SOL` đọc lại ngay một coin, việc đang chờ lên trước. liquidity-sweep và sweep-shift có thêm danh sách `waiting`: đã quét, đang chờ
+CHoCH (`waiting_sweeps`, `waiting_shifts`; đi qua `seen` / tham số `waiting`, **không** nằm trong snapshot nên agent không đọc). Không gọi AI, không tạo tín hiệu, không entry/SL/TP. Thiếu đúng nến xác
 nhận chỉ ~10% thành tín hiệu trong 12h (5/48) nên không gọi là "sắp có". Lỗi lưu chỉ in cảnh báo, không ảnh hưởng tín hiệu.
 
 **`/review`** (`service/held_review.py`, `POST /held-reviews`, 26/12/2026): Reviewer đọc lại chart cho **lệnh real đang mở** (gõ `/review`, `/review SOL` hoặc nút
@@ -134,7 +135,7 @@ chạm TP; code đưa mức xuất phát theo khoảng cách TP/SL và trả l�
 **đóng** (giờ VN), tiền theo `net_r` (chưa có thì dùng R chưa trừ phí và tin nói rõ). `/thongke` = tuần này; `ngay`, `tuan`, `tuan truoc`, hoặc tên chiến lược (`sweep`, gõ có dấu hay không đều được); nút `t:<kỳ>:<real|signal>`. Chỉ đọc.
 **`/help`** và lệnh gõ sai: bot (`bot/handlers.py`) trả lời danh sách `COMMANDS`; lệnh có `@<bot khác>` thì bỏ qua.
 
-**Tin rút gọn** (31/12/2026, trader duyệt): review của tín hiệu mới chỉ còn kết luận, % chạm TP/SL và tối đa 3 yếu tố ⚠️ (`format_review_brief`), nút "Xem đầy đủ" → `GET /signals/{id}/review/message`; `/review` do trader gọi vẫn in đủ. Cảnh báo hệ thống bằng lời thường,
+**Tin rút gọn** (31/12/2026, trader duyệt): review của tín hiệu mới chỉ còn kết luận, % chạm TP/SL và tối đa 3 yếu tố ⚠️ (`format_review_brief`), nút "Xem đầy đủ" → `GET /signals/{id}/review/message`. Từ 01/01/2027 `/review` (lệnh real, tín hiệu chưa vào, lệnh `/vao`) cũng ngắn như vậy, nút "Xem đầy đủ" (`h:`/`k:`/`v:<id review>:full`) → `GET /held-reviews/{trade|signal|entry}/{id}/message`. AI đồng ý thì in yếu tố ✅ trước. Lệnh không có TP ghi "tới +3R 21%" thay cho "chạm TP". Cảnh báo hệ thống bằng lời thường,
 mỗi loại 1 tin/ngày (`service/alerts.py`; `.alerts_sent.json` trên host, file tạm trong container). Sửa lệnh real đang mở thì tin ghi "✏️ ĐÃ SỬA".
 
 **net_r** (`service/costs.py`, config `costs`) = R − phí − funding (lịch sử công khai của Binance), cho signal (giả định taker hai chiều; cột
@@ -221,7 +222,7 @@ hướng + ⭐ High-Q + `confidence` (%, chỉ method có `repeat_by: confidence
 tích" (field `scorecard` của snapshot cuối, do `toolkit/scorecard.py` tạo, `local_run` tự gắn vào `emit_signal` —
 LLM không gõ số này): mỗi ý một dòng ✅/⚠️/➖ (Xu hướng, Vùng vào, PoC, Nhịp hồi, Phản ứng; sweep: Xu hướng, Cú quét, Đảo chiều, Vùng D1), thêm dòng ❗ khi giá ở vùng cản/hỗ trợ D1 mà D1
 ngược chiều lệnh; fact chỉ ở mức bình thường thì không in, fact xấu luôn in; không có ⭐ thì dòng cuối `Chưa đạt ⭐: <lý do>`; (4) "AI" = `reasons` tối đa 2 ý (service cắt, ý ⚠️ lên trước), **không lặp** số đã có
-ở trên, không ghi giờ nến (dữ liệu là UTC). **Không in cách quản lý lệnh** (chốt từng phần, dời SL, thoát sớm, giờ giữ): plan vẫn lưu và chấm như cũ, tin lệnh real vẫn nhắc. **Ảnh chart** (26/12/2026, `toolkit/chart.py`): tin tín hiệu là ảnh + chữ trong một tin (`send_signal`). `local_run` lấy từ snapshot cuối những gì cần chỉ vào (`Strategy.chart_notes`, field `chart`, gắn như
+ở trên, không ghi giờ nến (dữ liệu là UTC). **Không in cách quản lý lệnh** (chốt từng phần, dời SL, thoát sớm, giờ giữ), trừ chiến lược không có TP (wave-pullback, sweep-shift; 01/01/2027, trader yêu cầu): dòng `TP: không đặt` + khối "Dời SL" tính từ plan, ảnh chart ghi chỗ SL bắt đầu dời thay cho TP: plan vẫn lưu và chấm như cũ, tin lệnh real vẫn nhắc. **Ảnh chart** (26/12/2026, `toolkit/chart.py`): tin tín hiệu là ảnh + chữ trong một tin (`send_signal`). `local_run` lấy từ snapshot cuối những gì cần chỉ vào (`Strategy.chart_notes`, field `chart`, gắn như
 `scorecard`, không lưu DB); service tải nến đã đóng rồi vẽ bằng matplotlib. Chữ > 1.024 ký tự → tin chữ trước, ảnh trả lời dưới; không vẽ/gửi được ảnh → chỉ tin chữ, không bao giờ mất tín hiệu. Method không có `chart` thì
 không có ảnh. Nút `📈 Mở <coin> trên Binance` (`binance_button`) chỉ là link web tới trang Futures, có cả ở lệnh real chờ khớp/đang mở; link `app.binance.com` mở app nhưng không vào đúng coin nên không dùng. Tab `Summary` có dòng `Tất cả` + 1 dòng mỗi method (kèm cột `Tổng R` và `Lãi/lỗ (USD)` = tổng R × `risk_per_trade_usd`, chưa trừ phí),
 `Shadow Summary` tách theo method. `mode: shadow`: tín hiệu hợp lệ thành shadow

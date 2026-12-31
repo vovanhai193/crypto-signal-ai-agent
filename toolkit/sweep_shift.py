@@ -116,31 +116,71 @@ def _swept(low: np.ndarray, close: np.ndarray, ts: np.ndarray, pools: list, firs
     return found
 
 
+def _oriented(h1: pd.DataFrame, side: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """(high, low, close) on LONG prices."""
+    high, low = (h1["high"], h1["low"]) if side > 0 else (-h1["low"], -h1["high"])
+    return high.to_numpy(float), low.to_numpy(float), (side * h1["close"]).to_numpy(float)
+
+
+def _open_sweeps(h4: pd.DataFrame, h1: pd.DataFrame, d1: pd.DataFrame, coin: Trend, btc: Trend, side: int,
+                 p: SweepShiftConfig) -> list[tuple[int, list, float, dict]]:
+    """(candle, pools, CHoCH level, mode) of every sweep in an allowed mode
+    whose level no candle before the last one closed beyond."""
+    ts, last = _ms(h1), len(h1) - 1
+    high, low, close = _oriented(h1, side)
+    peaks = _swing_lows(-high, p.h1_swing)
+    out = []
+    for k, pools in _swept(low, close, ts, _pools(h4, d1, side, p), max(0, last - p.wait_bars)).items():
+        before = peaks[peaks <= k - p.choch_min_bars_ago]
+        if not len(before):
+            continue
+        choch = float(high[before[-1]])
+        # The first close beyond it is the signal: an earlier one was this sweep's.
+        if (close[k + 1:last] > choch).any():
+            continue
+        if mode := mode_at(coin, btc, side, int(ts[k]) + H1, p):
+            out.append((k, pools, choch, mode))
+    return out
+
+
+def _named(pools: list[tuple[float, str]], side: int) -> tuple[list[str], float]:
+    """The kinds of the swept pools and the level of the first kind."""
+    kinds = [kind for kind in _KINDS if any(kind == found for _, found in pools)]
+    return kinds, side * min(level for level, kind in pools if kind == kinds[0])
+
+
 def _shift(h4: pd.DataFrame, h1: pd.DataFrame, d1: pd.DataFrame, coin: Trend, btc: Trend, side: int, p: SweepShiftConfig) -> dict | None:
     """The sweep whose CHoCH is the last closed H1 candle, or None."""
     ts, last = _ms(h1), len(h1) - 1
-    high, low = (h1["high"], h1["low"]) if side > 0 else (-h1["low"], -h1["high"])
-    high, low, close = high.to_numpy(float), low.to_numpy(float), (side * h1["close"]).to_numpy(float)
-    peaks = _swing_lows(-high, p.h1_swing)
-    waiting = []
-    for k, pools in _swept(low, close, ts, _pools(h4, d1, side, p), max(0, last - p.wait_bars)).items():
-        before = peaks[peaks <= k - p.choch_min_bars_ago]
-        if k == last or not len(before):
-            continue
-        choch = high[before[-1]]
-        # The first close beyond it is the signal: an earlier one was this sweep's.
-        if close[last] <= choch or (close[k + 1:last] > choch).any():
-            continue
-        if mode := mode_at(coin, btc, side, int(ts[k]) + H1, p):
-            waiting.append((mode["label"] != "trend", k, pools, float(choch), mode))
-    if not waiting:
+    _, low, close = _oriented(h1, side)
+    done = [x for x in _open_sweeps(h4, h1, d1, coin, btc, side, p) if x[0] != last and close[last] > x[2]]
+    if not done:
         return None
-    _, k, pools, choch, mode = min(waiting, key=lambda x: x[:2])   # TREND first, then the oldest sweep
-    kinds = [kind for kind in _KINDS if any(kind == found for _, found in pools)]
-    first = [level for level, kind in pools if kind == kinds[0]]
-    return {"direction": "LONG" if side > 0 else "SHORT", "mode": mode, "pools": kinds, "pool_level": side * min(first),
+    k, pools, choch, mode = min(done, key=lambda x: (x[3]["label"] != "trend", x[0]))   # TREND first, then the oldest sweep
+    kinds, level = _named(pools, side)
+    return {"direction": "LONG" if side > 0 else "SHORT", "mode": mode, "pools": kinds, "pool_level": level,
             "sweep_ts": int(ts[k]) // 1000, "bars_ago": last - k, "choch_level": side * choch, "choch_ts": int(ts[last]) // 1000,
             "extreme": side * float(low[k:].min()), "close": float(h1["close"].iloc[-1]), "atr_h1": float(atr(h1, _ATR).iloc[-1])}
+
+
+def waiting_shifts(h4: pd.DataFrame, h1: pd.DataFrame, d1: pd.DataFrame, btc: Trend, cfg: AppConfig) -> list[dict]:
+    """For /scan: per side, the sweep whose CHoCH level is the nearest of those
+    still waiting for an H1 close beyond it."""
+    p, out = cfg.sweep_shift, []
+    if h1.empty:
+        return out
+    ts, last, coin = _ms(h1), len(h1) - 1, Trend.of(h4, d1, p)
+    for side in (1, -1):
+        close = _oriented(h1, side)[2]
+        still = [x for x in _open_sweeps(h4, h1, d1, coin, btc, side, p)
+                 if (x[0] == last or close[last] <= x[2]) and last - x[0] < p.wait_bars]
+        if still:
+            k, pools, choch, mode = min(still, key=lambda x: x[2])
+            kinds, level = _named(pools, side)
+            out.append({"direction": "LONG" if side > 0 else "SHORT", "kind": kinds[0], "pool": level, "level": side * choch,
+                        "mode": mode["label"], "sweep_ts": int(ts[k]) // 1000,
+                        "until_ts": (int(ts[k]) + (p.wait_bars + 1) * H1) // 1000, "price": float(h1["close"].iloc[-1])})
+    return out
 
 
 def shift_facts(h4: pd.DataFrame, h1: pd.DataFrame, d1: pd.DataFrame, btc: Trend, cfg: AppConfig, price: float | None = None) -> dict | None:
@@ -208,11 +248,15 @@ def read_btc(exchange, cfg: AppConfig, now: datetime | None = None) -> Trend:
     return Trend.of(*_big(exchange, BTC, now), cfg.sweep_shift)
 
 
-def _read(exchange, symbol: str, btc: Trend, cfg: AppConfig, now: datetime | None, price: float | None = None) -> dict | None:
+def _read(exchange, symbol: str, btc: Trend, cfg: AppConfig, now: datetime | None, price: float | None = None,
+          waiting: list | None = None) -> dict | None:
+    """`waiting`: filled with waiting_shifts, from the same candles."""
     h4, d1 = _big(exchange, symbol, now)
     # A D1 pool lives 60 days and dies by an H1 close: all of them are needed.
     p = cfg.sweep_shift
     h1 = _candles(exchange, symbol, "1h", p.d1_pool_days + p.wait_bars // 24 + 3, now)
+    if waiting is not None:
+        waiting += waiting_shifts(h4, h1, d1, btc, cfg)
     return shift_facts(h4, h1, d1, btc, cfg, price)
 
 
@@ -223,21 +267,26 @@ class ShiftCandidate:
     mode: str
 
 
-def run_screener(cfg: AppConfig, method: ResolvedMethod | None = None, now: datetime | None = None) -> list[ShiftCandidate]:
-    """The coins of `sweep_shift.symbols` with a setup on the last closed H1 candle, TREND first."""
+def run_screener(cfg: AppConfig, method: ResolvedMethod | None = None, now: datetime | None = None,
+                 seen: list[dict] | None = None) -> list[ShiftCandidate]:
+    """The coins of `sweep_shift.symbols` with a setup on the last closed H1
+    candle, TREND first. `seen`: gets every coin read, for /scan."""
     from toolkit.binance_client import make_exchange
 
     exchange, found, errors = make_exchange(), [], []
     btc = read_btc(exchange, cfg, now)   # every coin needs it: without it there is no run
     symbols = cfg.sweep_shift.symbols
     for symbol in symbols:
+        waiting: list[dict] | None = None if seen is None else []
         try:
-            f = _read(exchange, symbol, btc, cfg, now)
+            f = _read(exchange, symbol, btc, cfg, now, waiting=waiting)
         except Exception as e:
             # "LỖI" at the start of a line is what scripts/monitor.py counts.
             print(f"LỖI khi đọc nến của {symbol}: {type(e).__name__}: {e} — bỏ qua coin này lượt này.")
             errors.append(e)
             continue
+        if seen is not None:
+            seen.append({"symbol": symbol, "sweep_shift": f, "waiting": waiting})
         if f and f["checks"]["stop"]:
             found.append(ShiftCandidate(symbol, f["direction"], f["mode"]["label"]))
     if errors and len(errors) == len(symbols):
@@ -246,7 +295,7 @@ def run_screener(cfg: AppConfig, method: ResolvedMethod | None = None, now: date
 
 
 def build_snapshot(exchange, symbol: str, cfg: AppConfig, method: ResolvedMethod | None = None,
-                   now: datetime | None = None) -> dict:
+                   now: datetime | None = None, waiting: list | None = None) -> dict:
     """The sweep-shift data contract (toolkit/strategies.py signature)."""
     method = method or cfg.resolve_method(METHOD)
     price, source = None, "last_close"
@@ -256,7 +305,7 @@ def build_snapshot(exchange, symbol: str, cfg: AppConfig, method: ResolvedMethod
             price, source = (float(book["bids"][0][0]) + float(book["asks"][0][0])) / 2, "orderbook_mid"
         except Exception:
             pass
-    facts = _read(exchange, symbol, read_btc(exchange, cfg, now), cfg, now, price)
+    facts = _read(exchange, symbol, read_btc(exchange, cfg, now), cfg, now, price, waiting)
     return {
         "symbol": symbol,
         "method": method.name,
