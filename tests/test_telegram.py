@@ -457,12 +457,25 @@ def test_send_does_not_retry_when_the_outcome_is_unknown(no_sleep):
 
 
 
-def test_signal_path_client_uses_the_telegram_timeouts():
-    from service.app import get_telegram_client
-    from service.telegram import TELEGRAM_TIMEOUT
+def test_every_sender_uses_the_telegram_timeouts_and_closes_its_client(monkeypatch):
+    # The 5 s httpx default cut off a slow but delivered send, then reported as failed.
+    import httpx
 
-    client = get_telegram_client()
-    assert client.timeout.read == TELEGRAM_TIMEOUT.read == 20.0 and client.timeout.connect == 5.0
+    import service.telegram as T
+
+    made = []
+    real = httpx.Client
+
+    def client(**kw):
+        made.append((kw["timeout"], real(transport=httpx.MockTransport(
+            lambda r: httpx.Response(200, json={"result": {"message_id": 7}})))))
+        return made[-1][1]
+
+    monkeypatch.setattr(T.httpx, "Client", client)
+    assert T.send_signal("hi", None, "t", "c") == 7 and T.send_telegram("hi", "t", "c") == 7
+    assert T.send_error_alert("hi", "t", "c") is True
+    assert len(made) == 3 and all(timeout is T.TELEGRAM_TIMEOUT and c.is_closed for timeout, c in made)
+    assert T.TELEGRAM_TIMEOUT.read == 20.0 and T.TELEGRAM_TIMEOUT.connect == 5.0
 
 
 def test_signal_message_leads_with_the_strategy_and_confidence():

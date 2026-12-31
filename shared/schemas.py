@@ -98,7 +98,7 @@ class SignalPayload(BaseModel):
 
 class ReviewPayload(BaseModel):
     """POST /signals/{id}/review — the Trade Reviewer's opinion of an accepted
-    signal (scripts/chart_review.py). Advisory: stored and sent as a Telegram
+    signal (service/chart_review.py). Advisory: stored and sent as a Telegram
     reply, never changes the signal. FAILED = the review could not be
     completed (stored so the cron does not retry forever; no Telegram)."""
 

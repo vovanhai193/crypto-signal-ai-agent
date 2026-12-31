@@ -1,18 +1,19 @@
 """SignalStore — the only writer/reader of signals.db.
 
 Every method opens a short-lived session; SignalStore itself is cheap to
-construct per request (one engine per instance, SQLite-friendly).
+use from several threads (service/deps.py keeps one per database).
 """
 
 from __future__ import annotations
 
 import re
 import sqlite3
+import zlib
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Callable
 
-from sqlalchemy import MetaData, create_engine, event, select, update
+from sqlalchemy import MetaData, create_engine, delete, event, select, update
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.schema import CreateIndex, CreateTable
 from sqlalchemy.orm import Session
@@ -44,6 +45,13 @@ def _add_column_if_missing(conn, table: str, column: str, col_type: str) -> None
 
 
 _SCANS_KEPT = timedelta(days=90)
+_RUNS_KEPT = timedelta(days=90)  # agent_runs: the agent reads the newest few, the monitor a day
+
+
+def _schema_fingerprint(dialect) -> int:
+    ddl = [str(CreateTable(t).compile(dialect=dialect)) for t in Base.metadata.sorted_tables]
+    ddl += sorted(str(CreateIndex(i).compile(dialect=dialect)) for t in Base.metadata.sorted_tables for i in t.indexes)
+    return zlib.crc32("\n".join(ddl).encode()) & 0x7FFFFFFF or 1  # 0 = a database never migrated
 
 
 def _copy_expr(column) -> str:
@@ -85,15 +93,33 @@ class SignalStore:
         self._engine = create_engine(database_url)
         if self._engine.dialect.name == "sqlite":
             event.listen(self._engine, "connect", _use_wal)
-        self._create_tables()
-        self._ensure_columns()
-        self._migrate_candle_key()
-        self._migrate_real_signal_id()
+        self._migrate()
 
     @property
     def engine(self):
         """Shared with RealTradeStore: same database, tables created here."""
         return self._engine
+
+    def _migrate(self) -> None:
+        """Bring the file to the tables of the models, once: `user_version`
+        holds a fingerprint of them, so a database already there is only read.
+        Any change to a model changes the fingerprint; nothing to bump by hand."""
+        if self._engine.dialect.name != "sqlite":
+            self._create_tables()
+            return
+        wanted = _schema_fingerprint(self._engine.dialect)
+        with self._engine.connect() as conn:
+            if conn.exec_driver_sql("PRAGMA user_version").scalar() == wanted:
+                return
+        self._create_tables()
+        self._ensure_columns()
+        self._migrate_candle_key()
+        self._migrate_real_signal_id()
+        with self._engine.begin() as conn:
+            for table in Base.metadata.sorted_tables:  # create_all skips the new indexes of an old table
+                for index in table.indexes:
+                    conn.execute(CreateIndex(index, if_not_exists=True))
+            conn.exec_driver_sql(f"PRAGMA user_version = {wanted}")
 
     def _create_tables(self) -> None:
         # create_all checks then creates: stores opened at once (one per
@@ -224,7 +250,13 @@ class SignalStore:
         return [self._normalize_datetimes(record) for record in records]
 
     def list_created_since(self, since: datetime) -> list[SignalRecord]:
-        return [r for r in self.list_all() if r.created_at >= since]
+        return self._signals(SignalRecord.created_at >= since)
+
+    def _signals(self, *where) -> list[SignalRecord]:
+        with Session(self._engine) as session:
+            records = session.query(SignalRecord).filter(*where).all()
+            session.expunge_all()
+        return [with_utc(record) for record in records]
 
     def list_open_info(self) -> list[OpenSignalInfo]:
         return [
@@ -387,6 +419,7 @@ class SignalStore:
         )
         with Session(self._engine) as session:
             session.add(record)
+            session.execute(delete(AgentRunRecord).where(AgentRunRecord.ran_at < datetime.now(timezone.utc) - _RUNS_KEPT))
             session.commit()
             session.refresh(record)
             session.expunge(record)
@@ -513,10 +546,11 @@ class SignalStore:
     def has_active_shadow(self, symbol: str, direction: Direction, method: str | None = None) -> bool:
         """One ACTIVE shadow per (symbol, direction) — per method when `method`
         is given, so two methods' shadows don't block each other."""
-        return any(
-            r.symbol == symbol and r.direction == direction.value and (method is None or r.method == method)
-            for r in self.list_open_shadows()
-        )
+        S = ShadowSignalRecord
+        query = select(S.id).where(S.status == "ACTIVE", S.symbol == symbol, S.direction == direction.value,
+                                   *([S.method == method] if method is not None else [])).limit(1)
+        with Session(self._engine) as session:
+            return session.scalar(query) is not None
 
     def close_shadow(
         self, shadow_id: int, status: str, outcome_rr: float, closed_at: datetime,

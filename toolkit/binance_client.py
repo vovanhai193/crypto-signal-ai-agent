@@ -23,7 +23,7 @@ _TIMEFRAME_MS: dict[str, int] = {
 }
 
 
-def _timeframe_to_ms(timeframe: str) -> int:
+def timeframe_to_ms(timeframe: str) -> int:
     try:
         return _TIMEFRAME_MS[timeframe]
     except KeyError as exc:
@@ -57,7 +57,7 @@ def fetch_ohlcv(
 
     reference_now = now or datetime.now(timezone.utc)
     now_ms = int(reference_now.timestamp() * 1000)
-    close_time_ms = df["timestamp"] + _timeframe_to_ms(timeframe)
+    close_time_ms = df["timestamp"] + timeframe_to_ms(timeframe)
     if not include_open:
         df = df[close_time_ms < now_ms].reset_index(drop=True)
 
@@ -72,12 +72,12 @@ def fetch_ohlcv_taker(exchange, symbol: str, timeframe: str, limit: int, now: da
     df = pd.DataFrame([(int(r[0]), *(float(x) for x in r[1:6]), float(r[9])) for r in rows],
                       columns=["timestamp", "open", "high", "low", "close", "volume", "taker_buy"])
     now_ms = int((now or datetime.now(timezone.utc)).timestamp() * 1000)
-    df = df[df["timestamp"] + _timeframe_to_ms(timeframe) < now_ms].reset_index(drop=True)
+    df = df[df["timestamp"] + timeframe_to_ms(timeframe) < now_ms].reset_index(drop=True)
     df["timestamp"] = pd.to_datetime(df["timestamp"], unit="ms", utc=True)
     return df
 
 
-_PAGE = 1000  # Binance returns at most this many candles a call, whatever `limit` says
+MAX_CANDLES = 1000  # Binance returns at most this many candles a call, whatever `limit` says
 
 
 def fetch_ohlcv_range(
@@ -86,12 +86,12 @@ def fetch_ohlcv_range(
 ) -> pd.DataFrame:
     """fetch_ohlcv for every candle that opens in [since_ms, until_ms), over
     as many calls as it takes."""
-    step = _timeframe_to_ms(timeframe)
+    step = timeframe_to_ms(timeframe)
     now = now or datetime.now(timezone.utc)
     until_ms = min(until_ms, int(now.timestamp() * 1000) + 1)
     pages = []
     while True:
-        page = fetch_ohlcv(exchange, symbol, timeframe, limit=_PAGE, since=since_ms, now=now, include_open=include_open)
+        page = fetch_ohlcv(exchange, symbol, timeframe, limit=MAX_CANDLES, since=since_ms, now=now, include_open=include_open)
         pages.append(page)
         if page.empty:
             break

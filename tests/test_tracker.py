@@ -28,8 +28,8 @@ def _candles(rows):
 def _recent_candle_ts(cfg):
     # Nến LTF vừa đóng gần nhất (epoch giây) — như candle_ts thật lúc agent ra
     # signal, để cửa sổ expire_after_bars còn mở so với created_at = bây giờ.
-    from toolkit.binance_client import _timeframe_to_ms
-    ltf_ms = _timeframe_to_ms(cfg.timeframes.presets[cfg.timeframes.active].ltf)
+    from toolkit.binance_client import timeframe_to_ms
+    ltf_ms = timeframe_to_ms(cfg.timeframes.presets[cfg.timeframes.active].ltf)
     now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
     return ((now_ms // ltf_ms) * ltf_ms - ltf_ms) // 1000
 
@@ -135,7 +135,7 @@ def test_candle_at_candle_ts_itself_is_not_scanned(store):
     from service.tracker import run_tracker
     from shared.config import load_config
 
-    record = _record(store, candle_ts=1_700_000_000, stop_loss=95.0, take_profits=[110.0])
+    _record(store, candle_ts=1_700_000_000, stop_loss=95.0, take_profits=[110.0])
 
     cfg = load_config("config/config.yaml")
 
@@ -242,14 +242,14 @@ def test_run_tracker_uses_forming_tracker_timeframe_candle_since_created_at(stor
     # trước lúc signal được tạo), KHÔNG bỏ nến đang chạy.
     from service.tracker import run_tracker
     from shared.config import load_config
-    from toolkit.binance_client import _timeframe_to_ms
+    from toolkit.binance_client import timeframe_to_ms
 
     cfg = load_config("config/config.yaml")
     tf = cfg.signals.tracker_timeframe
-    tf_ms = _timeframe_to_ms(tf)
+    tf_ms = timeframe_to_ms(tf)
     now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
     # candle_ts = nến LTF vừa đóng (giống production): không có nến LTF đóng nào sau nó.
-    ltf_ms = _timeframe_to_ms(cfg.timeframes.presets[cfg.timeframes.active].ltf)
+    ltf_ms = timeframe_to_ms(cfg.timeframes.presets[cfg.timeframes.active].ltf)
     candle_ts = (now_ms // ltf_ms) * ltf_ms // 1000 - ltf_ms // 1000
     record = _record(store, candle_ts=candle_ts, stop_loss=95.0, take_profits=[110.0])
     # Đọc lại qua list_open() như run_tracker — store.save() trả created_at
@@ -314,11 +314,11 @@ def test_excursions_for_a_short(store):
 def test_run_tracker_records_excursions_on_open_and_closed_signals(store):
     from service.tracker import run_tracker
     from shared.config import load_config
-    from toolkit.binance_client import _timeframe_to_ms
+    from toolkit.binance_client import timeframe_to_ms
 
     cfg = load_config("config/config.yaml")
     tf = cfg.signals.tracker_timeframe
-    tf_ms = _timeframe_to_ms(tf)
+    tf_ms = timeframe_to_ms(tf)
     candle_ts = _recent_candle_ts(cfg)
     open_rec = _record(store, symbol="OPEN/USDT:USDT", candle_ts=candle_ts)
     win_rec = _record(store, symbol="WIN/USDT:USDT", candle_ts=candle_ts)
@@ -345,11 +345,11 @@ def test_shadow_tracker_records_excursions(store):
     from service.tracker import run_shadow_tracker
     from shared.config import load_config
     from shared.schemas import ShadowSetupPayload, SkipReason
-    from toolkit.binance_client import _timeframe_to_ms
+    from toolkit.binance_client import timeframe_to_ms
 
     cfg = load_config("config/config.yaml")
     tf = cfg.signals.tracker_timeframe
-    tf_ms = _timeframe_to_ms(tf)
+    tf_ms = timeframe_to_ms(tf)
     shadow = store.save_shadow(ShadowSetupPayload(
         symbol="S/USDT:USDT", direction=Direction.LONG, entry=100.0, stop_loss=95.0,
         take_profits=[110.0], confidence=None, reasons=["x"], method="trend-pullback",
@@ -370,11 +370,11 @@ def test_shadow_tracker_records_excursions(store):
 def test_run_tracker_notifies_each_closed_live_signal_with_its_reply_target(store):
     from service.tracker import run_tracker
     from shared.config import load_config
-    from toolkit.binance_client import _timeframe_to_ms
+    from toolkit.binance_client import timeframe_to_ms
 
     cfg = load_config("config/config.yaml")
     tf = cfg.signals.tracker_timeframe
-    tf_ms = _timeframe_to_ms(tf)
+    tf_ms = timeframe_to_ms(tf)
     rec = _record(store, candle_ts=_recent_candle_ts(cfg))
     store.mark_notified(rec.id, True, message_id=4242)
     floor_ms = (int(store.list_open()[0].created_at.timestamp() * 1000) // tf_ms) * tf_ms
@@ -498,11 +498,11 @@ def test_excursions_stop_at_the_breakeven_close(store):
 def test_run_tracker_records_tp1_and_notifies_it_once(store):
     from service.tracker import run_tracker
     from shared.config import load_config
-    from toolkit.binance_client import _timeframe_to_ms
+    from toolkit.binance_client import timeframe_to_ms
 
     cfg = load_config("config/config.yaml")
     tf = cfg.signals.tracker_timeframe
-    tf_ms = _timeframe_to_ms(tf)
+    tf_ms = timeframe_to_ms(tf)
     rec = _two_tp(store, candle_ts=_recent_candle_ts(cfg))
     floor_ms = (int(store.list_open()[0].created_at.timestamp() * 1000) // tf_ms) * tf_ms
 
@@ -555,11 +555,11 @@ def test_single_tp_takes_half_at_3r_then_breakeven_or_final(store):
 def test_run_tracker_notifies_2r_once_and_3r_replaces_it(store):
     from service.tracker import run_tracker
     from shared.config import load_config
-    from toolkit.binance_client import _timeframe_to_ms
+    from toolkit.binance_client import timeframe_to_ms
 
     cfg = load_config("config/config.yaml")
     tf = cfg.signals.tracker_timeframe
-    tf_ms = _timeframe_to_ms(tf)
+    tf_ms = timeframe_to_ms(tf)
     _one_tp(store, candle_ts=_recent_candle_ts(cfg))
     floor_ms = (int(store.list_open()[0].created_at.timestamp() * 1000) // tf_ms) * tf_ms
 
@@ -605,11 +605,11 @@ def test_shadow_tracker_applies_and_stores_the_2r_rule(store):
     from service.tracker import run_shadow_tracker
     from shared.config import load_config
     from shared.schemas import ShadowSetupPayload
-    from toolkit.binance_client import _timeframe_to_ms
+    from toolkit.binance_client import timeframe_to_ms
 
     cfg = load_config("config/config.yaml")
     tf = cfg.signals.tracker_timeframe
-    tf_ms = _timeframe_to_ms(tf)
+    tf_ms = timeframe_to_ms(tf)
     store.save_shadow(ShadowSetupPayload(
         symbol="BTC/USDT:USDT", direction=Direction.LONG, entry=100.0, stop_loss=95.0,
         take_profits=[124.0], confidence=0.4, reasons=["x"], method="trend-pullback",
@@ -641,11 +641,11 @@ def test_a_stage_already_seen_on_the_forming_candle_is_not_undone_by_a_later_sl_
     # the same candle then falls through the original SL. The order is known.
     from service.tracker import run_tracker
     from shared.config import load_config
-    from toolkit.binance_client import _timeframe_to_ms
+    from toolkit.binance_client import timeframe_to_ms
 
     cfg = load_config("config/config.yaml")
     tf = cfg.signals.tracker_timeframe
-    tf_ms = _timeframe_to_ms(tf)
+    tf_ms = timeframe_to_ms(tf)
     _record(store, take_profits=tps, rr=(tps[-1] - 100) / 5, candle_ts=_recent_candle_ts(cfg))
     t0 = (int(store.list_open()[0].created_at.timestamp() * 1000) // tf_ms) * tf_ms
 

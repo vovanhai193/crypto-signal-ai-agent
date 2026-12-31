@@ -3,8 +3,10 @@ Tests override these functions, wherever they import them from."""
 
 from __future__ import annotations
 
+import hmac
 import os
 from datetime import datetime
+from functools import lru_cache
 from typing import Callable
 
 from fastapi import Header, HTTPException
@@ -15,8 +17,14 @@ from shared.config import load_config
 cfg = load_config()
 
 
+@lru_cache(maxsize=8)
+def _store_at(database_url: str) -> SignalStore:
+    return SignalStore(database_url)
+
+
 def get_store() -> SignalStore:
-    return SignalStore(os.environ["DATABASE_URL"])
+    """One store, and so one connection pool, for the life of the process."""
+    return _store_at(os.environ["DATABASE_URL"])
 
 
 def get_live_price(symbol: str) -> float:
@@ -77,5 +85,5 @@ def require_api_token(authorization: str = Header(None)) -> None:
             "SIGNAL_API_TOKEN is unset or empty — refusing to authenticate any request."
         )
     expected = f"Bearer {expected_token}"
-    if authorization != expected:
+    if not hmac.compare_digest((authorization or "").encode(), expected.encode()):
         raise HTTPException(status_code=401, detail="invalid or missing token")

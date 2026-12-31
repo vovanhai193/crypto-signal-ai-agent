@@ -1,4 +1,4 @@
-"""The live Trade Reviewer (scripts/chart_review.py) on a frozen case set, each
+"""The live Trade Reviewer (service/chart_review.py) on a frozen case set, each
 case asked several times. Nothing is posted or sent. COSTS OpenRouter credit,
 from the key the live system uses: about $0.45 for 30 cases x 3.
 
@@ -22,7 +22,7 @@ from types import SimpleNamespace
 
 from evaluation import cases as K
 from evaluation import graders as G
-from scripts.chart_review import VERSION, ReviewFailed, StopRun, review_signal
+from service.chart_review import VERSION, ReviewFailed, StopRun, review_signal
 
 _ROOT = Path(__file__).resolve().parent.parent
 RUNS_DIR = _ROOT / "data" / "evaluation"
@@ -32,7 +32,7 @@ FIRST_ESTIMATE = 0.01  # $ a review, until one has been paid for
 KEEP_ON_KEY = 2.0  # $ of the key's limit left to the live system
 CALL_ERRORS_IN_A_ROW = 3
 # Everything that decides what the model is asked and what is accepted.
-_QUESTIONS = (".claude/skills/trade-review/SKILL.md", "scripts/chart_review.py", "shared/review.py", "toolkit/candle_table.py")
+_QUESTIONS = (".claude/skills/trade-review/SKILL.md", "service/chart_review.py", "shared/review.py", "toolkit/candle_table.py")
 _SAME = ("model", "effort", "set_hash", "questions")  # one label = one of each
 
 

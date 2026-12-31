@@ -163,6 +163,8 @@ Không phải lỗi của signal — agent nên thử lại ở run sau, không 
 |---|---|---|
 | `invalid_sl_side` | SL nằm sai phía so với entry (LONG: SL phải < entry; SHORT: SL phải > entry) | ✓ |
 | `invalid_take_profit_side` | Có TP nằm sai phía so với entry | ✓ |
+| `take_profits_not_in_order` | TP sau không xa entry hơn TP trước | |
+| `stale_candle` | Nến `candle_ts` chưa đóng, hoặc đã đóng quá `risk.max_candle_age_bars` nến LTF | |
 | `rr_mismatch` | RR agent khai lệch > 10% so với RR tính lại từ `entry`/`stop_loss`/TP cuối | |
 | `rr_below_min` | RR của TP1 (hoặc TP duy nhất) < `risk.min_rr` | |
 | `tp2_rr_below_min` | Có TP từ TP2 trở đi với RR < `risk.min_rr_tp2` | |

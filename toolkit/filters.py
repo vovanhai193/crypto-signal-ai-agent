@@ -7,9 +7,9 @@ is compared with, and whether it is inside. SKILL.md decides what to do.
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 
-UTC7 = timezone(timedelta(hours=7))
+from shared.clock import VIETNAM
 
 
 def volatility(atr_value: float, close: float, band: tuple[float, float]) -> dict:
@@ -27,7 +27,7 @@ def _in(hour: int, window: tuple[int, int]) -> bool:
 def session(bar_close_ms: int, prime: tuple[int, int], thin: tuple[int, int]) -> dict:
     """Session of the decision bar's close, by hour in UTC+7 (the windows are
     configured that way, filters.session_*_utc7): "prime", "thin" or "normal"."""
-    at = datetime.fromtimestamp(bar_close_ms / 1000, tz=timezone.utc).astimezone(UTC7)
+    at = datetime.fromtimestamp(bar_close_ms / 1000, tz=timezone.utc).astimezone(VIETNAM)
     label = "prime" if _in(at.hour, prime) else "thin" if _in(at.hour, thin) else "normal"
     return {"hour_utc7": at.hour, "label": label, "prime_utc7": list(prime), "thin_utc7": list(thin)}
 

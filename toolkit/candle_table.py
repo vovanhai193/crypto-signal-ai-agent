@@ -1,4 +1,4 @@
-"""Candles as text for the Trade Reviewer (scripts/chart_review.py): closed
+"""Candles as text for the Trade Reviewer (service/chart_review.py): closed
 candles up to one moment, numbered back from the newest. Raw prices and volume
 only; the reading is the reviewer's."""
 
@@ -9,7 +9,7 @@ from datetime import datetime, timedelta
 
 import pandas as pd
 
-from toolkit.binance_client import _timeframe_to_ms, fetch_ohlcv
+from toolkit.binance_client import timeframe_to_ms, fetch_ohlcv
 from toolkit.indicators import atr
 
 _ATR_PERIOD = 14
@@ -19,7 +19,7 @@ _WARMUP = 30  # extra candles so the ATR of the first row shown exists
 def closed_candles(exchange, symbol: str, timeframe: str, bars: int, at: datetime) -> pd.DataFrame:
     """The last `bars` candles closed by `at` (fewer for a young coin), with
     their ATR14 as column `atr`."""
-    step = timedelta(milliseconds=_timeframe_to_ms(timeframe))
+    step = timedelta(milliseconds=timeframe_to_ms(timeframe))
     wanted = bars + _WARMUP
     since = int((at - step * (wanted + 1)).timestamp() * 1000)
     df = fetch_ohlcv(exchange, symbol, timeframe, limit=wanted + 2, since=since, now=at)

@@ -20,6 +20,7 @@ from loguru import logger
 
 from bot.api import ServiceApi, Telegram
 from bot.handlers import COMMANDS, handle_update
+from shared.logs import keep_secrets_out
 
 _POLL_SECONDS = 50
 _MAX_WAIT = 30
@@ -71,8 +72,7 @@ def main() -> int:
     if not owner.isdecimal():
         print("TELEGRAM_OWNER_ID thiếu hoặc không phải số trong .env: bot không chạy.", file=sys.stderr)
         return 1
-    logger.remove()
-    logger.add(sys.stderr, diagnose=False)
+    keep_secrets_out()
     token, chat_id = os.environ["TELEGRAM_BOT_TOKEN"], os.environ["TELEGRAM_CHAT_ID"]
     timeout = httpx.Timeout(_POLL_SECONDS + 15, connect=10)
     with httpx.Client(timeout=timeout) as telegram, httpx.Client(timeout=30) as service:

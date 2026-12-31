@@ -16,11 +16,11 @@ from evaluation import export_signals as X
 from evaluation import freeze as F
 from evaluation import graders as G
 from evaluation import run as E
-from scripts.chart_review import load_frames
+from service.chart_review import load_frames
 from shared.config import load_config
 from tests.test_chart_review import reply
 from tests.test_review_rules import READ, REVIEW, obs
-from toolkit.binance_client import _timeframe_to_ms
+from toolkit.binance_client import timeframe_to_ms
 
 NOW = datetime(2026, 12, 27, tzinfo=timezone.utc)
 SECRET = -1.23457  # a result no prompt may show
@@ -43,7 +43,7 @@ class Binance:
         self.calls += 1
         if symbol in self.missing:
             raise ValueError("no such coin")
-        step = _timeframe_to_ms(timeframe)
+        step = timeframe_to_ms(timeframe)
         first = -(-since // step) * step
         return [[first + i * step, 100.0, 101.0, 99.0, 100.0, 5.0 + i % 3] for i in range(limit)]
 
@@ -102,7 +102,7 @@ def test_no_candle_from_after_the_signal_is_stored(dirs):
     [case] = F.freeze([s], "set", 1, Binance(), load_config(), NOW)
     at = datetime.fromisoformat(s["created_at"]).timestamp() * 1000
     for key, kept in case.candles.items():
-        assert kept["rows"][-1][0] + _timeframe_to_ms(key.split("|")[1]) <= at
+        assert kept["rows"][-1][0] + timeframe_to_ms(key.split("|")[1]) <= at
 
 
 def test_the_result_is_kept_apart_from_the_signal(two):

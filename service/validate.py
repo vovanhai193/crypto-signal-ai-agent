@@ -18,6 +18,7 @@ from shared.schemas import Direction, SignalPayload
 # recomputed from entry/stop_loss/take_profits. Not in the spec; pinned here
 # (see Task 9's plan brief).
 RR_CLAIM_TOLERANCE = 0.10
+_CLOCK_SLACK_MS = 5_000  # the exchange's clock and ours
 
 
 @dataclass
@@ -64,6 +65,7 @@ def validate_signal(
     min_rr: float | None = None,
     min_rr_tp2: float | None = None,
     dedupe_hours: float | None = None,
+    ltf_ms: int | None = None,
 ) -> ValidationResult:
     """`ltf_atr` must be computed server-side from exchange candles — never
     taken from the payload, or the agent could talk its way past check 7.
@@ -75,7 +77,8 @@ def validate_signal(
     they bound the trader's exposure, whichever strategy found the trade.
     `min_rr` / `min_rr_tp2`: the method's floors (config only lets a method
     tighten them); default the global risk ones. `dedupe_hours`: the
-    method's own window; default signals.dedupe_hours."""
+    method's own window; default signals.dedupe_hours. `ltf_ms`: length of the
+    payload's LTF candle, for the age of `candle_ts` (not checked without it)."""
     reference_now = now or datetime.now(timezone.utc)
     errors: list[str] = []
 
@@ -84,6 +87,20 @@ def validate_signal(
     geometry = geometry_errors(payload.direction, payload.entry, payload.stop_loss, payload.take_profits)
     if geometry:
         return ValidationResult(accepted=False, errors=geometry)
+
+    # 2b. Later targets lie further out: the RR floors below read them in order,
+    # and the last one is the target the trade is scored to.
+    distances = [abs(tp - payload.entry) for tp in payload.take_profits]
+    if any(far <= near for near, far in zip(distances, distances[1:])):
+        errors.append("take_profits_not_in_order")
+
+    # 2c. A setup is only as good as its newest closed candle: one still
+    # forming, or closed long ago, is not what the method decides on.
+    max_age = risk_cfg.max_candle_age_bars
+    if ltf_ms is not None and max_age is not None:
+        age_ms = reference_now.timestamp() * 1000 - (payload.candle_ts * 1000 + ltf_ms)
+        if not -_CLOCK_SLACK_MS <= age_ms <= max_age * ltf_ms:
+            errors.append("stale_candle")
 
     # 3. Recompute RR from geometry — the only number this function trusts.
     risk = abs(payload.entry - payload.stop_loss)

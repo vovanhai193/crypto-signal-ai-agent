@@ -9,15 +9,15 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
+from shared.clock import VIETNAM
 from shared.config import DeskConfig
 from shared.schemas import SkipReason
 
-_VIETNAM = timezone(timedelta(hours=7))
 
 
 def week_start(now: datetime) -> datetime:
     """Monday 0:00 in Vietnam of `now`'s week, in UTC."""
-    local = now.astimezone(_VIETNAM)
+    local = now.astimezone(VIETNAM)
     monday = local.replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=local.weekday())
     return monday.astimezone(timezone.utc)
 

@@ -34,7 +34,7 @@ def compute_stats(records: list, recent_limit: int = 5) -> dict:
 
     # win_rate/expectancy cover only WIN/LOSS; overall_avg_rr and total_rr also
     # count breakevens, so they describe the whole book.
-    resolved = [r for r in records if r.status in _RESOLVED and r.outcome_rr is not None]
+    resolved = [r for r in records if r.status in RESOLVED and r.outcome_rr is not None]
     overall_avg_rr = sum(r.outcome_rr for r in resolved) / len(resolved) if resolved else None
     # Sum of R over every closed trade: × risk_per_trade_usd = P&L before fees/funding.
     total_rr = sum(r.outcome_rr for r in resolved) if resolved else None
@@ -139,7 +139,7 @@ def _breakdown(records: list, key) -> dict[str, dict]:
         if field:
             b[field] += 1
         b["expired"] += timed_out(record)
-        if record.status in _RESOLVED and record.outcome_rr is not None:
+        if record.status in RESOLVED and record.outcome_rr is not None:
             b["_rr"].append(record.outcome_rr)
     for b in out.values():
         decided = b["wins"] + b["losses"]
@@ -152,7 +152,7 @@ def _breakdown(records: list, key) -> dict[str, dict]:
 
 _STATUS_FIELD = {"ACTIVE": "active", "CLOSED_WIN": "wins", "CLOSED_LOSS": "losses",
                  "CLOSED_BE": "breakeven"}
-_RESOLVED = ("CLOSED_WIN", "CLOSED_LOSS", "CLOSED_BE", "EXPIRED")
+RESOLVED = ("CLOSED_WIN", "CLOSED_LOSS", "CLOSED_BE", "EXPIRED")
 
 
 def _reviewed_now(record) -> dict | None:
@@ -183,7 +183,7 @@ def _review_odds(records: list) -> dict[str, dict]:
     TP1 while the trade was open (`mfe_r`)."""
     groups: dict[str, list[tuple[float, bool]]] = {}
     for r in records:
-        if r.status not in _RESOLVED or r.mfe_r is None:
+        if r.status not in RESOLVED or r.mfe_r is None:
             continue
         chance = _reviewed_now(r)["review"]["tp1_chance"]
         low = min(max(int(chance // 10) * 10, 20), 70)
@@ -209,7 +209,7 @@ def _counts(records: list, key) -> dict[str, dict]:
         b["total"] += 1
         b["wins"] += record.status == "CLOSED_WIN"
         b["losses"] += record.status == "CLOSED_LOSS"
-        if record.status in _RESOLVED and record.outcome_rr is not None:
+        if record.status in RESOLVED and record.outcome_rr is not None:
             b["_rr"].append(record.outcome_rr)
     for b in out.values():
         decided = b["wins"] + b["losses"]
@@ -264,7 +264,7 @@ def weekly_stats(records: list, tz) -> list[dict]:
         start = week(r.created_at)
         if start is not None:
             row(start)["opened"] += 1
-        if r.status not in _RESOLVED or r.outcome_rr is None:
+        if r.status not in RESOLVED or r.outcome_rr is None:
             continue
         start = week(r.closed_at)
         if start is None:

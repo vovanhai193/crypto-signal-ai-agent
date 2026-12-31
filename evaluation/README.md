@@ -1,6 +1,6 @@
 # Đánh giá Trade Reviewer
 
-Chạy đúng code Reviewer đang live (`scripts/chart_review.py`) trên một bộ đề cố định, mỗi đề hỏi nhiều lần, rồi đếm bằng code. Dùng trước khi đổi
+Chạy đúng code Reviewer đang live (`service/chart_review.py`) trên một bộ đề cố định, mỗi đề hỏi nhiều lần, rồi đếm bằng code. Dùng trước khi đổi
 `trade-review/SKILL.md`, `reviewer.model` hoặc `reviewer.reasoning_effort`. Không gửi Telegram, không ghi DB. Thiết kế:
 [`2026-12-27-reviewer-evaluation-design.md`](../docs/superpowers/specs/2026-12-27-reviewer-evaluation-design.md).
 

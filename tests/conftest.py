@@ -18,6 +18,14 @@ def _alerts_forgotten(monkeypatch, tmp_path):
     monkeypatch.setattr("service.app._ALERTS", tmp_path / "service_alerts.json")
 
 
+@_pytest.fixture(autouse=True)
+def _old_candles_allowed(monkeypatch):
+    # Most tests use one fixed candle; the age limit has its own (test_technical_review.py).
+    from service.deps import cfg
+
+    monkeypatch.setattr(cfg.risk, "max_candle_age_bars", None)
+
+
 @_pytest.fixture
 def sent_as_a_candle_opens():
     """Records are created at the start of a 15-minute candle, so the fake
@@ -38,3 +46,9 @@ def sent_as_a_candle_opens():
     yield
     for model in (SignalRecord, ShadowSignalRecord):
         event.remove(model, "before_insert", floor)
+
+
+@_pytest.fixture(autouse=True)
+def _own_candle_files(monkeypatch, tmp_path):
+    # service/real_tracker.py keeps the candles of long trades by trade id.
+    monkeypatch.setattr("service.real_tracker.CANDLES", tmp_path / "real_candles")

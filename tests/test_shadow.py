@@ -166,12 +166,12 @@ def test_stats_rejects_unknown_source(client):
 def test_shadow_tracker_closes_shadow_on_tp_touch(store):
     from service.tracker import run_shadow_tracker
     from shared.config import load_config
-    from toolkit.binance_client import _timeframe_to_ms
+    from toolkit.binance_client import timeframe_to_ms
 
     cfg = load_config("config/config.yaml")
     tf = cfg.signals.tracker_timeframe
-    tf_ms = _timeframe_to_ms(tf)
-    ltf_ms = _timeframe_to_ms(cfg.timeframes.presets[cfg.timeframes.active].ltf)
+    tf_ms = timeframe_to_ms(tf)
+    ltf_ms = timeframe_to_ms(cfg.timeframes.presets[cfg.timeframes.active].ltf)
     now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
     candle_ts = (now_ms // ltf_ms) * ltf_ms // 1000 - ltf_ms // 1000
     shadow = store.save_shadow(ShadowSetupPayload(**{**SHADOW, "candle_ts": candle_ts}), rr=0.21)
@@ -289,6 +289,7 @@ def test_an_old_database_gets_the_poc_column(tmp_path):
     conn = sqlite3.connect(db)
     for table in ("signals", "shadow_signals"):
         conn.execute(f"ALTER TABLE {table} DROP COLUMN poc_zone")
+        conn.execute("PRAGMA user_version = 0")  # as a database of then
     conn.commit()
     conn.close()
     assert SignalStore(f"sqlite:///{db}").list_open()[0].poc_zone is None
@@ -308,6 +309,7 @@ def test_pattern_is_stored_and_added_to_an_old_db(store, tmp_path):
     for table in ("signals", "shadow_signals"):
         conn.execute(f"ALTER TABLE {table} DROP COLUMN pattern")
         conn.execute(f"ALTER TABLE {table} DROP COLUMN context")
+        conn.execute("PRAGMA user_version = 0")  # as a database of then
     conn.commit()
     conn.close()
     assert SignalStore(f"sqlite:///{db}").list_open()[0].pattern is None

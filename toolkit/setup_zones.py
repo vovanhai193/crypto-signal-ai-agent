@@ -27,7 +27,7 @@ from toolkit.indicators import swing_highs
 ZONE_ORDER = ("order_block", "prior_high", "ema50")  # zone_type lists them in this order
 
 
-def _long_space(df: pd.DataFrame, direction: str):
+def long_space(df: pd.DataFrame, direction: str):
     """(open, high, low, close) arrays oriented so LONG logic serves both
     sides: SHORT prices are negated (its highs become lows)."""
     o, h, l, c = (df[x].to_numpy(dtype=float) for x in ("open", "high", "low", "close"))
@@ -75,7 +75,7 @@ def pullback_fib(ltf_df: pd.DataFrame, direction: str, leg: dict | None, impulse
     }
 
 
-def _volume_poc(low: np.ndarray, high: np.ndarray, volume: np.ndarray, step: float) -> float:
+def volume_poc(low: np.ndarray, high: np.ndarray, volume: np.ndarray, step: float) -> float:
     """Middle of the price bin (`step` wide) that traded the most, each
     candle's volume spread evenly over the bins its range covers."""
     base = low.min()
@@ -100,7 +100,7 @@ def impulse_poc(ltf_df: pd.DataFrame, m15_df: pd.DataFrame | None, direction: st
     None without a pullback or M15 candles covering the whole impulse."""
     if leg is None or m15_df is None or m15_df.empty or not atr > 0 or len(ltf_df) < 2:
         return None
-    _, h, l, _ = _long_space(ltf_df, direction)
+    _, h, l, _ = long_space(ltf_df, direction)
     sign, times = 1 if direction == "LONG" else -1, ltf_df["timestamp"]
     peak = len(ltf_df) - 1 - leg["bars_since_trend_extreme"]
     begin = max(0, peak - params.fib_impulse_bars)
@@ -112,7 +112,7 @@ def impulse_poc(ltf_df: pd.DataFrame, m15_df: pd.DataFrame | None, direction: st
     part = m15_df[(ts >= start) & (ts < end)]
     if len(part) < _MIN_POC_CANDLES:
         return None
-    level = _volume_poc(part["low"].to_numpy(float), part["high"].to_numpy(float), part["volume"].to_numpy(float),
+    level = volume_poc(part["low"].to_numpy(float), part["high"].to_numpy(float), part["volume"].to_numpy(float),
                         params.poc_bin_atr * atr)
     past = sign * (entry - level) / atr
     # The extreme candle belongs to the impulse: only the pullback can react.
@@ -129,7 +129,7 @@ def ema_touch(ltf_df: pd.DataFrame, ema_series: pd.Series, atr: float, direction
     `order_block_leave_atr` ATR beyond it (price left the EMA first)."""
     if bars_since_extreme < 1 or not atr > 0:
         return None
-    o, h, l, c = _long_space(ltf_df, direction)
+    o, h, l, c = long_space(ltf_df, direction)
     e = ema_series.to_numpy(dtype=float) * (1 if direction == "LONG" else -1)
     n = len(ltf_df)
     peak = n - 1 - bars_since_extreme
@@ -150,7 +150,7 @@ def prior_high_retest(ltf_df: pd.DataFrame, atr_values: np.ndarray, direction: s
     that far through it. The nearest such level to the extreme wins."""
     if bars_since_extreme < 1:
         return None
-    o, h, l, c = _long_space(ltf_df, direction)
+    o, h, l, c = long_space(ltf_df, direction)
     n = len(ltf_df)
     peak = n - 1 - bars_since_extreme
     a_now = float(atr_values[-1])
@@ -188,7 +188,7 @@ def block_at_reaction(block: dict | None, ltf_df: pd.DataFrame, direction: str, 
     trend extreme) wicked into the touched block; None if none did."""
     if block is None or bars_since_extreme < 1:
         return None
-    o, h, l, c = _long_space(ltf_df, direction)
+    o, h, l, c = long_space(ltf_df, direction)
     near = block["high"] if direction == "LONG" else -block["low"]
     n = len(ltf_df)
     first = max(n - bars_since_extreme, n - zone_reaction_bars)
@@ -218,7 +218,7 @@ def confirmation_candle(ltf_df: pd.DataFrame, direction: str, atr: float, ema_sl
     - `volume_ratio` ≥ `reaction_volume` × the median of the
       `reaction_volume_bars` candles before;
     - `close_beyond_ema_slow`: the close is beyond the LTF EMA50."""
-    o, h, l, c = _long_space(ltf_df, direction)
+    o, h, l, c = long_space(ltf_df, direction)
     sign = 1 if direction == "LONG" else -1
     body = c[-1] - o[-1]
     engulfed_bars = 0
@@ -266,7 +266,7 @@ def confirmation_candle(ltf_df: pd.DataFrame, direction: str, atr: float, ema_sl
 
 
 def pause_candles(o: np.ndarray, c: np.ndarray, small: float, gap: float, params) -> int:
-    """LONG wording, prices from `_long_space`. How many small candles (body ≤
+    """LONG wording, prices from `long_space`. How many small candles (body ≤
     `small`, any colour) stand between a run of red candles and the last one,
     a real green body covering both; 0 = no such pattern. The run is judged as
     for "engulfing": up to `engulf_max_bars`, together a real move. The last
@@ -299,7 +299,7 @@ def pullback_break(ltf_df: pd.DataFrame, direction: str, bars_since_extreme: int
     candle closed above its body. `level` = its wick, `body` = its body's top,
     `beyond_wick` = closed above the wick too, `first` = the candle before had
     not closed above the body yet. None when the pullback has no such high."""
-    o, h, l, c = _long_space(ltf_df, direction)
+    o, h, l, c = long_space(ltf_df, direction)
     n, sign = len(ltf_df), 1 if direction == "LONG" else -1
     peak = n - 1 - bars_since_extreme
     for i in range(n - 3, peak, -1):

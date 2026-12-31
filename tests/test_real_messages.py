@@ -340,8 +340,8 @@ def test_a_trade_all_out_at_its_parts_has_no_line_for_the_rest():
 
 
 def test_green_and_red_only_ever_mean_the_side():
-    from service.telegram import _CLOSE_HEAD
+    from service.format import CLOSE_HEAD
 
-    assert not {"🟢", "🔴"} & {icon for icon, _ in _CLOSE_HEAD.values()}
+    assert not {"🟢", "🔴"} & {icon for icon, _ in CLOSE_HEAD.values()}
     short = trade(**dict(CLOSED, direction="SHORT", initial_stop=184.5, stop_loss=184.5, take_profits=[175.5], exit_price=175.5))
     assert "🟢" not in text(trade_message(short)) and "🔴 SOL SHORT" in text(trade_message(short))

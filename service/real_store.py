@@ -59,7 +59,13 @@ class RealTradeStore:
         return with_utc(record)
 
     def active_for(self, signal_id: int) -> RealTradeRecord | None:
-        return next((t for t in self.list(ACTIVE_STATUSES) if t.signal_id == signal_id), None)
+        with Session(self._engine) as session:
+            record = session.query(RealTradeRecord).filter(
+                RealTradeRecord.signal_id == signal_id, RealTradeRecord.status.in_(ACTIVE_STATUSES)).first()
+            if record is None:
+                return None
+            session.expunge(record)
+        return with_utc(record)
 
     def by_source(self, message_id: int) -> RealTradeRecord | None:
         """The trade typed in that message."""

@@ -285,6 +285,7 @@ def test_a_database_without_the_cost_columns_still_opens(tmp_path):
     db = sqlite3.connect(tmp_path / "old.db")
     for col in ("fee_r", "funding_r", "net_r"):
         db.execute(f"ALTER TABLE signals DROP COLUMN {col}")
+        db.execute("PRAGMA user_version = 0")  # as a database of then
     db.commit()
     db.close()
     assert SignalStore(url).get(r.id).net_r is None

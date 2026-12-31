@@ -9,13 +9,13 @@ snapshot already has: nothing here decides or measures anything."""
 from __future__ import annotations
 
 import io
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 
 import pandas as pd
 
+from shared.clock import VIETNAM
 from shared.numbers import plain_number
 
-_VIETNAM = timezone(timedelta(hours=7))
 BG, INK, MUTED, GRID = "#1a1a19", "#ffffff", "#a9a89f", "#2c2c2a"
 UP, DOWN, NOTE, LINE = "#199e70", "#e66767", "#c98500", "#3987e5"
 POC = "#b98cff"  # its own colour: the EMA line is blue
@@ -178,10 +178,10 @@ def render(c, signal_id: int | None, b: pd.DataFrame, line: list[float] | None) 
         a.tick_params(length=0, labelsize=15, labelcolor=MUTED, labelleft=False, labelbottom=a is vol)
         for s in a.spines.values():
             s.set_visible(False)
-    ticks = [i for i, ts in enumerate(b["timestamp"]) if ts.tz_convert(_VIETNAM).hour == 7 and ts.minute == 0]
+    ticks = [i for i, ts in enumerate(b["timestamp"]) if ts.tz_convert(VIETNAM).hour == 7 and ts.minute == 0]
     if len(ticks) < 3:
-        ticks = [i for i, ts in enumerate(b["timestamp"]) if ts.tz_convert(_VIETNAM).hour % 6 == 1 and ts.minute == 0]
-    vol.set_xticks(ticks, [f"{b['timestamp'][i].tz_convert(_VIETNAM):%Hh %d/%m}" for i in ticks])
+        ticks = [i for i, ts in enumerate(b["timestamp"]) if ts.tz_convert(VIETNAM).hour % 6 == 1 and ts.minute == 0]
+    vol.set_xticks(ticks, [f"{b['timestamp'][i].tz_convert(VIETNAM):%Hh %d/%m}" for i in ticks])
     ax.grid(axis="x", color=GRID, linewidth=1)
     vol.grid(axis="x", color=GRID, linewidth=1)
     ax.set_axisbelow(True)

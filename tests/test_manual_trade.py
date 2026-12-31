@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from bot.api import ServiceApi, Telegram
 from bot.handlers import handle_update
 from bot.parse import ParseError, parse_close, parse_edit, parse_new
-from scripts import chart_review as C
+from service import chart_review as C
 from service import held_review as H
 from service import manual_api
 from service import real_trades as rules
@@ -438,7 +438,7 @@ def test_skip_then_change_of_mind(desk):
 
 def test_an_old_draft_must_be_typed_again(desk, monkeypatch):
     tid = vao(desk).json()["trade"]["id"]
-    monkeypatch.setattr(manual_api, "_now", lambda: datetime.now(timezone.utc) + timedelta(hours=5))
+    monkeypatch.setattr(manual_api, "utc_now", lambda: datetime.now(timezone.utc) + timedelta(hours=5))
     assert "gõ lại /vao" in desk.post(f"/real-trades/{tid}/enter").json()["message"]
     t = desk.real.get(tid)
     desk.real.update(tid, t.version, expires_at=datetime.now(timezone.utc) - timedelta(minutes=1))

@@ -22,8 +22,25 @@ dependencies = [
 [dependency-groups]
 dev = [
     "pytest>=8.3",
+    "ruff>=0.14",
     "respx>=0.21",
 ]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
+
+[tool.ruff]
+line-length = 180
+target-version = "py312"
+extend-exclude = ["scripts/research"]  # one-off replay scripts, kept as they were run
+
+[tool.ruff.lint]
+# Real mistakes only (unused or undefined names, bug patterns); layout is left alone.
+select = ["F", "E9", "B"]
+ignore = [
+    "B008",  # Depends() in a default is how FastAPI works
+    "B905",  # zip() without strict=
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["F811"]  # fixtures imported from another test module

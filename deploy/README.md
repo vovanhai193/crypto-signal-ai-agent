@@ -62,7 +62,7 @@ sudo /tmp/provision.sh
 ```
 Lần này sẽ clone được, chạy tiếp các bước còn lại: cài `uv`, `uv sync`,
 tạo khung `.env`, `docker compose up -d --build`, dọn cache build Docker cũ (giữ ~1GB), cài cron (`tracker.py`
-mỗi 5 phút, Google Sheet mỗi 30 phút, `deploy/run_agent.sh --method <tên>` (agent, có `flock`) — mỗi method một dòng, lịch lấy từ `method.methods.<tên>.cron` qua `scripts/deploy_cron.py` (trend-pullback `:02` mỗi giờ, liquidity-sweep `1,16,31,46`, breakout-volume `:04` mỗi giờ, daily-breakout 0h08 UTC mỗi ngày, wave-pullback `:03` mỗi giờ), `deploy/run_review.sh` (Trade Reviewer, khoá riêng, lịch `reviewer.cron`, log `review.log`), `deploy/run_watch.sh` (tin "theo dõi", khoá riêng, lịch `trend_watch.cron`, log `watch.log`), `scripts.monitor`
+mỗi 5 phút, Google Sheet mỗi 30 phút, backup database mỗi ngày, `deploy/run_agent.sh --method <tên>` (agent, có `flock`) — mỗi method một dòng, lịch lấy từ `method.methods.<tên>.cron` qua `scripts/deploy_cron.py` (trend-pullback `:02` mỗi giờ, liquidity-sweep `1,16,31,46`, breakout-volume `:04` mỗi giờ, daily-breakout 0h08 UTC mỗi ngày, wave-pullback `:03` mỗi giờ), `deploy/run_review.sh` (Trade Reviewer, khoá riêng, lịch `reviewer.cron`, log `review.log`), `deploy/run_watch.sh` (tin "theo dõi", khoá riêng, lịch `trend_watch.cron`, log `watch.log`), `scripts.monitor`
 (báo Telegram tình trạng hệ thống + credits OpenRouter) mỗi ngày một lần lúc 8h20 sáng giờ VN (`20 1 * * *` UTC)), cài logrotate.
 
 ## 5. Điền secret thật
@@ -129,8 +129,15 @@ Container `bot` nhận nút bấm và tin trả lời của trader. Chỉ theo d
 
 ## Vận hành sau khi đã chạy
 
-- **Đổi code:** `cd /opt/crypto-futures-signal && sudo -u ubuntu git pull && sudo docker compose -f service/docker-compose.yml up -d --build`
-  (hoặc chạy lại `provision.sh` — idempotent).
+- **Đổi code:** chạy lại `provision.sh` (idempotent): `cd /opt/crypto-futures-signal && sudo DEPLOY_USER=ubuntu bash deploy/provision.sh`. Nó pull, build, đổi chủ
+  volume nếu cần (container không chạy bằng root), rồi chờ service trả lời `/health`; service hỏng thì script dừng ở đó.
+- **Backup database:** mỗi ngày 17h40 UTC, 14 bản mới nhất, trong volume ở `/app/data/backups` (cùng ổ đĩa: mất máy là mất cả hai). Khôi phục:
+  ```bash
+  cd /opt/crypto-futures-signal && C="sudo docker compose -f service/docker-compose.yml"
+  sudo rm /etc/cron.d/crypto-futures-signal && $C stop
+  $C run --rm --no-deps -T app sh -c 'cd /app/data && mv signals.db signals.hong.db && rm -f signals.db-wal signals.db-shm && gunzip -c backups/signals-YYYYMMDD.db.gz > signals.db'
+  sudo DEPLOY_USER=ubuntu bash deploy/provision.sh    # bật lại service và cron
+  ```
 - **Đổi lịch hoặc khung giờ của một method:** sửa `cron` / `timeframes` (và cân nhắc `expire_after_bars`, tính theo số nến LTF) trong
   `method.methods.<tên>` của `config/config.yaml`, rồi chạy lại `provision.sh`: script sinh lại `/etc/cron.d/crypto-futures-signal` từ config. Không sửa tay file cron,
   lần chạy sau sẽ ghi đè.

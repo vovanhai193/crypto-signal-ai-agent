@@ -78,7 +78,7 @@ def _d1_line(d1: dict | None, direction: str | None) -> str:
     return _line(OK, f"D1 đang hồi, chưa có {side} phía trước")
 
 
-def _zone_names(zone: dict, direction: str | None) -> list[str]:
+def zone_names(zone: dict, direction: str | None) -> list[str]:
     """Reacted zones in words: "OB H1", "breaker H4", "đỉnh sóng trước", "EMA50"."""
     names = []
     for z in zone.get("zones") or []:
@@ -109,7 +109,7 @@ def _trend_line(strong: bool, d1: dict | None, direction: str | None) -> list[st
 
 
 def _zone_line(zone: dict | None, direction: str | None, conds: dict) -> str:
-    names = _zone_names(zone or {}, direction)
+    names = zone_names(zone or {}, direction)
     if not names:
         return _line(WEAK, "Không có vùng vào (OB, đỉnh/đáy sóng trước, EMA50)")
     text = "Vùng vào: " + " + ".join(names)

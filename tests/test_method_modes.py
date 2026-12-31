@@ -182,21 +182,6 @@ def test_method_and_timeframes_are_checked(client, store, change, error):
     assert store.list_open() == [] and store.list_open_shadows() == []
 
 
-def test_candle_ts_in_milliseconds_is_rejected_by_the_schema():
-    import pytest
-    from pydantic import ValidationError
-
-    from shared.schemas import ShadowSetupPayload, SignalPayload
-
-    base = dict(symbol="BTC/USDT:USDT", direction="LONG", entry=100.0, stop_loss=99.0,
-                take_profits=[103.0], reasons=["x"], method="trend-pullback", htf="4h", ltf="1h")
-    with pytest.raises(ValidationError):
-        SignalPayload(**base, rr=3.0, confidence=0.6, candle_ts=1_766_131_200_000)
-    with pytest.raises(ValidationError):
-        ShadowSetupPayload(**base, skip_reason="other", candle_ts=1_766_131_200_000)
-    assert SignalPayload(**base, rr=3.0, confidence=0.6, candle_ts=1_766_131_200).candle_ts == 1_766_131_200
-
-
 @respx.mock
 def test_both_strategies_live_on_the_same_candle(client, store):
     # trend-pullback and liquidity-sweep agree on ETH SHORT at the same

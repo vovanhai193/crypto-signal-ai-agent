@@ -1,4 +1,4 @@
-"""scripts/chart_review.py — the two questions, against a scripted fake LLM."""
+"""service/chart_review.py — the two questions, against a scripted fake LLM."""
 
 import json
 from types import SimpleNamespace
@@ -7,7 +7,7 @@ import httpx
 import openai
 import pytest
 
-from scripts import chart_review as C
+from service import chart_review as C
 from shared.config import load_config
 from tests.test_review_rules import NONE, READ, REVIEW, frame, obs
 

@@ -11,7 +11,7 @@ from datetime import datetime
 from sqlalchemy import JSON, Boolean, DateTime, Float, Index, Integer, String, text
 from sqlalchemy.orm import Mapped, mapped_column
 
-from service.models import Base, _utcnow
+from service.models import Base, utcnow
 
 ACTIVE_STATUSES = ("PENDING", "OPEN")
 MANUAL = "manual"  # `method` of a trade that came from no scanner
@@ -41,7 +41,7 @@ class RealTradeRecord(Base):
     take_profits: Mapped[list] = mapped_column(JSON, nullable=False)
     risk_usd: Mapped[float] = mapped_column(Float, nullable=False)
     qty: Mapped[float] = mapped_column(Float, nullable=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
     # Only candles opening from here on can fill the order.
     fill_scan_from: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
@@ -97,7 +97,7 @@ class HeldReviewRecord(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     real_trade_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     status: Mapped[str] = mapped_column(String, nullable=False, default="RUNNING")  # RUNNING | DONE | FAILED
     verdict: Mapped[str | None] = mapped_column(String, nullable=True, default=None)  # HOLD | CAREFUL | EXIT
     r_now: Mapped[float | None] = mapped_column(Float, nullable=True, default=None)
@@ -113,7 +113,7 @@ class SignalRecheckRecord(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     signal_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     status: Mapped[str] = mapped_column(String, nullable=False, default="RUNNING")  # RUNNING | DONE | FAILED
     verdict: Mapped[str | None] = mapped_column(String, nullable=True, default=None)  # CONFIRM | CAUTION | REJECT
     price: Mapped[float] = mapped_column(Float, nullable=False)  # the entry that was judged
@@ -129,7 +129,7 @@ class EntryReviewRecord(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     real_trade_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     status: Mapped[str] = mapped_column(String, nullable=False, default="RUNNING")  # RUNNING | DONE | FAILED
     verdict: Mapped[str | None] = mapped_column(String, nullable=True, default=None)  # CONFIRM | CAUTION | REJECT
     entry: Mapped[float] = mapped_column(Float, nullable=False)
@@ -150,4 +150,4 @@ class RealOutboxRecord(Base):
     real_trade_id: Mapped[int] = mapped_column(Integer, nullable=False)
     text: Mapped[str] = mapped_column(String, nullable=False)
     reply_markup: Mapped[dict | None] = mapped_column(JSON, nullable=True, default=None)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

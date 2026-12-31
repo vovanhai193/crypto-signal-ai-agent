@@ -22,17 +22,19 @@ from fastapi.responses import JSONResponse
 from loguru import logger
 from sqlalchemy.orm import Session
 
-from scripts.chart_review import HOLD_VERSION, VERSION
+from service.chart_review import HOLD_VERSION, VERSION
 from service.deps import cfg, get_price_fetcher, get_store, require_api_token
+from service.format import coin_name, pct_text, price_text, trade_name
 from service.management import Plan, resolve
-from service.open_signals import _age, not_entered, payoff, where
-from service.real_api import _price_or_none, get_real_store
-from service.real_messages import _VIETNAM, _coin, _keyboard, _name, _r_now, draft_keyboard, held_review_message, review_choice, signal_keyboard
+from service.open_signals import age_text, not_entered, payoff, where
+from service.real_api import price_or_none, get_real_store
+from service.real_messages import keyboard, r_now, draft_keyboard, held_review_message, review_choice, signal_keyboard
 from service.real_models import EntryReviewRecord, HeldReviewRecord, SignalRecheckRecord
 from service.real_store import RealTradeStore, same_levels, thread_of
-from service.real_trades import RealTradeError, _marketable, _rules, _still_ahead, final_target, open_targets
+from service.real_trades import RealTradeError, marketable, rules_of, still_ahead, final_target, open_targets
 from service.store import SignalStore, with_utc
-from service.telegram import _pct, _price, format_review_message, reason_lines, send_telegram
+from service.telegram import format_review_message, reason_lines, send_telegram
+from shared.clock import VIETNAM
 from shared.schemas import HeldReviewPayload
 
 router = APIRouter(dependencies=[Depends(require_api_token)])
@@ -55,26 +57,26 @@ def held_facts(trade) -> dict:
 
 
 def signal_facts(signal, price: float, now: datetime) -> dict:
-    """The signal as scripts/chart_review.py::review_signal reads it, were it
+    """The signal as service/chart_review.py::review_signal reads it, were it
     entered now at `price`: managed the way a real trade filled there would be."""
     level = signal.invalidation_level
     if level is not None and not min(price, signal.stop_loss) < level < max(price, signal.stop_loss):
         level = None
-    plan = resolve(signal.direction, price, signal.stop_loss, list(signal.take_profits), _rules(cfg, signal.method), level)
+    plan = resolve(signal.direction, price, signal.stop_loss, list(signal.take_profits), rules_of(cfg, signal.method), level)
     return {"id": signal.id, "symbol": signal.symbol, "direction": signal.direction, "method": signal.method, "ltf": signal.ltf,
             "entry": price, "stop_loss": signal.stop_loss, "take_profits": list(signal.take_profits),
             "zone_type": signal.zone_type, "invalidation_level": signal.invalidation_level, "management": plan.to_json(),
-            "created_at": now.isoformat(), "found": {"ago": _age(signal, now).removeprefix("gửi "), "price": signal.entry}}
+            "created_at": now.isoformat(), "found": {"ago": age_text(signal, now).removeprefix("gửi "), "price": signal.entry}}
 
 
 def entry_facts(trade, price: float, now: datetime) -> dict:
-    """The typed trade as scripts/chart_review.py::review_signal reads it. The
+    """The typed trade as service/chart_review.py::review_signal reads it. The
     money stays out; the reason is asked about only once the verdict is given."""
     entry = price if trade.market_entry else trade.entry
-    plan = resolve(trade.direction, entry, trade.stop_loss, list(trade.take_profits), _rules(cfg, trade.method))
+    plan = resolve(trade.direction, entry, trade.stop_loss, list(trade.take_profits), rules_of(cfg, trade.method))
     return {"symbol": trade.symbol, "direction": trade.direction, "method": trade.method, "ltf": trade.ltf, "entry": entry,
             "stop_loss": trade.stop_loss, "take_profits": list(trade.take_profits), "management": plan.to_json(),
-            "created_at": now.isoformat(), "waiting": not _marketable(trade.direction, entry, price),
+            "created_at": now.isoformat(), "waiting": not marketable(trade.direction, entry, price),
             "trader_reason": trade.reason}
 
 
@@ -89,13 +91,13 @@ def _ask_model(review: Callable, facts: dict) -> dict:
 
 
 def read_chart(held: dict) -> dict:
-    from scripts.chart_review import review_held
+    from service.chart_review import review_held
 
     return _ask_model(review_held, held)
 
 
 def read_signal(facts: dict) -> dict:
-    from scripts.chart_review import review_signal
+    from service.chart_review import review_signal
 
     return _ask_model(review_signal, facts)
 
@@ -114,7 +116,7 @@ def _refuse(status: int, code: str, message: str) -> JSONResponse:
 
 
 def _day_start(now: datetime) -> datetime:
-    return now.astimezone(_VIETNAM).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
+    return now.astimezone(VIETNAM).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
 
 
 @router.post("/held-reviews")
@@ -189,23 +191,23 @@ def _trade_review(trade, reply_to: int | None, tasks: BackgroundTasks, store: Si
         return begun
     if isinstance(begun, dict):
         return {"trade": {"id": trade.id}, "reply_to": thread,
-                "message": held_review_message(trade, begun, _price_or_none(fetch, trade.symbol))}
+                "message": held_review_message(trade, begun, price_or_none(fetch, trade.symbol))}
 
     def finish(result: dict) -> tuple[dict, dict]:
         now = real.get(trade.id)  # it may have closed or moved its stop meanwhile
-        price = _price_or_none(fetch, trade.symbol)
+        price = price_or_none(fetch, trade.symbol)
         message = (held_review_message(now, result, price) if now.status == "OPEN" else
-                   {"text": f"🧐 {_coin(now)} đã đóng trong lúc AI đọc chart nên bỏ qua review này.", "reply_markup": None})
-        return dict(verdict=result["hold"]["verdict"], r_now=_r_now(now, price or result["price"])), message
+                   {"text": f"🧐 {coin_name(now)} đã đóng trong lúc AI đọc chart nên bỏ qua review này.", "reply_markup": None})
+        return dict(verdict=result["hold"]["verdict"], r_now=r_now(now, price or result["price"])), message
 
     tasks.add_task(_run, HeldReviewRecord, begun, lambda: read(held), finish, store, real, thread, None, trade.id)
-    return {"trade": {"id": trade.id}, "message": _reading(_coin(trade))}
+    return {"trade": {"id": trade.id}, "message": _reading(coin_name(trade))}
 
 
 def recheck_message(signal, result: dict) -> dict:
     """The opinion on entering at the price of the review, with the signal's own buttons."""
     price = result["entry"]
-    lines = [f"Giá lúc đọc chart {_price(price)} ({_pct(signal.entry, price)} so với entry gốc {_price(signal.entry)})",
+    lines = [f"Giá lúc đọc chart {price_text(price)} ({pct_text(signal.entry, price)} so với entry gốc {price_text(signal.entry)})",
              payoff(signal, price)]
     at_price = SimpleNamespace(id=signal.id, symbol=signal.symbol, direction=signal.direction, entry=price,
                                take_profits=signal.take_profits)
@@ -215,12 +217,12 @@ def recheck_message(signal, result: dict) -> dict:
 
 
 def _signal_review(signal, tasks: BackgroundTasks, store: SignalStore, real: RealTradeStore, read: Callable, fetch: Callable):
-    price = _price_or_none(fetch, signal.symbol)
+    price = price_or_none(fetch, signal.symbol)
     if price is None:
         return _refuse(503, "live_price_unavailable", "Chưa lấy được giá hiện tại, bạn thử lại sau ít phút.")
     order, words = where(signal, price, cfg.real.near_entry_r)
     if order > 2:
-        return _refuse(409, "setup_over", f"{_coin(signal)}: {words}. Setup này không còn để review.")
+        return _refuse(409, "setup_over", f"{coin_name(signal)}: {words}. Setup này không còn để review.")
     begun = _begin(store, SignalRecheckRecord(signal_id=signal.id, price=price), lambda r: r["version"] == VERSION)
     if isinstance(begun, JSONResponse):
         return begun
@@ -232,29 +234,29 @@ def _signal_review(signal, tasks: BackgroundTasks, store: SignalStore, real: Rea
         result["entry"] = price
         now = store.get(signal.id)
         message = (recheck_message(now, result) if now.status == "ACTIVE" else
-                   {"text": f"🧐 Tín hiệu {_coin(now)} đã đóng trong lúc AI đọc chart nên bỏ qua review này.", "reply_markup": None})
+                   {"text": f"🧐 Tín hiệu {coin_name(now)} đã đóng trong lúc AI đọc chart nên bỏ qua review này.", "reply_markup": None})
         return dict(verdict=result["verdict"]), message
 
     tasks.add_task(_run, SignalRecheckRecord, begun, lambda: read(facts), finish, store, real,
                    signal.telegram_message_id, signal.id, None)
-    return {"message": _reading(_coin(signal))}
+    return {"message": _reading(coin_name(signal))}
 
 
 def _entry_review_message(trade, result: dict) -> dict:
     """The opinion on a trade the trader typed, with what can still be done."""
-    coin, entry, price = _coin(trade), result["entry"], result["price"]
+    coin, entry, price = coin_name(trade), result["entry"], result["price"]
     judged = SimpleNamespace(stop_loss=result["stop_loss"], take_profits=result["take_profits"], entry=entry)
     if entry == price:
-        lines = [f"Vào theo giá lúc đọc chart {_price(price)}"]
+        lines = [f"Vào theo giá lúc đọc chart {price_text(price)}"]
     else:
-        lines = [f"Entry {_price(entry)} · giá lúc đọc chart {_price(price)}"]
-    keys = _keyboard(open_symbol=trade.symbol)
+        lines = [f"Entry {price_text(entry)} · giá lúc đọc chart {price_text(price)}"]
+    keys = keyboard(open_symbol=trade.symbol)
     if trade.status in ("DRAFT", "SKIPPED"):
         old = not same_levels(trade, judged)
         if old:
             lines.append("⚠️ Bạn đã sửa số sau khi AI bắt đầu đọc: review này theo số cũ")
         keys = (draft_keyboard(trade, again=old) if trade.status == "DRAFT" else
-                _keyboard(("Vào lệnh", f"r:{trade.id}:enter"), open_symbol=trade.symbol))
+                keyboard(("Vào lệnh", f"r:{trade.id}:enter"), open_symbol=trade.symbol))
     record = SimpleNamespace(id=trade.id, symbol=trade.symbol, direction=trade.direction, entry=entry,
                              take_profits=result["take_profits"])
     title = f"🧐 <b>REVIEW</b> · {coin} {trade.direction} · lệnh tự nhập"
@@ -289,24 +291,24 @@ def _entry_failed(trade) -> tuple[str, dict | None]:
     """What to add when no opinion came: the trader is not held up by it."""
     if trade.status != "DRAFT":
         return "", None
-    return f" {_name(trade)} vẫn vào được mà không cần review.", draft_keyboard(trade)
+    return f" {trade_name(trade)} vẫn vào được mà không cần review.", draft_keyboard(trade)
 
 
 def _draft_review(trade, tasks: BackgroundTasks, store: SignalStore, real: RealTradeStore, read: Callable, fetch: Callable):
     """The "Review lại" button."""
     if datetime.now(timezone.utc) >= trade.expires_at:
         return _refuse(409, "draft_expired", "Lệnh gõ đã lâu nên số có thể cũ rồi. Bạn gõ lại /vao nhé.")
-    price = _price_or_none(fetch, trade.symbol)
+    price = price_or_none(fetch, trade.symbol)
     if price is None:
         return _refuse(503, "live_price_unavailable", "Chưa lấy được giá hiện tại, bạn thử lại sau ít phút.")
     try:
-        _still_ahead(trade, price)
+        still_ahead(trade, price)
     except RealTradeError as exc:
         return _refuse(409, exc.code, exc.message)
     begun = start_entry_review(trade, price, tasks, store, real, read)
     if isinstance(begun, str):
         return _refuse(409, "no_review_now", begun)
-    message = _reading(_coin(trade)) if begun is None else _entry_review_message(trade, begun)
+    message = _reading(coin_name(trade)) if begun is None else _entry_review_message(trade, begun)
     return {"trade": {"id": trade.id}, "message": message}
 
 
