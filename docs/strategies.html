@@ -191,7 +191,7 @@ table.stack td:first-child{color:var(--ink)}
     <tr><td>Biến động (ATR H1 / giá)</td><td>0.8–2.8%</td><td>Chỉ là thông tin (bộ lọc đầu xét ATR H4: 0.8–8%)</td><td>0.8–8%</td></tr>
     <tr><td>SL</td><td>Đáy/đỉnh nhịp hồi ∓ 0.6–1.0 ATR H1 theo biến động (hoặc 0.35 × khoảng entry–đáy hồi nếu lớn hơn)</td><td>Râu xa nhất của cụm quét ± max(0.45 ATR H1, 0.3 × râu)</td><td>2 ATR H1 từ entry</td></tr>
     <tr><td>TP</td><td>TP1 1.5R (hoặc đỉnh/đáy H1 volume cao dưới 2R), TP2 swing H4 ≥ 3R; không có TP2 thì đóng hết ở TP1</td><td>TP1 1.7R, TP2 pool H4 đối diện ≥ 3R; không có thì đóng hết ở TP1</td><td>1 TP ở 2R</td></tr>
-    <tr><td>Quản lý lệnh</td><td>Chốt đủ lời ≥ 1R ở TP1 (1.5R → 67%), phần còn lại chạy theo swing H1 tới TP2</td><td>1.3R khoá +0.15R, 59% ở TP1 (lời ≥ 1R), thoát sớm nếu M15 đóng lại vượt pool</td><td>Đóng hết ở TP, không dời SL</td></tr>
+    <tr><td>Quản lý lệnh</td><td>Chốt đủ lời ≥ 1R ở TP1 (1.5R → 67%), phần còn lại chạy theo swing H1 tới TP2</td><td>59% ở TP1 (lời ≥ 1R) rồi SL về entry, thoát sớm nếu M15 đóng lại vượt pool</td><td>Đóng hết ở TP, không dời SL</td></tr>
     <tr><td>Rủi ro chính</td><td>Xu hướng gãy ngay tại vùng hồi</td><td>Cú "quét" thật ra là breakout</td><td>Phá giả, giá quay lại vùng cũ</td></tr>
     <tr><td>Nhãn ⭐ High-Q</td><td>Có</td><td>Có</td><td>Không, độ tin cậy cố định 60%</td></tr>
    </tbody>
@@ -375,7 +375,7 @@ Setup 10/11 — chưa đạt ⭐ (thiếu: TP đầu đủ xa)
      <div class="fig tp"><div class="k">TP1 · 1.7R cố định</div><div class="v">47,581 · 1.7R</div></div>
      <div class="fig tp"><div class="k">TP2 · pool H4 đối diện (≥ 2.4R)</div><div class="v">48,723 · 2.47R</div></div>
     </div>
-    <p class="mute">Kết quả tính lại: chạm 1.3R (SL đã khoá +0.15R), chưa tới TP1, hết hạn 24 giờ ở khoảng <b>+1.5R</b> sau phí.</p>
+    <p class="mute">Kết quả tính lại: chưa tới TP1, hết hạn 24 giờ ở khoảng <b>+1.5R</b> sau phí.</p>
     <p class="mute"><b>Gợi ý chờ giá về:</b> đỉnh/đáy M15 vừa bị phá cách entry từ 0.2R trở lên thì tin có thêm một dòng ➖ như bên dưới. Entry và cách chấm lệnh vẫn theo giá đóng nến.</p>
     <div class="tg">🟢 <b>BTC LONG</b> · liquidity-sweep · tin cậy 60%
 
@@ -396,7 +396,6 @@ Setup 5/7 — chưa đạt ⭐ (thiếu: độ tin cậy đủ cao, râu quét �
 ⚠️ Thiếu: độ tin cậy đủ cao
 
 <b>Quản lý lệnh</b>
-• Chạm 1.3R <code>46986.52</code>: dời SL về <code>45276.98</code> (entry +0.15R)
 • Chạm TP1: chốt 40%
 • Thoát sớm nếu nến 15' đóng lại vượt <code>43851.7</code> trong 4 nến đầu
 
@@ -490,12 +489,11 @@ Volume <code>2250.45</code> WLD (~<code>$559</code>) · rủi ro $20
     <p class="small">Không có TP2 ≥ 3R, hoặc TP1 gần hơn 1.1R: lệnh chỉ có TP1 và đóng hết ở đó.</p>
    </div>
    <div>
-    <h3>liquidity-sweep: khoá lời sớm, thoát nhanh khi sai</h3>
+    <h3>liquidity-sweep: thoát nhanh khi sai</h3>
     <ol class="steps">
      <li><span class="n">1</span><div>4 nến M15 đầu: nến đóng lại vượt pool thì <b>thoát ngay</b> ở giá đóng đó.<small>Ví dụ BTC: đóng dưới 43,851.7.</small></div></li>
      <li><span class="n">2</span><div>Chạm SL trước: <b>−1R</b>.</div></li>
-     <li><span class="n">3</span><div>Chạm 1.3R: SL dời về <b>entry + 0.15R</b>.<small>46,986.5 → SL 45,277.</small></div></li>
-     <li><span class="n">4</span><div>Chạm TP1 (1.7R): chốt <b>59%</b> (lời 1R), 41% còn lại tới TP2 (≥ 3R). Không có TP2 thì đóng hết ở TP1.<small>Chạm cả TP2 3R: tổng khoảng +2.2R.</small></div></li>
+     <li><span class="n">3</span><div>Chạm TP1 (1.7R): chốt <b>59%</b> (lời 1R), SL về entry, 41% còn lại tới TP2 (≥ 3R). Không có TP2 thì đóng hết ở TP1.<small>Chạm cả TP2 3R: tổng khoảng +2.2R.</small></div></li>
     </ol>
    </div>
   </div>

@@ -529,13 +529,25 @@ def test_a_write_that_lost_the_race_leaves_no_message(store, real):
     assert real.outbox() == []
 
 
-def test_a_small_profit_is_announced_as_a_breakeven(store, real):
+def test_a_small_profit_is_announced_as_a_breakeven(store, real, monkeypatch):
     """Stop locked at +0.15R, then hit: under signals.min_win_r."""
+    for name, value in (("lock_at_r", 1.3), ("lock_stop_r", 0.15), ("lock_only_before_first_target", False)):
+        monkeypatch.setattr(CFG.method.methods["liquidity-sweep"].management, name, value)
     add(store, real, method="liquidity-sweep", ltf="15m", edit=Edit(fill_price=100), tps=(103.4, 108.0))
     _, chat = run(store, real, Exchange({5: (102.7, 101, 102), 9: (101, 100.2, 100.3)}), m(12))
     [t] = real.list()
     assert (t.status, t.close_reason) == ("CLOSED", "STOP") and 0 < t.net_r < 0.5
     assert "HOÀ, lãi $" in chat.sent[-1] and "THẮNG $" not in chat.sent[-1]
+
+
+def test_a_sweep_keeps_its_stop_until_tp1_and_says_nothing_before(store, real):
+    """No lock at 1.3R since 2026-12-31: the first message, and the first stop move, come at TP1 (1.7R)."""
+    trade = add(store, real, method="liquidity-sweep", ltf="15m", edit=Edit(fill_price=100), tps=(103.4, 108.0))
+    ex, chat = Exchange({5: (103.2, 101, 102), 9: (101, 100.2, 100.3), 20: (103.5, 102, 103)}), Chat()
+    run(store, real, ex, m(12), chat)
+    assert chat.sent == [] and (real.get(trade.id).status, real.get(trade.id).stop_loss) == ("OPEN", 98)
+    run(store, real, ex, m(22), chat)
+    assert len(chat.sent) == 1 and "TP1" in chat.sent[0] and real.get(trade.id).stop_loss == 100
 
 
 def test_the_stop_of_a_breakout_trade_follows_every_closed_hour(store, real):

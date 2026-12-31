@@ -533,6 +533,14 @@ def test_close_message_of_a_small_profit_says_breakeven_and_what_it_made():
     assert "dừng ở SL đã dời (+0.15R)" in locked and "về entry" not in locked
 
 
+def _sweep_with_a_lock():
+    """The liquidity-sweep plan until 2026-12-31: trades sent under it keep it."""
+    from shared.config import load_config
+
+    return load_config().resolve_method("liquidity-sweep").management.model_copy(
+        update={"lock_at_r": 1.3, "lock_stop_r": 0.15, "lock_only_before_first_target": False})
+
+
 def test_messages_name_the_target_the_plan_ends_at():
     """Two TPs, TP1 at 1R: the plan closes everything there, TP2 is never aimed at."""
     from service.management import resolve
@@ -544,7 +552,7 @@ def test_messages_name_the_target_the_plan_ends_at():
                 management=plan.to_json(), partials_hit=None, tp1_hit_at=None)
     text = format_close_message(r, 20.0)
     assert "Chạm TP <code>105" in text and "115" not in text
-    locked = resolve("LONG", 100.0, 95.0, [105.0, 115.0], load_config().resolve_method("liquidity-sweep").management)
+    locked = resolve("LONG", 100.0, 95.0, [105.0, 115.0], _sweep_with_a_lock())
     r.management = locked.to_json()
     assert "Chạm TP1 <code>105</code> (+1.00R): đóng hết" in format_be_message(r)
 
@@ -568,14 +576,13 @@ def test_close_message_of_a_trade_without_a_target(status, r, reason, how):
 
 
 def test_after_a_lock_the_tp1_message_keeps_the_locked_stop():
-    """liquidity-sweep: the stop is at entry +0.15R by then and never goes back to the entry."""
+    """The stop is at entry +0.15R by then and never goes back to the entry."""
     from types import SimpleNamespace
 
     from service.management import resolve
     from service.telegram import format_tp1_message
-    from shared.config import load_config
 
-    plan = resolve("SHORT", 100.0, 102.0, [96.6, 93.0], load_config().resolve_method("liquidity-sweep").management)
+    plan = resolve("SHORT", 100.0, 102.0, [96.6, 93.0], _sweep_with_a_lock())
     r = SimpleNamespace(id=1, symbol="SOL/USDT:USDT", direction="SHORT", entry=100.0, stop_loss=102.0, take_profits=[96.6, 93.0],
                         management=plan.to_json(), ltf="15m", invalidation_level=None)
     text = format_tp1_message(r, 20.0)
