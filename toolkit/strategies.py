@@ -54,6 +54,7 @@ class Strategy:
     chart: str | None = None  # "module:function": what a signal's picture points at (toolkit/chart.py); None = no picture
     scan: str | None = None   # "module:function": what a scan saw, for /scan (toolkit/scan.py); None = not listed there
 
+    coins: str | None = None  # the config block whose `symbols` are the only coins it reads; None = the universe
     scan_all: bool = False  # its screener also tells what it saw of the coins it dropped, for /scan
 
     def screen(self, cfg: AppConfig, method: ResolvedMethod, seen: list | None = None) -> list:
@@ -65,6 +66,9 @@ class Strategy:
     def build_snapshot(self, exchange, symbol: str, cfg: AppConfig, method: ResolvedMethod,
                        now: datetime | None = None) -> dict:
         return _load(self.snapshot)(exchange, symbol, cfg, method, now=now)
+
+    def reads(self, symbol: str, cfg: AppConfig) -> bool:
+        return self.coins is None or symbol in getattr(cfg, self.coins).symbols
 
     def chart_notes(self, snapshot: dict) -> dict | None:
         return _load(self.chart)(snapshot) if self.chart else None
@@ -101,7 +105,7 @@ STRATEGIES: dict[str, Strategy] = {
                  "toolkit.breakout:computed_setup", facts="breakout"),  # its screener already applies the checks
         Strategy("daily-breakout", "toolkit.daily_breakout:run_screener", "toolkit.daily_breakout:build_snapshot",
                  "theo đà sau một nến ngày mạnh, giữ vài ngày (SL gần, thua nhiều lần, lãi ở vài lệnh chạy xa)",
-                 "toolkit.daily_breakout:computed_setup", facts="daily_breakout"),  # as above
+                 "toolkit.daily_breakout:computed_setup", facts="daily_breakout", coins="daily_breakout"),  # as above
         Strategy("wave-pullback", "toolkit.wave:run_screener", "toolkit.wave:build_snapshot",
                  "hồi về một hay nhiều vùng trong một sóng H4 chưa phá đáy cũ (SHORT: đỉnh cũ) rồi đi tiếp",
                  "toolkit.wave:computed_setup", facts="wave_pullback",
@@ -109,7 +113,7 @@ STRATEGIES: dict[str, Strategy] = {
                                ("zone", "no_setup_zone"), ("volume", "low_volume"), ("fast_ema", "below_fast_ema"),
                                ("d1_adx", "d1_adx_high")),
                  watch_reasons=("low_volume", "below_fast_ema", "d1_adx_high"), chart="toolkit.chart:wave_notes",
-                 scan="toolkit.scan:wave_view", scan_all=True),
+                 scan="toolkit.scan:wave_view", scan_all=True, coins="wave"),
     )
 }
 

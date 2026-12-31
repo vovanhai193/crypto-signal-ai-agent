@@ -15,8 +15,10 @@ prompt one.
 from __future__ import annotations
 
 import os
+import tempfile
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import TYPE_CHECKING, Callable, Literal
 
 import numpy as np
@@ -38,6 +40,9 @@ if TYPE_CHECKING:
 _MINUTE = timedelta(minutes=1)
 _EPS = 1e-9
 _LATE = timedelta(minutes=5)     # from then on a message says when it happened
+CANDLES = Path(tempfile.gettempdir()) / "real_candles"  # lost with the container
+_KEPT_FROM = 1000  # candles: fewer come in one request anyway
+_REREAD = 5       # the newest are asked for again: Binance may still correct them
 _GIVE_UP = timedelta(hours=24)  # a day-old note helps nobody
 
 
@@ -133,10 +138,10 @@ def check_open(trade, m1: "pd.DataFrame", ltf: "pd.DataFrame | None", cfg: AppCo
                              ms(ltf["timestamp"]) + step, ms(m1["timestamp"]) + 60_000, plan.trail_fractal,
                              trade.fill_price, risk)
     if in_r.trail_width is not None and opens:
-        from toolkit.binance_client import _timeframe_to_ms
+        from toolkit.binance_client import timeframe_to_ms
 
         ends = m1["timestamp"].dt.as_unit("ms").astype("int64").to_numpy() + 60_000
-        trail = distance_levels(fav, ends, _timeframe_to_ms(trade.ltf), in_r.trail_width)
+        trail = distance_levels(fav, ends, timeframe_to_ms(trade.ltf), in_r.trail_width)
     path = walk_r(in_r, fav, adv, close, trail=trail, overrides=_overrides(trade, opens)[0],
                   trail_step=cfg.real.trail_notify_r)
     path.mfe = max(path.mfe, 0.0)
@@ -191,6 +196,35 @@ class _Run:
         until = min(self.now, end) if end else self.now
         return fetch_ohlcv_range(self.exchange, symbol, timeframe, int(start.timestamp() * 1000),
                                  int(until.timestamp() * 1000), now=self.now)
+
+    def minutes(self, trade) -> "pd.DataFrame":
+        """The trade's 1-minute candles since its fill. A trade may stay open for
+        weeks and is scored from the fill every minute: what was read before is
+        kept in a file, all but the newest few, and only the rest is asked for.
+        A file that cannot be used costs a full download, nothing else."""
+        import pandas as pd
+
+        file = CANDLES / f"{trade.id}-{int(trade.filled_at.timestamp())}.pkl"
+        try:
+            kept = pd.read_pickle(file)
+            newest = kept["timestamp"].iloc[-1].to_pydatetime()
+            whole = len(kept) == (newest - kept["timestamp"].iloc[0]) / _MINUTE + 1
+            kept = kept if whole else None
+        except Exception:  # noqa: BLE001 — none yet, or damaged
+            kept = None
+        if kept is None:
+            m1 = self.candles(trade.symbol, "1m", trade.filled_at)
+        else:
+            m1 = pd.concat([kept, self.candles(trade.symbol, "1m", newest + _MINUTE)], ignore_index=True)
+        if len(m1) >= _KEPT_FROM:
+            try:
+                CANDLES.mkdir(exist_ok=True)
+                part = file.with_suffix(".part")
+                m1.iloc[:-_REREAD].to_pickle(part)
+                part.replace(file)
+            except OSError as exc:
+                logger.warning("candles of real trade id={} not kept: {!r}", trade.id, exc)
+        return m1
 
     def write(self, trade, values: dict, messages: list[dict]):
         """The updated trade, its messages queued with it; None when someone
@@ -257,11 +291,11 @@ class _Run:
         return self.write(trade, values, [self.message(rules.with_values(trade, values))])
 
     def opened(self, trade):
-        from toolkit.binance_client import _timeframe_to_ms
+        from toolkit.binance_client import timeframe_to_ms
 
         plan = rules.plan_of(trade)
-        m1 = self.candles(trade.symbol, "1m", trade.filled_at)
-        ltf_step = timedelta(milliseconds=_timeframe_to_ms(trade.ltf))
+        m1 = self.minutes(trade)
+        ltf_step = timedelta(milliseconds=timeframe_to_ms(trade.ltf))
         ltf = self.candles(trade.symbol, trade.ltf, _floor(trade.filled_at, ltf_step)) if plan.trail else None
         path = check_open(trade, m1, ltf, self.cfg)
         exits = _exits(trade, path, m1)
@@ -305,12 +339,12 @@ class _Run:
     def reminders(self, trade, plan) -> list[str]:
         """No holding limit here: a real trade is followed until its stop or
         target is touched or the trader closes it, however long that takes."""
-        from toolkit.binance_client import _timeframe_to_ms
+        from toolkit.binance_client import timeframe_to_ms
 
         out = []
         if plan.invalidation_level is not None and "invalidation" not in trade.notified:
             timeframe = self.cfg.signals.tracker_timeframe
-            step = timedelta(milliseconds=_timeframe_to_ms(timeframe))
+            step = timedelta(milliseconds=timeframe_to_ms(timeframe))
             start = _floor(trade.filled_at, step)
             end = start + plan.invalidation_bars * step
             # An hour late the advice is stale: say nothing.

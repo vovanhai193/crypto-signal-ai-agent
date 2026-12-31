@@ -101,6 +101,7 @@ def test_an_old_database_gains_the_new_tables(tmp_path):
     db = sqlite3.connect(tmp_path / "old.db")
     db.execute("DROP TABLE real_trades")
     db.execute("DROP TABLE telegram_messages")
+    db.execute("PRAGMA user_version = 0")  # as a database of then
     db.commit()
     db.close()
     real = RealTradeStore(SignalStore(url).engine)

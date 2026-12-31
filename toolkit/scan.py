@@ -7,7 +7,7 @@ from __future__ import annotations
 from typing import Any
 
 from shared.config import AppConfig
-from toolkit.scorecard import _zone_names
+from toolkit.scorecard import zone_names
 
 
 def trend_view(snapshot: dict, cfg: AppConfig) -> dict[str, Any]:
@@ -31,7 +31,7 @@ def trend_view(snapshot: dict, cfg: AppConfig) -> dict[str, Any]:
         "stretch": trend["close_to_htf_ema_fast_atr"], "max_stretch": trend["max"],
         "bars": leg.get("bars_since_trend_extreme"), "min_bars": params["min_pullback_bars"],
         "leg_window": params["leg_lookback_bars"],
-        "zones": _zone_names(zone, direction), "zone": [touched["low"], touched["high"]] if touched else None,
+        "zones": zone_names(zone, direction), "zone": [touched["low"], touched["high"]] if touched else None,
         "to_zone": zone.get("entry_to_zone_atr"), "max_to_zone": params["max_entry_to_zone_atr"],
         "depth": fib.get("pullback_depth"), "min_depth": need_depth, "deep_level": deep,
         "pattern": candle.get("pattern"), "volume": candle.get("volume_ratio"), "min_volume": params["reaction_volume"],
@@ -109,7 +109,7 @@ def scan_coin(coin: str) -> dict | None:
     for name, strategy in STRATEGIES.items():
         if strategy.scan is None or name not in cfg.method.methods:
             continue
-        if name == "wave-pullback" and symbol not in cfg.wave.symbols:
+        if not strategy.reads(symbol, cfg):
             views[name] = {"symbol": symbol, "direction": None, "listed": False}
             continue
         try:

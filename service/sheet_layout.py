@@ -13,8 +13,10 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
+from shared.clock import VIETNAM
+
 # Giờ Việt Nam cho người đọc Sheet; GET /signals vẫn trả UTC cho máy.
-ICT = timezone(timedelta(hours=7))
+ICT = VIETNAM
 _SHEET_EPOCH = datetime(1899, 12, 30)
 
 

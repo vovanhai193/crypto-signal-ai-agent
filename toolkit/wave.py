@@ -26,7 +26,7 @@ from toolkit.context import read_context
 from toolkit.indicators import adx, ema
 from toolkit.indicators import atr as atr_series
 from toolkit.order_blocks import BlockRules, find_breaker_blocks, find_order_blocks
-from toolkit.setup_zones import _long_space, _volume_poc, confirmation_candle
+from toolkit.setup_zones import long_space, volume_poc, confirmation_candle
 
 METHOD = "wave-pullback"
 H4 = pd.Timedelta(hours=4)
@@ -93,7 +93,7 @@ def reaction_candle(h1: pd.DataFrame, direction: str, atr: float, cfg: AppConfig
     of the trade's side, that volume against the median of the 12 before, and
     which reversal pattern it is (None = none; not required)."""
     p = cfg.wave
-    o, h, l, c = _long_space(h1.iloc[-60:], direction)
+    o, h, l, c = long_space(h1.iloc[-60:], direction)
     body, size = abs(c[-1] - o[-1]), max(h[-1] - l[-1], 1e-15)
     up = c[-1] > o[-1]
     n = p.engulf_bars
@@ -150,9 +150,9 @@ def touched_zones(h4: pd.DataFrame, h1: pd.DataFrame, direction: str, wave: dict
     high inside Fibo 0.5-0.618 of the last low -> top: neither counts alone), old_low."""
     p, sg = cfg.wave, cfg.setup_geometry
     sign = 1 if direction == "LONG" else -1
-    _, h, l, c = _long_space(h4, direction)
+    _, h, l, c = long_space(h4, direction)
     atr = atr_series(h4, cfg.risk.atr_period).to_numpy(float)
-    _, hh, hl, hc = _long_space(h1, direction)
+    _, hh, hl, hc = long_space(h1, direction)
     low, close, last = hl[-_REACTION_BARS:].min(), hc[-1], len(h4) - 1
     tol = p.level_tol_atr * atr_h1
     top, size = h[wave["top"]], h[wave["top"]] - l[wave["old_low"]]    # the Fibo ruler: the low that made the new high
@@ -170,7 +170,7 @@ def touched_zones(h4: pd.DataFrame, h1: pd.DataFrame, direction: str, wave: dict
                 return b
         return None
 
-    _, wh, wl, _ = _long_space(window, direction)
+    _, wh, wl, _ = long_space(window, direction)
     watr = atr[offset:]
 
     def with_gap(found: list[dict]) -> list[dict]:
@@ -194,7 +194,7 @@ def touched_zones(h4: pd.DataFrame, h1: pd.DataFrame, direction: str, wave: dict
         part = m15[(m15["timestamp"] >= begin) & (m15["timestamp"] < end)]
         if len(part) > 8 and part["timestamp"].iloc[0] == begin:
             step = p.poc_bin_atr * float(atr_series(h1, cfg.risk.atr_period).iloc[peak])
-            level = _volume_poc(part["low"].to_numpy(float), part["high"].to_numpy(float),
+            level = volume_poc(part["low"].to_numpy(float), part["high"].to_numpy(float),
                                 part["volume"].to_numpy(float), step)
             if at(sign * level):
                 out["poc"] = {"level": level}
@@ -232,8 +232,8 @@ def wave_facts(h4: pd.DataFrame, h1: pd.DataFrame, cfg: AppConfig,
     if not (atr1 > 0 and atr4[-1] > 0):
         return None
     price = float(h1["close"].iloc[-1]) if price is None else float(price)
-    _, h, l, c = _long_space(h4, direction)
-    _, hh, hl, hc = _long_space(h1, direction)
+    _, h, l, c = long_space(h4, direction)
+    _, hh, hl, hc = long_space(h1, direction)
     gap = abs(fast - slow) / float(atr4[-1])
     facts = {
         "direction": direction, "candle_ts": int(h1["timestamp"].iloc[-1].timestamp()),

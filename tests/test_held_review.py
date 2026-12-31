@@ -8,7 +8,7 @@ import pytest
 import respx
 from sqlalchemy.orm import Session
 
-from scripts import chart_review as C
+from service import chart_review as C
 from service import held_review as H
 from service.app import app
 from service.real_models import HeldReviewRecord
@@ -207,9 +207,10 @@ def test_the_message_says_why_the_reviewer_took_its_side(desk):
 @pytest.mark.parametrize("written", ["Thoát nếu nến H1 đóng dưới 98", "nếu nến H1 đóng dưới 98", "Đóng lệnh khi nến H1 đóng dưới 98",
                                      "nến H1 đóng dưới 98"])
 def test_the_exit_condition_does_not_repeat_the_label(written):
-    from service.real_messages import _EXIT_OPENING, _said
+    from service.real_messages import _EXIT_OPENING
+    from service.telegram import said_text
 
-    assert _said(written, _EXIT_OPENING) == "nến H1 đóng dưới 98"
+    assert said_text(written, _EXIT_OPENING) == "nến H1 đóng dưới 98"
 
 
 # --- a signal the trader has not entered -------------------------------------------------

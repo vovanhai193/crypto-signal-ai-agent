@@ -68,7 +68,6 @@ def adx(df: pd.DataFrame, period: int) -> pd.Series:
 
 def _rolling_extreme_mask(series: pd.Series, lookback: int, mode: str) -> pd.Series:
     """True where a point is the strict local max/min in a centered window."""
-    window = 2 * lookback + 1
     values = series.to_numpy(dtype=float)
     n = len(values)
     out = np.zeros(n, dtype=bool)

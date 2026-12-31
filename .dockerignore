@@ -15,3 +15,12 @@ __pycache__/
 .superpowers/
 docs/
 evaluation/
+# Không cần lúc chạy; log của host từng bị chép vào image.
+*.log
+*.log.*
+*.lock
+!uv.lock
+.*_sent.json
+.github/
+tests/
+data/

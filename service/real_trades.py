@@ -100,14 +100,14 @@ def _method(cfg, name: str):
         return None  # removed from config since the signal
 
 
-def _rules(cfg, name: str) -> ManagementConfig:
+def rules_of(cfg, name: str) -> ManagementConfig:
     if name == MANUAL:
         return cfg.real.manual.management
     method = _method(cfg, name)
     return method.management if method else ManagementConfig()
 
 
-def _marketable(direction: str, entry: float, price: float) -> bool:
+def marketable(direction: str, entry: float, price: float) -> bool:
     """A limit order at `entry` would fill at once."""
     return price <= entry if direction == "LONG" else price >= entry
 
@@ -152,7 +152,7 @@ def _set_order(order: dict, edit: Edit, price: float, cfg, signal, now: datetime
     v["qty"] = suggested_volume(v["entry"], v["stop_loss"], v["risk_usd"])
     if edit.fill_price is not None:
         fill = (edit.fill_price, "user")
-    elif entry_changed and _marketable(v["direction"], v["entry"], price):
+    elif entry_changed and marketable(v["direction"], v["entry"], price):
         fill = (price, "market")
     else:
         # Known before the fill only when it closes nothing at the TP: the message
@@ -184,12 +184,12 @@ def _refuse_reason(edit: Edit) -> None:
         raise RealTradeError("no_reason_here", "Lý do chỉ ghi được cho lệnh tự nhập, trước khi bấm Vào lệnh.")
 
 
-def _still_ahead(trade, price: float) -> None:
+def still_ahead(trade, price: float) -> None:
     """A trade whose stop or first target the price already passed is over."""
     first = _nearest_first(trade.direction, list(trade.take_profits))[0]
     for name, level, passed in (
-            ("SL", trade.stop_loss, _marketable(trade.direction, trade.stop_loss, price)),
-            ("TP1" if len(trade.take_profits) > 1 else "TP", first, _marketable(_other(trade.direction), first, price))):
+            ("SL", trade.stop_loss, marketable(trade.direction, trade.stop_loss, price)),
+            ("TP1" if len(trade.take_profits) > 1 else "TP", first, marketable(_other(trade.direction), first, price))):
         if passed:
             raise RealTradeError("setup_over", f"Giá hiện tại {plain_number(price)} đã qua {name} {plain_number(level)}, "
                                                "lệnh này không còn vào được.")
@@ -221,7 +221,7 @@ def _drafted(v: dict, edit: Edit, price: float, cfg, now: datetime) -> dict:
         v["reason"] = edit.reason
     _check_sides(v["direction"], v["entry"], v["stop_loss"], v["take_profits"],
                  "giá hiện tại" if v["market_entry"] else "entry")
-    _still_ahead(with_values(v, {}), price)
+    still_ahead(with_values(v, {}), price)
     v["risk_usd"] = risk_usd(cfg)
     v["qty"] = suggested_volume(v["entry"], v["stop_loss"], v["risk_usd"])
     v["expires_at"] = now + timedelta(hours=cfg.real.manual.draft_hours)
@@ -242,7 +242,7 @@ def enter(trade, price: float, cfg, now: datetime, review_id: int | None = None)
     if now >= trade.expires_at:
         raise RealTradeError("draft_expired", f"Lệnh gõ đã quá {cfg.real.manual.draft_hours:g} giờ, giá và review đều cũ. "
                                               "Bạn gõ lại /vao nhé.")
-    _still_ahead(trade, price)
+    still_ahead(trade, price)
     order = dict(direction=trade.direction, method=trade.method, stop_loss=trade.stop_loss, risk_usd=risk_usd(cfg),
                  take_profits=list(trade.take_profits), entry=price if trade.market_entry else trade.entry, status="PENDING",
                  entered_at=now, fill_scan_from=now, expires_at=now + timedelta(hours=cfg.real.manual.pending_hours),
@@ -275,7 +275,7 @@ def _plan(trade, price: float, stop: float, cfg, signal):
     level = signal.invalidation_level if signal is not None else None
     if level is not None and not min(price, stop) < level < max(price, stop):
         level = None
-    plan = resolve(trade.direction, price, stop, list(trade.take_profits), _rules(cfg, trade.method), level)
+    plan = resolve(trade.direction, price, stop, list(trade.take_profits), rules_of(cfg, trade.method), level)
     if plan.no_target and signal is not None and list(trade.take_profits) != list(signal.take_profits):
         plan = replace(plan, final=trade.take_profits[-1])  # typed by the trader: a real target
     return plan
@@ -358,7 +358,7 @@ def _exits_from_now(trade, tps: list[float], price: float, cfg) -> dict:
     """The method's plan for these targets, less what was already taken, in
     fractions of what is still open. An exit the price has passed leaves its
     part to run on to the next one."""
-    plan = resolve(trade.direction, trade.fill_price, trade.initial_stop, tps, _rules(cfg, trade.method))
+    plan = resolve(trade.direction, trade.fill_price, trade.initial_stop, tps, rules_of(cfg, trade.method))
     taken = [e["price"] for e in trade.exits]
     left = [e for e in plan.exits if not _is_one_of(e.price, taken)]
     still_open = 1.0 - sum(e.fraction for e in plan.exits if e not in left)
@@ -368,7 +368,7 @@ def _exits_from_now(trade, tps: list[float], price: float, cfg) -> dict:
     ends = plan.final is not None and _is_one_of(plan.final, taken) or plan.final is None and not plan.exits
     final = tps[-1] if ends else plan.final
     return {"exits": [[e.price, e.fraction / still_open, e.label] for e in left
-                      if not _marketable(trade.direction, price, e.price)], "final": final}
+                      if not marketable(trade.direction, price, e.price)], "final": final}
 
 
 def edit_trade(trade, edit: Edit, price: float, cfg, signal, now: datetime) -> dict:

@@ -17,8 +17,9 @@ from pathlib import Path
 
 from shared import review as rules
 from shared.numbers import plain_number
+from shared.openrouter import out_of_credit
 from shared.submission import validate_submission
-from toolkit.binance_client import _timeframe_to_ms
+from toolkit.binance_client import timeframe_to_ms
 from toolkit.candle_table import closed_candles, table
 from toolkit.strategies import STRATEGIES
 
@@ -40,9 +41,9 @@ class StopRun(Exception):
 
 
 def _refused(exc: Exception) -> bool:
-    from openai import APIStatusError, RateLimitError
+    from openai import RateLimitError
 
-    return isinstance(exc, RateLimitError) or (isinstance(exc, APIStatusError) and exc.status_code == 402)
+    return isinstance(exc, RateLimitError) or out_of_credit(exc)
 
 
 def prompts() -> tuple[str, str, str, str]:
@@ -78,7 +79,7 @@ def _plan(signal: dict, cfg) -> str:
     ltf, method = signal.get("ltf"), signal.get("method")
     if not ltf or method not in cfg.method.methods:
         return rules.plan_text(signal, _NAMES.get(ltf, ltf or ""), None)
-    hours = cfg.resolve_method(method).expire_after_bars * _timeframe_to_ms(ltf) / 3_600_000
+    hours = cfg.resolve_method(method).expire_after_bars * timeframe_to_ms(ltf) / 3_600_000
     return rules.plan_text(signal, _NAMES.get(ltf, ltf), hours)
 
 

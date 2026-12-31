@@ -8,7 +8,7 @@ import pytest
 import respx
 
 from service import app as service_app
-from service.deps import cfg, get_price_fetcher
+from service.deps import get_price_fetcher
 from service.shadow_view import shadow_message
 from tests.test_method_modes import AUTH, WAVE, client, store, wave_in_shadow  # noqa: F401
 

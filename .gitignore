@@ -22,3 +22,4 @@ data/
 .watch_sent.tmp
 .alerts_sent.json
 .alerts_sent.tmp
+*.log.*

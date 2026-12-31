@@ -227,6 +227,8 @@ class RiskConfig(BaseModel):
     require_sl_side_check: bool
     atr_period: int
     risk_per_trade_usd: float
+    # A signal's newest candle closed at most this many LTF candles ago; None = not checked.
+    max_candle_age_bars: float | None = Field(default=2, gt=0)
 
 
 class CostsConfig(BaseModel):
@@ -694,7 +696,7 @@ _CandleCount = Annotated[int, Field(ge=20, le=500)]
 
 
 class ReviewerConfig(BaseModel):
-    """Trade Reviewer (scripts/trade_review.py, scripts/chart_review.py): one
+    """Trade Reviewer (scripts/trade_review.py, service/chart_review.py): one
     model reads candles blind, commits to its own trade, then judges the
     signal (docs/superpowers/specs/2026-12-23-single-reviewer-design.md).
     Advisory only."""

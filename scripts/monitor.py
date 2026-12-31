@@ -180,6 +180,21 @@ def evaluate_sheet_log(text: str, now: datetime, cfg) -> Check:
     return Check("Sheet cron", "warn" if age_min > cfg.sheet_stale_minutes else "ok", detail)
 
 
+_BACKUP_RUN = re.compile(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)Z backup (ok|failed)", re.M)
+
+
+def evaluate_backup_log(text: str, now: datetime) -> Check:
+    """The daily copy of the database (service/backup.py)."""
+    name, runs = "Backup database", _BACKUP_RUN.findall(text)
+    if not runs:
+        return Check(name, "warn", "backup.log chưa có lượt nào")
+    age = now - datetime.fromisoformat(runs[-1][0]).replace(tzinfo=timezone.utc)
+    detail = f"lượt cuối cách {age.total_seconds() / 3600:.0f}h"
+    if runs[-1][1] == "failed":
+        return Check(name, "warn", detail + ", bị lỗi")
+    return Check(name, "warn" if age > timedelta(hours=26) else "ok", detail)
+
+
 _WATCH_RUN = re.compile(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)Z theo dõi: (\d+) coin, (\d+) lỗi, (\d+) đạt", re.M)
 _WATCH_SENT = re.compile(r"^  đã gửi (\d+), tin lỗi (\d+)", re.M)
 
@@ -365,11 +380,11 @@ def _tail(path: Path, max_bytes: int) -> str:
         return f.read().decode("utf-8", errors="replace")
 
 
-def _agent_log(path: Path) -> str:
+def _agent_log(path: Path, run: re.Pattern | None = None) -> str:
     """The method's log; right after the weekly rotation emptied it
     (deploy/provision.sh), the rotated copy, which holds the last run."""
     text = _tail(path, 8_000_000)
-    if _RUN_START.search(text):
+    if (run or _RUN_START).search(text):
         return text
     zipped = path.with_name(path.name + ".1.gz")
     try:
@@ -419,6 +434,7 @@ def gather(cfg, now: datetime) -> list[Check]:
     mtime = (datetime.fromtimestamp(tracker_log.stat().st_mtime, tz=timezone.utc)
              if tracker_log.exists() else None)
     checks.append(evaluate_tracker_log(mtime, _tail(tracker_log, TRACKER_TAIL), now, window, mcfg))
+    checks.append(evaluate_backup_log(_agent_log(_REPO_ROOT / "backup.log", _BACKUP_RUN), now))
     if cfg.sheets.enabled:
         sheet_log = _REPO_ROOT / "sheets_sync.log"
         checks.append(evaluate_sheet_log(_tail(sheet_log, 16_000), now, mcfg))

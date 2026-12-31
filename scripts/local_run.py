@@ -36,6 +36,7 @@ from scripts.prefilter import MARKER, code_decision, comparison, first_failure, 
 from service.alerts import alert_once_a_day
 from service.telegram import send_error_alert
 from shared.config import load_config
+from shared.openrouter import out_of_credit
 
 MAX_TURNS = 10
 # A text-only answer without a conclusion line (and no emit/shadow call) is
@@ -46,6 +47,9 @@ MAX_CONCLUSION_NUDGES = 2
 CONCLUSION_MARKER = "KẾT LUẬN:"
 # Markdown-tolerant: models write "**KẾT LUẬN**:", "## Kết luận:", ...
 _CONCLUSION_RE = re.compile(r"k[ếe]t\s*lu[ậa]n\W{0,4}:", re.IGNORECASE)
+
+
+NO_CREDIT = "Đã hết tiền AI (OpenRouter) nên scanner tạm dừng. Nạp thêm hoặc tăng hạn mức thì scanner tự chạy lại."
 
 
 def _has_conclusion(text: str) -> bool:
@@ -198,6 +202,47 @@ def _stamp_model(raw_arguments: str, model: str, **extra) -> str:
     return json.dumps(args, ensure_ascii=False)
 
 
+def _code_setup(cfg, method, snapshot: dict, out=print) -> dict | None:
+    """{"symbol", "setup"}: the trade code computed in this snapshot
+    (Strategy.computed_setup; None = there is none). None when it cannot be read:
+    the model's own numbers then go to the service, which checks them."""
+    from toolkit.strategies import get_strategy
+
+    try:
+        strategy = get_strategy(method.name if method is not None else cfg.method.active)
+        return {"symbol": snapshot["symbol"], "setup": strategy.computed_setup(snapshot, cfg)}
+    except Exception as exc:  # noqa: BLE001
+        out(f"CẢNH BÁO: không đọc được setup code tính, dùng số của agent: {exc!r}")
+        return None
+
+
+def _with_code_numbers(raw_arguments: str, found: dict | None, sending: bool) -> tuple[str, str | None]:
+    """(arguments, why not): the levels, RR and candle of a tool call replaced by
+    those code computed in the latest snapshot; the model decides, it does not
+    type numbers. A signal for another coin or side than that snapshot's is
+    refused; a shadow then keeps the model's numbers (nobody trades it)."""
+    try:
+        args = json.loads(raw_arguments)
+    except json.JSONDecodeError:
+        return raw_arguments, None
+    if found is None or not isinstance(args, dict):
+        return raw_arguments, None
+    setup = found["setup"]
+    if setup is None or (args.get("symbol"), args.get("direction")) != (found["symbol"], setup["direction"]):
+        if not sending:
+            return raw_arguments, None
+        what = "không có setup nào" if setup is None else f"là {found['symbol']} {setup['direction']}"
+        return raw_arguments, (f"Không gửi: snapshot mới nhất {what}. Gọi lại get_market_snapshot cho đúng coin "
+                               "rồi quyết định lại.")
+    entry, stop, targets = setup["entry"], setup["stop_loss"], setup["take_profits"]
+    level = setup["invalidation_level"]
+    args |= {"entry": entry, "stop_loss": stop, "take_profits": targets, "candle_ts": setup["candle_ts"],
+             "invalidation_level": level if level is not None and min(entry, stop) < level < max(entry, stop) else None}
+    if sending:
+        args["rr"] = abs(targets[-1] - entry) / abs(entry - stop)
+    return json.dumps(args, ensure_ascii=False), None
+
+
 def _labels(snapshot: dict) -> dict:
     """What is stored with a signal or shadow to group results by: the snapshot's
     own `labels` when it has them (wave-pullback), else read from its facts."""
@@ -315,12 +360,13 @@ def _analyze_symbol(
     last_context = None    # its context_lines, stamped on emit_signal
     last_chart = None      # its _chart_notes, stamped on emit_signal
     last_labels = _labels({})  # its _labels, stamped on emit/shadow
+    last_setup = None      # its _code_setup: the numbers of what is emitted or recorded
     answered_by = cfg.agent.model
     nudges = 0
 
     for turn in range(MAX_TURNS):
         if stop is not None and stop.is_set():
-            out("(dừng: lượt quét bị huỷ do 429 ở candidate khác — không ghi NO_SETUP)")
+            out("(dừng: lượt quét bị huỷ do OpenRouter từ chối ở candidate khác — không ghi NO_SETUP)")
             return
         response = client.chat.completions.create(
             **_completion_kwargs(cfg), messages=messages, tools=TOOL_SCHEMAS,
@@ -373,7 +419,9 @@ def _analyze_symbol(
         })
         for call in message.tool_calls:
             out(f"tool_call: {call.function.name}({call.function.arguments})")
-            arguments = call.function.arguments
+            arguments, refusal = call.function.arguments, None
+            if call.function.name in _MODEL_STAMPED_TOOLS:
+                arguments, refusal = _with_code_numbers(arguments, last_setup, call.function.name == "emit_signal")
             if call.function.name == "emit_signal":
                 # The Telegram score line: the latest snapshot's, set here so
                 # the LLM never types (or rewrites) those numbers.
@@ -382,13 +430,14 @@ def _analyze_symbol(
             elif call.function.name in _MODEL_STAMPED_TOOLS:
                 # Only code may have a note sent (scripts/prefilter.py): never the LLM's.
                 arguments = _stamp_model(arguments, answered_by, watch_note=None, **last_labels)
-            result = _call_tool(call.function.name, arguments, tool_fns)
+            result = {"error": refusal} if refusal else _call_tool(call.function.name, arguments, tool_fns)
             if call.function.name == "get_market_snapshot" and "error" not in result:
                 last_scorecard = result.get("scorecard")
                 last_watch_note = result.get("watch_note")
                 last_context = result.get("context_lines")
                 last_chart = _chart_notes(cfg, method, result, out)
                 last_labels = _labels(result)
+                last_setup = _code_setup(cfg, method, result, out)
             out(f"tool_result: {json.dumps(result, ensure_ascii=False, default=str)[:800]}")
             # True only once the POST actually reached the service — a
             # locally-rejected payload or an unreachable service both come
@@ -413,9 +462,114 @@ def _analyze_symbol(
     out(f"(dừng: đã tới giới hạn {MAX_TURNS} vòng lặp)")
 
 
+def _ai_available(alert) -> bool:
+    """Whether OpenRouter would answer at all; when not, says so and why."""
+    # Lỗi thật đã gặp trong production: "429 Rate limit exceeded:
+    # free-models-per-day" — đây là trần THEO NGÀY, không phải lỗi thoáng
+    # qua, nên kiểm tra TRƯỚC khi quét thị trường (screener vẫn tốn request
+    # Binance dù sau đó chắc chắn 429 ở bước gọi LLM đầu tiên).
+    usage = check_openrouter_usage(os.environ["OPENROUTER_API_KEY"])
+    if "error" in usage:
+        print(f"Không kiểm tra được quota OpenRouter: {usage['error']}")
+    else:
+        left = usage.get("limit_remaining")  # None = the key has no limit of its own
+        if left is not None and left <= 0:
+            alert("no_credit", NO_CREDIT)
+            print("LỖI: key OpenRouter đã dùng hết hạn mức — bỏ qua lượt chạy này.")
+            return False
+        free_quota = usage.get("free_model_daily_requests") or {}
+        used, limit, remaining = free_quota.get("used"), free_quota.get("limit"), free_quota.get("remaining")
+        if remaining is not None:
+            print(f"OpenRouter free-tier: {used}/{limit} request đã dùng hôm nay, còn {remaining}.")
+            if remaining <= 0:
+                alert("quota_empty", "Đã hết lượt gọi AI miễn phí của hôm nay. Scanner tạm dừng, tự chạy lại khi có lượt mới "
+                                     "(7h sáng giờ VN).")
+                print("Hết quota free-tier OpenRouter hôm nay — bỏ qua lượt chạy này.")
+                return False
+            if remaining <= FREE_QUOTA_WARN_THRESHOLD:
+                alert("quota_low", f"Sắp hết lượt gọi AI miễn phí của hôm nay: còn {remaining}/{limit}. Hết thì scanner tạm dừng.")
+    return True
+
+
+class _Scan:
+    """The coins of one run, read in parallel. A refusal that every further
+    request would meet too (daily cap, no money) stops the coins not yet done."""
+
+    def __init__(self, cfg, method, strategy, client, base_url: str, token: str, dry_run: bool, views: dict | None):
+        self.cfg, self.method, self.strategy, self.client = cfg, method, strategy, client
+        self.base_url, self.token, self.dry_run = base_url, token, dry_run
+        self.views = views  # filled for /scan; None = not kept
+        self.stop = threading.Event()
+        self.rate_limited: list[str] = []
+        self.busy: list[str] = []       # a passing 429: only that coin is skipped
+        self.no_credit: list[str] = []
+        self._print_lock = threading.Lock()
+
+    def read(self, sym: str) -> None:
+        from openai import RateLimitError
+
+        lines = [f"\n===== {sym} ====="]
+        started = time.monotonic()
+        try:
+            if self.stop.is_set():
+                lines.append("(bỏ qua: lượt quét đã dừng vì OpenRouter từ chối)")
+                return
+            self._read(sym, lines)
+        except RateLimitError as exc:
+            if not _is_daily_rate_limit(exc, api_key=os.environ["OPENROUTER_API_KEY"]):
+                # 429 theo phút / của provider upstream (model trả phí): SDK
+                # đã retry rồi vẫn dính — chỉ bỏ candidate này, các candidate
+                # khác vẫn chạy; gom lại báo 1 lần cuối lượt (không im lặng).
+                self.busy.append(sym)
+                lines.append(f"LỖI 429 tạm thời khi phân tích {sym}: {exc} — bỏ qua candidate này.")
+                return
+            # Trần THEO NGÀY: mọi request còn lại chắc chắn cũng 429 — chặn
+            # các candidate chưa bắt đầu, và các candidate đang chạy dừng
+            # trước lượt gọi LLM kế tiếp.
+            self.stop.set()
+            self.rate_limited.append(sym)
+            lines.append(f"LỖI 429 (hết quota ngày) khi phân tích {sym}: {exc} — dừng hẳn lượt quét này.")
+        except Exception as exc:
+            if out_of_credit(exc):
+                self.stop.set()
+                self.no_credit.append(sym)
+                lines.append(f"LỖI hết tiền OpenRouter khi phân tích {sym}: {exc} — dừng hẳn lượt quét này.")
+                return
+            # Một candidate lỗi khác (timeout, 5xx...) không làm mất các
+            # candidate còn lại (final review, Important #1).
+            lines.append(f"LỖI khi phân tích {sym}: {type(exc).__name__}: {exc} — bỏ qua candidate này.")
+        finally:
+            lines.append(f"({sym}: {time.monotonic() - started:.0f}s)")
+            with self._print_lock:
+                print("\n".join(lines), flush=True)
+
+    def _read(self, sym: str, lines: list[str]) -> None:
+        from toolkit.binance_client import make_exchange
+
+        cfg, method, strategy = self.cfg, self.method, self.strategy
+        # Mỗi thread 1 instance ccxt riêng — instance ccxt (session
+        # requests, bộ đếm rate-limit) không được thiết kế để dùng chung
+        # giữa các thread.
+        tool_fns = _make_tool_fns(cfg, make_exchange(), self.base_url, self.token, self.dry_run, method)
+        snapshot: dict = {"error": "prefilter tắt"}
+        if cfg.agent.prefilter:
+            snapshot = _call_tool("get_market_snapshot", json.dumps({"symbol": sym}), tool_fns)
+            if self.views is not None:
+                self.views[sym] = _scan_view(strategy, snapshot, sym, cfg)
+            if _dropped_by_code(sym, snapshot, strategy, cfg, method, tool_fns, self.base_url, self.token,
+                                self.dry_run, lines.append):
+                return
+        calls: list[tuple[str, dict]] = []
+        _analyze_symbol(sym, self.dry_run, cfg, self.client, _recording(tool_fns, calls), self.base_url, self.token,
+                        out=lines.append, stop=self.stop, method=method)
+        if "error" not in snapshot and not self.stop.is_set():
+            code = code_decision(snapshot, strategy, cfg)
+            lines.append(MARKER + json.dumps(comparison(sym, method.name, code, calls), ensure_ascii=False))
+
+
 def run(symbol: str | None, dry_run: bool, method_name: str | None = None) -> None:
-    from openai import OpenAI, RateLimitError
-    from toolkit.binance_client import make_exchange
+    from openai import OpenAI
+
     from toolkit.strategies import get_strategy
 
     load_dotenv()
@@ -436,25 +590,8 @@ def run(symbol: str | None, dry_run: bool, method_name: str | None = None) -> No
     def alert(kind: str, text: str) -> None:
         alert_once_a_day(kind, text, bot_token, chat_id, ALERTS, send=send_error_alert)
 
-    # Lỗi thật đã gặp trong production: "429 Rate limit exceeded:
-    # free-models-per-day" — đây là trần THEO NGÀY, không phải lỗi thoáng
-    # qua, nên kiểm tra TRƯỚC khi quét thị trường (screener vẫn tốn request
-    # Binance dù sau đó chắc chắn 429 ở bước gọi LLM đầu tiên).
-    usage = check_openrouter_usage(os.environ["OPENROUTER_API_KEY"])
-    if "error" in usage:
-        print(f"Không kiểm tra được quota OpenRouter: {usage['error']}")
-    else:
-        free_quota = usage.get("free_model_daily_requests") or {}
-        used, limit, remaining = free_quota.get("used"), free_quota.get("limit"), free_quota.get("remaining")
-        if remaining is not None:
-            print(f"OpenRouter free-tier: {used}/{limit} request đã dùng hôm nay, còn {remaining}.")
-            if remaining <= 0:
-                alert("quota_empty", "Đã hết lượt gọi AI miễn phí của hôm nay. Scanner tạm dừng, tự chạy lại khi có lượt mới "
-                                     "(7h sáng giờ VN).")
-                print("Hết quota free-tier OpenRouter hôm nay — bỏ qua lượt chạy này.")
-                return
-            if remaining <= FREE_QUOTA_WARN_THRESHOLD:
-                alert("quota_low", f"Sắp hết lượt gọi AI miễn phí của hôm nay: còn {remaining}/{limit}. Hết thì scanner tạm dừng.")
+    if not _ai_available(alert):
+        return
 
     seen: list[dict] = []  # what the screener read of every coin, where it says so (Strategy.scan_all)
     symbols, total_found = _resolve_symbols(
@@ -489,70 +626,21 @@ def run(symbol: str | None, dry_run: bool, method_name: str | None = None) -> No
         max_retries=cfg.agent.max_retries,
     )
 
-    stop = threading.Event()
-    rate_limited: list[str] = []
-    transient_429: list[str] = []
-    print_lock = threading.Lock()
-
-    def _worker(sym: str) -> None:
-        lines = [f"\n===== {sym} ====="]
-        started = time.monotonic()
-        try:
-            if stop.is_set():
-                lines.append("(bỏ qua: lượt quét đã dừng do 429)")
-                return
-            # Mỗi thread 1 instance ccxt riêng — instance ccxt (session
-            # requests, bộ đếm rate-limit) không được thiết kế để dùng chung
-            # giữa các thread.
-            tool_fns = _make_tool_fns(cfg, make_exchange(), base_url, token, dry_run, method)
-            snapshot: dict = {"error": "prefilter tắt"}
-            if cfg.agent.prefilter:
-                snapshot = _call_tool("get_market_snapshot", json.dumps({"symbol": sym}), tool_fns)
-                if save_scan:
-                    views[sym] = _scan_view(strategy, snapshot, sym, cfg)
-                if _dropped_by_code(sym, snapshot, strategy, cfg, method, tool_fns, base_url, token, dry_run, lines.append):
-                    return
-            calls: list[tuple[str, dict]] = []
-            _analyze_symbol(sym, dry_run, cfg, client, _recording(tool_fns, calls), base_url, token,
-                            out=lines.append, stop=stop, method=method)
-            if "error" not in snapshot and not stop.is_set():
-                code = code_decision(snapshot, strategy, cfg)
-                lines.append(MARKER + json.dumps(comparison(sym, method.name, code, calls), ensure_ascii=False))
-        except RateLimitError as exc:
-            if not _is_daily_rate_limit(exc, api_key=os.environ["OPENROUTER_API_KEY"]):
-                # 429 theo phút / của provider upstream (model trả phí): SDK
-                # đã retry rồi vẫn dính — chỉ bỏ candidate này, các candidate
-                # khác vẫn chạy; gom lại báo 1 lần cuối lượt (không im lặng).
-                transient_429.append(sym)
-                lines.append(f"LỖI 429 tạm thời khi phân tích {sym}: {exc} — bỏ qua candidate này.")
-                return
-            # Trần THEO NGÀY: mọi request còn lại chắc chắn cũng 429 — chặn
-            # các candidate chưa bắt đầu, và các candidate đang chạy dừng
-            # trước lượt gọi LLM kế tiếp.
-            stop.set()
-            rate_limited.append(sym)
-            lines.append(f"LỖI 429 (hết quota ngày) khi phân tích {sym}: {exc} — dừng hẳn lượt quét này.")
-        except Exception as exc:
-            # Một candidate lỗi khác (timeout, 5xx...) không làm mất các
-            # candidate còn lại (final review, Important #1).
-            lines.append(f"LỖI khi phân tích {sym}: {type(exc).__name__}: {exc} — bỏ qua candidate này.")
-        finally:
-            lines.append(f"({sym}: {time.monotonic() - started:.0f}s)")
-            with print_lock:
-                print("\n".join(lines), flush=True)
-
+    scan = _Scan(cfg, method, strategy, client, base_url, token, dry_run, views if save_scan else None)
     with ThreadPoolExecutor(max_workers=method.max_parallel) as pool:
-        list(pool.map(_worker, symbols))
+        list(pool.map(scan.read, symbols))
     if save_scan:
         _save_scan(base_url, token, method.name, total_found,
                    [views.get(s) or {"symbol": s, "direction": None} for s in dict.fromkeys([*symbols, *views])])
 
-    if rate_limited:
-        alert("daily_limit", f"Đã hết lượt gọi AI của hôm nay khi đang đọc {_coins(rate_limited)}. "
+    if scan.no_credit:
+        alert("no_credit", NO_CREDIT)
+    elif scan.rate_limited:
+        alert("daily_limit", f"Đã hết lượt gọi AI của hôm nay khi đang đọc {_coins(scan.rate_limited)}. "
                              "Lượt quét này dừng giữa chừng, các coin còn lại bị bỏ qua.")
-    elif transient_429:
-        alert("ai_busy", f"AI đang quá tải nên bỏ qua {len(transient_429)}/{len(symbols)} coin ở lượt quét này: "
-                         f"{_coins(transient_429)}. Lượt sau đọc lại.")
+    elif scan.busy:
+        alert("ai_busy", f"AI đang quá tải nên bỏ qua {len(scan.busy)}/{len(symbols)} coin ở lượt quét này: "
+                         f"{_coins(scan.busy)}. Lượt sau đọc lại.")
 
 
 def _coins(symbols: list[str]) -> str:

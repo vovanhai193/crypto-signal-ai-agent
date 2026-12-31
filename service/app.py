@@ -18,10 +18,10 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable, Literal
 
-import httpx
 from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse
 from loguru import logger
+from sqlalchemy.exc import IntegrityError
 
 from service.alerts import alert_once_a_day
 from service.deps import cfg, get_price_fetcher, get_store, require_api_token
@@ -42,14 +42,15 @@ from service.shadow_view import router as shadow_view_router, view_button
 from service.stats import compute_shadow_stats, compute_stats
 from service.store import SignalStore
 from service.telegram import (
-    TELEGRAM_TIMEOUT, format_review_brief, format_review_message, format_signal_message, format_watch_note, review_button, send_error_alert,
+    format_review_brief, format_review_message, format_signal_message, format_watch_note, review_button, send_error_alert,
     send_signal, send_telegram,
 )
 from service.validate import geometry_errors, geometry_rr, validate_signal
 from shared.config import ConfigError, ManagementConfig
 from shared.schemas import AgentRunPayload, ReviewPayload, ShadowSetupPayload, SignalPayload, SkipReason
+from toolkit.binance_client import timeframe_to_ms
 
-app = FastAPI()
+app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)  # docs/api.md
 app.include_router(real_router)
 app.include_router(manual_router)
 app.include_router(scan_router)
@@ -64,6 +65,9 @@ app.include_router(report_router)
 # dedupe. One uvicorn process (service/Dockerfile), so a process lock is
 # enough. Network calls (Binance, Telegram) stay outside it.
 _SIGNAL_WRITE_LOCK = threading.Lock()
+# Errors that make a shadow of the setup meaningless: the tracker counts from
+# its candle and scores to its last target.
+_UNSCORABLE = {"stale_candle", "take_profits_not_in_order"}
 _ALERTS = Path(tempfile.gettempdir()) / "service_alerts.json"  # kinds of error told today; lost with the container
 
 
@@ -134,12 +138,6 @@ def _draw(draw, payload: SignalPayload, signal_id: int) -> bytes | None:
 
 def _usable(value: float) -> bool:
     return value > 0 and value != float("inf")  # also False for NaN
-
-
-def get_telegram_client() -> httpx.Client:
-    # Same timeouts as send_telegram's own client: the 5 s httpx default cut
-    # off a slow-but-delivered send (then reported, wrongly, as failed).
-    return httpx.Client(timeout=TELEGRAM_TIMEOUT)
 
 
 def _plan_json(payload) -> dict:
@@ -216,7 +214,7 @@ def create_signal(
         return JSONResponse(
             status_code=503, content={"accepted": False, "errors": ["live_price_unavailable"]}
         )
-    if not (live_price > 0) or live_price != live_price:  # non-positive, NaN, or inf guard
+    if not _usable(live_price):
         return JSONResponse(
             status_code=503, content={"accepted": False, "errors": ["live_price_unavailable"]}
         )
@@ -234,65 +232,73 @@ def create_signal(
         return _shadow_mode_signal(store, payload, live_price, ltf_atr)
 
     with _SIGNAL_WRITE_LOCK:
-        result = validate_signal(
-            payload, cfg.risk, cfg.signals, live_price, store.list_open_info(), ltf_atr=ltf_atr,
-            method_max_active=method.max_active, min_rr=method.min_rr, min_rr_tp2=method.min_rr_tp2,
-            dedupe_hours=method.dedupe_hours,
-        )
-        repeat = compare_repeat(payload, store.list_open(), method.repeat_by)
+        decided = _decide(store, payload, method, live_price, ltf_atr)
+    if isinstance(decided, JSONResponse):
+        return decided
+    record, repeat = decided
+    _journal(store, payload, "ACCEPTED", signal_id=record.id)
+    notified = _announce(store, payload, record, repeat, method, draw_chart)
+    return {"accepted": True, "id": record.id, "notified": notified}
 
-        if not result.accepted:
-            try:
-                store.record_agent_run(
-                    payload.symbol, payload.method, "REJECTED", errors=result.errors, model=payload.model,
-                )
-            except Exception:
-                logger.exception("record_agent_run (REJECTED) thất bại cho symbol={}", payload.symbol)
-            try:
-                if repeat is not None and repeat.better and result.errors == ["duplicate_recent_signal"]:
-                    # Only its timing is wrong: scored, to judge dedupe_hours.
-                    _record_held(store, payload, SkipReason.REPEAT_TOO_SOON, errors=result.errors)
-                    return JSONResponse(status_code=422, content={"accepted": False, "errors": result.errors})
-                shadow = ShadowSetupPayload.from_signal(payload, SkipReason.REJECTED_BY_SERVICE)
-                if "price_drift_exceeded" in result.errors:
-                    # The agent's entry was unreachable when sent — score the
-                    # honest counterfactual (entered at market, now) instead. If
-                    # live price is already past SL/TP, geometry fails and no
-                    # shadow is kept.
-                    shadow = shadow.model_copy(update={"entry": live_price})
-                _record_shadow(store, shadow, errors=result.errors)
-            except Exception:
-                logger.exception("record shadow (REJECTED) thất bại cho symbol={}", payload.symbol)
-            return JSONResponse(
-                status_code=422, content={"accepted": False, "errors": result.errors}
-            )
 
-        if repeat is not None and not repeat.better:
-            return _hold_back(store, payload, SkipReason.REPEAT_NOT_BETTER)
+def _decide(store: SignalStore, payload: SignalPayload, method, live_price: float, ltf_atr: float):
+    """(the stored signal, the open one it repeats or None), or the answer for
+    one that is not sent. Inside _SIGNAL_WRITE_LOCK: it counts, then saves."""
+    result = validate_signal(
+        payload, cfg.risk, cfg.signals, live_price, store.list_open_info(), ltf_atr=ltf_atr,
+        method_max_active=method.max_active, min_rr=method.min_rr, min_rr_tp2=method.min_rr_tp2,
+        dedupe_hours=method.dedupe_hours, ltf_ms=timeframe_to_ms(payload.ltf),
+    )
+    repeat = compare_repeat(payload, store.list_open(), method.repeat_by)
 
-        held_back = _desk(store, payload)
-        if held_back is not None:
-            return held_back
+    if not result.accepted:
+        return _reject(store, payload, result.errors, repeat, live_price)
 
-        try:
-            record = store.save(payload, management=_plan_json(payload))
-        except Exception:
-            # Concurrent identical POSTs can both miss find_by_candle above; the
-            # unique constraint on (symbol, direction, method, candle_ts) is what
-            # actually prevents a double-fire under a race, not this check-then-insert.
-            existing = store.find_by_candle(payload.symbol, payload.direction, payload.candle_ts, payload.method)
-            if existing is not None:
-                return JSONResponse(status_code=200, content={"duplicate": True, "id": existing.id})
-            raise
+    if repeat is not None and not repeat.better:
+        return _hold_back(store, payload, SkipReason.REPEAT_NOT_BETTER)
+
+    held_back = _desk(store, payload)
+    if held_back is not None:
+        return held_back
 
     try:
-        store.record_agent_run(
-            payload.symbol, payload.method, "ACCEPTED", signal_id=record.id, model=payload.model,
-        )
-    except Exception:
-        logger.exception("record_agent_run (ACCEPTED) thất bại cho signal id={}", record.id)
+        return store.save(payload, management=_plan_json(payload)), repeat
+    except IntegrityError:
+        # Concurrent identical POSTs can both miss find_by_candle above; the
+        # unique constraint on (symbol, direction, method, candle_ts) is what
+        # actually prevents a double-fire under a race, not this check-then-insert.
+        existing = store.find_by_candle(payload.symbol, payload.direction, payload.candle_ts, payload.method)
+        if existing is not None:
+            return JSONResponse(status_code=200, content={"duplicate": True, "id": existing.id})
+        raise
 
-    telegram_client = get_telegram_client()
+
+def _reject(store: SignalStore, payload: SignalPayload, errors: list[str], repeat, live_price: float) -> JSONResponse:
+    """422, journaled, and scored as a shadow where that means something."""
+    _journal(store, payload, "REJECTED", errors=errors)
+    answer = JSONResponse(status_code=422, content={"accepted": False, "errors": errors})
+    if _UNSCORABLE & set(errors):
+        return answer
+    try:
+        if repeat is not None and repeat.better and errors == ["duplicate_recent_signal"]:
+            # Only its timing is wrong: scored, to judge dedupe_hours.
+            _record_held(store, payload, SkipReason.REPEAT_TOO_SOON, errors=errors)
+            return answer
+        shadow = ShadowSetupPayload.from_signal(payload, SkipReason.REJECTED_BY_SERVICE)
+        if "price_drift_exceeded" in errors:
+            # The agent's entry was unreachable when sent — score the
+            # honest counterfactual (entered at market, now) instead. If
+            # live price is already past SL/TP, geometry fails and no
+            # shadow is kept.
+            shadow = shadow.model_copy(update={"entry": live_price})
+        _record_shadow(store, shadow, errors=errors)
+    except Exception:
+        logger.exception("record shadow (REJECTED) thất bại cho symbol={}", payload.symbol)
+    return answer
+
+
+def _announce(store: SignalStore, payload: SignalPayload, record, repeat, method, draw_chart) -> bool:
+    """Send an accepted signal to Telegram; whether it arrived."""
     bot_token = os.environ["TELEGRAM_BOT_TOKEN"]
     chat_id = os.environ["TELEGRAM_CHAT_ID"]
     message_id = send_signal(
@@ -302,7 +308,6 @@ def create_signal(
         _draw(draw_chart, payload, record.id),
         bot_token,
         chat_id,
-        client=telegram_client,
         # Own buttons only where someone can press them: the bot answers
         # nobody but TELEGRAM_OWNER_ID.
         reply_markup=signal_keyboard(record.id, payload.symbol,
@@ -321,13 +326,12 @@ def create_signal(
             "Gõ /tinhieu để xem.",
             bot_token,
             chat_id,
-            client=telegram_client,
         )
     try:
         store.mark_notified(record.id, notified, message_id=message_id or None)
     except Exception:
         logger.exception("mark_notified thất bại cho signal id={}", record.id)
-    return {"accepted": True, "id": record.id, "notified": notified}
+    return notified
 
 
 def _journal(store: SignalStore, payload: SignalPayload, outcome: str, **kw) -> None:
@@ -350,7 +354,7 @@ def _send_watch_note(payload: SignalPayload | ShadowSetupPayload, shadow_id: int
     view = [[view_button(shadow_id)]] if os.environ.get("TELEGRAM_OWNER_ID") else []
     try:
         return send_telegram(format_watch_note(payload), os.environ["TELEGRAM_BOT_TOKEN"],
-                             os.environ["TELEGRAM_CHAT_ID"], client=get_telegram_client(),
+                             os.environ["TELEGRAM_CHAT_ID"],
                              reply_markup={"inline_keyboard": [*view, [binance_button(payload.symbol)]]}) is not None
     except Exception:
         logger.exception("tin THEO DÕI thất bại cho symbol={}", payload.symbol)
@@ -393,16 +397,17 @@ def _shadow_mode_signal(store: SignalStore, payload: SignalPayload, live_price: 
     `shadow_watch`, a newly stored one sends a THEO DÕI note (best effort)."""
     method = cfg.resolve_method(payload.method)
     result = validate_signal(payload, cfg.risk, cfg.signals, live_price, [], ltf_atr=ltf_atr,
-                             min_rr=method.min_rr, min_rr_tp2=method.min_rr_tp2)
+                             min_rr=method.min_rr, min_rr_tp2=method.min_rr_tp2, ltf_ms=timeframe_to_ms(payload.ltf))
     skip = SkipReason.METHOD_SHADOW_MODE if result.accepted else SkipReason.REJECTED_BY_SERVICE
     shadow = ShadowSetupPayload.from_signal(payload, skip)
     if "price_drift_exceeded" in result.errors:
-        shadow = shadow.model_copy(update={"entry": live_price})  # see the REJECTED branch below
+        shadow = shadow.model_copy(update={"entry": live_price})  # see _reject
     # A shadow an earlier, weaker candle left open (`low_volume`...) is another
     # setup: it must not hide this one. The same reason twice is one trade,
     # unless this one is better (a stronger zone after a weak one).
     again = result.accepted and (not _open_shadow_of(store, payload, skip) or _beats_open_shadows(store, payload, skip))
-    status, body = _record_shadow(store, shadow, errors=result.errors or None, again=again)
+    status, body = (422, {"recorded": False}) if _UNSCORABLE & set(result.errors) else \
+        _record_shadow(store, shadow, errors=result.errors or None, again=again)
     _journal(store, payload, "SHADOW" if result.accepted else "REJECTED", errors=result.errors or None,
              summary=f"mode=shadow, shadow={body}")
     notified = False
@@ -460,7 +465,7 @@ def review_signal(signal_id: int, payload: ReviewPayload, store: SignalStore = D
         message_id = send_telegram(
             format_review_brief(record, payload),
             os.environ["TELEGRAM_BOT_TOKEN"], os.environ["TELEGRAM_CHAT_ID"],
-            client=get_telegram_client(), reply_to=record.telegram_message_id,
+            reply_to=record.telegram_message_id,
             # Only the bot reads a press, and it does not run without an owner.
             reply_markup=review_button(signal_id) if os.environ.get("TELEGRAM_OWNER_ID") else None,
         )

@@ -92,7 +92,6 @@ def test_pool_expires():
 
 
 def m15_frame(highs, lows, closes, sweep_end):
-    n_before = len(highs)
     return frame(highs, lows=lows, closes=closes, step=M15_MS, t0=sweep_end - 8 * M15_MS)
 
 

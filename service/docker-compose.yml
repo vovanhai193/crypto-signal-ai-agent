@@ -1,9 +1,16 @@
 services:
   app:
+    image: crypto-futures-signal  # bot dùng chung, chỉ build một lần
     build:
       context: ..
       dockerfile: service/Dockerfile
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=5)"]
+      interval: 20s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
     ports:
       # Bind chỉ localhost — agent (scripts/local_run.py) và tracker đều chạy
       # trên cùng máy, gọi qua localhost; không có lý do mở cổng này ra
@@ -33,9 +40,8 @@ services:
   # service. Một token chỉ một tiến trình được đọc: đừng chạy bot này ở máy khác
   # bằng token của server.
   bot:
-    build:
-      context: ..
-      dockerfile: service/Dockerfile
+    image: crypto-futures-signal
+    pull_policy: never
     command: ["uv", "run", "python", "-m", "bot.main"]
     restart: unless-stopped
     depends_on:

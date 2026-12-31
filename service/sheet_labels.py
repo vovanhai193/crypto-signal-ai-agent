@@ -55,7 +55,7 @@ WHY = {
     "price_drift_exceeded": "Giá chạy khỏi entry", "duplicate_recent_signal": "Trùng tín hiệu gần đây",
     "max_active_per_symbol_exceeded": "Đủ lệnh mở của coin", "max_active_total_exceeded": "Đủ tổng lệnh mở",
     "max_active_method_exceeded": "Đủ lệnh mở của chiến lược", "invalid_sl_side": "SL sai phía",
-    "invalid_take_profit_side": "TP sai phía", "invalid_invalidation_level": "Mức thoát sớm sai",
+    "invalid_take_profit_side": "TP sai phía", "take_profits_not_in_order": "TP sai thứ tự", "stale_candle": "Nến quá cũ hoặc chưa đóng", "invalid_invalidation_level": "Mức thoát sớm sai",
 }
 
 

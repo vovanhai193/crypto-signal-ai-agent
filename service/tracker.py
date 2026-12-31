@@ -104,7 +104,6 @@ def _walk(record, scan: pd.DataFrame, plan: Plan | None = None, closed=None, tra
         seen_exit_bar=_seen_index(scan, getattr(record, "tp1_hit_at", None)),
         seen_lock_bar=_seen_index(scan, getattr(record, "be_hit_at", None)),
     )
-    ts = scan["timestamp"].to_numpy() if len(scan) else []
     at = (lambda i: None if i is None else scan["timestamp"].iloc[i])
     return _Walk(path.event, at(path.at), at(path.exits_at[0] if path.exits_at else None), at(path.lock_at),
                  path.mfe, path.mae, len(path.exits_at), path)
@@ -242,21 +241,21 @@ def _evaluate(record, cfg: AppConfig, exchange) -> Evaluation:
     signals and shadow setups alike (same fields, same rules). Also returns
     the latest price seen (close of the newest tracker candle, which may still
     be forming) — display only, no extra request."""
-    from toolkit.binance_client import _timeframe_to_ms, fetch_ohlcv
+    from toolkit.binance_client import MAX_CANDLES, fetch_ohlcv, fetch_ohlcv_range, timeframe_to_ms
 
     # The record's own LTF (each method has its own timeframes) and its
     # method's expiry; a method no longer in config falls back to the globals.
     ltf = record.ltf
     expire_after_bars = _expire_after_bars(cfg, record.method)
     try:
-        ltf_ms = _timeframe_to_ms(ltf)
+        ltf_ms = timeframe_to_ms(ltf)
     except ValueError:
         # The agent wrote ltf (POST /shadow-setups does not check it): an
         # unknown string must not wedge the record ACTIVE forever.
         ltf = _preset_ltf(cfg, record.method)
-        ltf_ms = _timeframe_to_ms(ltf)
+        ltf_ms = timeframe_to_ms(ltf)
     hit_tf = cfg.signals.tracker_timeframe
-    hit_tf_ms = _timeframe_to_ms(hit_tf)
+    hit_tf_ms = timeframe_to_ms(hit_tf)
 
     # Window = expire_after_bars LTF candles after the confirmation
     # candle at candle_ts; it ends when the Nth one closes.
@@ -266,11 +265,18 @@ def _evaluate(record, cfg: AppConfig, exchange) -> Evaluation:
     # price action from before the signal existed), forming one included.
     created_ms = int(_aware(record.created_at).timestamp() * 1000)
     hit_since_ms = (created_ms // hit_tf_ms) * hit_tf_ms
-    hit_limit = min(1500, max(1, (window_end_ms - hit_since_ms) // hit_tf_ms + 2))
-    hit_candles = fetch_ohlcv(
-        exchange, record.symbol, hit_tf,
-        limit=hit_limit, since=hit_since_ms, include_open=True,
-    )
+    hit_limit = max(1, (window_end_ms - hit_since_ms) // hit_tf_ms + 2)
+    if hit_limit <= MAX_CANDLES:
+        hit_candles = fetch_ohlcv(
+            exchange, record.symbol, hit_tf,
+            limit=hit_limit, since=hit_since_ms, include_open=True,
+        )
+    else:
+        # More than Binance gives in one call: cut short, the newest candles
+        # would be the missing ones.
+        hit_candles = fetch_ohlcv_range(
+            exchange, record.symbol, hit_tf, hit_since_ms, window_end_ms + 2 * hit_tf_ms, include_open=True,
+        )
     # That first candle began before the signal (PUMP shadow #282: "stopped" by
     # a low four minutes older than itself). The minute it was sent in is left
     # out too: its low may be from before.
@@ -347,6 +353,12 @@ def _safe(fn, record, what: str) -> None:
         logger.exception("{} notification failed for signal id={}", what, record.id)
 
 
+def _closed_at(record, outcome: Outcome):
+    """The open time of the candle it closed on, but never before the trade
+    itself: it may close on the candle it was sent in."""
+    return max(_aware(outcome.closed_at), _aware(record.created_at)).to_pydatetime()
+
+
 def run_tracker(cfg: AppConfig, store: SignalStore, exchange, notify=None, notify_tp1=None, notify_be=None) -> list[int]:
     """Check every open signal, close the ones that resolved. Returns closed IDs.
 
@@ -370,7 +382,7 @@ def run_tracker(cfg: AppConfig, store: SignalStore, exchange, notify=None, notif
             if ev.outcome is not None:
                 outcome = ev.outcome
                 closed = store.close_signal(
-                    record.id, outcome.status, outcome.outcome_rr, outcome.closed_at, outcome.close_reason,
+                    record.id, outcome.status, outcome.outcome_rr, _closed_at(record, outcome), outcome.close_reason,
                 )
                 closed_ids.append(record.id)
                 _safe(notify, closed, "Close")
@@ -403,7 +415,7 @@ def run_shadow_tracker(cfg: AppConfig, store: SignalStore, exchange) -> list[int
             outcome = ev.outcome
             if outcome is not None:
                 store.close_shadow(
-                    record.id, outcome.status, outcome.outcome_rr, outcome.closed_at, outcome.close_reason,
+                    record.id, outcome.status, outcome.outcome_rr, _closed_at(record, outcome), outcome.close_reason,
                 )
                 closed_ids.append(record.id)
         except Exception:

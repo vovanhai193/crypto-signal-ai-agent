@@ -1,5 +1,5 @@
 """Trade Reviewer — reviews accepted live signals, one model reading candles
-(scripts/chart_review.py; docs/superpowers/specs/2026-12-23-single-reviewer-design.md).
+(service/chart_review.py; docs/superpowers/specs/2026-12-23-single-reviewer-design.md).
 
 Advisory only: the result goes to POST /signals/{id}/review, which stores it
 and replies to the signal's Telegram message. Nothing here can change a
@@ -26,7 +26,7 @@ from datetime import datetime, timedelta, timezone
 import httpx
 from dotenv import load_dotenv
 
-from scripts.chart_review import VERSION, ReviewFailed, StopRun, review_signal
+from service.chart_review import VERSION, ReviewFailed, StopRun, review_signal
 from shared.config import load_config
 
 

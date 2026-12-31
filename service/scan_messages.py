@@ -8,8 +8,9 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
-from service.real_messages import _VIETNAM, _num, binance_button
-from service.telegram import _pct
+from service.format import num_text, pct_text
+from service.real_messages import binance_button
+from shared.clock import VIETNAM
 
 _PATTERNS = {"engulfing": "nến nhấn chìm", "morning_star": "sao mai", "evening_star": "sao hôm", "pinbar": "pinbar",
              "engulfing_after_pause": "nhấn chìm cách nến nghỉ"}
@@ -49,7 +50,7 @@ def _name(view: dict) -> str:
 
 
 def _clock(at: datetime) -> str:
-    return at.astimezone(_VIETNAM).strftime("%H:%M")
+    return at.astimezone(VIETNAM).strftime("%H:%M")
 
 
 def _closed_at(view: dict, minutes: int) -> datetime:
@@ -75,13 +76,13 @@ def stage(view: dict) -> str:
 
 
 def _head(view: dict, price: float | None) -> str:
-    return f"{_name(view)} · giá {_num(price)}" if price is not None else _name(view)
+    return f"{_name(view)} · giá {num_text(price)}" if price is not None else _name(view)
 
 
 def _zone(view: dict) -> str:
     low, high = view["zone"]
     first, *more = view["zones"]  # the prices are the first zone's
-    at = _num(_short(low)) if low == high else f"{_num(_short(low))}–{_num(_short(high))}"
+    at = num_text(_short(low)) if low == high else f"{num_text(_short(low))}–{num_text(_short(high))}"
     return " + ".join([f"{first} ({at})", *more])
 
 
@@ -100,7 +101,7 @@ def _waits_for_candle(view: dict, price: float | None) -> str:
     return "\n".join(lines + [
         f"Chờ: nến H1 đảo chiều, volume ≥ {view['min_volume']:g}×",
         f"(nến vừa rồi: {_last_candle(view)})",
-        f"Hỏng nếu: H1 đóng {under} EMA50 ({_num(_short(view['ema50']))})"])
+        f"Hỏng nếu: H1 đóng {under} EMA50 ({num_text(_short(view['ema50']))})"])
 
 
 def _short(price: float) -> float:
@@ -111,10 +112,10 @@ def _waits_for_depth(view: dict, price: float | None) -> str:
     level, sign = view["deep_level"], 1 if view["direction"] == "LONG" else -1
     reached = price is not None and sign * (price - level) <= 0
     if reached:
-        wait = f"Giá đã tới mức cần hồi {_num(_short(level))}, chờ nến H1 xác nhận"
+        wait = f"Giá đã tới mức cần hồi {num_text(_short(level))}, chờ nến H1 xác nhận"
     else:
-        move = f" ({_pct(price, level)})" if price is not None else ""
-        wait = f"Chờ: giá về {_num(_short(level))}{move}, rồi có nến H1 xác nhận"
+        move = f" ({pct_text(price, level)})" if price is not None else ""
+        wait = f"Chờ: giá về {num_text(_short(level))}{move}, rồi có nến H1 xác nhận"
     return "\n".join([_head(view, price), wait] + ([f"Vùng đỡ: {_zone(view)}"] if view["zone"] else []))
 
 
@@ -138,7 +139,7 @@ def _stale(at: datetime, now: datetime, minutes: int) -> bool:
 def _age(run, now: datetime, minutes: int) -> list[str]:
     if not _stale(run.ran_at, now, minutes):
         return []
-    at = run.ran_at.astimezone(_VIETNAM)
+    at = run.ran_at.astimezone(VIETNAM)
     return [f"⚠️ Lượt quét gần nhất lúc {at:%H:%M %d/%m}, đã cũ. Scanner có thể đang lỗi."]
 
 
@@ -260,8 +261,8 @@ def _wave_block(wave, prices, fates, now: datetime, next_runs=None) -> str:
         lines.append("Chờ hồi thêm:")
         for v in groups["DEEPER"]:
             price, level = prices.get(v["symbol"]), v["deep_level"]
-            move = f" ({_pct(price, level)})" if price is not None else ""
-            lines.append(f"• {_name(v)}: tới {_num(_short(level))}{move}")
+            move = f" ({pct_text(price, level)})" if price is not None else ""
+            lines.append(f"• {_name(v)}: tới {num_text(_short(level))}{move}")
     if groups["FAR"]:
         lines.append(f"{len(groups['FAR'])} coin khác chưa có sóng H4 rõ.")
     if not coins:
@@ -289,16 +290,16 @@ def _wave_detail(v: dict, fates: dict) -> str:
     said = f"Nến H1 vừa rồi: {_force(v)} chủ động {v['delta']:.0%}" if v["delta"] is not None else "Chưa đọc được nến H1"
     lines = [
         _name(v),
-        *line("structure", f"Sóng H4 còn sống, chưa phá {old} cũ {_num(_short(v['old_low']))}",
-              f"Sóng H4 đã hỏng: phá {old} cũ {_num(_short(v['old_low']))} hoặc giá ở sai phía EMA89"),
+        *line("structure", f"Sóng H4 còn sống, chưa phá {old} cũ {num_text(_short(v['old_low']))}",
+              f"Sóng H4 đã hỏng: phá {old} cũ {num_text(_short(v['old_low']))} hoặc giá ở sai phía EMA89"),
         *line("ema_gap", f"Xu hướng H4 rõ (EMA34–EMA89 cách {v['gap']:.2f} ATR)",
               f"Xu hướng H4 yếu: EMA34–EMA89 cách {v['gap']:.2f} ATR (cần {v['min_gap']:g})"),
         *line("depth", f"Hồi {v['depth']:.0%} của sóng",
-              f"Hồi nông: {v['depth']:.0%} (cần {v['min_depth']:.1%}, tức về {_num(_short(v['deep_level']))})"),
+              f"Hồi nông: {v['depth']:.0%} (cần {v['min_depth']:.1%}, tức về {num_text(_short(v['deep_level']))})"),
         *line("delta", said, f"{said} (cần {v['min_delta']:.0%})"),
         *line("zone", f"Đã chạm {len(v['zones'] or [])} vùng", "Chưa chạm vùng nào"),
         *line("volume", f"Volume {v['volume'] or 0:.1f}×", f"Volume {v['volume'] or 0:.1f}× (cần {v['min_volume']:g}×)"),
-        *line("fast_ema", "Giá đã về đúng phía EMA34 H4", f"Giá chưa về {'trên' if long else 'dưới'} EMA34 H4 {_num(_short(v['ema_fast']))}"),
+        *line("fast_ema", "Giá đã về đúng phía EMA34 H4", f"Giá chưa về {'trên' if long else 'dưới'} EMA34 H4 {num_text(_short(v['ema_fast']))}"),
         *line("d1_adx", f"ADX D1 {v['d1_adx'] or 0:.0f}, xu hướng ngày chưa quá mạnh", f"ADX D1 {v['d1_adx'] or 0:.1f}, quá {v['max_d1_adx'] or 0:g}"),
     ]
     if not _missing(v):
@@ -308,7 +309,7 @@ def _wave_detail(v: dict, fates: dict) -> str:
 
 def _swept(view: dict) -> str:
     side = "đáy" if view["direction"] == "LONG" else "đỉnh"
-    return f"Đã quét {side} {_POOLS.get(view['kind'], view['kind'])} {_num(_short(view['pool']))}"
+    return f"Đã quét {side} {_POOLS.get(view['kind'], view['kind'])} {num_text(_short(view['pool']))}"
 
 
 # ------------------------------------------------------------------ one coin
@@ -317,7 +318,7 @@ def coin_message(symbol: str, views: dict[str, dict], fates: dict[tuple[str, str
                  active: list, now: datetime) -> dict:
     """`views`: method -> its view, read just now. `active`: open signals of the coin."""
     price = next((v["price"] for v in views.values() if v.get("price") is not None), None)
-    head = f"🔎 <b>SCAN {symbol.split('/')[0]}</b> · {_clock(now)}" + (f"\nGiá {_num(price)}" if price is not None else "")
+    head = f"🔎 <b>SCAN {symbol.split('/')[0]}</b> · {_clock(now)}" + (f"\nGiá {num_text(price)}" if price is not None else "")
     blocks = [head]
     if active:
         blocks.append("\n".join(f"📡 Đang có tín hiệu #{s.id} {s.direction} mở" for s in active))
@@ -337,7 +338,7 @@ def _trend_detail(v: dict, fates: dict, in_last_scan: bool) -> str:
     if v["direction"] is None:
         h = v["h4"]
         return ("Không xét: H4 chưa có xu hướng rõ.\n"
-                f"Giá H4 {_num(h['last_close'])}, EMA20 {_num(_short(h['ema_fast']))}, EMA50 {_num(_short(h['ema_slow']))}. "
+                f"Giá H4 {num_text(h['last_close'])}, EMA20 {num_text(_short(h['ema_fast']))}, EMA50 {num_text(_short(h['ema_slow']))}. "
                 "Cần giá, EMA20, EMA50 xếp cùng một chiều.")
     ok, long = v["checks"], v["direction"] == "LONG"
 
@@ -345,7 +346,7 @@ def _trend_detail(v: dict, fates: dict, in_last_scan: bool) -> str:
         return f"✅ {good}" if ok.get(check) else f"⬜ {bad}"
 
     depth = "chưa đo được" if v["depth"] is None else f"{v['depth']:.0%} sóng đẩy"
-    deep = "" if v["deep_level"] is None else f", tức về {_num(_short(v['deep_level']))}"
+    deep = "" if v["deep_level"] is None else f", tức về {num_text(_short(v['deep_level']))}"
     stretched = v["gap"] >= v["min_gap"]
     weak = (f"Giá H4 đã chạy xa EMA20 {v['stretch']:.1f} ATR (tối đa {v['max_stretch']:g})" if stretched
             else f"Xu hướng H4 yếu: EMA20–EMA50 cách {v['gap']:.2f} ATR (cần {v['min_gap']:g})")
@@ -388,10 +389,10 @@ def _trend_detail(v: dict, fates: dict, in_last_scan: bool) -> str:
 def _sweep_detail(v: dict, fates: dict) -> str:
     if v["direction"] is None:
         return "Gần đây chưa quét đỉnh/đáy nào."
-    lines = [_name(v), f"✅ {_swept(v)}, râu tới {_num(_short(v['extreme']))}"]
+    lines = [_name(v), f"✅ {_swept(v)}, râu tới {num_text(_short(v['extreme']))}"]
     if not v["turned"]:
         return "\n".join(lines + ["⬜ M15 chưa đảo chiều (CHoCH)"])
-    broke = "" if v["choch_level"] is None else f", phá {_num(_short(v['choch_level']))}"
+    broke = "" if v["choch_level"] is None else f", phá {num_text(_short(v['choch_level']))}"
     lines.append(f"{'✅' if v['fresh'] else '⬜'} M15 đã đảo chiều (CHoCH){broke}" + ("" if v["fresh"] else ", nhưng đã cũ"))
     ok = v["checks"]
     if v["volume"] is not None:

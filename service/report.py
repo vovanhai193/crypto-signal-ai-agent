@@ -18,16 +18,16 @@ from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
 
 from service.deps import cfg, get_store, require_api_token
+from service.format import signed_r, signed_usd
 from service.management import status_of
 from service.real_api import get_real_store
 from service.real_models import MANUAL
 from service.real_store import RealTradeStore
-from service.stats import _RESOLVED
+from service.stats import RESOLVED
 from service.store import SignalStore
-from service.telegram import _signed_r, _signed_usd
+from shared.clock import VIETNAM
 
 router = APIRouter(dependencies=[Depends(require_api_token)])
-_VIETNAM = timezone(timedelta(hours=7))
 _DAYS = ("T2", "T3", "T4", "T5", "T6", "T7", "CN")
 _LISTED_WEEKS = 8
 _PERIODS = {"": "week", "tuan nay": "week", "ngay": "day", "hom nay": "day", "tuan": "weeks", "cac tuan": "weeks",
@@ -46,7 +46,7 @@ class Closed:
 
 
 def _day(at: datetime) -> date:
-    return (at if at.tzinfo else at.replace(tzinfo=timezone.utc)).astimezone(_VIETNAM).date()
+    return (at if at.tzinfo else at.replace(tzinfo=timezone.utc)).astimezone(VIETNAM).date()
 
 
 def _monday(day: date) -> date:
@@ -67,7 +67,7 @@ def real_rows(trades, min_win_r: float) -> list[Closed]:
 def signal_rows(signals, risk_usd: float) -> list[Closed]:
     out = []
     for s in signals:
-        if s.status not in _RESOLVED or s.closed_at is None or s.outcome_rr is None:
+        if s.status not in RESOLVED or s.closed_at is None or s.outcome_rr is None:
             continue
         r = s.net_r if s.net_r is not None else s.outcome_rr
         out.append(Closed(_day(s.closed_at), s.method, s.status, r, r * risk_usd, s.net_r is not None))
@@ -82,7 +82,7 @@ def _counts(rows: list[Closed]) -> tuple[int, int, int]:
 
 
 def _money(rows: list[Closed]) -> str:
-    return _signed_usd(sum(r.usd for r in rows), 1)
+    return signed_usd(sum(r.usd for r in rows), 1)
 
 
 def _totals(rows: list[Closed]) -> list[str]:
@@ -91,7 +91,7 @@ def _totals(rows: list[Closed]) -> list[str]:
     made, lost = ([r for r in rows if r.usd > 0], [r for r in rows if r.usd < 0])
     return [f"🏆 {wins} thắng · ❌ {losses} thua · 🤝 {even} hoà{rate}",
             f"Lời {_money(made)} · Lỗ {_money(lost)}",
-            f"Còn lại: <b>{_money(rows)}</b> ({_signed_r(sum(r.r for r in rows))})"]
+            f"Còn lại: <b>{_money(rows)}</b> ({signed_r(sum(r.r for r in rows))})"]
 
 
 def _line(name: str, rows: list[Closed], counts: bool = True) -> str:
@@ -227,5 +227,5 @@ def report(about: str = "", source: str = "real", store: SignalStore = Depends(g
     real, signals = real_rows(trades.list(), cfg.signals.min_win_r), signal_rows(store.list_all(), risk)
     if method:
         return {"message": method_message(method, real, signals, risk)}
-    today = datetime.now(_VIETNAM).date()
+    today = datetime.now(VIETNAM).date()
     return {"message": period_message(period, "signal" if source == "signal" else "real", real, signals, today, risk)}

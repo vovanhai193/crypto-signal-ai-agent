@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from sqlalchemy import JSON, Boolean, DateTime, Float, Integer, String, UniqueConstraint
+from sqlalchemy import Boolean, DateTime, Float, Index, Integer, JSON, String, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -12,7 +12,7 @@ class Base(DeclarativeBase):
     pass
 
 
-def _utcnow() -> datetime:
+def utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
@@ -44,7 +44,7 @@ class SignalRecord(Base):
     ltf: Mapped[str] = mapped_column(String, nullable=False)
     candle_ts: Mapped[int] = mapped_column(Integer, nullable=False)
     status: Mapped[str] = mapped_column(String, nullable=False, default="ACTIVE")
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
     outcome_rr: Mapped[float | None] = mapped_column(Float, nullable=True, default=None)
     # OpenRouter model that actually answered (fallback included) — stamped
@@ -114,7 +114,7 @@ class ScanRunRecord(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     method: Mapped[str] = mapped_column(String, nullable=False, index=True)
-    ran_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, index=True)
+    ran_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
     found: Mapped[int] = mapped_column(Integer, nullable=False)
     coins: Mapped[list] = mapped_column(JSON, nullable=False)
 
@@ -133,6 +133,8 @@ class AgentRunRecord(Base):
     scope."""
 
     __tablename__ = "agent_runs"
+    __table_args__ = (Index("ix_agent_runs_method_symbol", "method", "symbol", "ran_at"),
+                      Index("ix_agent_runs_ran_at", "ran_at"))
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     symbol: Mapped[str] = mapped_column(String, nullable=False)
@@ -144,7 +146,7 @@ class AgentRunRecord(Base):
     # OpenRouter model that actually answered (fallback included) — stamped
     # by scripts/local_run.py from the API response, never by the LLM.
     model: Mapped[str | None] = mapped_column(String, nullable=True, default=None)
-    ran_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    ran_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
 class ShadowSignalRecord(Base):
@@ -157,6 +159,8 @@ class ShadowSignalRecord(Base):
     see a shadow by forgetting a filter."""
 
     __tablename__ = "shadow_signals"
+    # The tracker, the Desk and the duplicate checks all ask for the ACTIVE ones.
+    __table_args__ = (Index("ix_shadow_signals_status", "status", "symbol"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     symbol: Mapped[str] = mapped_column(String, nullable=False)
@@ -174,7 +178,7 @@ class ShadowSignalRecord(Base):
     skip_reason: Mapped[str] = mapped_column(String, nullable=False)
     errors: Mapped[list | None] = mapped_column(JSON, nullable=True, default=None)
     status: Mapped[str] = mapped_column(String, nullable=False, default="ACTIVE")
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
     outcome_rr: Mapped[float | None] = mapped_column(Float, nullable=True, default=None)
     # OpenRouter model that actually answered (fallback included) — stamped

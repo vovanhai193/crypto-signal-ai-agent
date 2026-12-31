@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 from service.app import app, get_atr_fetcher, get_price_fetcher, get_store
 from service.store import SignalStore
-from shared.schemas import ShadowSetupPayload, SignalPayload
+from shared.schemas import SignalPayload
 
 AUTH = {"Authorization": "Bearer test-token"}
 GOOD = dict(
@@ -96,6 +96,7 @@ def test_existing_tables_get_the_model_column_added(tmp_path):
     conn = sqlite3.connect(db)
     for table in ("signals", "agent_runs", "shadow_signals"):
         conn.execute(f"ALTER TABLE {table} DROP COLUMN model")
+        conn.execute("PRAGMA user_version = 0")  # as a database of then
     conn.commit()
     conn.close()
 
@@ -186,6 +187,7 @@ def test_concurrent_stores_on_an_unmigrated_db_do_not_crash(tmp_path):
     conn = sqlite3.connect(db)
     for table in ("signals", "agent_runs", "shadow_signals"):
         conn.execute(f"ALTER TABLE {table} DROP COLUMN model")
+        conn.execute("PRAGMA user_version = 0")  # as a database of then
     conn.commit()
     conn.close()
 

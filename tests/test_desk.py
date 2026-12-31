@@ -9,7 +9,6 @@ import respx
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-import service.app as service_app
 from service.app import app, get_atr_fetcher, get_price_fetcher, get_store
 from service.desk import blocked_by, week_start
 from service.store import SignalStore

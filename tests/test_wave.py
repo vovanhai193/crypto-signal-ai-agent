@@ -224,7 +224,7 @@ def _btc(until, side="SHORT"):
     df = pd.DataFrame(raw, columns=["timestamp", "open", "high", "low", "close", "volume"])
     df["timestamp"] = pd.to_datetime(df["timestamp"], unit="ms", utc=True)
     df = df[df["timestamp"] + SPAN["4h"] <= until].tail(400).reset_index(drop=True)
-    _, h, l, c = W._long_space(df, side)
+    _, h, l, c = W.long_space(df, side)
     wave, sign = W.find_wave(h, l, c, CFG.wave.leg_depth), 1 if side == "LONG" else -1
     return sign * l[wave["old_low"]], sign * h[wave["top"]]
 

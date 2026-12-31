@@ -14,8 +14,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from evaluation import cases as K
-from scripts.chart_review import load_frames
-from toolkit.binance_client import _timeframe_to_ms
+from service.chart_review import load_frames
+from toolkit.binance_client import timeframe_to_ms
 
 METHODS = ("trend-pullback", "liquidity-sweep")  # those sent to the trader
 SHOWN = ("id", "symbol", "direction", "entry", "stop_loss", "take_profits", "method", "htf", "ltf", "created_at", "zone_type",
@@ -42,7 +42,7 @@ def _case(signal: dict, exchange, cfg) -> K.Case:
     recorder, at = K.Recorder(exchange), K.when(signal["created_at"])
     load_frames(recorder, signal["symbol"], cfg, at)
     for key, kept in recorder.candles.items():
-        step = _timeframe_to_ms(key.split("|")[1])
+        step = timeframe_to_ms(key.split("|")[1])
         kept["rows"] = [r for r in kept["rows"] if r[0] + step < at.timestamp() * 1000]
     return K.Case(signal["id"], {k: signal.get(k) for k in SHOWN}, {k: signal.get(k) for k in OUTCOME}, recorder.candles)
 

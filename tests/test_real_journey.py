@@ -6,7 +6,6 @@ import re
 from datetime import datetime, timedelta, timezone
 
 import httpx
-import pytest
 import respx
 from fastapi.testclient import TestClient
 

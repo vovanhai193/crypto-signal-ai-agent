@@ -327,7 +327,7 @@ def sync_shadow_to_sheet(spreadsheet_id: str, shadows: list, client=None, max_ro
         out.strong.add(len(out.rows))
         out.rows.append([method, "Tất cả", "", *_stat_cells(stat_cols, stats), ""])
 
-        def add(group: str, found: list[tuple[str, str, dict]]) -> None:
+        def add(group: str, found: list[tuple[str, str, dict]], method: str = method) -> None:
             """(words, code, stats) of each value, the most setups first."""
             out.rows.extend([method, group, name, *_stat_cells(stat_cols, s), code]
                             for name, code, s in sorted(found, key=lambda x: -x[2]["total_signals"]))

@@ -69,7 +69,9 @@ if [ ! -f "$DEPLOY_KEY" ]; then
   sudo -u "$DEPLOY_USER" ssh-keygen -t ed25519 -N "" -f "$DEPLOY_KEY" -C "crypto-futures-signal-ec2"
 fi
 sudo -u "$DEPLOY_USER" mkdir -p "$DEPLOY_HOME/.ssh"
-sudo -u "$DEPLOY_USER" bash -c "ssh-keyscan -t ed25519 github.com >> '$DEPLOY_HOME/.ssh/known_hosts' 2>/dev/null || true"
+# Chỉ hỏi khoá của GitHub lần đầu: hỏi lại mỗi lần là tin bất cứ ai trả lời.
+sudo -u "$DEPLOY_USER" bash -c "ssh-keygen -F github.com -f '$DEPLOY_HOME/.ssh/known_hosts' >/dev/null 2>&1 \
+  || ssh-keyscan -t ed25519 github.com >> '$DEPLOY_HOME/.ssh/known_hosts' 2>/dev/null || true"
 
 echo
 echo "=============================================================="
@@ -122,11 +124,25 @@ if [ ! -f "$APP_DIR/.env" ]; then
   echo "!!! Đã tạo $APP_DIR/.env rỗng — PHẢI điền secret thủ công trước khi service/agent chạy thật (xem deploy/README.md) !!!"
 fi
 
+chmod 600 "$APP_DIR/.env"  # chứa mọi secret: chỉ $DEPLOY_USER đọc được
+
 # ---------------------------------------------------------------------------
 # 7. Dựng service (idempotent: không làm gì nếu image/config không đổi).
 # ---------------------------------------------------------------------------
-log "docker compose up -d --build..."
-docker compose -f "$APP_DIR/service/docker-compose.yml" up -d --build
+COMPOSE=(docker compose -f "$APP_DIR/service/docker-compose.yml")
+log "docker compose build..."
+"${COMPOSE[@]}" build
+# Container chạy bằng user `app`, không phải root. Database do root tạo (trước
+# 31/12/2026) phải đổi chủ khi không ai đang mở nó: file -wal/-shm do root tạo
+# lại giữa chừng sẽ làm service không ghi được.
+if [ -n "$("${COMPOSE[@]}" run --rm --no-deps -T -u root app find /app/data ! -user app -print -quit)" ]; then
+  log "Đổi chủ database sang user app (dừng service vài giây)..."
+  "${COMPOSE[@]}" stop
+  "${COMPOSE[@]}" run --rm --no-deps -T -u root app chown -R app:app /app/data
+fi
+log "docker compose up -d --wait..."
+"${COMPOSE[@]}" up -d
+"${COMPOSE[@]}" up -d --wait --wait-timeout 180 app  # service hỏng thì dừng ở đây; bot thiếu cấu hình không chặn deploy
 
 # Mỗi lần build để lại thêm cache (6.4GB sau hai tuần, 27/12/2026): chỉ giữ ~1GB
 # mới nhất cho lần build sau. Không đụng image, container, volume (database).
@@ -146,7 +162,8 @@ docker builder prune -af --keep-storage 1GB | tail -1 || echo "Không dọn đư
 #    - agent: 1 dòng mỗi method có `cron` trong config (method.methods.<tên>),
 #      sinh bởi scripts/deploy_cron.py — thêm/đổi method chỉ cần sửa config
 #      rồi chạy lại script này. Mỗi method khoá + log riêng.
-#    - monitor mỗi 4h.
+#    - backup database 17h40 UTC (0h40 giờ VN), giữ 14 bản (service/backup.py).
+#    - monitor mỗi ngày.
 # ---------------------------------------------------------------------------
 log "Ghi /etc/cron.d/crypto-futures-signal..."
 cd "$APP_DIR"
@@ -157,7 +174,8 @@ cat > /etc/cron.d/crypto-futures-signal <<EOF
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$DEPLOY_HOME/.local/bin
 */5 * * * * $DEPLOY_USER cd $APP_DIR && docker compose -f $APP_DIR/service/docker-compose.yml exec -T app flock -n -E 0 /tmp/tracker.lock uv run python -m service.tracker >> $APP_DIR/tracker.log 2>&1
 * * * * * $DEPLOY_USER cd $APP_DIR && docker compose -f $APP_DIR/service/docker-compose.yml exec -T app flock -n -E 0 /tmp/real_tracker.lock uv run python -m service.real_tracker >> $APP_DIR/real_tracker.log 2>&1
-8,38 * * * * $DEPLOY_USER cd $APP_DIR && docker compose -f $APP_DIR/service/docker-compose.yml exec -T app uv run python -m service.sheets_sync >> $APP_DIR/sheets_sync.log 2>&1
+8,38 * * * * $DEPLOY_USER cd $APP_DIR && docker compose -f $APP_DIR/service/docker-compose.yml exec -T app flock -n -E 0 /tmp/sheets_sync.lock uv run python -m service.sheets_sync >> $APP_DIR/sheets_sync.log 2>&1
+40 17 * * * $DEPLOY_USER cd $APP_DIR && docker compose -f $APP_DIR/service/docker-compose.yml exec -T app uv run python -m service.backup >> $APP_DIR/backup.log 2>&1
 $AGENT_CRON
 20 1 * * * $DEPLOY_USER cd $APP_DIR && uv run python -m scripts.monitor >> $APP_DIR/monitor.log 2>&1
 EOF
@@ -167,7 +185,7 @@ chmod 644 /etc/cron.d/crypto-futures-signal
 # 9. Logrotate — các file log cron ghi append mãi mãi, không tự dọn.
 # ---------------------------------------------------------------------------
 cat > /etc/logrotate.d/crypto-futures-signal <<EOF
-$APP_DIR/tracker.log $APP_DIR/real_tracker.log $AGENT_LOGS $APP_DIR/monitor.log $APP_DIR/sheets_sync.log {
+$APP_DIR/tracker.log $APP_DIR/real_tracker.log $AGENT_LOGS $APP_DIR/monitor.log $APP_DIR/sheets_sync.log $APP_DIR/backup.log {
   weekly
   rotate 8
   compress

@@ -202,6 +202,7 @@ def test_an_old_database_gets_the_column(tmp_path):
     with first.engine.begin() as conn:
         for table in ("signals", "shadow_signals"):
             conn.execute(sa.text(f"ALTER TABLE {table} DROP COLUMN setup_score"))
+            conn.execute(sa.text("PRAGMA user_version = 0"))  # as a database of then
     [old] = SignalStore(url).list_open()
     assert old.setup_score is None
 
