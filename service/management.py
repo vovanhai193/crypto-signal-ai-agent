@@ -57,6 +57,11 @@ class Plan:
     invalidation_level: float | None = None  # close back beyond it within invalidation_bars closes the trade
     invalidation_bars: int | None = None
 
+    @property
+    def no_target(self) -> bool:
+        """Nothing is closed at a price: the TP of the signal is only a mark."""
+        return self.final is None and not self.exits
+
     def to_json(self) -> dict:
         return asdict(self)
 
@@ -312,10 +317,11 @@ def mark(res: PathResult, price_r: float) -> float:
 
 
 def status_of(r: float, min_win_r: float = 0.0) -> str:
-    """`min_win_r` (config signals.min_win_r): a smaller profit is a breakeven.
+    """`min_win_r` (config signals.min_win_r): a profit up to it, that very level
+    included (a stop locked at +0.5R), is a breakeven.
     Its R still counts in every total. A trade closed by time is judged the
     same way; only its close_reason says EXPIRED."""
-    if r > _EPS and r >= min_win_r - _EPS:
+    if r > _EPS and r > min_win_r + _EPS:
         return "CLOSED_WIN"
     if r < -_EPS:
         return "CLOSED_LOSS"

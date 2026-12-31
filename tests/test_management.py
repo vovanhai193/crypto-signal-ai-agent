@@ -245,7 +245,7 @@ def test_the_walk_reports_what_each_exit_took():
 
 
 @pytest.mark.parametrize("r, status", [
-    (0.51, "CLOSED_WIN"), (0.5, "CLOSED_WIN"), (0.49, "CLOSED_BE"), (0.0, "CLOSED_BE"),
+    (0.51, "CLOSED_WIN"), (0.5, "CLOSED_BE"), (0.49, "CLOSED_BE"), (0.0, "CLOSED_BE"),
     (-0.01, "CLOSED_LOSS"), (-1.0, "CLOSED_LOSS"),
 ])
 def test_a_profit_under_the_minimum_is_a_breakeven(r, status):

@@ -634,7 +634,7 @@ def test_shadow_tracker_applies_and_stores_the_2r_rule(store):
 @pytest.mark.parametrize("tps, high, status, rr", [
     ([124.0], 111.0, "CLOSED_BE", 0.0),          # 2R seen first
     ([124.0], 116.0, "CLOSED_WIN", 1.5),         # 3R seen first
-    ([105.0, 110.0], 106.0, "CLOSED_WIN", 0.5),  # TP1 seen first
+    ([105.0, 110.0], 106.0, "CLOSED_BE", 0.5),  # TP1 seen first
 ])
 def test_a_stage_already_seen_on_the_forming_candle_is_not_undone_by_a_later_sl_touch(store, tps, high, status, rr):
     # Run 1 sees the forming candle at the level (stop untouched) and says so;
@@ -721,7 +721,7 @@ def test_closed_trades_are_relabelled_when_the_minimum_changes(store):
 
     at = datetime(2026, 12, 20, tzinfo=timezone.utc)
     ids = {}
-    for i, (status, r) in enumerate([("CLOSED_WIN", 0.4), ("CLOSED_WIN", 0.5), ("CLOSED_BE", 0.0),
+    for i, (status, r) in enumerate([("CLOSED_WIN", 0.4), ("CLOSED_WIN", 0.51), ("CLOSED_BE", 0.0),
                                      ("CLOSED_LOSS", -0.2)]):
         rec = _record(store, candle_ts=1_700_000_000 + i * 3600)
         store.close_signal(rec.id, status, r, at)
@@ -752,7 +752,7 @@ def test_trades_stored_as_expired_get_their_result_once(store):
     assert sorted(store.list_all(), key=lambda r: r.id)[1].close_reason == "EXPIRED"
 
 
-@pytest.mark.parametrize("close, status", [(105.0, "CLOSED_WIN"), (102.5, "CLOSED_WIN"), (102.0, "CLOSED_BE"),
+@pytest.mark.parametrize("close, status", [(105.0, "CLOSED_WIN"), (102.55, "CLOSED_WIN"), (102.5, "CLOSED_BE"), (102.0, "CLOSED_BE"),
                                            (100.0, "CLOSED_BE"), (99.0, "CLOSED_LOSS")])
 def test_a_trade_closed_by_time_is_judged_by_its_r(store, close, status):
     candles = _candles([(i, 106.0, 98.0, close) for i in range(1, 6)])  # 1R = 5
@@ -878,3 +878,57 @@ def test_scanner_follow_ups_can_be_switched_off():
     assert follow_ups(cfg, lambda *a: a) == {}  # the trader wants real trades only (2026-12-28)
     loud = cfg.model_copy(update={"signals": cfg.signals.model_copy(update={"notify_updates": True})})
     assert set(follow_ups(loud, lambda *a: a)) == {"notify", "notify_tp1", "notify_be"}
+
+
+def _wave_path(cfg, bars, management=None):
+    """A wave-pullback LONG (entry 100, stop 95, mark 115) sent at 16:00, over M15 candles (high, low, close) from then."""
+    from datetime import timedelta
+    from types import SimpleNamespace
+
+    from service.management import resolve
+    from service.tracker import _evaluate
+
+    start = datetime(2026, 12, 24, 16, tzinfo=timezone.utc)
+    ms = lambda t: int(t.timestamp() * 1000)
+    rows = [[ms(start) + i * 900_000, c, h, l, c, 1.0] for i, (h, l, c) in enumerate(bars)]
+
+    class Exchange:
+        def fetch_ohlcv(self, symbol, timeframe, since=None, limit=None):
+            if timeframe == "1h":
+                k = [rows[i:i + 4] for i in range(0, len(rows), 4)]
+                out = [[g[0][0], g[0][1], max(r[2] for r in g), min(r[3] for r in g), g[-1][4], 1.0] for g in k]
+            else:
+                out = rows
+            return [r for r in out if r[0] >= since][:limit]
+
+    rules = management or cfg.resolve_method("wave-pullback").management
+    record = SimpleNamespace(
+        symbol="BTC/USDT:USDT", direction="LONG", entry=100.0, stop_loss=95.0, take_profits=[115.0], method="wave-pullback", ltf="1h",
+        created_at=start, candle_ts=int((start - timedelta(hours=1)).timestamp()), tp1_hit_at=None, be_hit_at=None, partials_hit=0,
+        invalidation_level=None, management=resolve("LONG", 100.0, 95.0, [115.0], rules).to_json())
+    return _evaluate(record, cfg, Exchange())
+
+
+def _hours(*bars):
+    return [b for b in bars for _ in range(4)]
+
+
+@pytest.mark.parametrize("hours, r, status", [
+    ([(107.4, 99, 104), (101, 94, 95)], -1.0, "CLOSED_LOSS"),
+    ([(107.5, 103, 107), (106, 101, 102)], 0.5, "CLOSED_BE"),       # +1.5R, then back to +0.5R
+    ([(116, 108, 115), (112, 102, 104)], 0.5, "CLOSED_BE"),         # +3.2R: 3R is only a mark, the lock is still higher
+    ([(120, 108, 119), (112, 104, 105)], 1.0, "CLOSED_WIN"),        # +4R: 3R behind it
+    ([(112, 104, 111), (150, 140, 149), (145, 134, 136)], 7.0, "CLOSED_WIN"),
+])
+def test_wave_pullback_runs_behind_its_stop(hours, r, status):
+    from shared.config import load_config
+
+    ev = _wave_path(load_config(), _hours(*hours))
+    assert (ev.outcome.outcome_rr, ev.outcome.status, ev.outcome.close_reason) == (pytest.approx(r), status, "STOP")
+
+
+def test_a_wave_trade_opened_before_the_new_exit_still_closes_at_3r():
+    from shared.config import ManagementConfig, load_config
+
+    ev = _wave_path(load_config(), _hours((116, 108, 115)), ManagementConfig(partials_one_tp=[], lock_at_r=None))
+    assert (ev.outcome.outcome_rr, ev.outcome.close_reason) == (pytest.approx(3.0), "TP")

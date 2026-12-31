@@ -23,8 +23,8 @@ import pandas as pd
 from shared.config import AppConfig, ResolvedMethod, load_config
 from toolkit import scorecard
 from toolkit.context import read_context
+from toolkit.indicators import adx, ema
 from toolkit.indicators import atr as atr_series
-from toolkit.indicators import ema
 from toolkit.order_blocks import BlockRules, find_breaker_blocks, find_order_blocks
 from toolkit.setup_zones import _long_space, _volume_poc, confirmation_candle
 
@@ -32,14 +32,15 @@ METHOD = "wave-pullback"
 H4 = pd.Timedelta(hours=4)
 _FRACTAL = 3          # an H4 swing high/low: ± this many bars, known only once they closed
 _WAVE_BARS = 60       # the wave's top is the highest of the last N H4 bars
-_START_BARS = 90      # ...and the wave starts at most N H4 bars before it
+_LEG_BARS = 180       # ...and its old low lies at most N H4 bars before it
 _OLD_HIGH_BARS = 120  # an old high counts for this many H4 bars
 _BLOCK_WINDOW = 250   # H4 bars searched for blocks
 _REACTION_BARS = 6    # the zone must have been touched by one of the last N H1 candles
 _VOLUME_BARS = 12
+_D1_BARS = 300        # enough for the ADX to forget where it started
 
-REPLAY_NOTE = ("Replay 2022–2026: hoà vốn (−0.017 ± 0.034R/lệnh), LONG lỗ, SHORT lãi, chưa chứng minh có lãi "
-               "(docs/research/wave-pullback.md).")
+REPLAY_NOTE = ("Replay 20 coin 2022–2026: +0.29 ± 0.09R/lệnh, nhưng luật được chọn trên chính dữ liệu đó; mọi coin +0.18 ± 0.06R. "
+               "Khoảng 57% lệnh thua, lãi nằm ở vài lệnh chạy xa. Chưa chứng minh có lãi (docs/research/wave-pullback.md).")
 
 
 # ------------------------------------------------------------------ the wave
@@ -50,45 +51,47 @@ def _swings(values: np.ndarray, high: bool) -> np.ndarray:
     return np.array([i for i in range(n, len(values) - n) if values[i] == pick(values[i - n:i + n + 1])], dtype=int)
 
 
-def wave_start(h: np.ndarray, l: np.ndarray, atr: np.ndarray, top: int, reset: float) -> int:
-    """The candle the wave to `top` starts from: a lower low starts it again, and
-    so does giving back more than `reset` of the rise so far."""
-    start = max(0, top - _START_BARS)
-    high = h[start]
-    for i in range(start + 1, top + 1):
-        rise = high - l[start]
-        if l[i] < l[start] or (rise > 2 * atr[i] and high - l[i] > reset * rise):
-            start, high = i, h[i]
-        else:
-            high = max(high, h[i])
-    return start
+def _ended_a_pullback(h: np.ndarray, l: np.ndarray, low: int, share: float) -> bool:
+    """`low` is the low of a pullback that gave back at least `share` of the rise
+    before it: from the lowest low since that rise's high was last exceeded, to
+    its high, the highest since price was last under `low`."""
+    under = np.flatnonzero(l[:low] < l[low])
+    begin = int(under[-1]) + 1 if len(under) else 0
+    if begin >= low:
+        return False
+    high = begin + int(np.argmax(h[begin:low]))
+    over = np.flatnonzero(h[:high] > h[high])
+    base = l[int(over[-1]) + 1 if len(over) else 0:high + 1].min()
+    return bool(h[high] > base and (h[high] - l[low]) / (h[high] - base) >= share)
 
 
-def find_wave(h: np.ndarray, l: np.ndarray, c: np.ndarray, atr: np.ndarray, reset: float) -> dict | None:
-    """{top, start, old_low} as indexes of closed H4 bars, or None without a wave.
-    The old low is the last swing low whose rise CLOSED over the swing high before
-    it. A top that only pokes over that high with its wick is a range, not a new
-    leg: the low before it is taken instead (STRK, 7/9/2026)."""
-    last = len(h) - 1
-    first = max(0, last - _WAVE_BARS + 1)
+def find_wave(h: np.ndarray, l: np.ndarray, c: np.ndarray, leg_depth: float) -> dict | None:
+    """{top, old_low} as indexes of closed H4 bars, or None without a wave. The
+    old low is the last swing low that ended a real pullback (`leg_depth`) and
+    whose rise CLOSED over the swing high just before it (the trader's reading:
+    BTC 25/10/2026 falls from 84,875, not from the small bounce at 82,035). A top
+    that only pokes over that high with its wick is a range, not a new leg."""
+    first = max(0, len(h) - _WAVE_BARS)
     top = first + int(np.argmax(h[first:]))
-    if top == last:
+    if top == len(h) - 1:
         return None
     lows, highs = _swings(l, high=False), _swings(h, high=True)
     for low in lows[lows < top - 1][::-1]:
-        before = highs[highs < low]
-        if top - low > _START_BARS or not len(before):
+        if top - low > _LEG_BARS:
             return None
-        if l[low] <= l[low:top + 1].min() and c[low:top + 1].max() > h[before[-1]]:
-            return {"top": top, "start": min(wave_start(h, l, atr, top, reset), int(low)), "old_low": int(low)}
+        before = highs[highs < low]
+        if (l[low] <= l[low:top + 1].min() and _ended_a_pullback(h, l, low, leg_depth)
+                and len(before) and c[low:top + 1].max() > h[before[-1]]):
+            return {"top": top, "old_low": int(low)}
     return None
 
 
 # --------------------------------------------------------------- the reaction
 
 def reaction_candle(h1: pd.DataFrame, direction: str, atr: float, cfg: AppConfig) -> dict:
-    """The last closed H1 candle: which reversal pattern it is (None = none) and
-    its volume against the median of the 12 before."""
+    """The last closed H1 candle: the share of its volume traded by market orders
+    of the trade's side, that volume against the median of the 12 before, and
+    which reversal pattern it is (None = none; not required)."""
     p = cfg.wave
     o, h, l, c = _long_space(h1.iloc[-60:], direction)
     body, size = abs(c[-1] - o[-1]), max(h[-1] - l[-1], 1e-15)
@@ -118,7 +121,10 @@ def reaction_candle(h1: pd.DataFrame, direction: str, atr: float, cfg: AppConfig
     volume = h1["volume"].to_numpy(float)
     median = float(np.median(volume[-1 - _VOLUME_BARS:-1]))
     ratio = float(volume[-1] / median) if median > 0 else 0.0
-    return {"pattern": pattern, "volume_ratio": round(ratio, 2), "volume_ok": ratio >= p.min_volume}
+    bought = float(h1["taker_buy"].iloc[-1] / volume[-1]) if volume[-1] > 0 else 0.5
+    delta = bought if long else 1 - bought
+    return {"pattern": pattern, "volume_ratio": round(ratio, 2), "volume_ok": ratio >= p.min_volume,
+            "delta": round(delta, 3), "delta_ok": delta >= p.min_delta - 1e-9}
 
 
 # ------------------------------------------------------------------ the zones
@@ -135,20 +141,6 @@ def _gap_atr(block: dict, h: np.ndarray, l: np.ndarray, atr: np.ndarray) -> floa
         first += int(np.argmin(l[first:broke + 1]))
     return max(((l[i + 1] - h[i - 1]) / atr[i] for i in range(first + 1, broke + 1)
                 if i + 1 < len(h)), default=0.0)
-
-
-def zone_strength(kinds: dict[str, dict], cfg: AppConfig) -> dict:
-    """{score 0..10, grade, count}: how strong the zone price turned at is. Points
-    per kind come from what the zone means, not from the replay."""
-    p = cfg.wave
-    score = float(sum(p.zone_points[k] for k in kinds))
-    block = kinds.get("order_block")
-    if block:
-        score += (block["gap_atr"] >= p.strong_gap_atr) + bool(block["fresh"])
-    score = min(score, 10.0)
-    grade = "very_strong" if score >= p.very_strong_score else "strong" if score >= p.strong_score else \
-        "normal" if score >= p.normal_score else "weak"
-    return {"score": score, "grade": grade, "count": len(kinds), "enough": len(kinds) >= p.min_zones}
 
 
 def touched_zones(h4: pd.DataFrame, h1: pd.DataFrame, direction: str, wave: dict, atr_h1: float,
@@ -198,7 +190,7 @@ def touched_zones(h4: pd.DataFrame, h1: pd.DataFrame, direction: str, wave: dict
         return bool(reached and low >= level - atr_h1 and close > level)
 
     if m15 is not None and len(m15):
-        begin, end = h4["timestamp"].iloc[wave["start"]], h1["timestamp"].iloc[peak] + pd.Timedelta(hours=1)
+        begin, end = h4["timestamp"].iloc[wave["old_low"]], h1["timestamp"].iloc[peak] + pd.Timedelta(hours=1)
         part = m15[(m15["timestamp"] >= begin) & (m15["timestamp"] < end)]
         if len(part) > 8 and part["timestamp"].iloc[0] == begin:
             step = p.poc_bin_atr * float(atr_series(h1, cfg.risk.atr_period).iloc[peak])
@@ -224,10 +216,11 @@ def touched_zones(h4: pd.DataFrame, h1: pd.DataFrame, direction: str, wave: dict
 
 def wave_facts(h4: pd.DataFrame, h1: pd.DataFrame, cfg: AppConfig,
                load_m15: Callable[[pd.Timestamp], pd.DataFrame | None] = lambda since: None,
-               price: float | None = None) -> dict | None:
+               price: float | None = None, load_d1: Callable[[], pd.DataFrame] | None = None) -> dict | None:
     """Facts at the last closed candles, or None with too little history. `price`:
     what an entry would pay now (default: the last close). `load_m15(since)` is
-    asked only when everything but the zones holds."""
+    asked only when everything but the zones holds, `load_d1()` (closed days) only
+    for a setup. Without a D1 ADX there is no answer: it raises, never lets one pass."""
     p, period = cfg.wave, cfg.risk.atr_period
     if len(h4) < p.ema_slow + 60 or len(h1) < 100:
         return None
@@ -245,11 +238,11 @@ def wave_facts(h4: pd.DataFrame, h1: pd.DataFrame, cfg: AppConfig,
     facts = {
         "direction": direction, "candle_ts": int(h1["timestamp"].iloc[-1].timestamp()),
         "ema_fast": fast, "ema_slow": slow, "ema_gap_atr": round(gap, 2), "late_wave": gap > p.late_gap_atr,
-        "price": price, "atr_h1": atr1, "wave": None, "reaction": None, "zones": {}, "zone": None,
+        "price": price, "atr_h1": atr1, "wave": None, "reaction": None, "zones": {}, "zone": None, "d1_adx": None,
         "pullback_low": None, "reaction_low": None,
         "checks": {"structure": False},
     }
-    wave = find_wave(h, l, c, atr4, p.wave_reset)
+    wave = find_wave(h, l, c, p.leg_depth)
     if wave is None:
         return facts
     begin = h4["timestamp"].iloc[wave["top"]]
@@ -260,12 +253,12 @@ def wave_facts(h4: pd.DataFrame, h1: pd.DataFrame, cfg: AppConfig,
     if len(h1) - 1 - peak < 3:
         return facts
     low = hl[peak + 1:].min()
-    old_low, top, start = l[wave["old_low"]], h[wave["top"]], l[wave["start"]]
-    if top <= start:
+    old_low, top = l[wave["old_low"]], h[wave["top"]]
+    if top <= old_low:
         return facts
     facts["wave"] = {
-        "start": float(sign * start), "top": float(sign * top), "old_low": float(sign * old_low),
-        "start_ts": int(h4["timestamp"].iloc[wave["start"]].timestamp()),
+        "top": float(sign * top), "old_low": float(sign * old_low),
+        "start_ts": int(h4["timestamp"].iloc[wave["old_low"]].timestamp()),
         "depth": round(float((top - low) / (top - old_low)), 3),
     }
     facts["pullback_low"] = float(sign * low)
@@ -276,23 +269,39 @@ def wave_facts(h4: pd.DataFrame, h1: pd.DataFrame, cfg: AppConfig,
         "depth": facts["wave"]["depth"] >= p.min_depth,
     }
     facts["reaction"] = reaction_candle(h1, direction, atr1, cfg)
-    facts["checks"]["pattern"] = facts["reaction"]["pattern"] is not None
+    facts["checks"]["delta"] = facts["reaction"]["delta_ok"]
     if not all(facts["checks"].values()):
         return facts
-    m15 = load_m15(h4["timestamp"].iloc[wave["start"]])
+    m15 = load_m15(h4["timestamp"].iloc[wave["old_low"]])
     facts["poc_measured"] = m15 is not None and len(m15) > 0
     facts["zones"] = touched_zones(h4, h1, direction, wave, atr1, peak, m15, cfg)
-    facts["zone"] = zone_strength(facts["zones"], cfg)
+    facts["zone"] = {"count": len(facts["zones"]), "enough": len(facts["zones"]) >= p.min_zones}
     facts["distance_atr"] = round(float((sign * price - hl[-_REACTION_BARS:].min()) / atr1), 2)
     facts["checks"] |= {
         "zone": facts["zone"]["enough"],
         "volume": bool(facts["reaction"]["volume_ok"]),
         "fast_ema": bool(sign * price > sign * fast),
     }
+    if p.max_d1_adx is not None and _is_setup(facts):
+        d1 = load_d1() if load_d1 else None
+        value = float(adx(d1, p.d1_adx_period).iloc[-1]) if d1 is not None and len(d1) else float("nan")
+        if np.isnan(value):
+            raise ValueError("không tính được ADX D1 (thiếu nến ngày)")
+        facts["d1_adx"] = round(value, 1)
+        facts["checks"]["d1_adx"] = value <= p.max_d1_adx
     return facts
 
 
-_SETUP_CHECKS = ("structure", "ema_gap", "depth", "pattern", "zone")  # without these there is no trade to follow
+_SETUP_CHECKS = ("structure", "ema_gap", "depth", "delta", "zone")  # without these there is no trade to follow
+
+
+def _is_setup(facts: dict | None) -> bool:
+    return bool(facts) and all(facts["checks"].get(name) for name in _SETUP_CHECKS)
+
+
+def is_star(facts: dict | None) -> bool:
+    """⭐: everything holds and the candle is a reversal pattern too."""
+    return _is_setup(facts) and all(facts["checks"].values()) and facts["reaction"]["pattern"] is not None
 
 
 def _round(price: float) -> float:
@@ -300,23 +309,21 @@ def _round(price: float) -> float:
 
 
 def wave_geometry(facts: dict | None, cfg: AppConfig, source: str) -> dict | None:
-    """Entry, stop beyond the low price reacted from (the last _REACTION_BARS H1
-    candles, not the whole pullback) and one target; None without a setup."""
-    if not facts or not all(facts["checks"].get(name) for name in _SETUP_CHECKS):
+    """Entry, a stop `sl_atr` ATR H1 away from it and one reference target; None without a setup."""
+    if not _is_setup(facts):
         return None
     p, sign = cfg.wave, 1 if facts["direction"] == "LONG" else -1
     entry = _round(facts["price"])
-    stop = _round(facts["reaction_low"] - sign * p.sl_buffer_atr * facts["atr_h1"])
+    stop = _round(entry - sign * p.sl_atr * facts["atr_h1"])
     risk = sign * (entry - stop)
-    if risk <= 0:
+    if risk <= 0 or stop <= 0:
         return None
     target = _round(entry + sign * p.tp_r * risk)
     if target <= 0:
         return None
-    sl_atr = risk / facts["atr_h1"]
     return {"direction": facts["direction"], "entry_reference": entry, "entry_source": source, "stop_loss": stop,
-            "take_profits": [target], "rr": round(abs(target - entry) / risk, 2), "sl_atr": round(sl_atr, 2),
-            "sl_in_range": p.sl_range_atr[0] <= sl_atr <= p.sl_range_atr[1], "candle_ts": facts["candle_ts"]}
+            "take_profits": [target], "rr": round(abs(target - entry) / risk, 2), "sl_atr": round(risk / facts["atr_h1"], 2),
+            "candle_ts": facts["candle_ts"]}
 
 
 def computed_setup(snapshot: dict, cfg: AppConfig) -> dict | None:
@@ -325,7 +332,7 @@ def computed_setup(snapshot: dict, cfg: AppConfig) -> dict | None:
     if not g:
         return None
     return {"direction": g["direction"], "entry": g["entry_reference"], "stop_loss": g["stop_loss"],
-            "take_profits": g["take_profits"], "candle_ts": g["candle_ts"], "sl_in_range": g["sl_in_range"],
+            "take_profits": g["take_profits"], "candle_ts": g["candle_ts"], "sl_in_range": True,
             "confidence": cfg.wave.confidence, "invalidation_level": None}
 
 
@@ -333,18 +340,18 @@ def computed_setup(snapshot: dict, cfg: AppConfig) -> dict | None:
 class WaveCandidate:
     symbol: str
     direction: str
-    pattern: str
-    zone_score: float
+    delta: float
+    pattern: str | None = None
     full: bool = True     # every check holds on the closed candle, not just a note to watch
 
 
 def _read(exchange, symbol: str, cfg: AppConfig, method: ResolvedMethod, now: datetime | None,
           price: float | None = None) -> tuple[dict | None, pd.DataFrame]:
     """The facts, and the H1 candles they were read from."""
-    from toolkit.binance_client import fetch_ohlcv, fetch_ohlcv_range
+    from toolkit.binance_client import fetch_ohlcv, fetch_ohlcv_range, fetch_ohlcv_taker
 
     h4 = fetch_ohlcv(exchange, symbol, method.preset.htf, method.preset.htf_bars, now=now)
-    h1 = fetch_ohlcv(exchange, symbol, method.preset.ltf, method.preset.ltf_bars, now=now)
+    h1 = fetch_ohlcv_taker(exchange, symbol, method.preset.ltf, method.preset.ltf_bars, now=now)
 
     def load_m15(since: pd.Timestamp) -> pd.DataFrame | None:
         """Without them there is no PoC, which must not cost the coin its other zones."""
@@ -356,19 +363,21 @@ def _read(exchange, symbol: str, cfg: AppConfig, method: ResolvedMethod, now: da
                   file=sys.stderr)
             return None
 
-    return wave_facts(h4, h1, cfg, load_m15, price=price), h1
+    return wave_facts(h4, h1, cfg, load_m15, price=price,
+                      load_d1=lambda: fetch_ohlcv(exchange, symbol, "1d", _D1_BARS, now=now)), h1
 
 
 def run_screener(cfg: AppConfig, method: ResolvedMethod | None = None,
                  now: datetime | None = None) -> list[WaveCandidate]:
-    """The coins with a setup on the last closed candle, full ones first, then the
-    strongest zone: `max_candidates_per_run` must never cut a signal for a note.
-    One without the volume or the fast EMA is kept: it is a note to watch."""
-    from toolkit.binance_client import fetch_top_symbols, make_exchange
+    """The coins of `wave.symbols` with a setup on the last closed candle, full
+    ones first, then ⭐, then the highest delta: `max_candidates_per_run` must
+    never cut a signal for a note. One without the volume, the fast EMA or a calm
+    enough D1 is kept: code stores it as a shadow."""
+    from toolkit.binance_client import make_exchange
 
     method = method or cfg.resolve_method(METHOD)
     exchange, found, errors = make_exchange(), [], []
-    symbols = fetch_top_symbols(exchange, cfg.universe)
+    symbols = cfg.wave.symbols
     for symbol in symbols:
         try:
             f, _ = _read(exchange, symbol, cfg, method, now)
@@ -377,11 +386,11 @@ def run_screener(cfg: AppConfig, method: ResolvedMethod | None = None,
             print(f"LỖI khi đọc nến của {symbol}: {type(e).__name__}: {e} — bỏ qua coin này lượt này.")
             errors.append(e)
             continue
-        if f and all(f["checks"].get(name) for name in _SETUP_CHECKS):
-            found.append(WaveCandidate(symbol, f["direction"], f["reaction"]["pattern"], f["zone"]["score"], all(f["checks"].values())))
+        if _is_setup(f):
+            found.append(WaveCandidate(symbol, f["direction"], f["reaction"]["delta"], f["reaction"]["pattern"], all(f["checks"].values())))
     if errors and len(errors) == len(symbols):
         raise errors[-1]    # Binance unreachable is not "no candidate"
-    return sorted(found, key=lambda x: (not x.full, -x.zone_score))
+    return sorted(found, key=lambda x: (not x.full, x.pattern is None, -x.delta))
 
 
 def build_snapshot(exchange, symbol: str, cfg: AppConfig, method: ResolvedMethod | None = None,
@@ -399,7 +408,8 @@ def build_snapshot(exchange, symbol: str, cfg: AppConfig, method: ResolvedMethod
     geometry = wave_geometry(facts, cfg, source)
     context = read_context(exchange, symbol, facts["direction"], facts["price"], h1, cfg) if geometry and now is None else None
     context_lines = scorecard.context(context, facts["direction"]) if context else None
-    zone = (facts or {}).get("zone")
+    # A strong D1 trend is no "nearly there": its shadow is stored in silence.
+    watch = geometry and facts["checks"].get("d1_adx", True)
     return {
         "symbol": symbol,
         "method": method.name,
@@ -407,12 +417,12 @@ def build_snapshot(exchange, symbol: str, cfg: AppConfig, method: ResolvedMethod
         "wave_pullback": facts,
         "geometry": geometry,
         # Stored with the signal or shadow (scripts/local_run.py), for GET /stats and the Sheet.
-        "labels": {"zone_type": "+".join(facts["zones"]) or None, "setup_score": zone["score"],
-                   "pattern": facts["reaction"]["pattern"]} if zone else None,
+        "labels": {"zone_type": "+".join(facts["zones"]) or None, "pattern": facts["reaction"]["pattern"],
+                   "quality_tier": "high_q" if is_star(facts) else "standard"} if facts and facts["zone"] else None,
         "context": context,
         "context_lines": context_lines,
-        "scorecard": scorecard.wave_pullback(facts, cfg.wave.min_volume),
-        "watch_note": scorecard.wave_watch(facts, cfg.wave.min_volume, context_lines) if geometry else None,
+        "scorecard": scorecard.wave_pullback(facts, cfg.wave),
+        "watch_note": scorecard.wave_watch(facts, cfg.wave, context_lines) if watch else None,
         "confidence": {"score": cfg.wave.confidence, "note": "cố định, không xếp hạng lệnh"},
         "replay_note": REPLAY_NOTE,
     }

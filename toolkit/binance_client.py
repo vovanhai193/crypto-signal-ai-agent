@@ -65,6 +65,18 @@ def fetch_ohlcv(
     return df
 
 
+def fetch_ohlcv_taker(exchange, symbol: str, timeframe: str, limit: int, now: datetime | None = None) -> pd.DataFrame:
+    """`fetch_ohlcv` with `taker_buy`: the part of `volume` bought by market
+    orders, a column of Binance's own candles that ccxt drops. One request."""
+    rows = exchange.fapiPublicGetKlines({"symbol": exchange.market(symbol)["id"], "interval": timeframe, "limit": limit})
+    df = pd.DataFrame([(int(r[0]), *(float(x) for x in r[1:6]), float(r[9])) for r in rows],
+                      columns=["timestamp", "open", "high", "low", "close", "volume", "taker_buy"])
+    now_ms = int((now or datetime.now(timezone.utc)).timestamp() * 1000)
+    df = df[df["timestamp"] + _timeframe_to_ms(timeframe) < now_ms].reset_index(drop=True)
+    df["timestamp"] = pd.to_datetime(df["timestamp"], unit="ms", utc=True)
+    return df
+
+
 _PAGE = 1000  # Binance returns at most this many candles a call, whatever `limit` says
 
 

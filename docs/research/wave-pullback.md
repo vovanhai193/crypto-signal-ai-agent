@@ -3,6 +3,86 @@
 Từ STRK: cả sóng H4 0.03745 (17/12) → 0.06845 (24/12) trend-pullback không ra tín hiệu nào. Trader định nghĩa lại nhịp hồi; luật mới chạy
 **bên cạnh** trend-pullback, không thay nó. Tin SCANNER đủ entry/SL/TP từ 31/12 (trader yêu cầu); chỉ volume thấp / chưa qua EMA34 mới là THEO DÕI.
 
+## Bản 2 (31/12/2026, đang chạy)
+
+Phần này thay cho mọi mục phía dưới (bản 1), giữ lại để tra cứu. Luật:
+
+1. **20 coin** trader chọn (`wave.symbols`).
+2. **Sóng**: đáy cũ là đáy của một nhịp hồi ≥ 0.382, rồi có nến H4 đóng vượt đỉnh ngay trước nó. Từ lệnh SHORT BTC 25/10/2026: sóng thật là 84,875 → 79,178, không phải từ nhịp nhún 82,035.
+3. **ADX(14) D1 ≤ 30** (nến ngày đã đóng).
+4. **Nến H1**: ≥ 55% volume là mua chủ động (SHORT: bán), volume ≥ 1.4× trung vị 12 nến. Mẫu nến không bắt buộc, có thì ⭐.
+5. **Vùng**: vẫn cần ≥ 1 trong 5 loại. Bỏ điểm vùng.
+6. **SL**: cách entry 3 × ATR(14) H1; +1.5R → +0.5R; từ +3.5R bám sau đỉnh 3R. Không TP, tối đa 10 ngày.
+
+Đo từng phần (phí 0.07%, ADX ≤ 30, mỗi coin + hướng một lệnh một lúc, 2023–2026):
+
+| Cách vào | Mọi coin, R/lệnh | BTC |
+|---|---|---|
+| Mẫu nến + volume (bản 1) | +0.075 ± 0.046 | 89 lệnh, +55.5R |
+| **Delta ≥ 55% + volume** | **+0.131 ± 0.054** | 66, +40.9R |
+| Một trong hai | +0.069 | 102, +48.4R |
+| Cả hai | +0.166 ± 0.064 | 40, +26.5R |
+
+| Sóng (vào bằng delta) | Mọi coin | BTC |
+|---|---|---|
+| Bản 1 | +0.131 ± 0.054 | 66, +40.9R |
+| **Nhịp hồi ≥ 0.382** | **+0.149 ± 0.054** | 75, +52.3R |
+| Cửa sổ 30 nến | +0.135 ± 0.060 | 63, +36.6R |
+
+Điểm vùng (bản 1) không xếp hạng được lệnh: YẾU +0.11R, VỪA +0.02, MẠNH −0.01, RẤT MẠNH −0.01. Khoá +0.5R ở +1.5R: BTC thua 68% → 53%, tổng +49.5 → +55.5R; mọi coin như nhau.
+
+**Code live, 6/2022–12/2026** (`scripts/research/wave_pullback.py`; SL 3 × ATR):
+
+| | Lệnh | R/lệnh |
+|---|---|---|
+| **20 coin** | 924 | **+0.289 ± 0.087** |
+| có ⭐ / không ⭐ (đo riêng từng nhóm) | 597 / 601 | +0.238 ± 0.099 / +0.346 ± 0.102: ⭐ không tốt hơn |
+| LONG / SHORT | 301 / 623 | +0.509 ± 0.157 / +0.182 ± 0.110 |
+| Mọi coin | 2.635 | +0.177 ± 0.055 |
+| Mọi coin, chỉ sai ADX (> 30) | 1.218 | −0.039 ± 0.070 |
+
+Thắng ~19%, hoà ~23%, thua ~57%; lãi nằm ở vài lệnh chạy rất xa. Sụt sâu nhất 27R, chuỗi thua dài nhất 14.
+
+**Chọn SL** (20 coin, cùng điểm vào). "Quét oan" = lệnh thua mà sau khi chạm SL giá vẫn đi thuận ≥ 6 ATR từ entry:
+
+| SL | Lệnh | R/lệnh | Tổng | Sụt sâu nhất | Thua | Quét oan |
+|---|---|---|---|---|---|---|
+| Dưới đáy 6 nến H1 0.5 ATR (cũ) | 995 | +0.244 ± 0.085 | +242R | 29R | 59% | 39% |
+| 2 × ATR | 1.131 | +0.197 ± 0.083 | +223R | 41R | 58% | 44% |
+| **3 × ATR** (trader chọn) | 924 | +0.289 ± 0.087 | +267R | 27R | 57% | 36% |
+| 4 × ATR | 822 | +0.213 ± 0.075 | +175R | 25R | 56% | 30% |
+
+Trên cùng 995 lệnh, 3 × ATR chỉ hơn +0.013 ± 0.046R: gần như bằng nhau.
+
+**H4 đi ngang / doji trước khi vào** (ý của trader, chỉ đo, chưa thành luật; nến H4 đã đóng gần nhất, SL 3 × ATR):
+
+| 20 coin | Có | Không |
+|---|---|---|
+| Doji (thân ≤ 10%) | 90 lệnh, +0.11 ± 0.28, thua 57% | 834, +0.31 ± 0.09, thua 57% |
+| 2 nến đi ngang (thân ≤ 0.3 ATR, cả cụm ≤ 1.5 ATR) | 172, +0.13 ± 0.16, thua 60% | 752, +0.33 ± 0.10, thua 57% |
+| 3 nến trong ≤ 1.5 ATR | 438, +0.13 ± 0.10, thua 60% | 486, +0.43 ± 0.13, thua 55% |
+
+Mọi coin: doji thì ngược lại (+0.28 so với +0.17), đi ngang cùng chiều (2 nến +0.08 / +0.20; 3 nến +0.12 / +0.24). Đi ngang có vẻ kém hơn nhưng hầu như không đổi tỉ lệ thua;
+định nghĩa 3 nến là một trong 9 cách đã xem, cần lệnh live xác nhận.
+
+Đã thử thêm ngày 31/12, 20 coin, **còn dùng SL cũ**; trader chọn giữ luật hiện tại:
+
+| Vùng | Hồi | Volume | Lệnh | R/lệnh | Tổng | Sụt sâu nhất |
+|---|---|---|---|---|---|---|
+| **có** | **≥ 0.382** | **1.4×** | 995 | +0.244 ± 0.085 | +242R | 29R |
+| có | ≥ 0.5 | 1.4× | 789 | +0.278 ± 0.097 | +219R | 39R |
+| không | ≥ 0.5 | 1.4× | 1.387 | +0.168 ± 0.070 | +232R | 46R |
+| không | ≥ 0.5 | 2× | 932 | +0.246 ± 0.094 | +230R | 29R |
+| có | ≥ 0.382 | 2× | 613 | +0.332 ± 0.112 | +204R | 23R |
+| có | ≥ 0.5 | 2× | 488 | +0.405 ± 0.128 | +197R | 19R |
+
+**Chưa chứng minh có lãi**: luật và danh sách coin được chọn trên chính dữ liệu này, sau khi thử nhiều cách. Thước đo là lệnh live từ 31/12.
+STRK 22/12 (lệnh trader thích, +7.6R) có ADX D1 35 nên luật mới bỏ qua.
+
+---
+
+# Bản 1 (30/12/2026, đã thay)
+
 ## Luật (LONG; SHORT ngược lại)
 
 1. **Sóng H4**: đỉnh sau cao hơn đỉnh trước, nhịp hồi không phá đáy cũ (đáy H4 ±3 nến ngay trước đỉnh sóng). EMA34 trên EMA89 ≥ 0.3 ATR H4. Giá trên EMA34.

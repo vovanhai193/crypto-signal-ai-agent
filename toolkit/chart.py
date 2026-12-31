@@ -26,7 +26,7 @@ _DEFAULT_BARS = 96
 
 # --- what to point at (agent side) ---------------------------------------------
 # {"levels": [{price, text, blue?, poc?, until_ts?, from_ts?}], "zones": [{low, high, text}],
-#  "marks": [{ts, seconds, text, high}], "ema": period | None}; times in epoch seconds.
+#  "marks": [{ts, seconds, text, high}], "ema": period | None, "tp_name"?}; times in epoch seconds.
 
 def _in_the_way(levels: list[float], entry: float, first_tp: float) -> float | None:
     """The first of `levels` between entry and the first target."""
@@ -97,8 +97,8 @@ def wave_notes(snapshot: dict) -> dict | None:
     if "poc" in found:
         level = float(f"{found['poc']['level']:.6g}")
         levels.append({"price": level, "text": f"PoC {plain_number(level)}", "poc": True, "from_ts": f["wave"]["start_ts"]})
-    return {"levels": levels, "zones": zones, "ema": None,
-            "marks": [{"ts": None, "seconds": 1, "text": "Nến phản ứng", "high": not long}]}
+    return {"levels": levels, "zones": zones, "ema": None, "tp_name": "Mốc",  # not closed there (method management)
+            "marks": [{"ts": None, "seconds": 1, "text": "Nến vào lệnh", "high": not long}]}
 
 
 # --- drawing (service side) ----------------------------------------------------
@@ -237,7 +237,7 @@ def render(c, signal_id: int | None, b: pd.DataFrame, line: list[float] | None) 
 
     many = len(c.take_profits) > 1
     rows = [("SL", c.stop_loss, DOWN), ("Entry", c.entry, INK)]
-    rows += [(f"TP{i}" if many else "TP", tp, UP) for i, tp in enumerate(c.take_profits, 1)]
+    rows += [(f"TP{i}" if many else c.chart.get("tp_name") or "TP", tp, UP) for i, tp in enumerate(c.take_profits, 1)]
     at = [price if lo <= price <= hi else (hi if price > hi else lo) for _, price, _ in rows]
     heights = _spread([min(max(p, lo + 0.03 * (hi - lo)), hi - 0.03 * (hi - lo)) for p in at], 0.078 * (hi - lo))
     for (name, price, color), y in zip(rows, heights):

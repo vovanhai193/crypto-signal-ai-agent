@@ -556,4 +556,30 @@ def test_the_stop_of_a_breakout_trade_follows_every_closed_hour(store, real):
     done = real.get(trade.id)
     assert (done.status, done.close_reason) == ("CLOSED", "STOP") and done.exit_price == pytest.approx(106 - 1.5 * risk)
     assert len(chat.sent) == 3  # two stop moves, one close
-    assert "TP chỉ là mốc tham khảo" in trade_message(moved)["text"] and "TP chỉ là" not in trade_message(done)["text"]
+    assert "Mốc <code>104</code>" in trade_message(moved)["text"]
+    assert "Không đặt TP, mốc chỉ để tham khảo: SL dời theo giá" in trade_message(moved)["text"] and "Không đặt TP" not in trade_message(done)["text"]
+
+
+def test_a_wave_trade_locks_half_an_r_then_runs(store, real):
+    """The same path and result as the scanner's own tracker (tests/test_tracker.py)."""
+    trade = add(store, real, method="wave-pullback", tps=(106.0,), edit=Edit(fill_price=100))
+    bars = {5: (103.0, 101, 102)} | {i: (103.0, 101.5, 102) for i in range(6, 60)}
+    bars |= {i: (120.0, 116.0, 118) for i in range(60, 120)} | {i: (118.0, 115.0, 116) for i in range(120, 130)} | {130: (116.0, 113.0, 113.5)}
+    ex, chat = Exchange(bars, flat=100.5), Chat()
+    run(store, real, ex, m(10), chat)
+    locked = real.get(trade.id)
+    assert locked.stop_loss == pytest.approx(101.0) and "dời SL lên 101 (+0.50R)" in chat.sent[-1]
+    text = trade_message(locked)["text"]
+    assert "Không đặt TP, mốc chỉ để tham khảo. Đạt +1.5R thì SL lên +0.5R, rồi bám theo giá" in text and "\nMốc " in text and "\nTP <" not in text
+    run(store, real, ex, m(122), chat)
+    assert real.get(trade.id).stop_loss == pytest.approx(114.0)      # +10R - 3R; 106 was passed on the way
+    run(store, real, ex, m(135), chat)
+    done = real.get(trade.id)
+    assert (done.status, done.close_reason, done.gross_r) == ("CLOSED", "STOP", pytest.approx(7.0))
+
+
+def test_a_locked_wave_trade_that_comes_back_is_a_breakeven(store, real):
+    add(store, real, method="wave-pullback", tps=(106.0,), edit=Edit(fill_price=100))
+    _, chat = run(store, real, Exchange({5: (103.1, 101.5, 102), 9: (101.5, 100.8, 100.9)}, flat=101.5), m(12))
+    [t] = real.list()
+    assert (t.status, t.gross_r) == ("CLOSED", pytest.approx(0.5)) and "HOÀ, lãi $" in chat.sent[-1]

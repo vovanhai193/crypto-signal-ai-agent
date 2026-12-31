@@ -53,6 +53,19 @@ def atr(df: pd.DataFrame, period: int) -> pd.Series:
     return true_range.ewm(alpha=1.0 / period, adjust=False, min_periods=period).mean()
 
 
+def adx(df: pd.DataFrame, period: int) -> pd.Series:
+    """Average Directional Index (Wilder): how strong a trend is, either way.
+    NaN for the first 2 x period bars."""
+    def smooth(x: pd.Series, least: int) -> pd.Series:
+        return x.ewm(alpha=1.0 / period, adjust=False, min_periods=least).mean()
+
+    up, down = df["high"].diff(), -df["low"].diff()
+    true_range = atr(df, period)
+    plus = 100 * smooth(up.where((up > down) & (up > 0), 0.0), period) / true_range
+    minus = 100 * smooth(down.where((down > up) & (down > 0), 0.0), period) / true_range
+    return smooth(100 * (plus - minus).abs() / (plus + minus), 2 * period)
+
+
 def _rolling_extreme_mask(series: pd.Series, lookback: int, mode: str) -> pd.Series:
     """True where a point is the strict local max/min in a centered window."""
     window = 2 * lookback + 1

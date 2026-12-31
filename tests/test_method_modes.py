@@ -306,8 +306,8 @@ def test_a_stronger_zone_is_sent_while_a_weaker_shadow_is_open(client, store, wa
                                                    "candle_ts": WAVE["candle_ts"] + hours * 3600}, headers=AUTH).status_code
 
     assert [signal(2, 0), signal(2, 1), signal(8, 2), signal(6, 3)] == [True, False, True, False]
-    assert [note(8, 4), note(9, 5), note(9, 6)] == [200, 201, 200]
-    assert telegram.call_count == 3
+    assert note(9, 4) == 200
+    assert telegram.call_count == 2
 
 
 @respx.mock
@@ -320,18 +320,59 @@ def test_live_wave_pullback_sends_entry_stop_and_target(client, store):
     assert client.post("/shadow-setups", json=low_volume, headers=AUTH).json()["notified"] is True
     assert "Chưa đủ điều kiện vào lệnh" in text(0) and "2960" not in text(0) and "3120" not in text(0)
 
-    signal = {**WAVE, "rr": 3.0, "scorecard": "✅ Vùng MẠNH · 6/10 · 2 vùng trùng nhau", "context_lines": "✅ D1 tăng <b>",
+    signal = {**WAVE, "rr": 3.0, "quality_tier": "high_q", "scorecard": "✅ Chạm 2 vùng trùng nhau", "context_lines": "✅ D1 tăng <b>",
               "context": {"d1": {"label": "with"}, "btc": None}, "candle_ts": WAVE["candle_ts"] + 3600}
     r = client.post("/signals", json=signal, headers=AUTH)
     assert r.status_code == 201 and r.json()["accepted"] and r.json()["notified"], r.json()
-    assert "SCANNER" in text(1) and "Vùng MẠNH · 6/10" in text(1)
-    assert all(level in text(1) for level in ("Entry", "3000", "SL", "2960", "TP", "3120"))
+    assert "SCANNER" in text(1) and "Chạm 2 vùng" in text(1) and "⭐" in text(1)
+    assert all(level in text(1) for level in ("Entry", "3000", "SL", "2960", "Mốc", "3120", "không chốt ở đây"))
+    assert "TP" not in text(1)
     (opened,) = store.list_open()
     assert (opened.pattern, opened.setup_score) == ("engulfing", 6)
     assert opened.context == {"d1": {"label": "with"}, "btc": None}
     assert "<b>Bối cảnh</b>\n✅ D1 tăng &lt;b&gt;" in text(1)
     by = client.get("/stats", params={"method": "wave-pullback"}, headers=AUTH).json()["by_context"]
     assert by["d1"]["with"]["total"] == 1 and by["btc"] == {}
-    # with the signal open, a weaker low-volume candle on the coin says nothing
+    assert (opened.management["final"], opened.management["exits"], opened.management["trail_distance"]) == (None, [], 120.0)
+    # with the signal open, a low-volume candle on the coin says nothing
     later = client.post("/shadow-setups", json={**low_volume, "setup_score": 5, "candle_ts": WAVE["candle_ts"] + 7200}, headers=AUTH)
     assert later.json() == {"duplicate": True} and telegram.call_count == 2
+
+
+@respx.mock
+def test_a_second_wave_signal_waits_until_the_first_is_closed(client, store):
+    from datetime import datetime, timedelta, timezone
+
+    from sqlalchemy import update
+
+    from service.models import SignalRecord
+
+    telegram = respx.post(url__regex=r"https://api\.telegram\.org/.*").respond(200, json={"ok": True, "result": {"message_id": 1}})
+
+    def send(hours, **over):
+        return client.post("/signals", json={**WAVE, "rr": 3.0, "setup_score": None, "candle_ts": WAVE["candle_ts"] + hours * 3600, **over}, headers=AUTH)
+
+    assert send(0).json()["notified"] is True
+    first = store.list_open()[0]
+    with store.engine.begin() as db:     # past dedupe_hours
+        db.execute(update(SignalRecord).values(created_at=datetime.now(timezone.utc) - timedelta(hours=30)))
+    assert send(30).json()["held_back"] == "repeat_not_better" and telegram.call_count == 1
+    store.close_signal(first.id, "CLOSED_BE", 0.5, datetime.now(timezone.utc))
+    assert send(31).json()["notified"] is True and telegram.call_count == 2
+
+
+@respx.mock
+def test_a_silent_adx_shadow_does_not_hide_the_next_note(client, store):
+    telegram = respx.post(url__regex=r"https://api\.telegram\.org/.*").respond(200, json={"ok": True, "result": {"message_id": 1}})
+
+    def shadow(reason, hours, **over):
+        return client.post("/shadow-setups", json={**WAVE, "setup_score": None, "skip_reason": reason,
+                                                   "candle_ts": WAVE["candle_ts"] + hours * 3600, **over}, headers=AUTH)
+
+    assert shadow("d1_adx_high", 0, watch_note=None).status_code == 201 and not telegram.called
+    assert shadow("d1_adx_high", 1, watch_note=None).json() == {"duplicate": True}
+    assert shadow("low_volume", 2).json()["notified"] is True and telegram.call_count == 1
+    assert shadow("below_fast_ema", 3).json() == {"duplicate": True} and telegram.call_count == 1    # one note a coin
+    # an open signal silences the notes too
+    assert client.post("/signals", json={**WAVE, "symbol": "SOL/USDT:USDT", "rr": 3.0}, headers=AUTH).status_code == 201
+    assert shadow("low_volume", 4, symbol="SOL/USDT:USDT").json() == {"duplicate": True} and telegram.call_count == 2

@@ -65,7 +65,7 @@ không bao giờ báo. Chỉ chứa số do service tính, không có text của
 `lock_stop_r`), **trailing** phần còn lại theo swing LTF đã xác nhận, và **thoát sớm** khi một nến đã
 đóng quay lại vượt `invalidation_level` trong `invalidation_bars` nến đầu. Lõi chấm theo R `walk_r`
 dùng chung cho tracker và replay; trong 1 nến SL được xét trước, mọi thay đổi SL có hiệu lực từ nến kế; SL trailing mà lúc dời giá đã qua mức đó thì tính thoát ở giá đóng nến (28/12/2026), còn SL khoá / về entry / trader tự đặt thì khớp đúng mức.
-Kết quả theo R (`status_of`): WIN khi ≥ `signals.min_win_r` (0.5R, 26/12/2026, trader yêu cầu) / LOSS khi âm / `CLOSED_BE` = HÒA ở giữa (ngoài
+Kết quả theo R (`status_of`): WIN khi > `signals.min_win_r` (0.5R, đúng 0.5R là HÒA; 26/12/2026, trader yêu cầu) / LOSS khi âm / `CLOSED_BE` = HÒA ở giữa (ngoài
 winrate/expectancy, nhưng R và tiền vẫn cộng vào tổng). Hết giờ giữ = đóng ở giá cuối, xếp WIN/LOSS/HÒA theo R như
 mọi lệnh, chỉ `close_reason` = `EXPIRED` (26/12/2026; trước đó là một `status` riêng, `relabel_closed` xếp lại lệnh cũ; cột `expired` trong thống kê đếm chồng lên ba nhóm kia). Lệnh real cùng ngưỡng, theo `net_r`. Đổi ngưỡng thì lượt tracker kế
 xếp lại nhãn mọi lệnh đã đóng (`SignalStore.relabel_closed`), `outcome_rr` không đổi.
@@ -204,7 +204,7 @@ khác". Mục đích là giảm thua dồn, chưa chứng minh tăng lãi: so �
 `dedupe_hours`: trend-pullback 6h, liquidity-sweep 12h = `signals.dedupe_hours`) thì tín hiệu mới chỉ được gửi khi **hơn mọi lệnh đang mở**, không thì shadow `repeat_not_better`. Xét sau `validate.py`, trước Desk, cùng khoá ghi.
 Tốt hơn nhưng còn trong `dedupe_hours`: vẫn `422 duplicate_recent_signal`, kèm shadow `repeat_too_soon` để chấm luật này.
 Điểm so = `setup_score` do code chấm, `local_run` tự gắn như `zone_type`: trend-pullback = `setup_zone.confluence` (`zones`), liquidity-sweep = `review.confidence.score`
-(`confidence`), wave-pullback = điểm vùng 0–10 (`score`). Lệnh cũ chưa có điểm: so số vùng trong `zone_type` / `confidence` đã lưu. Tin được gửi có thêm dòng 🔁 ([`docs/research/better-repeat.md`](./docs/research/better-repeat.md)).
+(`confidence`). `never` (wave-pullback): còn lệnh mở thì không gửi. Lệnh cũ chưa có điểm: so số vùng trong `zone_type` / `confidence` đã lưu. Tin được gửi có thêm dòng 🔁 ([`docs/research/better-repeat.md`](./docs/research/better-repeat.md)).
 
 **Nhãn tin** (26/12/2026): dòng đầu luôn là `💼 LỆNH REAL` (`service/real_messages.py::_head`) hoặc `📡 SCANNER` (`service/telegram.py::_scanner_head`: tín hiệu mới,
 chạm TP1, dời SL, đóng) — không gửi tin nào về lệnh mà thiếu nhãn (tin Review và THEO DÕI có tiêu đề riêng). Mọi mức SL/TP ghi kèm R (trừ SL ở tin tín hiệu), tối đa 7 chữ số; tiền ở tin scanner ghi "giả định". **🟢/🔴 chỉ nghĩa là LONG/SHORT** (`side_icon`); kết quả: 🏆 thắng, ❌ thua, 🤝 hoà; lệnh real đang chạy: 💰 đang lãi, 🩸 đang lỗ; `/scan`: ✅ đạt, ⬜ chưa đạt. **Một sự việc một tin**: tín hiệu đang có lệnh real chờ khớp/đang mở (hoặc vừa đóng vì chính sự việc đó) thì tracker không gửi tin 📡 chạm TP1 / dời SL / đóng (`service/tracker.py::told_by_real_trade`); DB và Sheet vẫn ghi đủ.
@@ -245,14 +245,18 @@ hết giờ 5 nến D1, không chốt từng phần. Luật gốc không có TP:
 THEO DÕI (`shadow_watch`). ~8 lệnh/tháng, nên không chứng minh được có lãi trong vài tháng; không chỉnh ngưỡng giữa chừng. Replay BTC +0.43 ± 0.22R:
 [`docs/research/daily-breakout.md`](./docs/research/daily-breakout.md); các chiến lược ngoài khác đã thử: [`docs/research/outside-strategies.md`](./docs/research/outside-strategies.md).
 
-wave-pullback (30/12/2026, định nghĩa nhịp hồi của trader, `live` theo yêu cầu 31/12, chạy cạnh trend-pullback): preset `swing`, `:09` mỗi giờ; fact ở `toolkit/wave.py` (config `wave`). Sóng H4 còn sống khi nhịp hồi **chưa phá đáy cũ**,
-EMA34 cách EMA89 ≥ 0.3 ATR H4, giá trên EMA34; không xét EMA H1. Giá phải chạm ≥ 1 trong 5 loại vùng (trader chọn, điểm vùng nói mạnh yếu): OB H4 và breaker H4 (cả hai **phải để lại FVG**), PoC của cả sóng (M15), đỉnh cũ **nằm trong** Fibo 0.5–0.618 kéo từ đáy cũ (HL H4 gần nhất) tới đỉnh sóng (đứng riêng không tính), sát đáy cũ.
-Nến H1 đảo chiều (nhấn chìm = đóng vượt thân 3 nến trước hoặc nhấn chìm thường, sao mai, hammer, doji, piercing) + volume ≥ 1.4×. Đáy cũ = đáy H4 mà từ đó có nến H4 **đóng** vượt đỉnh trước (chỉ râu vượt = đi ngang, lùi về đáy trước nữa); nhịp hồi ≥ 0.382 của sóng (`min_depth`). SL dưới đáy của 6 nến H1 gần nhất 0.5 ATR H1 (không phải đáy cả nhịp hồi), TP 3R, giữ 10 ngày, không chốt từng phần.
-**Độ mạnh của vùng** (`zone_strength`: điểm 0–10 → YẾU / VỪA / MẠNH / RẤT MẠNH) là dòng đầu của tin, lưu ở `setup_score`; không chặn. Tên nến lưu ở cột `pattern` (`by_pattern`). Cùng nến mà volume thấp (`low_volume`) hoặc chưa qua EMA34 (`below_fast_ema`)
-thì code ghi shadow và gửi tin THEO DÕI, không entry/SL/TP (`Strategy.watch_reasons`, cần `shadow_watch`, chạy cả ở mode live; `watch_note` chỉ do code gắn, không bao giờ của LLM). Shadow đó không che tín hiệu đủ điều kiện ở nến sau; shadow vùng yếu không che vùng điểm cao hơn (`_beats_open_shadows`). Snapshot tự đưa nhãn lưu DB trong khối `labels`.
+wave-pullback (30/12/2026, định nghĩa nhịp hồi của trader; bản 2 ngày 31/12: delta, ADX, SL chạy theo giá, bỏ điểm vùng; `live`, chạy cạnh trend-pullback): preset `swing`, `:09` mỗi giờ; fact ở `toolkit/wave.py` (config `wave`).
+**Chỉ đọc 20 coin trong `wave.symbols`** (trader chọn), không quét universe. Sóng H4 còn sống khi nhịp hồi **chưa phá đáy cũ**, EMA34 cách EMA89 ≥ 0.3 ATR H4, giá trên EMA34; không xét EMA H1. Đáy cũ = đáy của một nhịp hồi ≥ 0.382 (`leg_depth`) mà từ đó có
+nến H4 **đóng** vượt đỉnh ngay trước nó (chỉ râu vượt = đi ngang); nhịp hồi hiện tại ≥ 0.382 (`min_depth`). Giá phải chạm ≥ 1 trong 5 loại vùng: OB H4 và breaker H4 (cả hai **phải để lại FVG**), PoC của cả sóng (M15), đỉnh cũ **nằm trong** Fibo 0.5–0.618 (đứng riêng không tính), sát đáy cũ.
+**Vào lệnh**: nến H1 vừa đóng có ≥ 55% volume là mua chủ động (SHORT: bán; `min_delta`, từ taker volume của kline: `toolkit/binance_client.py::fetch_ohlcv_taker`) + volume ≥ 1.4× trung vị 12 nến. Không cần mẫu nến; có mẫu nến thì code gắn ⭐ (`is_star`, `labels.quality_tier`).
+**ADX(14) D1 ≤ 30** (`max_d1_adx`, nến ngày đã đóng): cao hơn → shadow `d1_adx_high`, không tin nào; check cuối cùng nên nhóm shadow này là setup chỉ sai đúng ADX. Không đọc được D1 → lỗi coin đó, không bao giờ coi là đạt.
+SL cách entry 3 × ATR(14) H1 (`sl_atr`). **Không có TP, không chốt từng phần**: +1.5R → SL lên +0.5R (về đó = HÒA), từ +3.5R SL bám sau giá tốt nhất 3R (`lock_at_r` + `trail: distance`, `trail_r: 3`); giữ 10 ngày. 3R trong `take_profits` chỉ là "Mốc" (`Plan.no_target`), không tin nào được bảo chốt ở đó.
+Còn lệnh mở cùng coin + hướng thì không gửi tín hiệu mới (`repeat_by: never`). Lệnh mở trước 31/12 giữ plan cũ (TP 3R).
+Tên nến lưu ở cột `pattern` (`by_pattern`). Cùng nến mà volume thấp (`low_volume`) hoặc chưa qua EMA34 (`below_fast_ema`) thì code ghi shadow và gửi tin THEO DÕI, không entry/SL/TP (`Strategy.watch_reasons`, cần `shadow_watch`, chạy cả ở mode live; `watch_note` chỉ do code gắn, không bao giờ của LLM).
+Shadow đó không che tín hiệu đủ điều kiện ở nến sau; shadow `d1_adx_high` không che tin THEO DÕI sau nó. Snapshot tự đưa nhãn lưu DB trong khối `labels`.
 **Khối "Bối cảnh"** (31/12/2026, `toolkit/context.py`, config `context`; hiện chỉ wave-pullback): change và volume 24h của coin so với trung bình 20 ngày, D1 (EMA50, vùng cản D1), BTC H4, % coin tăng 24h, mạnh/yếu hơn BTC, funding quy ra năm (APR), OI 4h. Chỉ hiện + lưu (cột `context` JSON, `by_context` trong
-`GET /stats`), **không chặn, không cộng điểm vùng**; `local_run` gắn `context`/`context_lines` như `scorecard`; đọc lỗi thì thiếu dòng đó, không mất tín hiệu; replay (`now`) không có khối này.
-Replay hoà vốn, chưa chứng minh có lãi: [`docs/research/wave-pullback.md`](./docs/research/wave-pullback.md).
+`GET /stats`), **không chặn**; `local_run` gắn `context`/`context_lines` như `scorecard`; đọc lỗi thì thiếu dòng đó, không mất tín hiệu; replay (`now`) không có khối này.
+Replay 20 coin +0.29 ± 0.09R, mọi coin +0.18 ± 0.06R, nhưng luật chọn trên chính dữ liệu đó: chưa chứng minh có lãi ([`docs/research/wave-pullback.md`](./docs/research/wave-pullback.md)).
 
 **Bản rà soát chiến lược** (áp 19/12/2026; file gốc `docs/strategies-review.md` đã xoá có chủ đích, code và SKILL còn nhắc tên nó):
 mỗi snapshot có khối `review` — fact + `checks` (điều kiện bắt buộc của review) + `high_q` (nhãn
@@ -423,7 +427,7 @@ và `scripts/local_run.py`.
 | Phương pháp trade | `method.methods.<tên>` (`mode`, `timeframes`, `cron`, `max_candidates_per_run`, `expire_after_bars`, `max_active`) + code ở `toolkit/strategies.py`; `method.active` = method chạy khi `local_run` không có `--method` |
 | Fact của liquidity-sweep | `liquidity` — swing pool, tuổi pool, độ sâu râu tối đa, cửa sổ CHoCH, buffer SL |
 | Luật của daily-breakout | `daily_breakout` — `symbols`, `break_ratio`, `min_rel_volume`, `sl_pct`, `tp_r`, `max_delay_minutes` |
-| Luật của wave-pullback | `wave` — EMA, mẫu nến, volume, vùng, `min_zones`, `zone_points`/`normal_score`/`strong_score`/`very_strong_score` (điểm vùng), SL/TP |
+| Luật của wave-pullback | `wave` — `symbols`, EMA, `min_delta`, `min_volume`, `max_d1_adx`, `leg_depth`, vùng, `min_zones`, mẫu nến (⭐), SL; cách dời SL ở `method.methods.wave-pullback.management` |
 | Khối "Bối cảnh" trong tin | `context` (`volume_days`, `d1_ema`, `market_coins`, `market_with`, `funding_apr_max`, `oi_flat_pct`) |
 | Quản lý lệnh / RR riêng của method | `method.methods.<tên>.management` (`partials_two_tp`, `partials_one_tp`, `tp1_bank_r`, `one_tp_runner`, `lock_at_r`, `lock_stop_r`, `lock_only_before_first_target`, `trail` (`ltf_swing`: sau lần chốt đầu \| `distance`: từ lúc vào, cách `trail_r`), `invalidation_bars`), `min_rr`/`min_rr_tp2` (chỉ được chặt hơn `risk.*`) |
 | Lệnh tự nhập `/vao` | `real.manual` (`draft_hours`, `pending_hours`, `drift_warn_r`, `management`) |
@@ -436,10 +440,10 @@ và `scripts/local_run.py`.
 | Độ chặt của bộ lọc / chi phí | `screener`, `method.max_candidates_per_run` |
 | Lọc trước khi gọi model | `agent.prefilter` |
 | Desk: chặn lệnh ra dồn, trần tuần | `desk` (`enabled`, `max_same_direction`, `window_minutes`, `max_per_week`) |
-| Song song / timeout của agent | `agent.max_parallel` (riêng từng method: `method.methods.<tên>.max_parallel`; wave-pullback = 1 để vùng mạnh nhất tới Desk trước), `agent.request_timeout_seconds`, `agent.max_retries` |
+| Song song / timeout của agent | `agent.max_parallel` (riêng từng method: `method.methods.<tên>.max_parallel`; wave-pullback = 1 để setup có ⭐ và delta cao tới Desk trước), `agent.request_timeout_seconds`, `agent.max_retries` |
 | Model/provider của agent | `agent.model` — chuỗi OpenRouter tự do (`vendor/model[:free]`, xem openrouter.ai/models); đổi provider (kể cả sang/từ Claude) chỉ cần đổi dòng này, không đổi code. `agent.fallback_models`: OpenRouter tự chuyển sang khi model chính lỗi/429/timeout. Model **thực sự trả lời** (lấy từ response, không phải do LLM khai) được lưu ở cột `model` của `signals`/`shadow_signals`/`agent_runs`; `GET /stats` có `by_model` |
 | Độ mịn khi tracker xét chạm SL/TP | `signals.tracker_timeframe` (mặc định `15m`) — nến càng to càng dễ gặp 1 nến chạm cả SL lẫn TP (tính là thua) |
-| Lãi tối thiểu để tính là WIN | `signals.min_win_r` (0.5R; dưới mức này là HÒA) |
+| Lãi tối thiểu để tính là WIN | `signals.min_win_r` (0.5R; từ mức này trở xuống, chưa âm, là HÒA) |
 | Trần số dòng hiển thị trên Google Sheet | `sheets.max_rows` (mặc định 500) — DB vẫn giữ full lịch sử, chỉ Sheet bị cắt để tránh phình vô hạn |
 
 Secret **không bao giờ** nằm trong YAML, chỉ nằm trong `.env`. Không đặt key vào system prompt hay

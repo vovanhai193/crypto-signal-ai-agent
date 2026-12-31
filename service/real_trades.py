@@ -155,7 +155,10 @@ def _set_order(order: dict, edit: Edit, price: float, cfg, signal, now: datetime
     elif entry_changed and _marketable(v["direction"], v["entry"], price):
         fill = (price, "market")
     else:
-        return v
+        # Known before the fill only when it closes nothing at the TP: the message
+        # of a waiting trade must not name a target. Resolved again at the fill.
+        plan = _plan(with_values(v, {}), v["entry"], v["stop_loss"], cfg, signal)
+        return {**v, "management": plan.to_json() if plan.no_target else None}
     return {**v, **confirm_fill(with_values(v, {}), fill[0], now, fill[1], cfg, signal)}
 
 
@@ -267,6 +270,17 @@ def cancel(trade, reason: str, now: datetime) -> dict:
 
 # ----------------------------------------------------------------- filling
 
+def _plan(trade, price: float, stop: float, cfg, signal):
+    """How the trade is closed when filled at `price` with that stop."""
+    level = signal.invalidation_level if signal is not None else None
+    if level is not None and not min(price, stop) < level < max(price, stop):
+        level = None
+    plan = resolve(trade.direction, price, stop, list(trade.take_profits), _rules(cfg, trade.method), level)
+    if plan.no_target and signal is not None and list(trade.take_profits) != list(signal.take_profits):
+        plan = replace(plan, final=trade.take_profits[-1])  # typed by the trader: a real target
+    return plan
+
+
 def confirm_fill(trade, price: float, at: datetime, source: str, cfg, signal) -> dict:
     """The one way a trade becomes OPEN, whoever noticed the fill (`source`).
     On an OPEN trade: corrects the price, keeping its time and first stop."""
@@ -277,12 +291,7 @@ def confirm_fill(trade, price: float, at: datetime, source: str, cfg, signal) ->
     if source == "user":  # against the entry: the market may have moved far since
         _check_typo("Giá khớp", price, trade.entry, "entry", cfg.real.max_edit_distance_pct)
     _check_sides(trade.direction, price, stop, list(trade.take_profits), "giá khớp")
-    level = signal.invalidation_level if signal is not None else None
-    if level is not None and not min(price, stop) < level < max(price, stop):
-        level = None
-    plan = resolve(trade.direction, price, stop, list(trade.take_profits), _rules(cfg, trade.method), level)
-    if plan.final is None and not plan.exits and signal is not None and list(trade.take_profits) != list(signal.take_profits):
-        plan = replace(plan, final=trade.take_profits[-1])  # typed by the trader: a real target
+    plan = _plan(trade, price, stop, cfg, signal)
     values = dict(fill_price=price, fill_source=source, management=plan.to_json())
     if correcting:
         if trade.fill_source == "market":
@@ -303,8 +312,9 @@ def unfill(trade, now: datetime) -> dict:
     price that only touched the entry may have run to the TP without us."""
     if trade.status not in ("OPEN", "CLOSED"):
         raise _wrong_state("Lệnh này không ở trạng thái đang mở.")
+    untargeted = final_target(trade) is None and not trade.exits     # still true while it waits
     return dict(status="PENDING", fill_scan_from=now, filled_at=None, fill_price=None, fill_source=None,
-                stop_loss=trade.initial_stop, initial_stop=None, management=None, edits=[], exits=[], partials_hit=0,
+                stop_loss=trade.initial_stop, initial_stop=None, management=trade.management if untargeted else None, edits=[], exits=[], partials_hit=0,
                 mfe_r=None, mae_r=None, notified={}, closed_at=None, exit_price=None, close_reason=None, gross_r=None,
                 fee_r=None, funding_r=None, net_r=None)
 

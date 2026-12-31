@@ -48,7 +48,7 @@ def held_facts(trade) -> dict:
     plan = Plan.from_json(trade.management) if trade.management else None
     target = ahead[0] if ahead else final
     many = len(trade.take_profits) > 1
-    name = "TP" if not many else f"TP{trade.take_profits.index(ahead[0]) + 1}" if ahead else "TP cuối"
+    name = ("mốc" if final is None and plan and plan.no_target else "TP") if not many else f"TP{trade.take_profits.index(ahead[0]) + 1}" if ahead else "TP cuối"
     return {"symbol": trade.symbol, "method": trade.method, "direction": trade.direction, "entry": trade.fill_price,
             "stop": trade.stop_loss, "risk": risk, "target": target, "target_name": name,
             "taken": sum(e["fraction"] for e in trade.exits), "trail": "distance" if plan and plan.trail_distance else bool(plan and plan.trail)}

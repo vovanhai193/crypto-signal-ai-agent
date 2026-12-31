@@ -93,21 +93,25 @@ method:                        # ===== phương pháp trade =====
         partials_one_tp: []
         lock_at_r: null
 
-    wave-pullback:             # docs/research/wave-pullback.md — nhịp hồi trong sóng H4 chưa phá đáy cũ, phản ứng ở một vùng, có chấm điểm vùng
+    wave-pullback:             # docs/research/wave-pullback.md — nhịp hồi trong sóng H4 chưa phá đáy cũ, phản ứng ở một vùng bằng nến có delta và volume, D1 không quá mạnh
       mode: live               # tin SCANNER đủ entry/SL/TP (31/12/2026, trader yêu cầu)
       shadow_watch: true       # chỉ thiếu volume hoặc chưa qua EMA34: shadow + 1 tin THEO DÕI, không có entry/SL/TP
       timeframes: swing
       cron: "9 * * * *"        # mỗi giờ phút :09 — sau các method khác và tin theo dõi (:06)
       d1_zone_check: false     # method này không có fact vùng D1
-      max_parallel: 1          # lần lượt từng coin, vùng mạnh nhất trước: Desk chỉ cho 2 lệnh cùng hướng / 45 phút thì 2 lệnh đó phải là mạnh nhất
-      max_candidates_per_run: 10  # tín hiệu đủ điều kiện trước, rồi tới vùng mạnh; thiếu volume/EMA34 thì code tự ghi, không tốn AI
+      max_parallel: 1          # lần lượt từng coin, ⭐ rồi delta cao trước: Desk chỉ cho 2 lệnh cùng hướng / 45 phút
+      max_candidates_per_run: 10  # tín hiệu đủ điều kiện trước; thiếu volume/EMA34/ADX thì code tự ghi, không tốn AI
       max_active: 25           # 31/12/2026, trader chọn: mỗi lệnh giữ ~4 ngày; 10 + 5 + 25 = trần chung 40 (breakout-volume đang shadow)
       dedupe_hours: 6          # như trend-pullback
-      repeat_by: score         # còn lệnh mở cùng coin + hướng: chỉ gửi khi điểm vùng cao hơn
+      repeat_by: never         # còn lệnh mở cùng coin + hướng thì không gửi thêm (shadow repeat_not_better)
       expire_after_bars: 240   # 240 × 1h = 10 ngày, như replay
-      management:              # như replay: không chốt từng phần, không dời SL
+      management:              # 31/12/2026, trader chọn: không chốt phần nào, không có TP
         partials_one_tp: []
-        lock_at_r: null
+        one_tp_runner: true    # mốc 3R chỉ để tham khảo
+        lock_at_r: 1.5         # đạt +1.5R thì SL lên +0.5R (về đó tính là HÒA)
+        lock_stop_r: 0.5
+        trail: distance        # SL bám sau giá tốt nhất (nến H1 đã đóng) 3R: hơn mức +0.5R kể từ +3.5R
+        trail_r: 3.0
 
 setup_geometry:                # ===== SL/RR tính sẵn trong snapshot (fact, agent vẫn tự quyết) — xem docs/research/sl-geometry.md =====
   leg_lookback_bars: 30        # số nến LTF tìm ngược đỉnh/đáy xu hướng mà nhịp hồi bắt đầu từ đó
@@ -230,27 +234,26 @@ wave:                          # ===== wave-pullback (toolkit/wave.py) — đị
   ema_slow: 89                 # ...và EMA34 đúng phía EMA89
   min_ema_gap_atr: 0.3         # hai đường cách nhau ≥ 0.3 ATR H4, gần hơn là đang quấn vào nhau
   late_gap_atr: 1.5            # rộng hơn mức này: sóng đã chạy lâu — chỉ là dòng ⚠️, không chặn
-  wave_reset: 0.7              # giá đã hồi mất > 70% đoạn tăng thì sóng tính lại từ đáy đó
-  min_depth: 0.382             # nhịp hồi ≥ Fibo 0.382 của sóng (đáy cũ → đỉnh); đáy cũ = đáy mà từ đó có nến H4 ĐÓNG vượt đỉnh trước
-  engulf_bars: 3               # nhấn chìm: đóng vượt thân của N nến trước...
+  leg_depth: 0.382             # đáy cũ = đáy của một nhịp hồi ≥ 0.382 đoạn tăng trước nó, và sau đó có nến H4 ĐÓNG vượt đỉnh gần nhất trước đáy
+  min_depth: 0.382             # nhịp hồi hiện tại ≥ Fibo 0.382 của sóng (đáy cũ → đỉnh)
+  symbols: [BTC/USDT:USDT, ETH/USDT:USDT, BNB/USDT:USDT, SOL/USDT:USDT, HYPE/USDT:USDT, ADA/USDT:USDT, LINK/USDT:USDT, LTC/USDT:USDT, AVAX/USDT:USDT, DOGE/USDT:USDT,
+            PUMP/USDT:USDT, STRK/USDT:USDT, NEAR/USDT:USDT, SUI/USDT:USDT, TAO/USDT:USDT, ZEC/USDT:USDT, JUP/USDT:USDT, VVV/USDT:USDT, LIT/USDT:USDT, ENA/USDT:USDT]   # chỉ 20 coin này, không quét universe (31/12/2026, trader chọn)
+  max_d1_adx: 30               # ADX D1 (nến ngày đã đóng) trên mức này thì không vào, ghi shadow d1_adx_high; null = tắt
+  d1_adx_period: 14
+  min_delta: 0.55              # nến H1 cuối: ≥ 55% volume là mua chủ động (SHORT: bán chủ động)
+  engulf_bars: 3               # mẫu nến không bắt buộc, có thì tin có ⭐. Nhấn chìm: đóng vượt thân của N nến trước...
   engulf_min_body_atr: 0.5     # ...thân ≥ N × ATR H1
   pin_wick_range: 0.6          # hammer/shooting star/doji: râu ≥ 60% chiều dài nến
-  min_volume: 1.4              # volume nến phản ứng ≥ N × trung vị 12 nến trước (thiếu = tin THEO DÕI)
-  min_zones: 1                 # số loại vùng tối thiểu; mạnh hay yếu thì điểm vùng trong tin nói (trader chọn 30/12/2026, trước đó là 2)
+  min_volume: 1.4              # volume nến H1 đó ≥ N × trung vị 12 nến trước (thiếu = tin THEO DÕI)
+  min_zones: 1                 # số loại vùng tối thiểu phải chạm (điểm vùng bỏ ngày 31/12/2026: điểm cao không lãi hơn)
   level_tol_atr: 0.25          # râu cách mức giá ≤ N × ATR H1 là đã chạm
   min_block_gap_atr: 0.1       # OB và BB H4 phải để lại FVG ≥ N × ATR H4, không thì không tính
-  strong_gap_atr: 0.5          # OB có FVG rộng từ mức này: +1 điểm
   poc_bin_atr: 0.1             # PoC của cả sóng, từ nến M15
   fib_zone: [0.5, 0.618]       # Fibo kéo từ đáy cũ (HL H4 gần nhất) tới đỉnh sóng; đỉnh cũ nằm trong dải này = 1 vùng; đỉnh cũ hoặc Fibo đứng riêng thì không tính
   fib_tol: 0.02
   old_low_tol_atr: 0.25        # râu cách đáy cũ ≤ N × ATR H4 mà không phá
-  zone_points: { order_block: 2, breaker: 2, poc: 2, fib_high: 2, old_low: 1 }   # điểm sức mạnh vùng (0–10); OB +1 nếu FVG rộng, +1 nếu chưa bị chạm lại
-  normal_score: 3              # ≥ 3 = VỪA, dưới là YẾU
-  strong_score: 5              # ≥ 5 = MẠNH
-  very_strong_score: 7         # ≥ 7 = RẤT MẠNH. Điểm chỉ để hiện và chấm sau này, không chặn
-  sl_buffer_atr: 0.5           # SL dưới đáy của 6 nến H1 gần nhất N × ATR H1
-  sl_range_atr: [0.7, 6.0]     # SL ngoài khoảng này thì bỏ (shadow sl_out_of_range)
-  tp_r: 3.0                    # như replay; MFE vẫn được ghi để chỉnh sau
+  sl_atr: 3.0                  # SL cách entry N × ATR(14) H1 (31/12/2026, trader chọn, thay cho đáy của 6 nến H1 gần nhất)
+  tp_r: 3.0                    # chỉ là mốc tham khảo, không chốt ở đó (management của wave-pullback)
   confidence: 0.5              # cố định
 
 context:                       # ===== khối "Bối cảnh" trong tin (toolkit/context.py) — chỉ hiện và lưu, không chặn, không cộng điểm =====
@@ -298,7 +301,7 @@ signals:
   max_active_per_symbol: 3    # = số method live: mỗi method tối đa 1 lệnh/coin mà không chặn method khác (dedupe theo method)
   max_active_total: 40
   expire_after_bars: 24        # entry chưa khớp sau N nến → EXPIRED (24 bars × ltf 1h = 24h, khớp nhịp swing)
-  min_win_r: 0.5               # lãi dưới mức này (R) tính là HÒA, không phải WIN — tín hiệu, shadow và lệnh real; đổi thì lệnh cũ cũng được xếp lại
+  min_win_r: 0.5               # lãi tới mức này (R, kể cả đúng 0.5) tính là HÒA, phải hơn mới là WIN — tín hiệu, shadow và lệnh real; đổi thì lệnh cũ cũng được xếp lại
   notify_updates: false        # tin 📡 chạm TP1 / dời SL / đóng của tín hiệu scanner (28/12/2026, trader yêu cầu tắt). Tín hiệu mới và lệnh real vẫn báo; DB, Sheet vẫn ghi đủ
   tracker_timeframe: 15m       # nến dùng để xét chạm SL/TP, KỂ CẢ nến đang chạy (5m | 15m | 1h...) — EXPIRED vẫn đếm theo ltf
 

@@ -150,8 +150,8 @@ class MethodSettings(BaseModel):
     dedupe_hours: float | None = Field(default=None, gt=0)
     # A coin + direction this method already has open, after dedupe_hours:
     # send it only if it beats every open one by this score (service/repeat.py).
-    # None = no comparison, always sent.
-    repeat_by: Literal["zones", "confidence", "score"] | None = None
+    # "never" = not while one is open. None = no comparison, always sent.
+    repeat_by: Literal["zones", "confidence", "never"] | None = None
 
     @field_validator("cron")
     @classmethod
@@ -592,41 +592,34 @@ class WaveConfig(BaseModel):
     ema_slow: int = Field(default=89, gt=1)
     min_ema_gap_atr: float = Field(default=0.3, ge=0)  # closer than this the two EMAs say nothing
     late_gap_atr: float = Field(default=1.5, gt=0)     # wider = a late wave: a warning line, never a bar
-    # The wave starts again once this share of its rise was given back.
-    wave_reset: float = Field(default=0.7, gt=0, le=1)
+    # The old low is the low of a pullback that gave back at least this share of
+    # the rise before it; a smaller dip inside the leg does not start a new one.
+    leg_depth: float = Field(default=0.382, ge=0, le=1)
     min_depth: float = Field(default=0.382, ge=0, le=1)  # share of the leg (old low -> top) the pullback must give back
-    # Reaction candle (H1).
+    # The coins it reads, not the universe (the trader's choice, 2026-12-31).
+    symbols: list[str] = Field(default_factory=lambda: ["BTC/USDT:USDT"], min_length=1)
+    # D1 trend strength (ADX) above this = no trade; None = not asked.
+    max_d1_adx: float | None = Field(default=30, gt=0)
+    d1_adx_period: int = Field(default=14, gt=1)
+    # Reaction candle (H1): this share of its volume traded by market orders of the trade's side.
+    min_delta: float = Field(default=0.55, gt=0, lt=1)
+    # A reversal pattern is not required: it makes the signal a ⭐.
     engulf_bars: int = Field(default=3, gt=0)          # closes over the bodies of the N candles before
     engulf_min_body_atr: float = Field(default=0.5, ge=0)
     pin_wick_range: float = Field(default=0.6, gt=0, le=1)
     min_volume: float = Field(default=1.4, gt=0)       # x the median of the 12 candles before
-    # Zones, and how strong the place price turned at is.
+    # Zones.
     min_zones: int = Field(default=1, gt=0)
     level_tol_atr: float = Field(default=0.25, ge=0)   # a wick this close (ATR H1) to a level touched it
     min_block_gap_atr: float = Field(default=0.1, ge=0)  # an order block or breaker must have left an FVG this wide (ATR H4)
-    strong_gap_atr: float = Field(default=0.5, ge=0)   # an order block with one this wide: +1 point
     poc_bin_atr: float = Field(default=0.1, gt=0)
     fib_zone: tuple[float, float] = (0.5, 0.618)       # of the last H4 low -> the top; an old high inside it is one zone, neither counts alone
     fib_tol: float = Field(default=0.02, ge=0)
     old_low_tol_atr: float = Field(default=0.25, ge=0)  # ATR H4
-    zone_points: dict[Literal["order_block", "breaker", "poc", "fib_high", "old_low"], float] = Field(
-        default_factory=lambda: {"order_block": 2, "breaker": 2, "poc": 2, "fib_high": 2, "old_low": 1})
-    normal_score: float = Field(default=3, ge=0)       # below it the zone is weak
-    strong_score: float = Field(default=5, ge=0)
-    very_strong_score: float = Field(default=7, ge=0)
     # The trade.
-    sl_buffer_atr: float = Field(default=0.5, ge=0)    # beyond the low of the last 6 H1 candles (ATR H1)
-    sl_range_atr: tuple[float, float] = (0.7, 6.0)     # as the replay
-    tp_r: float = Field(default=3.0, gt=0)
+    sl_atr: float = Field(default=3.0, gt=0)           # stop distance from the entry (ATR H1)
+    tp_r: float = Field(default=3.0, gt=0)             # a mark only: the trade is not closed there (method management)
     confidence: float = Field(default=0.5, ge=0, le=1)
-
-    @model_validator(mode="after")
-    def _points_for_every_zone(self) -> "WaveConfig":
-        if set(self.zone_points) != {"order_block", "breaker", "poc", "fib_high", "old_low"}:
-            raise ValueError("wave.zone_points must give points to every kind of zone")
-        if not self.normal_score <= self.strong_score <= self.very_strong_score:
-            raise ValueError("wave.normal_score <= strong_score <= very_strong_score does not hold")
-        return self
 
 
 class ContextConfig(BaseModel):

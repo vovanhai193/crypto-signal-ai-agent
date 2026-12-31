@@ -56,18 +56,21 @@ def _name(record) -> str:
 
 
 def format_signal_message(payload: SignalPayload, risk_per_trade_usd: float, signal_id: int | None = None,
-                          repeat: Repeat | None = None, show_confidence: bool = True) -> str:
+                          repeat: Repeat | None = None, show_confidence: bool = True, plan: Plan | None = None) -> str:
     """The levels, then the analysis. How to manage the trade is not here (the
     trader's choice, 2026-12-29): the real trade's own messages say it.
     `repeat`: the open signals of the same coin + direction it was found better
     than (service/repeat.py). `show_confidence`: only where the grade says
-    something about the outcome."""
+    something about the outcome. `plan`: without a target in it, the TP is
+    shown as the mark it is."""
     many = len(payload.take_profits) > 1
     entry = payload.entry
     tp_lines = "\n".join(
         f"TP{i + 1 if many else ''} {_price(tp)} {_move(payload.direction.value, entry, payload.stop_loss, tp)}"
         for i, tp in enumerate(payload.take_profits)
     )
+    if plan is not None and plan.no_target:
+        tp_lines = f"Mốc {_price(payload.take_profits[-1])} {_move(payload.direction.value, entry, payload.stop_loss, payload.take_profits[-1])}, không chốt ở đây"
     # Reasons (and, in principle, method/symbol) are free text the agent
     # writes from SKILL.md — must be HTML-escaped now that parse_mode=HTML
     # is in use, or a stray "<"/"&" breaks Telegram's HTML parsing entirely.
@@ -105,8 +108,6 @@ def _repeat_lines(coin: str, direction: str, repeat: Repeat) -> str:
         opens.append(f"#{trade.id} {direction} đang mở{f' ({_signed_r(r)})' if r is not None else ''}")
     if repeat.by == "confidence":
         why = f"tin cậy {repeat.score:.0%}, lệnh trước {repeat.best:.0%}"
-    elif repeat.by == "score":
-        why = f"điểm vùng {repeat.score:g}/10, lệnh trước {repeat.best:g}/10"
     else:
         why = f"{repeat.score:g} vùng trùng nhau, lệnh trước {repeat.best:g}"
     return (f"\n🔁 Lệnh thứ {len(opens) + 1} trên {coin}: {', '.join(opens)}\n"
@@ -365,7 +366,8 @@ def format_be_message(record) -> str:
     ]
     for e in plan.exits:
         lines.append(f"Chạm {_exit_at(record, e)}: chốt {e.fraction:.0%}")
-    lines.append(f"Chạm {_final_name(record, plan)} {_at(record, _final(record, plan))}: đóng {'phần còn lại' if plan.exits else 'hết'}")
+    lines.append("Không có TP, SL tiếp tục bám theo giá" if plan.no_target else
+                 f"Chạm {_final_name(record, plan)} {_at(record, _final(record, plan))}: đóng {'phần còn lại' if plan.exits else 'hết'}")
     return "\n".join(lines)
 
 

@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
 
 from service.deps import cfg, get_price_fetcher, get_store, require_api_token
+from service.management import plan_for
 from service.real_api import _price_or_none, get_real_store
 from service.real_messages import _VIETNAM, _coin, binance_button, button_names, rows_of, signal_keyboard
 from service.real_models import ACTIVE_STATUSES
@@ -20,7 +21,7 @@ from service.real_store import RealTradeStore
 from service.sizing import r_multiple
 from service.store import SignalStore
 from service.telegram import _CLOSE_HEAD, _move, _name, _pct, _price, _scanner_head, _signed_r
-from shared.config import ConfigError
+from shared.config import ConfigError, ManagementConfig
 from toolkit.binance_client import _timeframe_to_ms
 
 router = APIRouter(dependencies=[Depends(require_api_token)])
@@ -28,12 +29,19 @@ _LISTED = 15  # a message holds 4,096 characters
 _NOTES = {"SKIPPED": "bạn đã bỏ qua", "CANCELLED": "lệnh chờ của bạn đã huỷ"}
 
 
+def _first_name(signal) -> str:
+    """"mốc": the plan closes nothing there (service/management.py)."""
+    if len(signal.take_profits) > 1:
+        return "TP1"
+    return "mốc" if plan_for(signal, ManagementConfig()).no_target else "TP"
+
+
 def where(signal, price: float | None, near_r: float) -> tuple[int, str]:
     """(order in the list, in words) of the price against the signal's levels."""
     def r(level: float | None) -> float | None:
         return r_multiple(signal.direction, signal.entry, signal.stop_loss, level)
 
-    first, name = r(signal.take_profits[0]), "TP1" if len(signal.take_profits) > 1 else "TP"
+    first, name = r(signal.take_profits[0]), _first_name(signal)
     now = r(price)
     if signal.tp1_hit_at is not None or (signal.mfe_r or 0) >= first or (now is not None and now >= first):
         return 4, f"đã chạm {name}, lỡ nhịp rồi"
@@ -57,7 +65,7 @@ def payoff(signal, price: float | None) -> str:
     ahead, behind = sign * (signal.take_profits[0] - price), sign * (price - signal.stop_loss)
     if ahead <= 0 or behind <= 0:
         return ""
-    name = "TP1" if len(signal.take_profits) > 1 else "TP"
+    name = _first_name(signal)
     return f"RR mới (tới {name}): 1:{ahead / behind:.1f}"
 
 
@@ -100,7 +108,7 @@ def detail_message(signal, own: str | None, price: float | None, near_r: float, 
         result = f" ({_signed_r(signal.outcome_rr)})" if signal.outcome_rr is not None else ""
         return {"text": f"{head}{_name(signal)}\nTín hiệu này đã đóng: {icon} {word}{result}", "reply_markup": keys}
     many = len(signal.take_profits) > 1
-    levels = [("SL", signal.stop_loss), *((f"TP{i}" if many else "TP", tp) for i, tp in enumerate(signal.take_profits, 1))]
+    levels = [("SL", signal.stop_loss), *((f"TP{i}" if many else "TP" if _first_name(signal) == "TP" else "Mốc", tp) for i, tp in enumerate(signal.take_profits, 1))]
     order, words = where(signal, price, near_r)
     top = [f"{_name(signal)} · {signal.method}"]
     if price is not None:
