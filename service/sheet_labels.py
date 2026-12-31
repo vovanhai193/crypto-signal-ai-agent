@@ -18,7 +18,7 @@ PATTERN = {"engulfing": "Nhấn chìm", "engulfing_after_pause": "Nhấn chìm c
            "dark_cloud": "Mây đen"}
 ZONE = {"order_block": "OB", "breaker": "Breaker", "ema50": "EMA50", "prior_high": "Đỉnh/đáy trước", "poc": "PoC",
         "fib_high": "Đỉnh/đáy cũ ở Fibo", "old_low": "Đáy/đỉnh cũ", "pool_day": "Đỉnh/đáy ngày trước",
-        "pool_week": "Đỉnh/đáy tuần trước", "pool_swing": "Đỉnh/đáy H4", "at_d1": "tới mức D1",
+        "pool_week": "Đỉnh/đáy tuần trước", "pool_swing": "Đỉnh/đáy H4", "pool_d1": "Đỉnh/đáy D1", "at_d1": "tới mức D1",
         "off_d1": "chưa tới mức D1", "after_pause": "có nến nghỉ"}
 READ = {"enter_same": "Vào, cùng hướng lệnh", "enter_opposite": "Vào, ngược hướng lệnh",
         "aside_same": "Đứng ngoài, nghiêng cùng hướng", "aside_opposite": "Đứng ngoài, nghiêng ngược hướng"}
@@ -28,6 +28,7 @@ RISK = {"against_htf": "Ngược xu hướng lớn", "chasing": "Đuổi giá", 
         "target_blocked": "Đường tới TP bị cản", "btc": "BTC", "none": "Không nêu"}
 _WITH = {"with": "thuận", "against": "ngược", "mixed": "lẫn lộn"}
 CONTEXT = {
+    "mode": ("Chế độ", {"trend": "TREND", "sideway": "SIDEWAY"}),
     "activity": ("Volume", {"high": "cao", "low": "thấp", "normal": "thường", "unknown": "không rõ"}),
     "d1": ("D1", _WITH), "btc": ("BTC", _WITH), "market": ("Thị trường", _WITH), "strength": ("So với BTC", _WITH),
     "funding": ("Funding", {"normal": "thường", "pay": "phải trả", "receive": "được nhận"}),

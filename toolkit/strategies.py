@@ -114,6 +114,10 @@ STRATEGIES: dict[str, Strategy] = {
                                ("d1_adx", "d1_adx_high")),
                  watch_reasons=("low_volume", "below_fast_ema", "d1_adx_high"), chart="toolkit.chart:wave_notes",
                  scan="toolkit.scan:wave_view", scan_all=True, coins="wave"),
+        Strategy("sweep-shift", "toolkit.sweep_shift:run_screener", "toolkit.sweep_shift:build_snapshot",
+                 "giá quét một đỉnh/đáy lớn rồi H1 đổi hướng, giữ nhiều ngày để ăn sóng (SL xa, không có TP)",
+                 "toolkit.sweep_shift:computed_setup", facts="sweep_shift", skip_reasons=(("stop", "sl_out_of_range"),),
+                 chart="toolkit.chart:shift_notes", coins="sweep_shift"),
     )
 }
 

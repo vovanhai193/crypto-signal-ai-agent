@@ -402,6 +402,27 @@ def wave_watch(facts: dict | None, rules, context_lines: str | None = None) -> s
         (f"\n\nBối cảnh\n{context_lines}" if context_lines else "")
 
 
+_SHIFT_POOLS = {"pool_day": "ngày trước", "pool_week": "tuần trước", "pool_swing": "H4", "pool_d1": "D1"}
+
+
+def sweep_shift(facts: dict | None) -> str | None:
+    """`facts`: toolkit.sweep_shift.shift_facts. No ⭐ for this method."""
+    if not facts:
+        return None
+    long, mode = facts["direction"] == "LONG", facts["mode"]
+    low, high = ("đáy", "đỉnh") if long else ("đỉnh", "đáy")
+    pools = ", ".join(_SHIFT_POOLS[kind] for kind in facts["pools"])
+    if mode["label"] == "trend":
+        state = f"TREND: H4 đang {'tăng' if long else 'giảm'}, ADX D1 {mode['d1_adx']:.0f} (BTC {mode['btc_d1_adx']:.0f})"
+    else:
+        state = f"SIDEWAY: ADX D1 {mode['d1_adx']:.0f}, H4 không có xu hướng rõ"
+    return "\n".join([
+        _line(OK, state),
+        _line(OK, f"Quét {low} {pools} {_num(facts['pool_level'])}, {facts['bars_ago']} giờ trước"),
+        _line(OK, f"H1 đóng {'trên' if long else 'dưới'} {high} gần nhất {_num(facts['choch_level'])}"),
+    ])
+
+
 def _signed(value: float, digits: int = 1) -> str:
     value = round(value, digits)
     return f"{value:+.{digits}f}".replace("-", "−") if value else f"{0:.{digits}f}"

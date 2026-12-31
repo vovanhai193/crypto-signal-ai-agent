@@ -14,12 +14,13 @@ def test_one_cron_line_per_method_with_its_own_log():
         "4 * * * * ubuntu /app/deploy/run_agent.sh --method breakout-volume >> /app/agent_breakout-volume.log 2>&1",
         "8 0 * * * ubuntu /app/deploy/run_agent.sh --method daily-breakout >> /app/agent_daily-breakout.log 2>&1",
         "3 * * * * ubuntu /app/deploy/run_agent.sh --method wave-pullback >> /app/agent_wave-pullback.log 2>&1",
+        "5 * * * * ubuntu /app/deploy/run_agent.sh --method sweep-shift >> /app/agent_sweep-shift.log 2>&1",
         "*/5 * * * * ubuntu /app/deploy/run_review.sh >> /app/review.log 2>&1",
         "6 * * * * ubuntu /app/deploy/run_watch.sh >> /app/watch.log 2>&1",
     ]
     assert log_files(cfg, "/app") == ["/app/agent_run.log", "/app/agent_liquidity-sweep.log",
                                       "/app/agent_breakout-volume.log", "/app/agent_daily-breakout.log",
-                                      "/app/agent_wave-pullback.log",
+                                      "/app/agent_wave-pullback.log", "/app/agent_sweep-shift.log",
                                       "/app/review.log", "/app/watch.log"]
 
 
@@ -29,6 +30,6 @@ def test_a_method_without_cron_gets_no_line():
     cfg.reviewer.cron = None
     cfg.trend_watch.cron = None
     names = [line.split("--method ")[1].split()[0] for line in cron_lines(cfg, "u", "/a")]
-    assert names == ["trend-pullback", "breakout-volume", "daily-breakout", "wave-pullback"]
+    assert names == ["trend-pullback", "breakout-volume", "daily-breakout", "wave-pullback", "sweep-shift"]
     assert log_files(cfg, "/a") == ["/a/agent_run.log", "/a/agent_breakout-volume.log", "/a/agent_daily-breakout.log",
-                                   "/a/agent_wave-pullback.log"]
+                                   "/a/agent_wave-pullback.log", "/a/agent_sweep-shift.log"]

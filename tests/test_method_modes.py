@@ -69,7 +69,7 @@ def test_config_resolves_each_method():
         "shadow", "4h", "1h", "4 * * * *", "agent_breakout-volume.log")
     assert bv.expire_after_bars == 48  # with the trailing stop, docs/research/exit-grid.md
     assert [m.name for m in cfg.resolved_methods()] == [
-        "trend-pullback", "liquidity-sweep", "breakout-volume", "daily-breakout", "wave-pullback"]
+        "trend-pullback", "liquidity-sweep", "breakout-volume", "daily-breakout", "wave-pullback", "sweep-shift"]
     with pytest.raises(ConfigError):
         cfg.resolve_method("nope")
 

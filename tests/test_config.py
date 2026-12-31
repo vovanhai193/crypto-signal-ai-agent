@@ -244,7 +244,7 @@ def test_real_trade_settings():
     assert (cfg.real.max_edit_distance_pct, cfg.real.max_tp_distance_pct) == (15, 50)
     assert {m.name: m.real_pending_hours for m in cfg.resolved_methods()} == {
         "trend-pullback": 4, "liquidity-sweep": 1, "breakout-volume": 1, "daily-breakout": 4,
-        "wave-pullback": 4}
+        "wave-pullback": 4, "sweep-shift": 4}
 
 
 def test_a_method_can_run_its_coins_one_after_the_other():

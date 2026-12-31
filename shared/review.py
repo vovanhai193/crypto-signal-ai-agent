@@ -328,7 +328,7 @@ def compare(trade: dict, read: dict, price: float) -> str:
     return "\n".join(lines)
 
 
-_POOLS = {"pool_day": "ngày trước", "pool_week": "tuần trước", "pool_swing": "gần nhất trên H4"}
+_POOLS = {"pool_day": "ngày trước", "pool_week": "tuần trước", "pool_swing": "gần nhất trên H4", "pool_d1": "gần nhất trên D1"}
 _ZONES = {"order_block": "order block", "breaker": "breaker block", "ema50": "EMA50 {ltf}"}
 
 
