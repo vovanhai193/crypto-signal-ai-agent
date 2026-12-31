@@ -482,18 +482,16 @@ def test_the_scanner_side_never_sees_it(desk):
 
 def test_the_real_tab_with_typed_trades(desk):
     from service.sheets_sync import sync_real_to_sheet
-    from tests.test_sheets_sync import _FakeClient, _FakeWorksheet
+    from tests.test_sheets_sync import _FakeClient
 
     vao(desk, reason="đáy cũ")
     desk.post("/real-trades/1/enter")
     vao(desk, message_id=71)                                 # a draft: not a trade yet
     client = _FakeClient()
-    client.opened.worksheets |= {"Real": _FakeWorksheet(), "Real Summary": _FakeWorksheet()}
     sync_real_to_sheet("s", desk.store.list_all(), desk.real.list(), client=client, verdicts=desk.real.entry_verdicts())
-    rows = client.opened.worksheets["Real"].updated_rows
-    assert len(rows) == 2 and rows[1][-2:] == ["REJECT", "đáy cũ"] and rows[1][1] in (None, "")
-    summary = client.opened.worksheets["Real Summary"].updated_rows
-    assert any(r[0] == "REJECT" and r[1] == 1 for r in summary) and len({len(r) for r in summary}) == 1
+    row, = client.tab("Real").records
+    assert (row["Review"], row["Lý do vào lệnh"], row["Tín hiệu #"]) == ("Phản đối", "đáy cũ", None)
+    assert any(r[0] == "Phản đối" and r[1] == 1 for r in client.tab("Real Summary").rows)
 
 
 # ------------------------------------------------------------------------- /dong

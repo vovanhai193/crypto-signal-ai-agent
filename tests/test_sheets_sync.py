@@ -1,7 +1,9 @@
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
-from service.sheets_sync import sync_to_sheet
+import pytest
+
+from service.sheets_sync import sync_shadow_to_sheet, sync_to_sheet
 from service.stats import compute_stats
 
 
@@ -18,56 +20,137 @@ class _FakeRecord:
     method: str = "trend-pullback"
     status: str = "CLOSED_WIN"
     outcome_rr: float | None = 2.0
-    created_at: datetime = field(
-        default_factory=lambda: datetime(2025, 12, 31, tzinfo=timezone.utc)
-    )
-    closed_at: datetime | None = field(
-        default_factory=lambda: datetime(2026, 1, 1, tzinfo=timezone.utc)
-    )
+    created_at: datetime = field(default_factory=lambda: datetime(2025, 12, 31, tzinfo=timezone.utc))
+    closed_at: datetime | None = field(default_factory=lambda: datetime(2026, 1, 1, tzinfo=timezone.utc))
 
 
-class _FakeWorksheet:
-    # Like the real tabs (created by _worksheet with a fixed grid): the Sheets
-    # API rejects a write wider than the grid ("exceeds grid limits").
-    def __init__(self, col_count=20):
-        self.updated_rows = None
-        self.formatted_ranges = []
-        self.frozen_rows = None
-        self.auto_resized_cols = None
-        self.col_count = col_count
+@dataclass
+class _FakeShadow(_FakeRecord):
+    skip_reason: str = "rr_below_min"
+    errors: list | None = None
+    confidence: float | None = None
 
-    def clear(self):
-        self.updated_rows = None
 
-    def add_cols(self, n):
-        self.col_count += n
+class _FakeTab:
+    """One tab as the Sheets API keeps it. Only what write_tab sends is understood."""
 
-    def update(self, rows):
-        width = max(len(r) for r in rows)
-        if width > self.col_count:
-            raise RuntimeError(f"exceeds grid limits: {width} > {self.col_count} columns")
-        self.updated_rows = rows
+    def __init__(self, sheet_id, title, rows=1000, cols=20):
+        self.id, self.title, self.row_count, self.col_count = sheet_id, title, rows, cols
+        self.cells, self.formats, self.notes = {}, {}, {}
+        self.hidden, self.widths, self.frozen, self.filter = set(), {}, None, None
+        self.tables, self.bandings, self.rules = [], [], 0
 
-    def format(self, cell_range, format_dict):
-        self.formatted_ranges.append((cell_range, format_dict))
+    def area(self, r):
+        assert r["sheetId"] == self.id
+        assert r["endRowIndex"] <= self.row_count and r["endColumnIndex"] <= self.col_count, "exceeds grid limits"
+        return [(i, j) for i in range(r["startRowIndex"], r["endRowIndex"])
+                for j in range(r["startColumnIndex"], r["endColumnIndex"])]
 
-    def batch_format(self, formats):
-        for entry in formats:
-            self.formatted_ranges.append((entry["range"], entry["format"]))
+    @property
+    def rows(self) -> list[list]:
+        height = 1 + max((i for i, _ in self.cells), default=-1)
+        width = 1 + max((j for _, j in self.cells), default=-1)
+        return [[self.cells.get((i, j)) for j in range(width)] for i in range(height)]
 
-    def freeze(self, rows=None):
-        self.frozen_rows = rows
+    @property
+    def records(self) -> list[dict]:
+        """Rows under the first header, by its labels."""
+        header, *rows = self.rows
+        return [dict(zip(header, row)) for row in rows]
 
-    def columns_auto_resize(self, start_column_index, end_column_index):
-        self.auto_resized_cols = (start_column_index, end_column_index)
+    def row_values(self, row):
+        return [self.cells.get((row - 1, j), "") for j in range(self.col_count)]
+
+    def by_name(self) -> dict:
+        return {row[0]: dict(zip(self.rows[0], row)) for row in self.rows[1:] if row[0]}
 
 
 class _FakeSpreadsheet:
     def __init__(self):
-        self.worksheets = {"Signals": _FakeWorksheet(), "Summary": _FakeWorksheet(), "Weekly": _FakeWorksheet()}
+        self.tabs, self.batches = {}, []
 
     def worksheet(self, title):
-        return self.worksheets[title]
+        import gspread
+
+        if title not in self.tabs:
+            raise gspread.WorksheetNotFound(title)
+        return self.tabs[title]
+
+    def add_worksheet(self, title, rows, cols):
+        self.tabs[title] = _FakeTab(len(self.tabs) + 10, title, rows, cols)
+        return self.tabs[title]
+
+    def fetch_sheet_metadata(self, params):
+        assert "ranges" not in params  # the API would leave out tables and rules outside them
+        return {"sheets": [{
+            "properties": {"sheetId": tab.id, "gridProperties": {"rowCount": tab.row_count, "columnCount": tab.col_count}},
+            "tables": [{"tableId": t} for t in tab.tables], "bandedRanges": [{"bandedRangeId": b} for b in tab.bandings],
+            "conditionalFormats": [{}] * tab.rules,
+            "data": [{"columnMetadata": [{"hiddenByUser": j in tab.hidden} for j in range(tab.col_count)]}],
+            **({"basicFilter": tab.filter} if tab.filter else {})} for tab in self.tabs.values()]}
+
+    def _by_id(self, sheet_id):
+        return next(t for t in self.tabs.values() if t.id == sheet_id)
+
+    def batch_update(self, body):
+        self.batches.append(body)
+        for request in body["requests"]:
+            (kind, r), = request.items()
+            getattr(self, f"_{kind}")(r)
+
+    def _deleteTable(self, r):
+        tab = next(t for t in self.tabs.values() if r["tableId"] in t.tables)
+        tab.tables.remove(r["tableId"])
+        tab.bandings = [b for b in tab.bandings if str(b) != r["tableId"]]
+
+    def _deleteBanding(self, r):
+        next(t for t in self.tabs.values() if r["bandedRangeId"] in t.bandings).bandings.remove(r["bandedRangeId"])
+
+    def _addBanding(self, r):
+        tab = self._by_id(r["bandedRange"]["range"]["sheetId"])
+        tab.area(r["bandedRange"]["range"])
+        tab.bandings.append(max([b for t in self.tabs.values() for b in t.bandings], default=0) + 1)
+
+    def _deleteConditionalFormatRule(self, r):
+        self._by_id(r["sheetId"]).rules -= 1
+
+    def _clearBasicFilter(self, r):
+        self._by_id(r["sheetId"]).filter = None
+
+    def _setBasicFilter(self, r):
+        tab = self._by_id(r["filter"]["range"]["sheetId"])
+        assert not tab.tables
+        tab.area(r["filter"]["range"])
+        tab.filter = r["filter"]
+
+    def _updateSheetProperties(self, r):
+        tab, grid = self._by_id(r["properties"]["sheetId"]), r["properties"]["gridProperties"]
+        tab.row_count, tab.col_count = grid["rowCount"], grid["columnCount"]
+        tab.frozen = (grid["frozenRowCount"], grid["frozenColumnCount"])
+
+    def _updateCells(self, r):
+        tab = self._by_id(r["range"]["sheetId"])
+        for at in tab.area(r["range"]):
+            tab.cells.pop(at, None), tab.formats.pop(at, None), tab.notes.pop(at, None)
+        for i, row in enumerate(r["rows"]):
+            for j, cell in enumerate(row.get("values", [])):
+                assert (i, j) in set(tab.area({**r["range"], "endRowIndex": i + 1, "startRowIndex": i}))
+                if "userEnteredValue" in cell:
+                    (tab.cells[(i, j)],) = cell["userEnteredValue"].values()
+                if "note" in cell:
+                    tab.notes[(i, j)] = cell["note"]
+
+    def _repeatCell(self, r):
+        tab = self._by_id(r["range"]["sheetId"])
+        for at in tab.area(r["range"]):
+            tab.formats[at] = {**tab.formats.get(at, {}), **r["cell"]["userEnteredFormat"]}
+
+    def _updateDimensionProperties(self, r):
+        tab, where = self._by_id(r["range"]["sheetId"]), r["range"]
+        if where["dimension"] == "COLUMNS":
+            for j in range(where["startIndex"], where["endIndex"]):
+                tab.widths[j] = r["properties"]["pixelSize"]
+                (tab.hidden.add if r["properties"]["hiddenByUser"] else tab.hidden.discard)(j)
 
 
 class _FakeClient:
@@ -78,329 +161,335 @@ class _FakeClient:
         self.spreadsheet_id = spreadsheet_id
         return self.opened
 
-
-def test_sync_writes_signals_and_summary_tabs():
-    client = _FakeClient()
-    records = [_FakeRecord()]
-    # Build stats via the real compute_stats, not a hand-rolled dict — per
-    # service/stats.py's own docstring, this IS the shape the Summary tab
-    # mirrors, so a hand-rolled stand-in can't catch a shape mismatch (that
-    # is exactly how the recent_outcomes regression below went undetected).
-    stats = compute_stats(records)
-    sync_to_sheet("sheet-123", records, stats, risk_per_trade_usd=20.0, client=client)
-    assert client.spreadsheet_id == "sheet-123"
-    signals_rows = client.opened.worksheets["Signals"].updated_rows
-    assert signals_rows[0][0] == "id"  # header row
-    # User-requested simplification: drop the lot-size/step-size caveat from
-    # the header too — plain field name now, same as every other column.
-    assert "suggested_volume" in signals_rows[0]
-    assert "suggested_volume_usdt" in signals_rows[0]
-    assert not any("lot-size" in h for h in signals_rows[0])
-    assert "BTC/USDT:USDT" in signals_rows[1]
-    # _FakeRecord: entry=100.0, stop_loss=95.0, risk_per_trade_usd=20.0 ->
-    # volume=4.0, notional = 4.0 * 100 = 400.0.
-    assert 400.0 in signals_rows[1]
-    summary_rows = client.opened.worksheets["Summary"].updated_rows
-    assert any(row[0] == "win_rate" for row in summary_rows)
-    # Final review (stats-feedback-filters plan), Important #1: compute_stats
-    # now returns recent_outcomes (a list of dicts) — a Sheets cell can only
-    # hold a scalar. Every Summary row's value must be a scalar, or gspread
-    # either rejects the write (400) or writes garbage.
-    for row in summary_rows[1:]:  # row 0 is the header ("Metric"/"Value")
-        assert not isinstance(row[1], (dict, list)), f"non-scalar Summary cell: {row}"
+    def tab(self, title) -> _FakeTab:
+        return self.opened.tabs[title]
 
 
-def test_sync_styles_header_row_on_both_tabs():
-    # Sheet is fully rewritten every sync (module docstring) — formatting
-    # must be re-applied every run too, not just set once by hand in the UI.
-    client = _FakeClient()
-    stats = compute_stats([_FakeRecord()])
-    sync_to_sheet("sheet-123", [_FakeRecord()], stats, risk_per_trade_usd=20.0, client=client)
-
-    for title in ("Signals", "Summary"):
-        ws = client.opened.worksheets[title]
-        assert ws.frozen_rows == 1
-        assert ws.formatted_ranges, f"{title}: no header format applied"
-        cell_range, format_dict = ws.formatted_ranges[0]
-        assert cell_range.startswith("A1:") and cell_range.endswith("1")
-        assert format_dict["textFormat"]["bold"] is True
-        # Regression: chỉ set backgroundColor + bold, không set màu chữ ->
-        # chữ thừa hưởng foregroundColor cũ còn sót lại trên Sheet (từng bị
-        # trắng, khó đọc trên nền sáng) vì .clear() không xoá formatting.
-        assert format_dict["textFormat"]["foregroundColor"] == {"red": 0.1, "green": 0.1, "blue": 0.15}
-        assert ws.auto_resized_cols == (0, len(ws.updated_rows[0]))
-
-
-def test_sync_includes_created_at_and_closed_at_timestamps():
-    # Trọng tâm review của người dùng: thiếu cột thời gian mở/đóng lệnh làm
-    # Sheet không trả lời được "lúc nào" — thêm created_at/closed_at, quy
-    # đổi sang giờ Việt Nam (+7, khác GET /signals vốn trả UTC) và cắt tới
-    # giây (bỏ microsecond) để đọc trên Sheet không bị rối.
-    client = _FakeClient()
-    record = _FakeRecord()
-    sync_to_sheet("sheet-123", [record], compute_stats([record]), risk_per_trade_usd=20.0, client=client)
-    header = client.opened.worksheets["Signals"].updated_rows[0]
-    row = client.opened.worksheets["Signals"].updated_rows[1]
-    assert "created_at" in header and "closed_at" in header
-    assert row[header.index("created_at")] == "2025-12-31T07:00:00+07:00"
-    assert row[header.index("closed_at")] == "2026-01-01T07:00:00+07:00"
-
-
-def test_sync_puts_created_at_as_second_column_right_after_id():
-    client = _FakeClient()
-    record = _FakeRecord()
-    sync_to_sheet("sheet-123", [record], compute_stats([record]), risk_per_trade_usd=20.0, client=client)
-    header = client.opened.worksheets["Signals"].updated_rows[0]
-    assert header[0] == "id"
-    assert header[1] == "created_at"
-
-
-def test_sync_truncates_timestamp_to_second_precision():
-    client = _FakeClient()
-    record = _FakeRecord(created_at=datetime(2026, 3, 4, 5, 6, 7, 891234, tzinfo=timezone.utc))
-    sync_to_sheet("sheet-123", [record], compute_stats([record]), risk_per_trade_usd=20.0, client=client)
-    header = client.opened.worksheets["Signals"].updated_rows[0]
-    row = client.opened.worksheets["Signals"].updated_rows[1]
-    assert "." not in row[header.index("created_at")]  # không còn microsecond
-
-
-def test_sync_renders_closed_at_as_empty_string_for_open_signals():
-    # Signal còn ACTIVE chưa có closed_at (None) — None không phải giá trị
-    # scalar hợp lệ để gspread ghi vào ô, phải thành chuỗi rỗng, không phải
-    # "None" (sẽ trông như dữ liệu thật) hay lỗi serialize.
-    client = _FakeClient()
-    record = _FakeRecord(status="ACTIVE", outcome_rr=None, closed_at=None)
-    sync_to_sheet("sheet-123", [record], compute_stats([record]), risk_per_trade_usd=20.0, client=client)
-    header = client.opened.worksheets["Signals"].updated_rows[0]
-    row = client.opened.worksheets["Signals"].updated_rows[1]
-    assert row[header.index("closed_at")] == ""
-
-
-def test_sync_colors_each_row_background_by_status():
-    client = _FakeClient()
-    win = _FakeRecord(id=1, status="CLOSED_WIN")
-    loss = _FakeRecord(id=2, status="CLOSED_LOSS")
-    records = [win, loss]
-    sync_to_sheet("sheet-123", records, compute_stats(records), risk_per_trade_usd=20.0, client=client)
-
-    ws = client.opened.worksheets["Signals"]
-    formats = dict(ws.formatted_ranges)  # range -> format dict
-    # win là dòng 2 (dòng 1 là header), loss là dòng 3.
-    assert formats["A2:AF2"]["backgroundColor"] == {"red": 0.85, "green": 0.94, "blue": 0.85}
-    assert formats["A3:AF3"]["backgroundColor"] == {"red": 0.97, "green": 0.85, "blue": 0.85}
-
-
-def test_sync_skips_coloring_rows_with_unknown_status():
-    # Phòng khi status lạ (lỗi dữ liệu, giá trị tương lai chưa biết) — bỏ
-    # qua tô màu thay vì raise hay tô bừa, không phải lỗi hệ thống.
-    client = _FakeClient()
-    record = _FakeRecord(id=1, status="SOME_FUTURE_STATUS")
-    sync_to_sheet("sheet-123", [record], compute_stats([record]), risk_per_trade_usd=20.0, client=client)
-    ws = client.opened.worksheets["Signals"]
-    formats = dict(ws.formatted_ranges)
-    assert "A2:O2" not in formats
-
-
-def test_sync_truncates_signals_to_max_rows_keeping_most_recent():
-    # DB giữ toàn bộ lịch sử signal vĩnh viễn (không prune) — Sheet chỉ là
-    # mirror tiện lợi để nhìn nhanh, không phải nguồn sự thật (module
-    # docstring), nên không cần/nên phình theo DB vô hạn. records giả định
-    # tới theo thứ tự cũ->mới, giống store.list_all() (không có ORDER BY,
-    # SQLite trả theo rowid = thứ tự chèn).
-    client = _FakeClient()
-    records = [_FakeRecord(id=i) for i in range(5)]
-    sync_to_sheet(
-        "sheet-123", records, compute_stats(records), risk_per_trade_usd=20.0,
-        client=client, max_rows=3,
-    )
-    signals_rows = client.opened.worksheets["Signals"].updated_rows
-    assert len(signals_rows) == 1 + 3  # header + 3 dòng gần nhất
-    assert [row[0] for row in signals_rows[1:]] == [2, 3, 4]
-
-
-def test_sync_default_max_rows_does_not_truncate_small_record_counts():
-    client = _FakeClient()
-    records = [_FakeRecord(id=i) for i in range(5)]
-    sync_to_sheet("sheet-123", records, compute_stats(records), risk_per_trade_usd=20.0, client=client)
-    signals_rows = client.opened.worksheets["Signals"].updated_rows
-    assert len(signals_rows) == 1 + 5
-
-
-def test_sync_adds_metric_value_header_to_summary_tab():
-    client = _FakeClient()
-    stats = compute_stats([_FakeRecord()])
-    sync_to_sheet("sheet-123", [_FakeRecord()], stats, risk_per_trade_usd=20.0, client=client)
-    summary_rows = client.opened.worksheets["Summary"].updated_rows
-    assert summary_rows[0] == ["Metric", "Tất cả", _FakeRecord().method]
-
-
-def test_summary_shows_total_r_and_pnl_in_usd_per_column():
-    client = _FakeClient()
-    records = [_FakeRecord(id=1, method="a", status="CLOSED_WIN", outcome_rr=2.0),
-               _FakeRecord(id=2, method="b", status="CLOSED_LOSS", outcome_rr=-1.0),
-               _FakeRecord(id=3, method="b", status="ACTIVE", outcome_rr=None, closed_at=None)]
-    sync_to_sheet("sheet-123", records, compute_stats(records), risk_per_trade_usd=20.0, client=client)
-    rows = {row[0]: row[1:] for row in client.opened.worksheets["Summary"].updated_rows}
-    assert rows["Metric"] == ["Tất cả", "a", "b"]
-    assert rows["total_rr"] == [1.0, 2.0, -1.0]
-    assert rows["total_pnl_usd"] == [20.0, 40.0, -20.0]
-
-
-# --- Shadow tabs -------------------------------------------------------------
-
-@dataclass
-class _FakeShadow(_FakeRecord):
-    skip_reason: str = "rr_below_min"
-    errors: list | None = None
-    confidence: float | None = None
-
-
-def _shadow_client():
-    client = _FakeClient()
-    client.opened.worksheets["Shadow"] = _FakeWorksheet()
-    client.opened.worksheets["Shadow Summary"] = _FakeWorksheet()
+def _sync(records, client=None, **kwargs) -> _FakeClient:
+    client = client or _FakeClient()
+    # Real compute_stats, not a hand-rolled dict: a shape mismatch must show here.
+    sync_to_sheet("sheet-123", records, compute_stats(records), risk_per_trade_usd=20.0, client=client, **kwargs)
     return client
 
 
-def test_shadow_sync_writes_rows_with_skip_reason_and_errors():
-    from service.sheets_sync import sync_shadow_to_sheet
-
-    client = _shadow_client()
-    shadows = [
-        _FakeShadow(id=1),
-        _FakeShadow(id=2, skip_reason="rejected_by_service", errors=["rr_below_min", "price_drift_exceeded"],
-                    status="CLOSED_LOSS", outcome_rr=-1.0),
-    ]
-    sync_shadow_to_sheet("sheet-123", shadows, client=client)
-
-    rows = client.opened.worksheets["Shadow"].updated_rows
-    header = rows[0]
-    assert "skip_reason" in header and "errors" in header
-    assert rows[2][header.index("skip_reason")] == "rejected_by_service"
-    assert rows[2][header.index("errors")] == "rr_below_min, price_drift_exceeded"
-    assert rows[1][header.index("errors")] == ""
-    # Every cell must be a scalar for the Sheets API.
-    for row in rows:
-        assert not any(isinstance(cell, (dict, list)) for cell in row), row
-    # Same status colors as the Signals tab.
-    assert any(rng.startswith("A3:") for rng, _ in client.opened.worksheets["Shadow"].formatted_ranges)
+def _sync_shadow(shadows, client=None, **kwargs) -> _FakeClient:
+    client = client or _FakeClient()
+    sync_shadow_to_sheet("sheet-123", shadows, client=client, **kwargs)
+    return client
 
 
-def test_shadow_summary_has_one_row_per_group_with_win_rate_and_expectancy():
-    from service.sheets_sync import sync_shadow_to_sheet
-
-    client = _shadow_client()
-    shadows = [
-        _FakeShadow(id=1, status="CLOSED_WIN", outcome_rr=0.8),
-        _FakeShadow(id=2, status="CLOSED_LOSS", outcome_rr=-1.0),
-        _FakeShadow(id=3, skip_reason="rejected_by_service", errors=["price_drift_exceeded"],
-                    status="CLOSED_WIN", outcome_rr=2.0),
-    ]
-    sync_shadow_to_sheet("sheet-123", shadows, client=client)
-
-    rows = client.opened.worksheets["Shadow Summary"].updated_rows
-    header = rows[0]
-    by_group = {(r[0], r[1], r[2]): dict(zip(header, r)) for r in rows[1:]}
-    m = shadows[0].method
-    assert by_group[("(all methods)", "all", "")]["total_signals"] == 3
-    assert by_group[(m, "all", "")]["total_signals"] == 3
-    assert by_group[(m, "skip_reason", "rr_below_min")]["win_rate"] == 0.5
-    assert by_group[(m, "skip_reason", "rr_below_min")]["expectancy_rr"] == round(0.5 * 0.8 + 0.5 * -1.0, 2)
-    assert by_group[(m, "service_error", "price_drift_exceeded")]["wins"] == 1
-    for row in rows:
-        assert not any(isinstance(cell, (dict, list)) for cell in row), row
+def _read_time(serial) -> str:
+    return f"{datetime(1899, 12, 30) + timedelta(days=serial) + timedelta(milliseconds=1):%Y-%m-%d %H:%M:%S}"
 
 
-def test_shadow_tabs_group_by_zone_strength_and_pattern():
-    from service.sheets_sync import sync_shadow_to_sheet
-
-    client = _shadow_client()
-    strong, weak, other = _FakeShadow(id=1, status="CLOSED_WIN", outcome_rr=3.0), _FakeShadow(id=2), _FakeShadow(id=3)
-    strong.pattern, strong.setup_score = "engulfing", 8.0
-    strong.context = {"d1": {"label": "with"}, "btc": None, "funding": {"label": "pay"}}
-    weak.pattern, weak.setup_score = "hammer", 3.0
-    other.setup_score = 0.6          # another method's score: not grouped
-    sync_shadow_to_sheet("sheet-123", [strong, weak, other], client=client)
-    rows = client.opened.worksheets["Shadow"].updated_rows
-    header = rows[0]
-    assert [(r[header.index("setup_score")], r[header.index("pattern")]) for r in rows[1:]] == [
-        (8.0, "engulfing"), (3.0, "hammer"), (0.6, "")]
-    assert [r[header.index("context")] for r in rows[1:]] == ["d1 with, funding pay", "", ""]
-    summary = client.opened.worksheets["Shadow Summary"].updated_rows
-    groups = {(r[1], r[2]) for r in summary[1:] if r[1] in ("setup_score", "pattern")}
-    assert groups == {("setup_score", 8.0), ("setup_score", 3.0), ("pattern", "engulfing"), ("pattern", "hammer")}
+def _background(tab, row, label):
+    return tab.formats.get((row, tab.rows[0].index(label)), {}).get("backgroundColor")
 
 
-def test_shadow_sync_truncates_rows_but_summary_counts_everything():
-    from service.sheets_sync import sync_shadow_to_sheet
-
-    client = _shadow_client()
-    shadows = [_FakeShadow(id=i) for i in range(1, 6)]
-    sync_shadow_to_sheet("sheet-123", shadows, client=client, max_rows=2)
-    rows = client.opened.worksheets["Shadow"].updated_rows
-    assert [r[0] for r in rows[1:]] == [4, 5]
-    summary = client.opened.worksheets["Shadow Summary"].updated_rows
-    assert summary[1][3] == 5  # "all methods" row, total_signals
+def _assert_plain_cells(tab):
+    assert all(v is None or isinstance(v, (int, float, str)) for row in tab.rows for v in row)
 
 
-
-def test_signals_and_shadow_tabs_end_with_model_excursion_and_price_columns():
-    from service.sheets_sync import sync_shadow_to_sheet
-
-    client = _shadow_client()
-    rec = _FakeRecord()
-    rec.model = "deepseek/deepseek-v4-flash"
-    sync_to_sheet("sheet-123", [rec], compute_stats([rec]), risk_per_trade_usd=20.0, client=client)
-    rows = client.opened.worksheets["Signals"].updated_rows
-    assert rows[0][-11:] == ["model", "mfe_r", "mae_r", "last_price", "current_r", "price_at", "tp1_hit_at",
-                            "review_verdict", "setup_score", "pattern", "context"]
-    assert rows[1][rows[0].index("model")] == "deepseek/deepseek-v4-flash"
-
-    sync_shadow_to_sheet("sheet-123", [_FakeShadow()], client=client)  # no model attr set -> ""
-    shadow_rows = client.opened.worksheets["Shadow"].updated_rows
-    assert shadow_rows[0][-8:] == ["model", "mfe_r", "mae_r", "last_price", "current_r", "price_at", "tp1_hit_at",
-                                   "context"]
-    assert shadow_rows[1][-8:] == [""] * 8
+# --- how a tab is written -----------------------------------------------------------------------
 
 
+def test_only_the_header_row_is_drawn_as_a_header():
+    """Until 2026-12-31 the range was "A1:AF1" + "1": rows 2-11 were blue too."""
+    client = _sync([_FakeRecord(id=i) for i in range(1, 15)])
+    for title in ("Signals", "Weekly"):
+        tab = client.tab(title)
+        header = tab.formats[(0, 0)]
+        assert header["textFormat"]["bold"] is True and header["backgroundColor"] != header["textFormat"]["foregroundColor"]
+        for row in range(1, len(tab.rows)):
+            for col in range(len(tab.rows[0])):
+                fmt = tab.formats.get((row, col), {})
+                assert fmt.get("backgroundColor") != header["backgroundColor"] and "wrapStrategy" not in fmt or col == 0
 
-def test_excursions_are_rounded_into_the_sheet():
-    rec = _FakeRecord()
-    rec.mfe_r, rec.mae_r = 1.23456, 0.5
+
+def test_a_tab_is_replaced_by_one_request_so_a_failure_cannot_leave_it_empty():
+    client = _sync([_FakeRecord()])
+    assert len(client.opened.batches) == len(client.opened.tabs)
+
+
+def test_formats_tables_banding_and_rules_left_by_hand_are_replaced():
+    client = _sync([_FakeRecord()])
+    tab = client.tab("Signals")
+    tab.tables, tab.rules, tab.formats[(500, 3)] = ["77"], 2, {"backgroundColor": "old"}
+    tab.bandings.append(77)  # a table's banding carries the table's id
+    _sync([_FakeRecord()], client)
+    assert (tab.tables, tab.rules, len(tab.bandings)) == ([], 0, 1) and (500, 3) not in tab.formats
+
+
+def test_a_second_sync_does_not_pile_up_and_clears_rows_that_are_gone():
+    client = _sync([_FakeRecord(id=i) for i in range(1, 6)])
+    _sync([_FakeRecord(id=9)], client)
+    assert [r["#"] for r in client.tab("Signals").records] == [9]
+    assert len(client.tab("Signals").bandings) == 1
+
+
+def test_a_hidden_column_stays_hidden_by_name_when_columns_move():
     client = _FakeClient()
-    sync_to_sheet("sheet-123", [rec], compute_stats([rec]), risk_per_trade_usd=20.0, client=client)
-    assert client.opened.worksheets["Signals"].updated_rows[1][-10:-8] == [1.23, 0.5]
+    tab = client.opened.add_worksheet("Signals", 1000, 32)
+    # The layout before 2026-12-31: the DB names, in another order.
+    tab.cells = {(0, j): name for j, name in enumerate(["id", "model", "symbol", "suggested_volume"])}
+    tab.hidden = {1, 3}
+    _sync([_FakeRecord()], client)
+    names = lambda: {tab.rows[0][j] for j in tab.hidden}
+    assert names() == {"Model", "Volume (coin)"}
+    _sync([_FakeRecord()], client)
+    assert names() == {"Model", "Volume (coin)"}
+    tab.hidden.discard(tab.rows[0].index("Model"))  # shown again by hand
+    _sync([_FakeRecord()], client)
+    assert names() == {"Volume (coin)"}
+
+
+def test_the_traders_filter_is_kept_and_covers_the_new_rows():
+    client = _sync([_FakeRecord(id=1)])
+    tab = client.tab("Signals")
+    tab.filter = {"range": tab.filter["range"], "filterSpecs": [{"columnIndex": 2}]}
+    _sync([_FakeRecord(id=1), _FakeRecord(id=2)], client)
+    assert tab.filter["filterSpecs"] == [{"columnIndex": 2}] and tab.filter["range"]["endRowIndex"] == 3
+
+
+def test_a_tab_smaller_than_the_table_grows_first():
+    client = _FakeClient()
+    client.opened.add_worksheet("Signals", 3, 5)
+    _sync([_FakeRecord(id=i) for i in range(1, 11)], client)
+    tab = client.tab("Signals")
+    assert len(tab.records) == 10 and tab.col_count >= len(tab.rows[0]) > 5
+
+
+def test_text_is_never_a_formula_and_a_dict_never_reaches_a_cell():
+    from service.sheet_layout import _cell
+
+    assert _cell("=1+1") == {"userEnteredValue": {"stringValue": "=1+1"}}
+    assert _cell(None) == _cell("") == {} and _cell(0) == {"userEnteredValue": {"numberValue": 0}}
+    with pytest.raises(TypeError):
+        _cell({"a": 1})
+
+
+def test_column_names_are_unique_in_the_lists():
+    from service.sheets_sync import _REAL_COLS, _SHADOW_COLS, _SIGNAL_COLS
+
+    for cols in (_SIGNAL_COLS, _SHADOW_COLS, _REAL_COLS):
+        assert len({c.key for c in cols}) == len({c.label for c in cols}) == len(cols)
+
+
+def test_every_code_has_words():
+    from service.sheet_labels import RISK, WHY
+    from shared.review import RISKS
+    from shared.schemas import SkipReason
+
+    assert {r.value for r in SkipReason} <= set(WHY) and set(RISKS) == set(RISK)
+
+
+# --- Signals ------------------------------------------------------------------------------------
+
+
+def test_signals_row():
+    r = _FakeRecord(entry=0.04734, stop_loss=0.04805029698974325, take_profits=[0.04591000001, 0.0448], direction="SHORT",
+                    rr=2.0132423769906405, confidence=0.675, outcome_rr=3.0932203389830404)
+    r.net_r, r.model, r.mfe_r, r.mae_r, r.close_reason = 1.934, "deepseek/deepseek-v4-flash", 1.23456, 0.5, "TP"
+    r.quality_tier, r.zone_type, r.pattern = "high_q", "order_block+ema50", "engulfing"
+    client = _sync([r])
+    assert client.spreadsheet_id == "sheet-123"
+    row, = client.tab("Signals").records
+    assert (row["Coin"], row["Hướng"], row["Trạng thái"], row["Lý do đóng"]) == ("BTC", "🔴 SHORT", "🏆 Thắng", "Chạm TP")
+    assert (row["SL"], row["TP1"], row["TP2"]) == (0.0480503, 0.04591, 0.0448)
+    assert (row["RR"], row["Kết quả R"], row["R sau phí"], row["Độ tin cậy"]) == (2.01, 3.09, 1.93, 0.68)
+    assert (row["Volume (coin)"], row["Volume (USDT)"]) == (28160, 1332.96)
+    assert (row["Lãi cao nhất (R)"], row["Lỗ sâu nhất (R)"], row["Model"]) == (1.23, 0.5, "deepseek-v4-flash")
+    assert (row["⭐"], row["Vùng vào"], row["Mẫu nến"]) == ("⭐", "OB + EMA50", "Nhấn chìm")
+
+
+def test_times_are_real_dates_in_vietnam_time():
+    client = _sync([_FakeRecord(), _FakeRecord(id=2, status="ACTIVE", outcome_rr=None, closed_at=None)])
+    tab = client.tab("Signals")
+    opened, closed = tab.records
+    assert _read_time(closed["Thời gian"]) == "2025-12-31 07:00:00" and _read_time(closed["Đóng lúc"]) == "2026-01-01 07:00:00"
+    assert opened["Đóng lúc"] is None
+    assert tab.formats[(1, 1)]["numberFormat"] == {"type": "DATE_TIME", "pattern": "dd/mm/yy hh:mm"}
+
+
+def test_newest_signals_first_and_only_the_last_max_rows():
+    records = [_FakeRecord(id=i) for i in range(1, 5)]
+    assert [r["#"] for r in _sync(records, max_rows=3).tab("Signals").records] == [4, 3, 2]
+    assert len(_sync(records).tab("Signals").records) == 4
+
+
+def test_the_status_cell_carries_the_colour():
+    be = _FakeRecord(id=5, status="CLOSED_BE", outcome_rr=0.1)
+    records = [be, _FakeRecord(id=4, status="SOMETHING"), _FakeRecord(id=3, status="CLOSED_LOSS"), _FakeRecord(id=2)]
+    tab = _sync(records).tab("Signals")
+    win, loss, unknown, even = (_background(tab, i, "Trạng thái") for i in (1, 2, 3, 4))
+    assert unknown is None and len({str(c) for c in (win, loss, even)}) == 3
+    assert _background(tab, 1, "Coin") is None
+
+
+def test_current_price_only_for_open_trades():
+    live = _FakeRecord(id=2, status="ACTIVE")  # LONG entry 100 / SL 95
+    closed = _FakeRecord(id=1)
+    live.last_price, closed.last_price = 103.123456789, 110.0
+    live.price_at = closed.price_at = datetime(2026, 12, 14, 18, 15, 3, tzinfo=timezone.utc)
+    row_live, row_closed = _sync([closed, live]).tab("Signals").records
+    assert (row_live["Giá hiện tại"], row_live["R hiện tại"]) == (103.1235, 0.62)
+    assert _read_time(row_live["Giá lúc"]) == "2026-12-15 01:15:03"
+    # Closed: a stale "current" price would mislead.
+    assert [row_closed.get(k) for k in ("Giá hiện tại", "R hiện tại", "Giá lúc")] == [None] * 3
+
+
+def test_open_trades_past_tp1_show_their_stage_and_their_own_colour():
+    at = datetime(2026, 12, 14, 21, 0, tzinfo=timezone.utc)
+    plain = _FakeRecord(id=3, status="ACTIVE")
+    tp1 = _FakeRecord(id=2, status="ACTIVE", take_profits=[105.0, 110.0])
+    tp1.tp1_hit_at, tp1.last_price = at, 100.0
+    closed = _FakeRecord(id=1)  # had hit TP1: final status wins
+    closed.tp1_hit_at = at
+    tab = _sync([closed, tp1, plain]).tab("Signals")
+    assert [r["Trạng thái"] for r in tab.records] == ["Đang mở", "Đang mở · TP1", "🏆 Thắng"]
+    assert len({str(_background(tab, i, "Trạng thái")) for i in (1, 2, 3)}) == 3
+    # Half banked at TP1 (+1R) + half at entry (0R) = +0.5R.
+    assert tab.records[1]["R hiện tại"] == 0.5 and _read_time(tab.records[1]["Chốt lần đầu"]) == "2026-12-15 04:00:00"
+
+    shadow = _FakeShadow(status="ACTIVE", take_profits=[105.0, 110.0])
+    shadow.tp1_hit_at = at
+    assert _sync_shadow([shadow]).tab("Shadow").records[0]["Trạng thái"] == "Đang mở · TP1"
+
+
+def test_open_single_tp_trades_show_their_stage():
+    from service.sheets_sync import _display_status
+
+    rec = _FakeRecord(status="ACTIVE", take_profits=[124.0])  # LONG entry 100 / SL 95
+    rec.be_hit_at = 1
+    assert _display_status(rec) == "ACTIVE · SL entry"
+    rec.tp1_hit_at = 1
+    assert _display_status(rec) == "ACTIVE · 3R"
 
 
 def test_rounding_helpers():
-    from service.sheets_sync import _round_price, _round_sig, _round_stat, _tp_text
+    from service.sheets_sync import _price, _round, _round_sig
 
-    assert _round_price(0.04805029698974325) == 0.0480503
-    assert _round_price(47473.0100001) == 47473.01 and _round_price(104523.4000002) == 104523.4
-    assert _round_price(0.58706405) == 0.587064
-    assert _round_price(None) == ""
-    assert _tp_text([0.5611, 0.495300001]) == "0.5611, 0.4953"
+    assert _price(0.04805029698974325) == 0.0480503
+    assert _price(47473.0100001) == 47473.01 and _price(104523.4000002) == 104523.4
+    assert _price(0.58706405) == 0.587064 and _price(None) is None
     assert _round_sig(28158.123, 4) == 28160 and _round_sig(0.040312, 4) == 0.04031
-    assert _round_stat("win_rate", 1 / 3) == 0.333
-    assert _round_stat("expectancy_rr", 0.69234) == 0.69
-    assert _round_stat("total_signals", 7) == 7 and _round_stat("win_rate", None) is None
+    assert _round(0.69234) == 0.69 and _round(None) is None and str(_round(-0.001)) == "0.0"
 
 
-def test_signal_row_numbers_are_rounded():
-    rec = _FakeRecord()
-    rec.entry, rec.stop_loss, rec.take_profits = 0.04734, 0.04805029698974325, [0.04591000001]
-    rec.rr, rec.confidence, rec.outcome_rr = 2.0132423769906405, 0.675, 3.0932203389830404
-    client = _FakeClient()
-    sync_to_sheet("s", [rec], compute_stats([rec]), risk_per_trade_usd=20.0, client=client)
-    header, row = client.opened.worksheets["Signals"].updated_rows[:2]
-    get = lambda k: row[header.index(k)]
-    assert get("stop_loss") == 0.0480503 and get("take_profits") == "0.04591"
-    assert get("rr") == 2.01 and get("outcome_rr") == 3.09 and get("confidence") == 0.68
-    assert get("suggested_volume") == 28160 and get("suggested_volume_usdt") == 1332.96
-    for key, *values in client.opened.worksheets["Summary"].updated_rows[1:]:
-        for value in values:
-            if isinstance(value, float):
-                assert value == round(value, 3), (key, value)
+# --- Summary, Weekly, Review Read ---------------------------------------------------------------
+
+
+def test_summary_has_one_row_per_method():
+    a, b = _FakeRecord(), _FakeRecord(method="liquidity-sweep", status="CLOSED_LOSS", outcome_rr=-1.0)
+    even = _FakeRecord(method="liquidity-sweep", status="CLOSED_BE", outcome_rr=0.25)
+    tab = _sync([a, b, even]).tab("Summary")
+    by = tab.by_name()
+    pick = lambda name: [by[name][k] for k in ("Tổng lệnh", "Đang mở", "Đã đóng", "Thắng", "Thua", "Hoà", "Winrate")]
+    assert pick("Tất cả") == [3, 0, 3, 1, 1, 1, 0.5]  # closed = wins + losses + breakevens, as on Weekly
+    assert pick("trend-pullback") == [1, 0, 1, 1, 0, 0, 1.0] and pick("liquidity-sweep") == [2, 0, 2, 0, 1, 1, 0.0]
+    assert [by[n]["Tổng R"] for n in ("Tất cả", "trend-pullback", "liquidity-sweep")] == [1.25, 2.0, -0.75]
+    assert [by[n]["Lãi/lỗ (USD)"] for n in ("Tất cả", "trend-pullback", "liquidity-sweep")] == [25.0, 40.0, -15.0]
+    assert tab.formats[(1, tab.rows[0].index("Winrate"))]["numberFormat"]["pattern"] == "0%"
+    assert "Cập nhật" in tab.rows[-1][0] and "1R = 20 USD" in tab.rows[-1][0]
+    _assert_plain_cells(tab)
+
+
+def test_summary_sections_for_labels_and_verdicts():
+    a, b, c = _FakeRecord(id=1), _FakeRecord(id=2, status="CLOSED_LOSS", outcome_rr=-1.0), _FakeRecord(id=3)
+    a.fib_zone, b.fib_zone, a.poc_zone, b.poc_zone = True, False, True, False
+    a.review_verdict, b.review_verdict = "CONFIRM", "REJECT"
+    a.review = b.review = {"version": 4}
+    client = _sync([c, b, a])
+    signals = client.tab("Signals").records
+    assert [(r["Fibo"], r["PoC"], r["Review"]) for r in signals] == [
+        ("✓", "✓", "Ủng hộ"), ("✗", "✗", "Phản đối"), (None, None, None)]
+    by = client.tab("Summary").by_name()
+    for good, bad in (("Fibo ✓", "Fibo ✗"), ("PoC ✓", "PoC ✗"), ("Ủng hộ", "Phản đối")):
+        assert (by[good]["Thắng"], by[good]["Thua"], by[bad]["Thắng"], by[bad]["Thua"]) == (1, 0, 0, 1)
+    assert "Thận trọng" not in by and "⭐ High-Q" not in by  # nothing to show, no section
+
+
+def test_weekly_tab_one_row_per_week_with_r_and_usd_per_method():
+    at = lambda day: datetime(2026, 12, day, tzinfo=timezone.utc)
+    tab = _sync([
+        _FakeRecord(id=1, method="a", outcome_rr=2.0, created_at=at(14), closed_at=at(15)),
+        _FakeRecord(id=2, method="b", status="CLOSED_LOSS", outcome_rr=-1.0, created_at=at(15), closed_at=at(22)),
+    ]).tab("Weekly")
+    assert tab.rows[0] == ["Tuần (T2–CN)", "Lệnh mới", "Đã đóng", "Thắng", "Thua", "Hoà", "Winrate", "Tổng R",
+                           "Lãi/lỗ (USD)", "R TB mỗi lệnh", "Đóng vì hết giờ", "R a", "R b"]
+    assert tab.rows[1] == ["21/12 – 27/12/2026", 0, 1, 0, 1, 0, 0.0, -1.0, -20.0, -1.0, 0, None, -1.0]
+    assert tab.rows[2] == ["14/12 – 20/12/2026", 2, 1, 1, 0, 0, 1.0, 2.0, 40.0, 2.0, 0, 2.0, None]
+
+
+def test_the_reviewers_odds_run_from_low_to_high():
+    record, client = _FakeRecord(), _FakeClient()
+    odds = {k: {"total": 1, "predicted_pct": 32.8, "reached_pct": 50.0} for k in ("30-39%", "70%+", "<30%")}
+    stats = {**compute_stats([record]), "by_review_verdict": {"CONFIRM": compute_stats([record]) | {"total": 1}}, "review_odds": odds}
+    sync_to_sheet("s", [record], stats, risk_per_trade_usd=20.0, client=client)
+    assert [r[0] for r in client.tab("Review Read").rows[5:8]] == ["<30%", "30-39%", "70%+"]
+
+
+# --- Shadow, Shadow Summary ---------------------------------------------------------------------
+
+
+def test_shadow_rows_say_why_in_words():
+    tab = _sync_shadow([
+        _FakeShadow(id=1),
+        _FakeShadow(id=2, skip_reason="rejected_by_service", errors=["rr_below_min", "new_code"], status="CLOSED_LOSS",
+                    outcome_rr=-1.0),
+    ]).tab("Shadow")
+    rejected, low = tab.records
+    assert (rejected["Lý do không gửi"], rejected["Lỗi service báo"]) == ("Service từ chối", "RR quá thấp, new_code")
+    assert (low["Lý do không gửi"], low["Lỗi service báo"]) == ("RR quá thấp", None)
+    assert _background(tab, 1, "Trạng thái") not in (None, _background(tab, 2, "Trạng thái"))
+
+
+def _groups(client) -> dict:
+    """Shadow Summary by (method, group, code or value)."""
+    return {(r["Chiến lược"], r["Nhóm"], r["Mã"] or r["Giá trị"]): r for r in client.tab("Shadow Summary").records}
+
+
+def test_shadow_summary_has_one_row_per_group():
+    client = _sync_shadow([
+        _FakeShadow(id=1, outcome_rr=0.8),
+        _FakeShadow(id=2, status="CLOSED_LOSS", outcome_rr=-1.0),
+        _FakeShadow(id=3, skip_reason="rejected_by_service", errors=["price_drift_exceeded"], outcome_rr=2.0),
+        _FakeShadow(id=4, method="liquidity-sweep", status="CLOSED_LOSS", outcome_rr=-1.0),
+    ])
+    by, m = _groups(client), "trend-pullback"
+    assert by[("Tất cả", None, None)]["Tổng lệnh"] == 4 and by[(m, "Tất cả", None)]["Tổng lệnh"] == 3
+    low = by[(m, "Lý do không gửi", "rr_below_min")]
+    assert (low["Giá trị"], low["Winrate"], low["Kỳ vọng R"]) == ("RR quá thấp", 0.5, -0.1)
+    assert by[(m, "Lỗi service báo", "price_drift_exceeded")]["Thắng"] == 1
+    # The same reason in another method is another rule: never blended.
+    assert (low["Thua"], by[("liquidity-sweep", "Lý do không gửi", "rr_below_min")]["Thua"]) == (1, 1)
+    _assert_plain_cells(client.tab("Shadow Summary"))
+
+
+def test_shadow_labels_get_columns_and_groups():
+    a, b, other = _FakeShadow(id=3), _FakeShadow(id=2, status="CLOSED_LOSS", outcome_rr=-1.0), _FakeShadow(id=1)
+    a.pattern, a.setup_score, a.fib_zone, a.poc_zone, a.zone_type = "engulfing", 8.0, True, True, "breaker+old_low"
+    a.context = {"d1": {"label": "with"}, "btc": None, "funding": {"label": "pay"}}
+    b.pattern, b.setup_score, b.fib_zone, b.poc_zone = "hammer", 3.0, False, False
+    other.setup_score = 0.6          # another method's score: not grouped
+    client = _sync_shadow([other, b, a])
+    rows = client.tab("Shadow").records
+    assert [(r["Điểm setup"], r["Mẫu nến"], r["Fibo"], r["PoC"], r["Bối cảnh"]) for r in rows] == [
+        (8.0, "Nhấn chìm", "✓", "✓", "D1 thuận, Funding phải trả"), (3.0, "Búa", "✗", "✗", None), (0.6, None, None, None, None)]
+    by, m = _groups(client), "trend-pullback"
+    assert {k[1:] for k in by if k[1] in ("Điểm setup", "Mẫu nến", "Vùng vào")} == {
+        ("Điểm setup", "8"), ("Điểm setup", "3"), ("Mẫu nến", "engulfing"), ("Mẫu nến", "hammer"), ("Vùng vào", "breaker+old_low")}
+    for group in ("Fibo", "PoC"):
+        assert by[(m, group, "in_zone")]["Thắng"] == 1 and by[(m, group, "outside")]["Thua"] == 1
+
+
+def test_shadow_list_is_cut_but_its_summary_counts_everything():
+    client = _sync_shadow([_FakeShadow(id=i) for i in range(1, 6)], max_rows=2)
+    assert [r["#"] for r in client.tab("Shadow").records] == [5, 4]
+    assert client.tab("Shadow Summary").records[0]["Tổng lệnh"] == 5
+
+
+# --- sync_all, real trades ----------------------------------------------------------------------
 
 
 def test_sync_all_writes_live_and_shadow_tabs_and_isolates_failures(monkeypatch):
@@ -429,219 +518,6 @@ def test_sync_all_writes_live_and_shadow_tabs_and_isolates_failures(monkeypatch)
     assert ss.sync_all(cfg, store) is True and calls == []
 
 
-
-def test_current_price_columns_only_for_active_rows():
-    from datetime import datetime, timezone
-
-    live = _FakeRecord()  # LONG entry 100 / SL 95
-    live.status, live.last_price = "ACTIVE", 103.123456789
-    live.price_at = datetime(2026, 12, 14, 18, 15, 3, tzinfo=timezone.utc)
-    closed = _FakeRecord()
-    closed.status, closed.last_price = "CLOSED_WIN", 110.0
-    closed.price_at = live.price_at
-    client = _FakeClient()
-    sync_to_sheet("s", [live, closed], compute_stats([live, closed]), risk_per_trade_usd=20.0, client=client)
-    header, row_live, row_closed = client.opened.worksheets["Signals"].updated_rows[:3]
-    get = lambda row, k: row[header.index(k)]
-    assert get(row_live, "last_price") == 103.1235
-    assert get(row_live, "current_r") == 0.62
-    assert get(row_live, "price_at") == "2026-12-15T01:15:03+07:00"
-    # Closed: final result lives in outcome_rr; a stale "current" price would mislead.
-    assert [get(row_closed, k) for k in ("last_price", "current_r", "price_at")] == ["", "", ""]
-
-
-def test_current_r_counts_the_half_banked_at_tp1():
-    from datetime import datetime, timezone
-
-    rec = _FakeRecord()  # LONG entry 100 / SL 95
-    rec.status, rec.take_profits, rec.last_price = "ACTIVE", [105.0, 110.0], 100.0
-    rec.tp1_hit_at = datetime(2026, 12, 14, 21, 0, tzinfo=timezone.utc)
-    client = _FakeClient()
-    sync_to_sheet("s", [rec], compute_stats([rec]), risk_per_trade_usd=20.0, client=client)
-    header, row = client.opened.worksheets["Signals"].updated_rows[:2]
-    # Half banked at TP1 (+1R) + half at entry (0R) = +0.5R.
-    assert row[header.index("current_r")] == 0.5
-    assert row[header.index("tp1_hit_at")] == "2026-12-15T04:00:00+07:00"
-
-
-
-def test_tabs_narrower_than_the_header_are_widened_before_writing():
-    client = _FakeClient()
-    rec = _FakeRecord()
-    sync_to_sheet("s", [rec], compute_stats([rec]), risk_per_trade_usd=20.0, client=client)
-    ws = client.opened.worksheets["Signals"]
-    assert ws.updated_rows is not None and ws.col_count >= len(ws.updated_rows[0]) > 20
-
-
-def test_open_trades_past_tp1_show_their_own_status_and_color():
-    from datetime import datetime, timezone
-
-    from service.sheets_sync import sync_shadow_to_sheet
-
-    plain = _FakeRecord()
-    plain.status = "ACTIVE"
-    tp1 = _FakeRecord()
-    tp1.status, tp1.take_profits = "ACTIVE", [105.0, 110.0]
-    tp1.tp1_hit_at = datetime(2026, 12, 14, 21, 0, tzinfo=timezone.utc)
-    closed = _FakeRecord()  # CLOSED_WIN that had hit TP1: final status wins
-    closed.tp1_hit_at = tp1.tp1_hit_at
-    client = _FakeClient()
-    sync_to_sheet("s", [plain, tp1, closed], compute_stats([plain, tp1, closed]),
-                  risk_per_trade_usd=20.0, client=client)
-    ws = client.opened.worksheets["Signals"]
-    header = ws.updated_rows[0]
-    assert [row[header.index("status")] for row in ws.updated_rows[1:]] == [
-        "ACTIVE", "ACTIVE · TP1", "CLOSED_WIN"]
-    colors = dict(ws.formatted_ranges)
-    assert colors["A2:AF2"]["backgroundColor"] != colors["A3:AF3"]["backgroundColor"]
-    assert colors["A3:AF3"]["backgroundColor"] not in (
-        colors["A2:AF2"]["backgroundColor"], colors["A4:AF4"]["backgroundColor"])
-
-    client = _shadow_client()
-    shadow = _FakeShadow()
-    shadow.status, shadow.take_profits, shadow.tp1_hit_at = "ACTIVE", [105.0, 110.0], tp1.tp1_hit_at
-    sync_shadow_to_sheet("s", [shadow], client=client)
-    rows = client.opened.worksheets["Shadow"].updated_rows
-    assert rows[1][rows[0].index("status")] == "ACTIVE · TP1"
-
-
-def test_open_single_tp_trades_show_their_stage():
-    from service.sheets_sync import _STATUS_COLORS, _display_status
-
-    rec = _FakeRecord()  # LONG entry 100 / SL 95
-    rec.status, rec.take_profits, rec.be_hit_at = "ACTIVE", [124.0], 1
-    assert _display_status(rec) == "ACTIVE · SL entry"
-    rec.tp1_hit_at = 1
-    assert _display_status(rec) == "ACTIVE · 3R"
-    assert {"ACTIVE · SL entry", "ACTIVE · 3R", "CLOSED_BE"} <= set(_STATUS_COLORS)
-
-
-def test_shadow_summary_never_blends_two_methods():
-    from service.sheets_sync import sync_shadow_to_sheet
-
-    client = _shadow_client()
-    a = _FakeShadow(id=1, status="CLOSED_WIN", outcome_rr=2.0)
-    b = _FakeShadow(id=2, status="CLOSED_LOSS", outcome_rr=-1.0)
-    b.method = "liquidity-sweep"
-    sync_shadow_to_sheet("sheet-123", [a, b], client=client)
-    rows = client.opened.worksheets["Shadow Summary"].updated_rows
-    header = rows[0]
-    by = {(r[0], r[1], r[2]): dict(zip(header, r)) for r in rows[1:]}
-    assert by[(a.method, "skip_reason", "rr_below_min")]["wins"] == 1
-    assert by[("liquidity-sweep", "skip_reason", "rr_below_min")]["losses"] == 1
-
-
-def test_summary_has_one_column_per_method():
-    a, b = _FakeRecord(), _FakeRecord()
-    b.method = "liquidity-sweep"
-    a.status, a.outcome_rr = "CLOSED_WIN", 2.0
-    b.status, b.outcome_rr = "CLOSED_LOSS", -1.0
-    client = _FakeClient()
-    sync_to_sheet("s", [a, b], compute_stats([a, b]), risk_per_trade_usd=20.0, client=client)
-    header, *rows = client.opened.worksheets["Summary"].updated_rows
-    assert header == ["Metric", "Tất cả", "liquidity-sweep", a.method]
-    by = {row[0]: row for row in rows}
-    assert by["wins"][1:] == [1, 0, 1] and by["losses"][1:] == [1, 1, 0]
-
-
-def test_fib_label_gets_a_column_and_its_own_summary_groups():
-    from service.sheets_sync import sync_shadow_to_sheet
-
-    a, b, c = _FakeRecord(id=1), _FakeRecord(id=2), _FakeRecord(id=3)
-    a.fib_zone, b.fib_zone = True, False
-    b.status, b.outcome_rr = "CLOSED_LOSS", -1.0
-    client = _FakeClient()
-    sync_to_sheet("s", [a, b, c], compute_stats([a, b, c]), risk_per_trade_usd=20.0, client=client)
-    header, *rows = client.opened.worksheets["Signals"].updated_rows
-    assert [row[header.index("fib_zone")] for row in rows] == ["✓", "✗", ""]
-    summary_header, *summary = client.opened.worksheets["Summary"].updated_rows
-    assert summary_header[-2:] == ["Fibo ✓", "Fibo ✗"]
-    by = {row[0]: row for row in summary}
-    assert by["wins"][-2:] == [1, 0] and by["losses"][-2:] == [0, 1]
-
-    client = _shadow_client()
-    s1, s2 = _FakeShadow(id=1), _FakeShadow(id=2, status="CLOSED_LOSS", outcome_rr=-1.0)
-    s1.fib_zone, s2.fib_zone = True, False
-    sync_shadow_to_sheet("s", [s1, s2], client=client)
-    shadow_header, *shadow_rows = client.opened.worksheets["Shadow"].updated_rows
-    assert [row[shadow_header.index("fib_zone")] for row in shadow_rows] == ["✓", "✗"]
-    header, *rows = client.opened.worksheets["Shadow Summary"].updated_rows
-    groups = {(r[0], r[1], r[2]): dict(zip(header, r)) for r in rows}
-    assert groups[(s1.method, "fib_zone", "in_zone")]["wins"] == 1
-    assert groups[(s1.method, "fib_zone", "outside")]["losses"] == 1
-
-
-def test_poc_label_gets_a_column_and_its_own_summary_groups():
-    from service.sheets_sync import sync_shadow_to_sheet
-
-    a, b, c = _FakeRecord(id=1), _FakeRecord(id=2), _FakeRecord(id=3)
-    a.poc_zone, b.poc_zone = True, False
-    b.status, b.outcome_rr = "CLOSED_LOSS", -1.0
-    client = _FakeClient()
-    sync_to_sheet("s", [a, b, c], compute_stats([a, b, c]), risk_per_trade_usd=20.0, client=client)
-    header, *rows = client.opened.worksheets["Signals"].updated_rows
-    assert [row[header.index("poc_zone")] for row in rows] == ["✓", "✗", ""]
-    summary_header, *summary = client.opened.worksheets["Summary"].updated_rows
-    assert summary_header[-2:] == ["PoC ✓", "PoC ✗"]
-    by = {row[0]: row for row in summary}
-    assert by["wins"][-2:] == [1, 0] and by["losses"][-2:] == [0, 1]
-
-    client = _shadow_client()
-    s1, s2 = _FakeShadow(id=1), _FakeShadow(id=2, status="CLOSED_LOSS", outcome_rr=-1.0)
-    s1.poc_zone, s2.poc_zone = True, False
-    sync_shadow_to_sheet("s", [s1, s2], client=client)
-    shadow_header, *shadow_rows = client.opened.worksheets["Shadow"].updated_rows
-    assert [row[shadow_header.index("poc_zone")] for row in shadow_rows] == ["✓", "✗"]
-    header, *rows = client.opened.worksheets["Shadow Summary"].updated_rows
-    groups = {(r[0], r[1], r[2]): dict(zip(header, r)) for r in rows}
-    assert groups[(s1.method, "poc_zone", "in_zone")]["wins"] == 1
-    assert groups[(s1.method, "poc_zone", "outside")]["losses"] == 1
-
-
-def test_review_verdict_gets_a_column_and_summary_groups():
-    a, b, c = _FakeRecord(id=1), _FakeRecord(id=2), _FakeRecord(id=3)
-    a.review_verdict, b.review_verdict = "CONFIRM", "REJECT"
-    a.review = b.review = {"version": 4}
-    b.status, b.outcome_rr = "CLOSED_LOSS", -1.0
-    client = _FakeClient()
-    client.opened.worksheets["Review Read"] = _FakeWorksheet()
-    sync_to_sheet("s", [a, b, c], compute_stats([a, b, c]), risk_per_trade_usd=20.0, client=client)
-    header, *rows = client.opened.worksheets["Signals"].updated_rows
-    assert [row[header.index("review_verdict")] for row in rows] == ["CONFIRM", "REJECT", ""]
-    summary_header, *summary = client.opened.worksheets["Summary"].updated_rows
-    assert summary_header[-2:] == ["Review CONFIRM", "Review REJECT"]
-    by = {row[0]: row for row in summary}
-    assert by["wins"][-2:] == [1, 0] and by["losses"][-2:] == [0, 1]
-
-
-def test_weekly_tab_one_row_per_week_with_r_and_usd_per_method():
-    client = _FakeClient()
-    records = [
-        _FakeRecord(id=1, method="a", status="CLOSED_WIN", outcome_rr=2.0,
-                    created_at=datetime(2026, 12, 14, tzinfo=timezone.utc),
-                    closed_at=datetime(2026, 12, 15, tzinfo=timezone.utc)),
-        _FakeRecord(id=2, method="b", status="CLOSED_LOSS", outcome_rr=-1.0,
-                    created_at=datetime(2026, 12, 15, tzinfo=timezone.utc),
-                    closed_at=datetime(2026, 12, 22, tzinfo=timezone.utc)),
-    ]
-    sync_to_sheet("sheet-123", records, compute_stats(records), risk_per_trade_usd=20.0, client=client)
-    rows = client.opened.worksheets["Weekly"].updated_rows
-    assert rows[0] == ["Tuần (T2–CN)", "Lệnh mới", "Đã đóng", "Thắng", "Thua", "Hoà", "Trong đó hết giờ", "Winrate",
-                       "Tổng R", "Lãi/lỗ USD", "R TB/lệnh", "R a", "R b"]
-    assert rows[1] == ["21/12 – 27/12/2026", 0, 1, 0, 1, 0, 0, 0.0, -1.0, -20.0, -1.0, "", -1.0]
-    assert rows[2] == ["14/12 – 20/12/2026", 2, 1, 1, 0, 0, 0, 1.0, 2.0, 40.0, 2.0, 2.0, ""]
-
-
-def test_net_r_sits_next_to_the_outcome():
-    client = _FakeClient()
-    r = _FakeRecord()
-    r.net_r = 1.934
-    sync_to_sheet("sheet-id", [r], compute_stats([r]), risk_per_trade_usd=20.0, client=client)
-    header, row = client.opened.worksheets["Signals"].updated_rows[:2]
-    assert header[header.index("outcome_rr") + 1] == "net_r"
-    assert row[header.index("net_r")] == 1.93
-
-
 def _real_env(tmp_path):
     from service.real_store import RealTradeStore
     from service.real_trades import Edit, close, new_trade
@@ -666,16 +542,17 @@ def test_real_tab_shows_the_signals_numbers_beside_the_traders(tmp_path):
 
     _, store, real = _real_env(tmp_path)
     client = _FakeClient()
-    client.opened.worksheets |= {"Real": _FakeWorksheet(), "Real Summary": _FakeWorksheet()}
     sync_real_to_sheet("s", store.list_all(), real.list(), client=client)
-    header, row = client.opened.worksheets["Real"].updated_rows
-    get = dict(zip(header, row, strict=True)).__getitem__
-    assert (get("signal_id"), get("signal_stop_loss"), get("initial_stop"), get("exit_price")) == (1, 98, 97, 106)
-    assert (get("gross_r"), get("net_r"), get("net_usd")) == (2, 1.97, 39.4)
-    summary = client.opened.worksheets["Real Summary"].updated_rows
-    assert ["total_net_usd", 39.4, 39.4] in [r[:3] for r in summary]
-    assert len({len(r) for r in summary}) == 1  # Sheets wants a rectangle
-    assert any(r[0] == "Đã vào" and r[1] == 1 for r in summary)
+    row, = client.tab("Real").records
+    assert (row["Tín hiệu #"], row["SL gốc"], row["SL lúc khớp"], row["Giá đóng"]) == (1, 98, 97, 106)
+    assert (row["R trước phí"], row["R sau phí"], row["Lãi/lỗ (USD)"]) == (2, 1.97, 39.4)
+    assert (row["Trạng thái"], row["Lý do đóng/huỷ"], row["TP2"]) == ("🏆 Thắng", "Tự đóng", 108)
+    summary = client.tab("Real Summary")
+    assert [r["Lãi/lỗ (USD)"] for r in summary.records[:2]] == [39.4, 39.4]
+    assert any(r[0] == "Đã vào" and r[1] == 1 for r in summary.rows)
+    # Every table of the tab has its own header, drawn as one.
+    second = next(i for i, r in enumerate(summary.rows) if r[0] and r[0].startswith("Tín hiệu scanner"))
+    assert summary.formats[(second, 0)]["backgroundColor"] == summary.formats[(0, 0)]["backgroundColor"]
 
 
 def test_a_failing_real_tab_does_not_hide_the_others(tmp_path, monkeypatch):
