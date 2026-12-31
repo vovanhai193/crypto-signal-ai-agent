@@ -103,6 +103,14 @@ else
 fi
 chown -R "$DEPLOY_USER:$DEPLOY_USER" "$APP_DIR"
 
+# Pull có thể vừa đổi chính script này, mà bash vẫn chạy tiếp bản cũ: ngày
+# 31/12/2026 code mới đã lên nhưng bước đổi chủ database bị bỏ qua, service
+# không ghi được. Chạy lại từ đầu bằng bản vừa pull, đúng một lần.
+if [ -z "${PROVISION_FRESH:-}" ]; then
+  log "Chạy tiếp bằng provision.sh vừa pull..."
+  PROVISION_FRESH=1 DEPLOY_USER="$DEPLOY_USER" exec bash "$APP_DIR/deploy/provision.sh"
+fi
+
 # ---------------------------------------------------------------------------
 # 5. Cài uv cho DEPLOY_USER, rồi `uv sync`.
 # ---------------------------------------------------------------------------

@@ -503,3 +503,21 @@ def test_no_strategy_is_named_in_the_scan_code():
     wave = STRATEGIES["wave-pullback"]
     assert wave.reads(cfg.wave.symbols[0], cfg) and not wave.reads("NOPE/USDT:USDT", cfg)
     assert STRATEGIES["trend-pullback"].reads("NOPE/USDT:USDT", cfg)
+
+
+def test_a_deploy_continues_with_the_script_it_just_pulled(tmp_path):
+    """bash keeps running the old file after a pull: the new steps would be skipped (2026-12-31)."""
+    import subprocess
+    from pathlib import Path
+
+    script = (Path(__file__).resolve().parent.parent / "deploy/provision.sh").read_text()
+    start = script.index('if [ -z "${PROVISION_FRESH:-}" ]')
+    block = script[start:script.index("\nfi\n", start) + 4]
+    assert script.index("pull --ff-only") < start < script.index("docker compose build")
+    (tmp_path / "deploy").mkdir()
+    head = f'set -euo pipefail\nlog() {{ :; }}\nAPP_DIR="{tmp_path}"\nDEPLOY_USER="${{DEPLOY_USER:-me}}"\n'
+    (tmp_path / "deploy/provision.sh").write_text(head + block + 'echo "new $DEPLOY_USER"\n')
+    old = tmp_path / "old.sh"
+    old.write_text(head + block + "echo old\n")
+    env = {"PATH": "/usr/bin:/bin"}
+    assert subprocess.run(["bash", str(old)], env=env, capture_output=True, text=True, check=True).stdout == "new me\n"
