@@ -112,7 +112,7 @@ Route ở `service/manual_api.py`, số ở `real.manual`. Không đụng `signa
 **`/dong`**: `/dong sol [190]` ghi nhận đã đóng lệnh real (mọi loại); không rõ lệnh nào thì hiện nút chọn. Chỉ ghi nhận, không đóng gì trên sàn.
 
 **`/scan`** (26/12/2026): coin nào đang chờ gì. Cuối mỗi lượt quét thật, `local_run` gửi `POST /scans` (bảng `scan_runs`, giữ 90 ngày) phần tóm tắt snapshot của từng
-coin (`Strategy.scan` → `toolkit/scan.py`; breakout-volume không có). `GET /scan` (`service/scan_api.py`, lời ở `service/scan_messages.py`) xếp theo việc đang chờ: đủ điều
+coin (`Strategy.scan` → `toolkit/scan.py`; breakout-volume, daily-breakout không có; wave-pullback gửi cả coin bị screener loại: `scan_all`). `GET /scan` (`service/scan_api.py`, lời ở `service/scan_messages.py`) xếp theo việc đang chờ: đủ điều
 kiện / chờ nến xác nhận / chờ hồi thêm / còn xa, kèm giá hiện tại; `/scan SOL` đọc lại ngay một coin. Không gọi AI, không tạo tín hiệu, không entry/SL/TP. Thiếu đúng nến xác
 nhận chỉ ~10% thành tín hiệu trong 12h (5/48) nên không gọi là "sắp có". Lỗi lưu chỉ in cảnh báo, không ảnh hưởng tín hiệu.
 
@@ -129,6 +129,13 @@ chạm TP; code đưa mức xuất phát theo khoảng cách TP/SL và trả l�
 
 **`/tinhieu`** (`service/open_signals.py`, 26/12/2026): tín hiệu còn mở mà trader chưa vào (không có lệnh real đang chờ/mở/đã đóng), xếp theo giá còn gần entry
 (`real.near_entry_r`) → đi ngược → đã chạy xa → đã chạm TP1; bấm coin thì trả lời vào tin gốc kèm nút Vào lệnh. Chỉ đọc. `/lenh` có thêm dòng tổng lỗ nếu mọi lệnh cùng chạm SL.
+
+**`/thongke`** (`service/report.py`, `GET /report/message`, 31/12/2026): số lệnh đã đóng, thắng/thua/hoà, tiền lời, tiền lỗ, theo chiến lược và theo ngày/tuần. Lệnh real và tín hiệu scanner luôn tách riêng, không cộng chung. Lệnh tính vào ngày nó
+**đóng** (giờ VN), tiền theo `net_r` (chưa có thì dùng R chưa trừ phí và tin nói rõ). `/thongke` = tuần này; `ngay`, `tuan`, `tuan truoc`, hoặc tên chiến lược (`sweep`, gõ có dấu hay không đều được); nút `t:<kỳ>:<real|signal>`. Chỉ đọc.
+**`/help`** và lệnh gõ sai: bot (`bot/handlers.py`) trả lời danh sách `COMMANDS`; lệnh có `@<bot khác>` thì bỏ qua.
+
+**Tin rút gọn** (31/12/2026, trader duyệt): review của tín hiệu mới chỉ còn kết luận, % chạm TP/SL và tối đa 3 yếu tố ⚠️ (`format_review_brief`), nút "Xem đầy đủ" → `GET /signals/{id}/review/message`; `/review` do trader gọi vẫn in đủ. Cảnh báo hệ thống bằng lời thường,
+mỗi loại 1 tin/ngày (`service/alerts.py`; `.alerts_sent.json` trên host, file tạm trong container). Sửa lệnh real đang mở thì tin ghi "✏️ ĐÃ SỬA".
 
 **net_r** (`service/costs.py`, config `costs`) = R − phí − funding (lịch sử công khai của Binance), cho signal (giả định taker hai chiều; cột
 `net_r`, `total_net_r` trong `GET /stats`) và lệnh real (chờ khớp = maker). Không đổi WIN/LOSS/HÒA hay `outcome_rr` của signal. Tính sau khi
@@ -302,7 +309,7 @@ Loại thứ hai (`trend_watch.pullback_break`, 27/12/2026): nến H1 đầu ti�
 vào lệnh trừ mẫu nến (không xét funding/OI) — có mẫu nến thì đó là việc của tín hiệu, không gửi tin này. ~0.3–0.6 tin/ngày, nhớ riêng với loại đầu
 (khoá `|break`). Mọi tin THEO DÕI (cả của breakout-volume) có nút mở coin trên Binance.
 
-**Tin THEO DÕI của breakout-volume** (`method.methods.<tên>.shadow_watch`, 26/12/2026): method ở `mode: shadow` mà bật cờ này thì mỗi shadow
+**Tin THEO DÕI của method shadow** (`method.methods.<tên>.shadow_watch`, 26/12/2026; breakout-volume **tắt** từ 31/12/2026, trader duyệt; còn daily-breakout): method ở `mode: shadow` mà bật cờ này thì mỗi shadow
 `method_shadow_mode` **mới được lưu** gửi 1 tin (`service/telegram.py::format_watch_note`), không entry/SL/TP, chỉ có nút mở Binance, không lời của agent. Nút 👻 View Shadow (31/12/2026, `service/shadow_view.py`, `w:<id>:show`; mọi tin THEO DÕI có shadow, không có ở tin của `scripts/watch.py`) mới hiện entry/SL/mốc, R hiện tại hoặc kết quả của shadow đó; chỉ xem. Thân tin
 = `watch_note` của snapshot cuối (`toolkit/scorecard.py::breakout_watch`), `local_run` tự gắn như `scorecard`. Gửi lỗi chỉ ghi log; không báo khi đóng.
 

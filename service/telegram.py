@@ -12,7 +12,7 @@ from loguru import logger
 
 from service.management import Exit, Plan, open_r, plan_for
 from service.repeat import Repeat
-from service.sizing import plain_number, r_multiple, suggested_notional_usdt, suggested_volume
+from service.sizing import plain_number, qty_text, r_multiple, suggested_notional_usdt, suggested_volume
 from shared.config import ManagementConfig
 from shared.schemas import ShadowSetupPayload, SignalPayload, SkipReason
 
@@ -94,7 +94,7 @@ def format_signal_message(payload: SignalPayload, risk_per_trade_usd: float, sig
         f"Entry {_price(entry)}\n"
         f"SL {_price(payload.stop_loss)} ({_pct(entry, payload.stop_loss)})\n"
         f"{tp_lines}\n"
-        f"Volume {_code(f'{volume:.6g}')} {coin} (~{_code(f'${notional_usdt:.0f}')}) · rủi ro ${risk_per_trade_usd:g}\n"
+        f"Volume {_code(qty_text(volume))} {coin} (~{_code(f'${notional_usdt:.0f}')}) · rủi ro ${risk_per_trade_usd:g}\n"
         f"{analysis}"
         f"{around}"
         f"\n<b>AI</b>\n{reasons_lines}"
@@ -577,14 +577,44 @@ def format_review_message(record, payload, now: list[str] | None = None, title: 
     return "\n\n".join("\n".join(block) for block in blocks if block)
 
 
+_SHORT_NOTE = 80
+
+
+def format_review_brief(record, payload) -> str:
+    """The review of a new signal, sent under it: the verdict, the odds, what
+    speaks against the trade (for it too when the reviewer agrees). The whole
+    of it (format_review_message) is behind the button."""
+    review, many = payload.review, len(record.take_profits) > 1
+    direction = str(getattr(record.direction, "value", record.direction))
+    factors = [f for f in review["factors"] if f["effect"] == "bad"][:3]
+    if payload.verdict == "CONFIRM":
+        factors = [f for f in review["factors"] if f["effect"] == "good"][:2] + factors
+    lines = []
+    for f in factors:
+        name = _FACTOR_NAMES[f["factor"]]
+        text = re.sub(rf"^{name}\s+", "", str(f["text"]).strip().rstrip("."))  # "BTC: BTC vượt ..."
+        lines.append(f"{_FACTOR_ICONS[f['effect']]} {name}: {_clause(text, _SHORT_NOTE)}")
+    wait = _said(review.get("wait_for"), "chờ|đợi")
+    if wait and payload.verdict == "CAUTION":
+        lines.append(f"Chờ: {wait}")
+    head = (f"🧐 <b>REVIEW #{record.id}</b> · {html.escape(record.symbol.split('/')[0])} {direction}\n"
+            f"<b>{_VERDICT_HEAD[payload.verdict][0]}</b> · chạm TP{'1' if many else ''} <b>{review['tp1_chance']:.0f}%</b>"
+            f" · chạm SL <b>{review['sl_chance']:.0f}%</b>")
+    return head + ("\n\n" + "\n".join(lines) if lines else "")
+
+
+def review_button(signal_id: int) -> dict:
+    return {"inline_keyboard": [[{"text": "Xem đầy đủ", "callback_data": f"s:{signal_id}:full"}]]}
+
+
 def send_error_alert(
     text: str,
     bot_token: str | None,
     chat_id: str | None,
     client: httpx.Client | None = None,
-) -> None:
+) -> bool:
     """Best-effort operational alert, used from the global exception handler
-    and from the main signal send's own failure path. Must never raise: an
+    and from the main signal send's own failure path; whether Telegram took it. Must never raise: an
     alert about a crash (or about Telegram itself being broken) becoming a
     second unhandled exception would defeat its own purpose. Plain text, no
     parse_mode — the message is a short string we control, and skipping HTML
@@ -592,14 +622,16 @@ def send_error_alert(
     HTML output sometimes can."""
     if not bot_token or not chat_id:
         logger.error("Không gửi được alert Telegram (thiếu bot_token/chat_id): {}", text)
-        return
+        return False
     http_client = client or httpx.Client()
     try:
         response = http_client.post(
             f"https://api.telegram.org/bot{bot_token}/sendMessage",
             json={"chat_id": chat_id, "text": f"⚠️ {text}"},
         )
-        if response.status_code != 200:
-            logger.error("Gửi alert Telegram thất bại: status={} body={}", response.status_code, response.text)
+        if response.status_code == 200:
+            return True
+        logger.error("Gửi alert Telegram thất bại: status={} body={}", response.status_code, response.text)
     except Exception:
         logger.exception("Gửi alert Telegram thất bại: {}", text)
+    return False

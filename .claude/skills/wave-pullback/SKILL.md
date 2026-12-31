@@ -60,5 +60,6 @@ Bắt buộc có: `symbol`, `direction`, `entry` (= `entry_reference`), `stop_lo
 Không có `invalidation_level`.
 
 `reasons`: tối đa 2 ý, mỗi ý một câu ngắn, tiếng Việt dễ hiểu, không ghi giờ nến, không chép entry/SL/TP:
-1. Vì sao vùng này đáng để giá quay lại.
-2. Rủi ro chính, bắt đầu bằng "⚠️ ": sóng đã chạy lâu, giá đã cách đáy phản ứng khá xa, hoặc một dòng ⚠️ trong `context_lines` (D1 ngược chiều, funding lệch mạnh).
+Tin đã in sẵn các vùng (OB, FVG, PoC, Fibo), delta, volume, mẫu nến, ADX và Bối cảnh: **không nhắc lại** những thứ đó.
+1. Rủi ro chính, bắt đầu bằng "⚠️ ": sóng đã chạy lâu, giá đã cách đáy phản ứng khá xa, hoặc một dòng ⚠️ trong `context_lines` (D1 ngược chiều, funding lệch mạnh): nói nó có thể làm lệnh hỏng thế nào.
+2. Chỉ khi có điều mới mà tin chưa in, ví dụ đỉnh/đáy cũ gần đó có thể chặn giá. Không có thì chỉ ghi 1 ý.

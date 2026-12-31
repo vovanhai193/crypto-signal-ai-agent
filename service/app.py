@@ -11,9 +11,11 @@ sees a validation error for the body shape, let alone the store.
 from __future__ import annotations
 
 import os
+import tempfile
 import threading
 import time
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Callable, Literal
 
 import httpx
@@ -21,6 +23,7 @@ from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse
 from loguru import logger
 
+from service.alerts import alert_once_a_day
 from service.deps import cfg, get_price_fetcher, get_store, require_api_token
 from service.desk import blocked_by, week_start
 from service.held_review import router as held_review_router
@@ -34,11 +37,12 @@ from service.real_stats import choice_stats, compute_real_stats, typed_by_review
 from service.real_store import RealTradeStore
 from service.repeat import compare_repeat
 from service.sizing import suggested_notional_usdt, suggested_volume
+from service.report import router as report_router
 from service.shadow_view import router as shadow_view_router, view_button
 from service.stats import compute_shadow_stats, compute_stats
 from service.store import SignalStore
 from service.telegram import (
-    TELEGRAM_TIMEOUT, format_review_message, format_signal_message, format_watch_note, send_error_alert,
+    TELEGRAM_TIMEOUT, format_review_brief, format_review_message, format_signal_message, format_watch_note, review_button, send_error_alert,
     send_signal, send_telegram,
 )
 from service.validate import geometry_errors, geometry_rr, validate_signal
@@ -52,6 +56,7 @@ app.include_router(scan_router)
 app.include_router(held_review_router)
 app.include_router(open_signals_router)
 app.include_router(shadow_view_router)
+app.include_router(report_router)
 
 # Count-then-save must be atomic: the agent emits from parallel threads, and
 # uvicorn runs these sync endpoints in a threadpool — two requests that both
@@ -59,6 +64,7 @@ app.include_router(shadow_view_router)
 # dedupe. One uvicorn process (service/Dockerfile), so a process lock is
 # enough. Network calls (Binance, Telegram) stay outside it.
 _SIGNAL_WRITE_LOCK = threading.Lock()
+_ALERTS = Path(tempfile.gettempdir()) / "service_alerts.json"  # kinds of error told today; lost with the container
 
 
 @app.exception_handler(Exception)
@@ -70,10 +76,14 @@ def handle_unexpected_error(request: Request, exc: Exception) -> JSONResponse:
     send_error_alert never raises, so a Telegram outage can't turn this
     handler into a second unhandled exception."""
     logger.exception("Lỗi không xử lý được ở {} {}: {}", request.method, request.url.path, exc)
-    send_error_alert(
-        f"Service lỗi ở {request.method} {request.url.path}: {type(exc).__name__}: {exc}",
+    path = getattr(request.scope.get("route"), "path", request.url.path)
+    alert_once_a_day(
+        f"service {request.method} {path} {type(exc).__name__}",
+        f"Hệ thống gặp lỗi khi xử lý {request.method} {path} ({type(exc).__name__}). "
+        "Chi tiết ở log của service. Lỗi này lặp lại trong hôm nay thì không báo nữa.",
         os.environ.get("TELEGRAM_BOT_TOKEN"),
         os.environ.get("TELEGRAM_CHAT_ID"),
+        _ALERTS,
     )
     return JSONResponse(status_code=500, content={"error": "internal_error"})
 
@@ -307,8 +317,8 @@ def create_signal(
         # HTML body or a transient blip, not the bot itself being dead, so
         # this plain-text retry has real odds of getting through.
         send_error_alert(
-            f"Không gửi được thông báo tín hiệu {payload.symbol} {payload.direction.value} "
-            f"(id={record.id}) — xem log service để biết chi tiết.",
+            f"Có tín hiệu {payload.symbol.split('/')[0]} {payload.direction.value} (#{record.id}) nhưng không gửi được tin. "
+            "Gõ /tinhieu để xem.",
             bot_token,
             chat_id,
             client=telegram_client,
@@ -448,12 +458,26 @@ def review_signal(signal_id: int, payload: ReviewPayload, store: SignalStore = D
     if payload.verdict != "FAILED":
         record = store.get(signal_id)
         message_id = send_telegram(
-            format_review_message(record, payload),
+            format_review_brief(record, payload),
             os.environ["TELEGRAM_BOT_TOKEN"], os.environ["TELEGRAM_CHAT_ID"],
             client=get_telegram_client(), reply_to=record.telegram_message_id,
+            # Only the bot reads a press, and it does not run without an owner.
+            reply_markup=review_button(signal_id) if os.environ.get("TELEGRAM_OWNER_ID") else None,
         )
         notified = message_id is not None
     return {"stored": True, "notified": notified}
+
+
+@app.get("/signals/{signal_id}/review/message", dependencies=[Depends(require_api_token)])
+def show_review(signal_id: int, store: SignalStore = Depends(get_store)):
+    """The whole review, for the button under the short one."""
+    record = store.get(signal_id)
+    try:
+        text = format_review_message(record, ReviewPayload(**record.review))
+    except Exception:  # none, a failed one, or one of an older reviewer
+        return JSONResponse(status_code=404, content={"errors": ["review_not_found"],
+                                                      "message": "Không tìm thấy review của tín hiệu này."})
+    return {"message": {"text": text, "reply_markup": None}}
 
 
 @app.post("/agent-runs", status_code=201, dependencies=[Depends(require_api_token)])

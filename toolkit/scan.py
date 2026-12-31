@@ -62,6 +62,24 @@ def sweep_view(snapshot: dict, cfg: AppConfig) -> dict[str, Any]:
     }
 
 
+def wave_view(snapshot: dict, cfg: AppConfig) -> dict[str, Any]:
+    """`listed`: the method reads only the coins of `wave.symbols`."""
+    f, p = snapshot.get("wave_pullback"), cfg.wave
+    out: dict[str, Any] = {"symbol": snapshot["symbol"], "direction": None, "listed": snapshot["symbol"] in p.symbols}
+    if not f:
+        return out
+    wave, candle = f["wave"], f["reaction"] or {}
+    deep = wave and wave["top"] - p.min_depth * (wave["top"] - wave["old_low"])
+    return out | {
+        "direction": f["direction"], "candle_ts": f["candle_ts"], "price": f["price"], "checks": f["checks"],
+        "gap": f["ema_gap_atr"], "min_gap": p.min_ema_gap_atr, "old_low": wave and wave["old_low"],
+        "depth": wave and wave["depth"], "min_depth": p.min_depth, "deep_level": deep,
+        "delta": candle.get("delta"), "min_delta": p.min_delta, "volume": candle.get("volume_ratio"), "min_volume": p.min_volume,
+        "zones": list(f["zones"]) if f["zone"] else None, "ema_fast": f["ema_fast"],
+        "d1_adx": f["d1_adx"], "max_d1_adx": p.max_d1_adx,
+    }
+
+
 def find_symbol(coin: str, markets) -> str | None:
     """"sol", "SOLUSDT", "SOL/USDT:USDT" or "pepe" (1000PEPE) -> the ccxt symbol."""
     base = coin.strip().upper().split("/")[0]
@@ -90,6 +108,9 @@ def scan_coin(coin: str) -> dict | None:
     views = {}
     for name, strategy in STRATEGIES.items():
         if strategy.scan is None or name not in cfg.method.methods:
+            continue
+        if name == "wave-pullback" and symbol not in cfg.wave.symbols:
+            views[name] = {"symbol": symbol, "direction": None, "listed": False}
             continue
         try:
             views[name] = strategy.scan_view(strategy.build_snapshot(exchange, symbol, cfg, cfg.resolve_method(name)), cfg)

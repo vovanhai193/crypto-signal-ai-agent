@@ -33,6 +33,7 @@ from scripts.agent_tools import (
 )
 from scripts.openrouter_usage import check_openrouter_usage
 from scripts.prefilter import MARKER, code_decision, comparison, first_failure, shadow_payload
+from service.alerts import alert_once_a_day
 from service.telegram import send_error_alert
 from shared.config import load_config
 
@@ -65,6 +66,7 @@ FREE_QUOTA_WARN_THRESHOLD = 5
 # reasoning as shared/config.py's load_config(): a script invoked from
 # anywhere other than the repo root must still find SKILL.md.
 _REPO_ROOT = Path(__file__).resolve().parent.parent
+ALERTS = _REPO_ROOT / ".alerts_sent.json"  # kinds of alert told today (service/alerts.py)
 
 
 def _build_system_prompt(cfg, method=None) -> str:
@@ -431,6 +433,9 @@ def run(symbol: str | None, dry_run: bool, method_name: str | None = None) -> No
     bot_token = os.environ.get("TELEGRAM_BOT_TOKEN")
     chat_id = os.environ.get("TELEGRAM_CHAT_ID")
 
+    def alert(kind: str, text: str) -> None:
+        alert_once_a_day(kind, text, bot_token, chat_id, ALERTS, send=send_error_alert)
+
     # Lỗi thật đã gặp trong production: "429 Rate limit exceeded:
     # free-models-per-day" — đây là trần THEO NGÀY, không phải lỗi thoáng
     # qua, nên kiểm tra TRƯỚC khi quét thị trường (screener vẫn tốn request
@@ -444,28 +449,24 @@ def run(symbol: str | None, dry_run: bool, method_name: str | None = None) -> No
         if remaining is not None:
             print(f"OpenRouter free-tier: {used}/{limit} request đã dùng hôm nay, còn {remaining}.")
             if remaining <= 0:
-                send_error_alert(
-                    f"OpenRouter đã hết quota free-tier hôm nay ({used}/{limit}) — bỏ qua lượt chạy này.",
-                    bot_token, chat_id,
-                )
+                alert("quota_empty", "Đã hết lượt gọi AI miễn phí của hôm nay. Scanner tạm dừng, tự chạy lại khi có lượt mới "
+                                     "(7h sáng giờ VN).")
                 print("Hết quota free-tier OpenRouter hôm nay — bỏ qua lượt chạy này.")
                 return
             if remaining <= FREE_QUOTA_WARN_THRESHOLD:
-                send_error_alert(
-                    f"OpenRouter free-tier sắp hết: còn {remaining}/{limit} request hôm nay.",
-                    bot_token, chat_id,
-                )
+                alert("quota_low", f"Sắp hết lượt gọi AI miễn phí của hôm nay: còn {remaining}/{limit}. Hết thì scanner tạm dừng.")
 
+    seen: list[dict] = []  # what the screener read of every coin, where it says so (Strategy.scan_all)
     symbols, total_found = _resolve_symbols(
-        symbol, cfg, lambda cfg: strategy.screen(cfg, method), method.max_candidates_per_run
+        symbol, cfg, lambda cfg: strategy.screen(cfg, method, seen), method.max_candidates_per_run
     )
     # Chỉ lượt quét cả thị trường mới là câu trả lời cho /scan.
     save_scan = strategy.scan is not None and symbol is None and not dry_run
-    views: dict[str, dict] = {}
+    views: dict[str, dict] = {s["symbol"]: _scan_view(strategy, s, s["symbol"], cfg) for s in seen} if save_scan else {}
     if not symbols:
         print("Screener không tìm thấy candidate nào — kết thúc.")
         if save_scan:
-            _save_scan(cfg.service.base_url, os.environ.get("SIGNAL_API_TOKEN", ""), method.name, 0, [])
+            _save_scan(cfg.service.base_url, os.environ.get("SIGNAL_API_TOKEN", ""), method.name, 0, list(views.values()))
         return
     if symbol is None:
         print(
@@ -544,20 +545,18 @@ def run(symbol: str | None, dry_run: bool, method_name: str | None = None) -> No
         list(pool.map(_worker, symbols))
     if save_scan:
         _save_scan(base_url, token, method.name, total_found,
-                   [views.get(s) or {"symbol": s, "direction": None} for s in symbols])
+                   [views.get(s) or {"symbol": s, "direction": None} for s in dict.fromkeys([*symbols, *views])])
 
     if rate_limited:
-        send_error_alert(
-            f"OpenRouter rate limit (429) khi phân tích {', '.join(rate_limited)} — dừng lượt quét, "
-            "các candidate chưa phân tích xong bị bỏ.",
-            bot_token, chat_id,
-        )
+        alert("daily_limit", f"Đã hết lượt gọi AI của hôm nay khi đang đọc {_coins(rate_limited)}. "
+                             "Lượt quét này dừng giữa chừng, các coin còn lại bị bỏ qua.")
     elif transient_429:
-        send_error_alert(
-            f"OpenRouter 429 tạm thời (sau retry) — bỏ qua {len(transient_429)}/{len(symbols)} candidate "
-            f"lượt này: {', '.join(transient_429)}.",
-            bot_token, chat_id,
-        )
+        alert("ai_busy", f"AI đang quá tải nên bỏ qua {len(transient_429)}/{len(symbols)} coin ở lượt quét này: "
+                         f"{_coins(transient_429)}. Lượt sau đọc lại.")
+
+
+def _coins(symbols: list[str]) -> str:
+    return ", ".join(s.split("/")[0] for s in symbols)
 
 
 def _scan_view(strategy, snapshot: dict, symbol: str, cfg) -> dict:

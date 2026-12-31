@@ -27,7 +27,7 @@ curl localhost:8000/signals -H "Authorization: Bearer $SIGNAL_API_TOKEN"
 Mọi exception mà route tự xử lý không bắt (bug, lỗi DB...) đều đi qua 1 handler chung
 (`@app.exception_handler(Exception)` trong `service/app.py`): luôn log full traceback, luôn trả về
 `500 {"error": "internal_error"}` — không bao giờ lộ traceback thật ra response — và luôn thử gửi
-1 tin Telegram alert ngắn (`service/telegram.py::send_error_alert`, dùng chung bot/chat với tin
+1 tin Telegram alert ngắn, mỗi loại lỗi tối đa 1 tin/ngày (`service/alerts.py` → `service/telegram.py::send_error_alert`, dùng chung bot/chat với tin
 hiệu signal, không `parse_mode`) để có người thấy ngay thay vì chỉ nằm trong log. `send_error_alert`
 tự nó không bao giờ raise (kể cả khi thiếu `TELEGRAM_BOT_TOKEN`/`TELEGRAM_CHAT_ID`, hoặc chính
 Telegram cũng đang lỗi) — một lỗi khi đang báo lỗi không được phép biến thành crash thứ hai.
@@ -499,6 +499,8 @@ field lạ → `422`.
 | `GET /open-signals/message` | | `{"message"}`: tín hiệu còn mở mà trader chưa vào, kèm giá hiện tại (lệnh `/tinhieu`) |
 | `GET /shadow-setups/{id}/message` | | `{"message"}`: lệnh shadow của một tin THEO DÕI lúc này (nút 👻 View Shadow) |
 | `GET /signals/{id}/message` | | `{"message", "reply_to"}`: một tín hiệu lúc này, kèm nút Vào lệnh; `reply_to` = tin tín hiệu gốc |
+| `GET /report/message` | `?about=` (`day`, `week`, `last`, `weeks`, hoặc chữ gõ sau `/thongke`), `?source=real\|signal` | `{"message"}`: thống kê lệnh đã đóng. `404 unknown_report` |
+| `GET /signals/{id}/review/message` | | `{"message"}`: review đầy đủ của tín hiệu (nút "Xem đầy đủ"). `404 review_not_found` |
 | `POST /scans` | `{"method", "found", "coins"}` | Agent lưu những gì lượt quét thấy (`toolkit/scan.py`), giữ 90 ngày |
 | `GET /scan`, `GET /scan?coin=SOL` | | `{"message"}`: lượt quét gần nhất, hoặc một coin đọc ngay lúc này. `404 unknown_coin`, `503 market_data_unavailable` |
 | `GET /signals/{id}/edit-prompt`, `GET /real-trades/{id}/edit-prompt` | | `{"message"}` hỏi số mới |

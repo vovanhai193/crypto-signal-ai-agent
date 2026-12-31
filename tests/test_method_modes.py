@@ -116,8 +116,19 @@ BREAKOUT = dict(
 )
 
 
+@pytest.fixture
+def breakout_notes(monkeypatch):
+    """The notes of breakout-volume are off in the config since 2026-12-31."""
+    import service.app as service_app
+
+    assert service_app.cfg.method.methods["breakout-volume"].shadow_watch is False
+    loud = service_app.cfg.model_copy(deep=True)
+    loud.method.methods["breakout-volume"].shadow_watch = True
+    monkeypatch.setattr(service_app, "cfg", loud)
+
+
 @respx.mock
-def test_shadow_watch_sends_one_note_without_levels_or_agent_text(client, store):
+def test_shadow_watch_sends_one_note_without_levels_or_agent_text(client, store, breakout_notes):
     import json
 
     telegram = respx.post(url__regex=r"https://api\.telegram\.org/.*").respond(200, json={"ok": True, "result": {"message_id": 1}})
@@ -136,7 +147,7 @@ def test_shadow_watch_sends_one_note_without_levels_or_agent_text(client, store)
 
 
 @respx.mock
-def test_shadow_watch_is_silent_when_rejected_off_or_telegram_fails(client, store, monkeypatch):
+def test_shadow_watch_is_silent_when_rejected_off_or_telegram_fails(client, store, monkeypatch, breakout_notes):
     import service.app as service_app
 
     telegram = respx.post(url__regex=r"https://api\.telegram\.org/.*").respond(400, json={"ok": False})

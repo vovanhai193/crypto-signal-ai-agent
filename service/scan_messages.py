@@ -33,6 +33,13 @@ _HELD = {
 }
 
 
+_WAVE_MISS = {
+    "structure": "sóng H4 đã phá đáy/đỉnh cũ hoặc giá ở sai phía EMA89", "ema_gap": "xu hướng H4 yếu",
+    "depth": "hồi còn nông", "delta": "chưa có nến H1 đủ lực", "zone": "chưa chạm vùng nào", "volume": "volume thấp",
+    "fast_ema": "giá chưa qua lại EMA34 H4", "d1_adx": "ADX D1 quá cao",
+}
+
+
 def _coin(view: dict) -> str:
     return view["symbol"].split("/")[0]
 
@@ -136,8 +143,8 @@ def _age(run, now: datetime, minutes: int) -> list[str]:
 
 
 def scan_message(trend, sweep, prices: dict[str, float | None], fates: dict[tuple[str, str], str], now: datetime,
-                 weekdays_only: bool, next_runs: dict[str, datetime] | None = None) -> dict:
-    """`trend` / `sweep`: the last stored scan of each method, or None.
+                 weekdays_only: bool, next_runs: dict[str, datetime] | None = None, wave=None) -> dict:
+    """`trend` / `sweep` / `wave`: the last stored scan of each method, or None.
     `prices`: symbol -> the price now. `fates`: (method, symbol) -> fate().
     `next_runs`: method -> its next scheduled scan, said while none is stored."""
     blocks, head, shown = [], "🔎 <b>SCAN</b>", []
@@ -171,6 +178,9 @@ def scan_message(trend, sweep, prices: dict[str, float | None], fates: dict[tupl
     blocks.append(_sweep_block(sweep, prices, fates, now, weekdays_only, next_runs))
     if sweep is not None:
         shown += [v for v in sweep.coins if v.get("direction")]
+    blocks.append(_wave_block(wave, prices, fates, now, next_runs))
+    if wave is not None:
+        shown += [v for v in wave.coins if v.get("direction") and wave_stage(v) != "FAR"]
     blocks.append("<i>Đây chưa phải tín hiệu, đa số sẽ không thành lệnh.</i>")
     names = list(dict.fromkeys(_coin(v) for v in shown))
     keys = [{"text": n, "callback_data": f"c:{n}:scan"} for n in names]
@@ -211,6 +221,91 @@ def _sweep_block(sweep, prices, fates, now: datetime, weekdays_only: bool, next_
     return "\n".join(lines)
 
 
+def wave_stage(view: dict) -> str:
+    """READY, HELD (a setup short of one or two late conditions), CANDLE (waits
+    for the H1 candle with enough market orders), DEEPER, FAR."""
+    missing = set(_missing(view))
+    if not missing:
+        return "READY"
+    if missing & {"structure", "ema_gap"}:
+        return "FAR"
+    if "depth" in missing:
+        return "DEEPER"
+    return "CANDLE" if missing & {"delta", "zone"} else "HELD"
+
+
+def _force(view: dict) -> str:
+    return "mua" if view["direction"] == "LONG" else "bán"
+
+
+def _wave_block(wave, prices, fates, now: datetime, next_runs=None) -> str:
+    lines = ["🌀 <b>HỒI TRONG SÓNG H4</b>"]
+    if wave is None:
+        return "\n".join(lines + [_no_data(next_runs, "wave-pullback")])
+    lines += _age(wave, now, 60)
+    coins = [v for v in wave.coins if v.get("direction")]
+    groups: dict[str, list[dict]] = {"READY": [], "HELD": [], "CANDLE": [], "DEEPER": [], "FAR": []}
+    for v in coins:
+        groups[wave_stage(v)].append(v)
+    for v in groups["READY"]:
+        lines.append(f"{_head(v, prices.get(v['symbol']))}\n{fates[('wave-pullback', v['symbol'])]}")
+    for v in groups["HELD"]:
+        lines.append(f"{_head(v, prices.get(v['symbol']))}\nKhông gửi: {', '.join(_WAVE_MISS[m] for m in _missing(v))}")
+    if groups["CANDLE"]:
+        v = groups["CANDLE"][0]
+        lines.append(f"Đã hồi đủ, chờ nến H1 có ≥ {v['min_delta']:.0%} lệnh chủ động cùng chiều, volume ≥ {v['min_volume']:g}×, tại một vùng:")
+        lines += [f"• {_name(v)}: hồi {v['depth']:.0%}, nến vừa rồi {_force(v)} {v['delta']:.0%}, volume {v['volume']:.1f}×"
+                  + (", nhưng chưa chạm vùng nào" if v["checks"].get("zone") is False else "") for v in groups["CANDLE"]]
+    if groups["DEEPER"]:
+        lines.append("Chờ hồi thêm:")
+        for v in groups["DEEPER"]:
+            price, level = prices.get(v["symbol"]), v["deep_level"]
+            move = f" ({_pct(price, level)})" if price is not None else ""
+            lines.append(f"• {_name(v)}: tới {_num(_short(level))}{move}")
+    if groups["FAR"]:
+        lines.append(f"{len(groups['FAR'])} coin khác chưa có sóng H4 rõ.")
+    if not coins:
+        lines.append("Chưa có coin nào trong sóng H4 rõ.")
+    if unread := len(wave.coins) - len(coins):
+        lines.append(f"{unread} coin không đọc được ở lượt này.")
+    return "\n".join(lines)
+
+
+def _wave_detail(v: dict, fates: dict) -> str:
+    if not v.get("listed", True):
+        return "Chiến lược này không theo dõi coin này."
+    if v["direction"] is None:
+        return "Chưa đủ dữ liệu để xét."
+    ok, long = v["checks"], v["direction"] == "LONG"
+    old = "đáy" if long else "đỉnh"
+
+    def line(check: str, good: str, bad: str) -> list[str]:
+        if check not in ok:
+            return []
+        return [f"✅ {good}" if ok[check] else f"⬜ {bad}"]
+
+    if v["depth"] is None:
+        return f"{_name(v)}\n⬜ Chưa thấy sóng H4 nào đang hồi"
+    said = f"Nến H1 vừa rồi: {_force(v)} chủ động {v['delta']:.0%}" if v["delta"] is not None else "Chưa đọc được nến H1"
+    lines = [
+        _name(v),
+        *line("structure", f"Sóng H4 còn sống, chưa phá {old} cũ {_num(_short(v['old_low']))}",
+              f"Sóng H4 đã hỏng: phá {old} cũ {_num(_short(v['old_low']))} hoặc giá ở sai phía EMA89"),
+        *line("ema_gap", f"Xu hướng H4 rõ (EMA34–EMA89 cách {v['gap']:.2f} ATR)",
+              f"Xu hướng H4 yếu: EMA34–EMA89 cách {v['gap']:.2f} ATR (cần {v['min_gap']:g})"),
+        *line("depth", f"Hồi {v['depth']:.0%} của sóng",
+              f"Hồi nông: {v['depth']:.0%} (cần {v['min_depth']:.1%}, tức về {_num(_short(v['deep_level']))})"),
+        *line("delta", said, f"{said} (cần {v['min_delta']:.0%})"),
+        *line("zone", f"Đã chạm {len(v['zones'] or [])} vùng", "Chưa chạm vùng nào"),
+        *line("volume", f"Volume {v['volume'] or 0:.1f}×", f"Volume {v['volume'] or 0:.1f}× (cần {v['min_volume']:g}×)"),
+        *line("fast_ema", "Giá đã về đúng phía EMA34 H4", f"Giá chưa về {'trên' if long else 'dưới'} EMA34 H4 {_num(_short(v['ema_fast']))}"),
+        *line("d1_adx", f"ADX D1 {v['d1_adx'] or 0:.0f}, xu hướng ngày chưa quá mạnh", f"ADX D1 {v['d1_adx'] or 0:.1f}, quá {v['max_d1_adx'] or 0:g}"),
+    ]
+    if not _missing(v):
+        lines.append(fates[("wave-pullback", v["symbol"])])
+    return "\n".join(lines)
+
+
 def _swept(view: dict) -> str:
     side = "đáy" if view["direction"] == "LONG" else "đỉnh"
     return f"Đã quét {side} {_POOLS.get(view['kind'], view['kind'])} {_num(_short(view['pool']))}"
@@ -231,6 +326,9 @@ def coin_message(symbol: str, views: dict[str, dict], fates: dict[tuple[str, str
         "Không đọc được dữ liệu lúc này." if trend is None else _trend_detail(trend, fates, in_last_scan)))
     blocks.append("🌊 <b>QUÉT THANH KHOẢN</b>\n" + (
         "Không đọc được dữ liệu lúc này." if sweep is None else _sweep_detail(sweep, fates)))
+    wave = views.get("wave-pullback")
+    blocks.append("🌀 <b>HỒI TRONG SÓNG H4</b>\n" + (
+        "Không đọc được dữ liệu lúc này." if wave is None else _wave_detail(wave, fates)))
     blocks.append("<i>Đây chưa phải tín hiệu.</i>")
     return {"text": "\n\n".join(blocks), "reply_markup": {"inline_keyboard": [[binance_button(symbol)]]}}
 

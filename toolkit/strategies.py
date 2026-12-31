@@ -54,7 +54,12 @@ class Strategy:
     chart: str | None = None  # "module:function": what a signal's picture points at (toolkit/chart.py); None = no picture
     scan: str | None = None   # "module:function": what a scan saw, for /scan (toolkit/scan.py); None = not listed there
 
-    def screen(self, cfg: AppConfig, method: ResolvedMethod) -> list:
+    scan_all: bool = False  # its screener also tells what it saw of the coins it dropped, for /scan
+
+    def screen(self, cfg: AppConfig, method: ResolvedMethod, seen: list | None = None) -> list:
+        """`seen`: filled with what `scan` reads of every coin, where `scan_all`."""
+        if self.scan_all and seen is not None:
+            return _load(self.screener)(cfg, method, seen=seen)
         return _load(self.screener)(cfg, method)
 
     def build_snapshot(self, exchange, symbol: str, cfg: AppConfig, method: ResolvedMethod,
@@ -103,7 +108,8 @@ STRATEGIES: dict[str, Strategy] = {
                  skip_reasons=(("structure", "weak_trend"), ("ema_gap", "weak_trend"), ("depth", "shallow_pullback"), ("delta", "no_confirmation"),
                                ("zone", "no_setup_zone"), ("volume", "low_volume"), ("fast_ema", "below_fast_ema"),
                                ("d1_adx", "d1_adx_high")),
-                 watch_reasons=("low_volume", "below_fast_ema", "d1_adx_high"), chart="toolkit.chart:wave_notes"),
+                 watch_reasons=("low_volume", "below_fast_ema", "d1_adx_high"), chart="toolkit.chart:wave_notes",
+                 scan="toolkit.scan:wave_view", scan_all=True),
     )
 }
 

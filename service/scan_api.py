@@ -12,12 +12,12 @@ from fastapi.responses import JSONResponse
 from loguru import logger
 
 from service.deps import cfg, get_price_fetcher, get_store, require_api_token
-from service.scan_messages import coin_message, fate, next_run, scan_message, stage
+from service.scan_messages import coin_message, fate, next_run, scan_message, stage, wave_stage
 from service.store import SignalStore
 from shared.schemas import ScanPayload
 
 router = APIRouter(dependencies=[Depends(require_api_token)])
-_TREND, _SWEEP = "trend-pullback", "liquidity-sweep"
+_TREND, _SWEEP, _WAVE = "trend-pullback", "liquidity-sweep", "wave-pullback"
 
 
 def scan_now(coin: str) -> dict | None:
@@ -50,9 +50,10 @@ def scan(coin: str | None = None, store: SignalStore = Depends(get_store),
 
 
 def _all(trend, store: SignalStore, fetch):
-    sweep = store.latest_scan(_SWEEP)
-    views = [(run.method, v) for run in (trend, sweep) if run for v in run.coins if v.get("direction")]
-    priced = sorted({v["symbol"] for method, v in views if method == _SWEEP or stage(v) != "FAR"})
+    sweep, wave = store.latest_scan(_SWEEP), store.latest_scan(_WAVE)
+    views = [(run.method, v) for run in (trend, sweep, wave) if run for v in run.coins if v.get("direction")]
+    priced = sorted({v["symbol"] for method, v in views if method == _SWEEP
+                     or (wave_stage if method == _WAVE else stage)(v) != "FAR"})
 
     def price(symbol: str) -> float | None:
         try:
@@ -64,8 +65,8 @@ def _all(trend, store: SignalStore, fetch):
     with ThreadPoolExecutor(max_workers=4) as pool:
         prices = dict(zip(priced, pool.map(price, priced)))
     now = datetime.now(timezone.utc)
-    runs = {m: next_run(cfg.method.methods[m].cron, now) for m in (_TREND, _SWEEP) if m in cfg.method.methods}
-    return {"message": scan_message(trend, sweep, prices, _fates(store, views), now, cfg.liquidity.weekdays_only, runs)}
+    runs = {m: next_run(cfg.method.methods[m].cron, now) for m in (_TREND, _SWEEP, _WAVE) if m in cfg.method.methods}
+    return {"message": scan_message(trend, sweep, prices, _fates(store, views), now, cfg.liquidity.weekdays_only, runs, wave)}
 
 
 def _one(coin: str, trend, store: SignalStore, read):

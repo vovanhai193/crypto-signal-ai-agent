@@ -304,7 +304,7 @@ def test_the_list_command(typed, to):
 
 
 @pytest.mark.parametrize("update", [reply("/lenh", to=None, user=7), reply("/lenh", to=None, chat=-5),
-                                    reply("/khac", to=None), reply("xem /lenh", to=None)])
+                                    reply("/khac", to=None, user=7), reply("/khac@other_bot", to=None), reply("xem /lenh", to=None)])
 def test_nobody_else_and_nothing_else_gets_the_list(update):
     api, tg = go(update)
     assert api.calls == [] and tg.sent == []

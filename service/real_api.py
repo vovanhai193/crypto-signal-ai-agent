@@ -152,12 +152,13 @@ def take_signal(signal_id: int, payload: RealEntryPayload, store: SignalStore = 
 
 
 def _edit_trade(trade_id: int, edit: Edit, store: SignalStore, real: RealTradeStore, fetch) -> JSONResponse:
-    price = _price(fetch, _trade(real, trade_id).symbol)
+    before = _trade(real, trade_id)
+    price = _price(fetch, before.symbol)
     moved = any(v is not None for v in (edit.entry, edit.stop_loss, edit.take_profits))
 
     def answer(t):
         if t.status != "DRAFT":
-            return _answer(t)
+            return _answer(t, edited=before.status == "OPEN")  # one that waited may have been filled by the edit
         return _answer(t, price=price, review=(
             "Số đã đổi nên review trước đó không còn đúng. Bấm Review lại nếu muốn AI đọc lại." if moved
             else "Bấm Review lại nếu muốn AI đánh giá lý do này."))
@@ -177,12 +178,18 @@ def fill_trade(trade_id: int, payload: PricePayload | None = None, store: Signal
                real: RealTradeStore = Depends(get_real_store)):
     price = payload.price if payload else None
 
-    def compute(t):
-        if t.status == "OPEN" and price is None:
-            return None
-        return rules.confirm_fill(t, price or t.entry, _now(), "user", cfg, _signal_of(store, t))
 
-    return _handled(lambda: _change(real, trade_id, compute))
+    def work():
+        corrected = _trade(real, trade_id).status == "OPEN" and price is not None
+
+        def compute(t):
+            if t.status == "OPEN" and price is None:
+                return None
+            return rules.confirm_fill(t, price or t.entry, _now(), "user", cfg, _signal_of(store, t))
+
+        return _change(real, trade_id, compute, lambda t: _answer(t, edited=corrected))
+
+    return _handled(work)
 
 
 @router.post("/real-trades/{trade_id}/unfill")

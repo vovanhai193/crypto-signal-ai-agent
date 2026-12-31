@@ -478,7 +478,7 @@ def test_signal_message_leads_with_the_strategy_and_confidence():
     assert lines[0] == "🔴 <b>ETH SHORT</b> · tin cậy 55%"
     assert lines[2:5] == ["Entry <code>3000</code>", "SL <code>3030</code> (+1.0%)",
                           "TP <code>2950</code> (−1.7% · +1.67R)"]
-    assert lines[5].startswith("Volume <code>0.666667</code> ETH (~<code>$2000</code>)")
+    assert lines[5].startswith("Volume <code>0.667</code> ETH (~<code>$2000</code>)")
 
 
 from service.telegram import send_telegram  # noqa: E402

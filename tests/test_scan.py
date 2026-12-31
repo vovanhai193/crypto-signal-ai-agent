@@ -53,8 +53,8 @@ def text(message):
     return re.sub(r"<[^>]+>", "", message["text"])
 
 
-def say(trend, sweeps=run_of(), prices=None, fates=None, now=NOW, weekdays_only=True):
-    return scan_message(trend, sweeps, prices or {}, fates or {}, now, weekdays_only)
+def say(trend, sweeps=run_of(), prices=None, fates=None, now=NOW, weekdays_only=True, waves=run_of()):
+    return scan_message(trend, sweeps, prices or {}, fates or {}, now, weekdays_only, wave=waves)
 
 
 def test_coins_are_grouped_by_what_they_wait_for():
@@ -71,6 +71,7 @@ def test_coins_are_grouped_by_what_they_wait_for():
         "Vùng đỡ: OB 4h (0.002979–0.003096) + EMA50\n\n"
         "💤 CÒN XA\nETH LONG: chưa về vùng vào\n\n"
         "🌊 QUÉT THANH KHOẢN\nChưa có cú quét mới nào vừa đảo chiều.\n\n"
+        "🌀 HỒI TRONG SÓNG H4\nChưa có coin nào trong sóng H4 rõ.\n\n"
         "Đây chưa phải tín hiệu, đa số sẽ không thành lệnh.")
     assert [b["callback_data"] for b in m["reply_markup"]["inline_keyboard"][0]] == ["c:XMR:scan", "c:PUMP:scan", "c:ETH:scan"]
 
@@ -195,7 +196,7 @@ def fresh(*args, **kw):
 
 
 def test_the_newest_stored_scan_is_what_scan_shows(env):
-    assert env.get("/scan").json()["message"]["text"].count("Chưa có dữ liệu. Lượt quét kế tiếp lúc ") == 2
+    assert env.get("/scan").json()["message"]["text"].count("Chưa có dữ liệu. Lượt quét kế tiếp lúc ") == 3
     assert post(env, fresh("OLD", "confirmation")).status_code == 201
     post(env, fresh("XMR", "confirmation"))
     t = env.get("/scan").json()["message"]["text"]
@@ -285,3 +286,80 @@ def test_no_trend_view():
 def test_next_run(cron, at):
     got = next_run(cron, NOW)  # 14:05 UTC
     assert (got and got.strftime("%H:%M")) == at
+
+
+# ------------------------------------------------------------------ wave-pullback
+
+WAVE_CHECKS = ("structure", "ema_gap", "depth", "delta", "zone", "volume", "fast_ema", "d1_adx")
+
+
+def wave(symbol="BTC", *missing, **changes):
+    return dict(symbol=f"{symbol}/USDT:USDT", direction="LONG", listed=True, candle_ts=OPEN_TS, price=100.0,
+                checks={c: c not in missing for c in WAVE_CHECKS}, gap=0.8, min_gap=0.3, old_low=90.0, depth=0.45, min_depth=0.382,
+                deep_level=97.5, delta=0.48, min_delta=0.55, volume=0.9, min_volume=1.4, zones=["poc"], ema_fast=99.0,
+                d1_adx=22.0, max_d1_adx=30.0) | changes
+
+
+def test_wave_coins_are_grouped_by_what_they_wait_for():
+    late = wave("ADA", "d1_adx", d1_adx=41.0)
+    waiting = wave("BTC", direction="SHORT")
+    waiting["checks"] = {"structure": True, "ema_gap": True, "depth": True, "delta": False}  # the rest is not read yet
+    shallow = wave("ETH", "depth", "delta")
+    m = say(run_of(), waves=run_of(wave("SOL"), late, waiting, shallow, wave("XRP", "structure"), {"symbol": "Z/USDT:USDT", "direction": None}),
+            prices={"ETH/USDT:USDT": 100.0}, fates={("wave-pullback", "SOL/USDT:USDT"): "Đã gửi tín hiệu #9"})
+    block = text(m).split("🌀 ")[1]
+    assert "SOL LONG" in block and "Đã gửi tín hiệu #9" in block and "Không gửi: ADX D1 quá cao" in block
+    assert "• BTC SHORT: hồi 45%, nến vừa rồi bán 48%, volume 0.9×" in block
+    assert "bán 48%, volume 0.9×, nhưng chưa chạm vùng nào" in text(say(run_of(), waves=run_of(wave("BTC", "zone", direction="SHORT"))))
+    assert "• ETH LONG: tới 97.5 (−2.5%)" in block
+    assert "1 coin khác chưa có sóng H4 rõ." in block and "1 coin không đọc được" in block
+    assert [b["text"] for row in m["reply_markup"]["inline_keyboard"] for b in row] == ["SOL", "ADA", "BTC", "ETH"]
+
+
+def test_one_coin_of_the_wave_method():
+    def detail(v, fates=None):
+        return text(coin_message("BTC/USDT:USDT", {"wave-pullback": v}, fates or {}, True, [], NOW)).split("🌀 ")[1]
+
+    assert "không theo dõi coin này" in detail({"symbol": "Z", "direction": None, "listed": False})
+    assert "Chưa thấy sóng H4" in detail(wave("BTC", "structure", depth=None, delta=None))
+    got = detail(wave("BTC", "delta"))
+    assert "✅ Sóng H4 còn sống, chưa phá đáy cũ 90" in got and "⬜ Nến H1 vừa rồi: mua chủ động 48% (cần 55%)" in got
+    assert "Đã gửi" in detail(wave(), {("wave-pullback", "BTC/USDT:USDT"): "Đã gửi tín hiệu #9"})
+
+
+def test_the_wave_view_of_real_facts_and_of_none():
+    from toolkit.scan import wave_view
+
+    facts = {"direction": "LONG", "candle_ts": 5, "price": 100.0, "ema_gap_atr": 0.8, "ema_fast": 99.0, "zones": {}, "zone": None,
+             "d1_adx": None, "wave": {"top": 110.0, "old_low": 90.0, "depth": 0.2}, "reaction": {"delta": 0.5, "volume_ratio": 1.0},
+             "checks": {"structure": True, "ema_gap": True, "depth": False, "delta": False}}
+    got = wave_view({"symbol": "BTC/USDT:USDT", "wave_pullback": facts}, CFG)
+    assert got["listed"] and got["deep_level"] == pytest.approx(110 - 0.382 * 20) and got["zones"] is None
+    assert wave_view({"symbol": "NOPE/USDT:USDT", "wave_pullback": None}, CFG) == {
+        "symbol": "NOPE/USDT:USDT", "direction": None, "listed": False}
+
+
+@respx.mock
+def test_the_wave_scan_stores_the_coins_it_dropped_too(monkeypatch):
+    import json
+
+    from tests.test_local_run import _patch_run_basics
+
+    route = respx.post(url__regex=".*/scans").respond(201)
+    _patch_run_basics(monkeypatch, local_run, n_candidates=0, max_parallel=1)
+
+    def screener(cfg, method, seen):
+        seen += [{"symbol": "A/USDT:USDT", "wave_pullback": None}, {"symbol": "B/USDT:USDT", "wave_pullback": None}]
+        return []
+
+    monkeypatch.setattr("toolkit.wave.run_screener", screener)
+    local_run.run(None, False, "wave-pullback")
+    sent = json.loads(route.calls[0].request.content)
+    assert (sent["method"], sent["found"], [c["symbol"] for c in sent["coins"]]) == (
+        "wave-pullback", 0, ["A/USDT:USDT", "B/USDT:USDT"])
+
+
+def test_wave_scan_through_the_routes(env):
+    ts = int(datetime.now(timezone.utc).timestamp()) // 3600 * 3600 - 3600
+    post(env, wave("BTC", candle_ts=ts), method="wave-pullback")
+    assert "scanner chưa gửi" in env.get("/scan").json()["message"]["text"]

@@ -738,7 +738,7 @@ def test_transient_429_skips_only_that_candidate(monkeypatch):
     local_run_module.run(None, True)
     assert analyzed == ["S0/USDT:USDT", "S1/USDT:USDT", "S2/USDT:USDT"]
     # Not a "daily cap / run stopped" alert — one summary of skipped symbols.
-    assert len(alerts) == 1 and "S0/USDT:USDT" in alerts[0] and "dừng" not in alerts[0]
+    assert len(alerts) == 1 and "S0" in alerts[0] and "dừng" not in alerts[0]
 
 
 def test_is_daily_rate_limit_recognizes_openrouter_daily_cap():
@@ -771,7 +771,7 @@ def test_transient_429s_send_one_summary_alert(monkeypatch):
     )
     local_run_module.run(None, True)
     assert len(alerts) == 1
-    assert "S0/USDT:USDT" in alerts[0] and "S1/USDT:USDT" in alerts[0]
+    assert "S0, S1" in alerts[0]
 
 
 def test_429_counts_as_daily_cap_when_the_quota_check_says_so(monkeypatch):
