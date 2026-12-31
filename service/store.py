@@ -496,6 +496,14 @@ class SignalStore:
             session.expunge_all()
         return [self._normalize_datetimes(record) for record in records]
 
+    def get_shadow(self, shadow_id: int) -> ShadowSignalRecord | None:
+        with Session(self._engine) as session:
+            record = session.get(ShadowSignalRecord, shadow_id)
+            if record is None:
+                return None
+            session.expunge(record)
+        return self._normalize_datetimes(record)
+
     def list_open_shadows(self) -> list[ShadowSignalRecord]:
         return self._query_shadows("ACTIVE")
 

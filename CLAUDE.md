@@ -303,7 +303,7 @@ vào lệnh trừ mẫu nến (không xét funding/OI) — có mẫu nến thì 
 (khoá `|break`). Mọi tin THEO DÕI (cả của breakout-volume) có nút mở coin trên Binance.
 
 **Tin THEO DÕI của breakout-volume** (`method.methods.<tên>.shadow_watch`, 26/12/2026): method ở `mode: shadow` mà bật cờ này thì mỗi shadow
-`method_shadow_mode` **mới được lưu** gửi 1 tin (`service/telegram.py::format_watch_note`), không entry/SL/TP, chỉ có nút mở Binance, không lời của agent. Thân tin
+`method_shadow_mode` **mới được lưu** gửi 1 tin (`service/telegram.py::format_watch_note`), không entry/SL/TP, chỉ có nút mở Binance, không lời của agent. Nút 👻 View Shadow (31/12/2026, `service/shadow_view.py`, `w:<id>:show`; mọi tin THEO DÕI có shadow, không có ở tin của `scripts/watch.py`) mới hiện entry/SL/mốc, R hiện tại hoặc kết quả của shadow đó; chỉ xem. Thân tin
 = `watch_note` của snapshot cuối (`toolkit/scorecard.py::breakout_watch`), `local_run` tự gắn như `scorecard`. Gửi lỗi chỉ ghi log; không báo khi đóng.
 
 **Thêm một chiến lược**: (1) `.claude/skills/<tên>/SKILL.md`; (2) module toolkit có 2 hàm trên và `computed_setup`;
