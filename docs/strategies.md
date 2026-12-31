@@ -44,6 +44,23 @@ Còn lệnh mở cùng coin + hướng thì không gửi tín hiệu mới (`rep
 Tên nến lưu ở cột `pattern` (`by_pattern`). Cùng nến mà volume thấp (`low_volume`) hoặc chưa qua EMA34 (`below_fast_ema`) thì code ghi shadow và gửi tin THEO DÕI, không entry/SL/TP (`Strategy.watch_reasons`, cần `shadow_watch`, chạy cả ở mode live; `watch_note` chỉ do code gắn, không bao giờ của LLM).
 Shadow đó không che tín hiệu đủ điều kiện ở nến sau; mỗi coin + hướng 1 tin THEO DÕI khi còn shadow mở, riêng tin chỉ sai ADX chỉ bị che bởi shadow cùng loại (hoặc tín hiệu đang mở). Snapshot tự đưa nhãn lưu DB trong khối `labels`.
 
+## sweep-shift
+
+sweep-shift (01/01/2027, đặc tả của trader; `live`, chạy cạnh liquidity-sweep, không thay nó): preset `swing`, `:05` mỗi giờ; fact ở `toolkit/sweep_shift.py` (config `sweep_shift`).
+**Chỉ đọc 18 coin trong `sweep_shift.symbols`** (18 coin đã đo trong đặc tả); BTC luôn được đọc vì là bộ lọc.
+1. **Pool**: đáy ngày trước, tuần trước (UTC, tuần từ thứ Hai), swing H4 (60 nến), swing D1 (60 ngày). Nến H1 **đóng** dưới pool thì pool mất; râu xuyên thì vẫn còn.
+2. **Quét**: râu H1 qua pool, đóng lại trên pool.
+3. **Chế độ**, chốt lúc nến quét đóng: TREND (gap EMA34/89 H4 > 0.3 ATR thuận chiều, ADX D1 của coin và BTC ≤ 30, gap BTC ≤ 1.4) hoặc SIDEWAY (ADX D1 < 22, |gap| < 1). Ngoài ra thì đứng ngoài.
+4. **CHoCH**: nến H1 đầu tiên đóng qua swing H1 gần nhất (cách nến quét ≥ 6 nến), trong 48 nến. Nhiều cú quét cùng dẫn tới một nến: lấy TREND trước, rồi cú quét sớm nhất.
+5. **SL** = đáy thấp nhất từ nến quét − 0.3 ATR H1 (0.4 đến 10 ATR). Không TP: +1.5R → SL +0.5R, từ +3.5R SL bám sau giá tốt nhất 3R; giữ 20 ngày.
+
+Không lưu trạng thái: mỗi lượt đọc lại 48 giờ gần nhất, nên bỏ lỡ một lượt cron thì chỉ mất tín hiệu của đúng nến đó. SL bám cập nhật theo nến H1 đã đóng (đặc tả: 15 phút; đo lại chênh dưới 0.01R/lệnh).
+Trần riêng 6 lệnh; một coin có thể có cả LONG và SHORT (`repeat_by: never` chỉ chặn cùng hướng). Chế độ, mức quét, giờ quét, mức CHoCH lưu ở `context.mode`
+(`by_context.mode` trong `GET /stats`), pool ở `zone_type` (`pool_day`, `pool_week`, `pool_swing`, `pool_d1`).
+
+Replay +0.20 ± 0.07R/lệnh trên 18 coin, +0.16 ± 0.06R trên 50 coin khác, nhưng vào ngẫu nhiên cùng chế độ cũng được khoảng một nửa: chưa chứng minh có lãi
+([`docs/research/sweep-shift.md`](./research/sweep-shift.md)). **Không đổi tham số trước khi đủ 100 lệnh đóng**; R âm hoặc sụt vốn > 20% thì dừng và xem lại, không chỉnh số để cứu.
+
 ## Khối "Bối cảnh"
 
 **Khối "Bối cảnh"** (31/12/2026, `toolkit/context.py`, config `context`; hiện chỉ wave-pullback): change và volume 24h của coin so với trung bình 20 ngày, D1 (EMA50, vùng cản D1), BTC H4, % coin tăng 24h, mạnh/yếu hơn BTC, funding quy ra năm (APR), OI 4h. Chỉ hiện + lưu (cột `context` JSON, `by_context` trong

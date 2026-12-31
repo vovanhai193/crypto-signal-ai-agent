@@ -203,14 +203,18 @@ def _plain(text: str) -> str:
 
 
 def find_method(text: str, methods: list[str]) -> str | None:
-    """"sweep" -> "liquidity-sweep". The start of a name wins over a later part
-    of another ("breakout" is breakout-volume, not daily-breakout)."""
+    """"sweep" -> "liquidity-sweep", "shift" -> "sweep-shift". A whole word of a
+    name wins over a piece of one; with several, the first in config
+    ("breakout" is breakout-volume, "sweep" is liquidity-sweep)."""
     asked = _plain(text).replace(" ", "-")
     if asked in ("vao", "/vao", "tu-nhap"):
         return MANUAL
     if len(asked) < 3:
         return None
-    return next((m for m in methods if m.startswith(asked)), None) or next((m for m in methods if asked in m), None)
+    if asked in methods:
+        return asked
+    return next((m for m in methods if asked in m.split("-")), None) or next(
+        (m for m in methods if m.startswith(asked)), None) or next((m for m in methods if asked in m), None)
 
 
 @router.get("/report/message")

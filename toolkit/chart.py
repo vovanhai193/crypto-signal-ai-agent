@@ -1,7 +1,7 @@
 """The picture that goes with a scanner signal: the closed candles it was
 decided on, its Entry / SL / TP and the structure the method read.
 
-Two halves, in two processes. `trend_notes` / `sweep_notes` / `wave_notes` pick what to point
+Two halves, in two processes. The `*_notes` functions pick what to point
 at from a snapshot (scripts/local_run.py, sent with the signal as plain JSON);
 `signal_chart` draws it on fresh candles (service/app.py). Only facts the
 snapshot already has: nothing here decides or measures anything."""
@@ -99,6 +99,18 @@ def wave_notes(snapshot: dict) -> dict | None:
         levels.append({"price": level, "text": f"PoC {plain_number(level)}", "poc": True, "from_ts": f["wave"]["start_ts"]})
     return {"levels": levels, "zones": zones, "ema": None, "tp_name": "Mốc",  # not closed there (method management)
             "marks": [{"ts": None, "seconds": 1, "text": "Nến vào lệnh", "high": not long}]}
+
+
+def shift_notes(snapshot: dict) -> dict | None:
+    f = snapshot.get("sweep_shift")
+    if not f or not snapshot.get("geometry"):
+        return None
+    short = f["direction"] == "SHORT"
+    pool = {"pool_day": "ngày trước", "pool_week": "tuần trước", "pool_swing": "H4", "pool_d1": "D1"}[f["pools"][0]]
+    return {"levels": [{"price": f["pool_level"], "text": f"{'Đỉnh' if short else 'Đáy'} {pool} {plain_number(f['pool_level'])}"},
+                       {"price": f["choch_level"], "text": f"CHoCH {plain_number(f['choch_level'])}", "blue": True, "until_ts": f["choch_ts"]}],
+            "zones": [], "ema": None, "tp_name": "Mốc",  # not closed there (method management)
+            "marks": [{"ts": f["sweep_ts"], "seconds": 3600, "text": "Nến quét", "high": short}]}
 
 
 # --- drawing (service side) ----------------------------------------------------

@@ -25,3 +25,9 @@ chế độ, độ rộng SL (theo ATR) và cách thoát.
 - Vào trễ 15 phút: +0.188 / +0.182 (18 / 50 coin); trễ 1 giờ: +0.168 / +0.146. Trượt giá gấp đôi: +0.177 / +0.144.
 - 20 lệnh lớn nhất = 52% / 57% tổng lãi. 60% số tháng có lãi. 54% lệnh chạm SL ban đầu. Giữ trung vị 4 ngày.
 - Tối đa 6 lệnh, rủi ro 0.5%, từ 2023 (sụt vốn tính trên lệnh đã đóng): 18 coin ×1.96, sụt 13%; 30 coin của wave-pullback ×1.30, sụt 21%.
+
+## Code chạy live so với bản đo này
+
+- `toolkit/sweep_shift.py` đọc lại quá khứ như lúc live trên 18 coin: 2.302 tín hiệu giống hệt (chiều, entry, SL, chế độ, nến quét, mức CHoCH), 0 thừa, 0 thiếu trong 8.605 giờ thử.
+- Cách dời SL của hệ thống (`service/management.py`, bám theo nến H1 đã đóng): +0.255R so với +0.260R trước phí trên 18 coin; 50 coin: +0.206 so với +0.197.
+- Desk (tối đa 2 lệnh cùng hướng / 45 phút) sẽ giữ lại 118 lệnh, nhóm đó −0.08 ± 0.17R; phần được gửi +0.217R.

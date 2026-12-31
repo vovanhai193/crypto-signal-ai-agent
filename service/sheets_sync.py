@@ -97,7 +97,7 @@ def _tick(value: bool | None) -> str:
     return "" if value is None else "✓" if value else "✗"
 
 
-_TP_NOTE = "wave-pullback, breakout-volume: chỉ là mốc tham khảo, không chốt ở đây"
+_TP_NOTE = "wave-pullback, sweep-shift, breakout-volume: chỉ là mốc tham khảo, không chốt ở đây"
 _R_NOTE = "1R = số tiền rủi ro của lệnh. Chưa trừ phí và funding"
 _HEAD = [
     Col("id", "#", "int", 48),

@@ -79,11 +79,11 @@ def test_a_long_history_fits_one_message():
     assert "tuần trước đó)" in m["text"] and len(m["text"]) < 4096
 
 
-METHODS = ["trend-pullback", "liquidity-sweep", "breakout-volume", "daily-breakout", "wave-pullback", "manual"]
+METHODS = ["trend-pullback", "liquidity-sweep", "breakout-volume", "daily-breakout", "wave-pullback", "sweep-shift", "manual"]
 
 
 @pytest.mark.parametrize("typed, found", [
-    ("sweep", "liquidity-sweep"), ("Trend", "trend-pullback"), ("breakout", "breakout-volume"), ("daily", "daily-breakout"),
+    ("sweep", "liquidity-sweep"), ("shift", "sweep-shift"), ("sweep shift", "sweep-shift"), ("sweep-s", "sweep-shift"), ("pullback", "trend-pullback"), ("liq", "liquidity-sweep"), ("Trend", "trend-pullback"), ("breakout", "breakout-volume"), ("daily", "daily-breakout"),
     ("wave pullback", "wave-pullback"), ("tự nhập", "manual"), ("vao", "manual"), ("xyz", None), ("e", None), ("", None)])
 def test_find_method(typed, found):
     assert R.find_method(typed, METHODS) == found

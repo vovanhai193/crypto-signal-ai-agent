@@ -624,6 +624,46 @@ class WaveConfig(BaseModel):
     confidence: float = Field(default=0.5, ge=0, le=1)
 
 
+class SweepShiftConfig(BaseModel):
+    """sweep-shift (toolkit/sweep_shift.py): an H1 sweep of a large high/low, then
+    an H1 close beyond the last swing, where the market's mode allows the side.
+    The trader's spec of 2027-01-01; docs/research/sweep-shift.md."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    symbols: list[str] = Field(default_factory=lambda: ["BTC/USDT:USDT"], min_length=1)
+    # The mode, read when the sweep candle closes. gap = (EMA fast - EMA slow) / ATR on H4.
+    ema_fast: int = Field(default=34, gt=1)
+    ema_slow: int = Field(default=89, gt=1)
+    adx_period: int = Field(default=14, gt=1)               # D1
+    trend_min_gap_atr: float = Field(default=0.3, ge=0)     # TREND: the gap on the trade's side is wider
+    trend_max_adx: float = Field(default=30, gt=0)          # ...and neither the coin's nor BTC's D1 ADX is above
+    trend_max_btc_gap_atr: float = Field(default=1.4, gt=0)  # ...and BTC has not run too far that way
+    sideway_max_adx: float = Field(default=22, gt=0)        # SIDEWAY: D1 ADX under this...
+    sideway_max_gap_atr: float = Field(default=1.0, gt=0)   # ...and the gap within this, either way
+    # Pools: previous day, previous week, and swings of H4 and D1 (candles each side).
+    h4_swing: int = Field(default=5, gt=0)
+    h4_pool_bars: int = Field(default=60, gt=0)             # H4 candles a swing stays a pool
+    d1_swing: int = Field(default=3, gt=0)
+    d1_pool_days: int = Field(default=60, gt=0)
+    # The CHoCH: the last H1 swing at least this many candles before the sweep.
+    h1_swing: int = Field(default=5, gt=0)
+    choch_min_bars_ago: int = Field(default=6, gt=0)
+    wait_bars: int = Field(default=48, gt=0)                # H1 candles the sweep waits for it
+    # The trade.
+    sl_buffer_atr: float = Field(default=0.3, ge=0)         # ATR H1 beyond the lowest low since the sweep
+    min_sl_atr: float = Field(default=0.4, gt=0)
+    max_sl_atr: float = Field(default=10.0, gt=0)           # further = no trade
+    tp_r: float = Field(default=3.0, gt=0)                  # a mark only: the trade is not closed there (method management)
+    confidence: float = Field(default=0.5, ge=0, le=1)
+
+    @model_validator(mode="after")
+    def _swing_known_before_the_sweep(self) -> "SweepShiftConfig":
+        if self.choch_min_bars_ago <= self.h1_swing:
+            raise ValueError("choch_min_bars_ago must be greater than h1_swing: the swing must be confirmed before the sweep")
+        return self
+
+
 class ContextConfig(BaseModel):
     """The "Bối cảnh" lines (toolkit/context.py): shown and stored, never a bar."""
 
@@ -741,6 +781,7 @@ class AppConfig(BaseModel):
     breakout: BreakoutConfig = Field(default_factory=BreakoutConfig)
     daily_breakout: DailyBreakoutConfig = Field(default_factory=DailyBreakoutConfig)
     wave: WaveConfig = Field(default_factory=WaveConfig)
+    sweep_shift: SweepShiftConfig = Field(default_factory=SweepShiftConfig)
     context: ContextConfig = Field(default_factory=ContextConfig)
     d1_zones: D1ZonesConfig = Field(default_factory=D1ZonesConfig)
     monitor: MonitorConfig = Field(default_factory=MonitorConfig)
