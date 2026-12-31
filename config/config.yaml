@@ -252,8 +252,7 @@ wave:                          # ===== wave-pullback (toolkit/wave.py) — đị
   fib_zone: [0.5, 0.618]       # Fibo kéo từ đáy cũ (HL H4 gần nhất) tới đỉnh sóng; đỉnh cũ nằm trong dải này = 1 vùng; đỉnh cũ hoặc Fibo đứng riêng thì không tính
   fib_tol: 0.02
   old_low_tol_atr: 0.25        # râu cách đáy cũ ≤ N × ATR H4 mà không phá
-  sl_buffer_atr: 0.5           # SL dưới đáy của 6 nến H1 gần nhất N × ATR H1
-  sl_range_atr: [0.7, 6.0]     # SL ngoài khoảng này thì bỏ (shadow sl_out_of_range)
+  sl_atr: 3.0                  # SL cách entry N × ATR(14) H1 (31/12/2026, trader chọn, thay cho đáy của 6 nến H1 gần nhất)
   tp_r: 3.0                    # chỉ là mốc tham khảo, không chốt ở đó (management của wave-pullback)
   confidence: 0.5              # cố định
 

@@ -69,7 +69,7 @@ def one(item) -> list[dict]:
         except ValueError:     # too few D1 candles for the ADX: the live code sends nothing either
             continue
         g = W.wave_geometry(f, CFG, "last_close")
-        if not g or not g["sl_in_range"] or not all(ok for name, ok in f["checks"].items() if name != "d1_adx"):
+        if not g or not all(ok for name, ok in f["checks"].items() if name != "d1_adx"):
             continue
         out.append({"era": item[0], "sym": item[1], "side": f["direction"], "ts": int(now), "adx": f["d1_adx"],
                     "live": all(f["checks"].values()), "star": W.is_star(f), "pattern": f["reaction"]["pattern"] or "none",

@@ -1,6 +1,6 @@
 ---
 name: wave-pullback
-description: Vào thuận một sóng H4 khi giá hồi về một vùng (order block và breaker có FVG, PoC, đỉnh cũ ở Fibo 0.5–0.618, đáy cũ) mà chưa phá đáy cũ, nến H1 có ≥ 55% volume là mua chủ động kèm volume lớn, và xu hướng D1 chưa quá mạnh (ADX ≤ 30). Chỉ 20 coin. SL dưới đáy phản ứng, không có TP, SL bám theo giá. Entry/SL chỉ là tham khảo, trader quyết định.
+description: Vào thuận một sóng H4 khi giá hồi về một vùng (order block và breaker có FVG, PoC, đỉnh cũ ở Fibo 0.5–0.618, đáy cũ) mà chưa phá đáy cũ, nến H1 có ≥ 55% volume là mua chủ động kèm volume lớn, và xu hướng D1 chưa quá mạnh (ADX ≤ 30). Chỉ 20 coin. SL cách entry 3 × ATR H1, không có TP, SL bám theo giá. Entry/SL chỉ là tham khảo, trader quyết định.
 ---
 
 Một sóng tăng còn sống chừng nào nhịp hồi **chưa phá đáy cũ**. Giá có thể hồi về bất cứ đâu bên trên đáy đó; chỗ đáng vào là
@@ -14,9 +14,8 @@ code, không chọn lọc thêm: không tự bỏ một setup vì "thấy không
 
 - `geometry` là `null`: chưa có sóng H4 rõ, sóng đã phá đáy cũ, không chạm vùng nào, hoặc nến H1 cuối không đủ mua chủ động.
 - Một mục trong `wave_pullback.checks` là `false`.
-- `geometry.sl_in_range` là `false`: SL quá gần hoặc quá xa. Gọi `record_shadow_setup` với `skip_reason` = `sl_out_of_range`.
 
-Hai trường hợp đầu: không gọi `emit_signal`, **không tự ghi shadow** (code đã ghi khi cần), kết luận không có setup.
+Cả hai trường hợp: không gọi `emit_signal`, **không tự ghi shadow** (code đã ghi khi cần), kết luận không có setup.
 
 ## Dữ liệu có sẵn
 
@@ -32,7 +31,7 @@ Một lần gọi `snapshot <symbol>`:
   - `reaction`: nến H1 vừa đóng. `delta`: phần volume là lệnh chủ động cùng phía với lệnh (0.58 = 58%), `volume_ratio`, `pattern`: mẫu nến đảo chiều nếu có.
   - `d1_adx`: ADX(14) của nến ngày đã đóng, đo xu hướng ngày mạnh tới đâu (không nói lên hay xuống). `distance_atr`: giá đã cách đáy phản ứng bao nhiêu ATR.
   - `checks`: `structure`, `ema_gap`, `depth` (hồi ≥ 0.382 của sóng), `delta` (≥ 55%), `zone`, `volume`, `fast_ema`, `d1_adx` (≤ 30). Tất cả bắt buộc.
-- **`geometry`**: `entry_reference` (giá hiện tại), `stop_loss`, `take_profits` (1 mức, chỉ là **mốc tham khảo** 3R, không chốt ở đó), `rr`, `sl_atr`, `sl_in_range`, `candle_ts`.
+- **`geometry`**: `entry_reference` (giá hiện tại), `stop_loss`, `take_profits` (1 mức, chỉ là **mốc tham khảo** 3R, không chốt ở đó), `rr`, `sl_atr`, `candle_ts`.
 - **`context`**: D1, BTC, thị trường chung, sức mạnh so với BTC, funding (quy ra năm: `apr`), OI. Chỉ để trader tham khảo: tin đã in đủ, **không**
   dùng để bỏ setup hay đổi `confidence`, và không chép lại số vào `reasons`.
 - **`confidence.score`**: cố định.
@@ -48,12 +47,12 @@ Một lần gọi `snapshot <symbol>`:
 
 ## Đặt SL và TP
 
-Chép nguyên `geometry.stop_loss`, `geometry.take_profits`, `geometry.rr`. SL nằm dưới đáy phản ứng (đáy của 6 nến H1 gần nhất) cộng một khoảng đệm: phá đáy đó là ý tưởng sai.
+Chép nguyên `geometry.stop_loss`, `geometry.take_profits`, `geometry.rr`. SL cách entry 3 × ATR(14) H1: đủ xa để dao động bình thường không quét.
 Không có TP: đạt +1.5R thì SL lên +0.5R, từ +3.5R SL bám sau giá tốt nhất 3R. Hệ thống tự theo dõi, bạn không cần ghi.
 
 ## Gửi tín hiệu
 
-`geometry` khác `null`, mọi `checks` là `true` và `sl_in_range` là `true` thì **gửi**. Ngay trước `emit_signal`, gọi lại
+`geometry` khác `null`, mọi `checks` là `true` thì **gửi**. Ngay trước `emit_signal`, gọi lại
 `snapshot <symbol>` một lần và lấy mọi số từ lần gọi mới. Lần mới không còn đạt thì không gửi.
 
 Bắt buộc có: `symbol`, `direction`, `entry` (= `entry_reference`), `stop_loss`, `take_profits`, `rr`, `confidence`, `reasons`,

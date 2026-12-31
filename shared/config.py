@@ -617,8 +617,7 @@ class WaveConfig(BaseModel):
     fib_tol: float = Field(default=0.02, ge=0)
     old_low_tol_atr: float = Field(default=0.25, ge=0)  # ATR H4
     # The trade.
-    sl_buffer_atr: float = Field(default=0.5, ge=0)    # beyond the low of the last 6 H1 candles (ATR H1)
-    sl_range_atr: tuple[float, float] = (0.7, 6.0)     # as the replay
+    sl_atr: float = Field(default=3.0, gt=0)           # stop distance from the entry (ATR H1)
     tp_r: float = Field(default=3.0, gt=0)             # a mark only: the trade is not closed there (method management)
     confidence: float = Field(default=0.5, ge=0, le=1)
 

@@ -56,8 +56,8 @@ def test_the_engulfing_candle_of_strk_is_a_setup():
     assert f["reaction"]["pattern"] == "engulfing" and f["reaction"]["volume_ratio"] == pytest.approx(1.59, abs=0.01)
     assert f["reaction"]["delta"] == 0.58 and f["d1_adx"] == 35.2 and W.is_star(f)
     g = W.wave_geometry(f, CFG, "last_close")
-    assert g["entry_reference"] == 0.04766 and g["stop_loss"] == pytest.approx(0.04492, abs=0.00002)
-    assert g["rr"] == 3.0 and g["sl_in_range"] and g["candle_ts"] == int(ENGULFING.timestamp()) - 3600
+    assert g["entry_reference"] == 0.04766 and g["stop_loss"] == pytest.approx(0.04766 - 3 * f["atr_h1"], abs=1e-7) and g["sl_atr"] == 3.0
+    assert g["rr"] == 3.0 and g["candle_ts"] == int(ENGULFING.timestamp()) - 3600
 
 
 def test_the_live_rule_keeps_it_out_for_its_d1_adx():
@@ -129,7 +129,7 @@ def test_the_mirror_image_is_the_same_short():
     assert set(short["zones"]) == set(long["zones"]) and short["zone"] == long["zone"]
     assert short["pullback_low"] == pytest.approx(0.1 - 0.04556)
     g = W.wave_geometry(short, CFG, "last_close")
-    assert g["stop_loss"] > g["entry_reference"] > g["take_profits"][0]
+    assert g["stop_loss"] > g["entry_reference"] > g["take_profits"][0] and g["sl_atr"] == 3.0
     assert _facts(STAR, flip=True)["reaction"]["pattern"] == "evening_star"
     assert short["reaction"]["delta"] == 0.58 and "Bán chủ động 58%" in scorecard.wave_pullback(short, CFG.wave)
     assert "đáy cũ" not in scorecard.wave_pullback(short, CFG.wave).split("Hồi")[1]
@@ -239,13 +239,13 @@ def test_a_shallow_pullback_is_no_setup():
     assert first_failure(snap, STRATEGY)[1].value == "shallow_pullback"
 
 
-def test_the_stop_is_under_the_reaction_not_the_whole_pullback():
+def test_the_stop_is_three_atr_away_whatever_the_low_of_the_pullback():
     h1 = _frame("1h", ENGULFING)
     h1.loc[len(h1) - 8, "low"] = 0.0440                         # an older low of the same pullback
     f = W.wave_facts(_frame("4h", ENGULFING), h1, CFG, load_d1=lambda: _frame("1d", ENGULFING))
     assert (f["pullback_low"], f["reaction_low"]) == (0.0440, 0.04556)
     g = W.wave_geometry(f, CFG, "x")
-    assert g["stop_loss"] == pytest.approx(0.04556 - 0.5 * f["atr_h1"], abs=1e-6)
+    assert g["stop_loss"] == pytest.approx(g["entry_reference"] - 3 * f["atr_h1"], abs=1e-6)
 
 
 def test_the_two_emas_must_be_apart():
@@ -380,13 +380,6 @@ def test_taker_candles_leave_out_the_running_one():
     df = fetch_ohlcv_taker(_Exchange(now, 1.0), SYMBOL, "1h", 50, now=now)
     assert df["timestamp"].iloc[-1] == pd.Timestamp(ENGULFING - timedelta(hours=2))
     assert df["taker_buy"].iloc[-1] / df["volume"].iloc[-1] == pytest.approx(0.534, abs=0.001)
-
-
-def test_a_stop_out_of_range_sends_no_note():
-    f = _facts(STAR, cfg=_with(min_delta=0.53))
-    snap = _snapshot(f)
-    snap["geometry"]["sl_in_range"] = False
-    assert shadow_payload(snap, STRATEGY, CFG, METHOD, *first_failure(snap, STRATEGY))["watch_note"] is None
 
 
 def test_the_plan_of_a_live_signal():

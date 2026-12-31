@@ -250,13 +250,13 @@ wave-pullback (30/12/2026, định nghĩa nhịp hồi của trader; bản 2 ng�
 nến H4 **đóng** vượt đỉnh ngay trước nó (chỉ râu vượt = đi ngang); nhịp hồi hiện tại ≥ 0.382 (`min_depth`). Giá phải chạm ≥ 1 trong 5 loại vùng: OB H4 và breaker H4 (cả hai **phải để lại FVG**), PoC của cả sóng (M15), đỉnh cũ **nằm trong** Fibo 0.5–0.618 (đứng riêng không tính), sát đáy cũ.
 **Vào lệnh**: nến H1 vừa đóng có ≥ 55% volume là mua chủ động (SHORT: bán; `min_delta`, từ taker volume của kline: `toolkit/binance_client.py::fetch_ohlcv_taker`) + volume ≥ 1.4× trung vị 12 nến. Không cần mẫu nến; có mẫu nến thì code gắn ⭐ (`is_star`, `labels.quality_tier`).
 **ADX(14) D1 ≤ 30** (`max_d1_adx`, nến ngày đã đóng): cao hơn → shadow `d1_adx_high`, không tin nào; check cuối cùng nên nhóm shadow này là setup chỉ sai đúng ADX. Không đọc được D1 → lỗi coin đó, không bao giờ coi là đạt.
-SL dưới đáy của 6 nến H1 gần nhất 0.5 ATR H1. **Không có TP, không chốt từng phần**: +1.5R → SL lên +0.5R (về đó = HÒA), từ +3.5R SL bám sau giá tốt nhất 3R (`lock_at_r` + `trail: distance`, `trail_r: 3`); giữ 10 ngày. 3R trong `take_profits` chỉ là "Mốc" (`Plan.no_target`), không tin nào được bảo chốt ở đó.
+SL cách entry 3 × ATR(14) H1 (`sl_atr`). **Không có TP, không chốt từng phần**: +1.5R → SL lên +0.5R (về đó = HÒA), từ +3.5R SL bám sau giá tốt nhất 3R (`lock_at_r` + `trail: distance`, `trail_r: 3`); giữ 10 ngày. 3R trong `take_profits` chỉ là "Mốc" (`Plan.no_target`), không tin nào được bảo chốt ở đó.
 Còn lệnh mở cùng coin + hướng thì không gửi tín hiệu mới (`repeat_by: never`). Lệnh mở trước 31/12 giữ plan cũ (TP 3R).
 Tên nến lưu ở cột `pattern` (`by_pattern`). Cùng nến mà volume thấp (`low_volume`) hoặc chưa qua EMA34 (`below_fast_ema`) thì code ghi shadow và gửi tin THEO DÕI, không entry/SL/TP (`Strategy.watch_reasons`, cần `shadow_watch`, chạy cả ở mode live; `watch_note` chỉ do code gắn, không bao giờ của LLM).
 Shadow đó không che tín hiệu đủ điều kiện ở nến sau; shadow `d1_adx_high` không che tin THEO DÕI sau nó. Snapshot tự đưa nhãn lưu DB trong khối `labels`.
 **Khối "Bối cảnh"** (31/12/2026, `toolkit/context.py`, config `context`; hiện chỉ wave-pullback): change và volume 24h của coin so với trung bình 20 ngày, D1 (EMA50, vùng cản D1), BTC H4, % coin tăng 24h, mạnh/yếu hơn BTC, funding quy ra năm (APR), OI 4h. Chỉ hiện + lưu (cột `context` JSON, `by_context` trong
 `GET /stats`), **không chặn**; `local_run` gắn `context`/`context_lines` như `scorecard`; đọc lỗi thì thiếu dòng đó, không mất tín hiệu; replay (`now`) không có khối này.
-Replay 20 coin +0.24 ± 0.09R, mọi coin +0.15 ± 0.06R, nhưng luật chọn trên chính dữ liệu đó: chưa chứng minh có lãi ([`docs/research/wave-pullback.md`](./docs/research/wave-pullback.md)).
+Replay 20 coin +0.29 ± 0.09R, mọi coin +0.18 ± 0.06R, nhưng luật chọn trên chính dữ liệu đó: chưa chứng minh có lãi ([`docs/research/wave-pullback.md`](./docs/research/wave-pullback.md)).
 
 **Bản rà soát chiến lược** (áp 19/12/2026; file gốc `docs/strategies-review.md` đã xoá có chủ đích, code và SKILL còn nhắc tên nó):
 mỗi snapshot có khối `review` — fact + `checks` (điều kiện bắt buộc của review) + `high_q` (nhãn

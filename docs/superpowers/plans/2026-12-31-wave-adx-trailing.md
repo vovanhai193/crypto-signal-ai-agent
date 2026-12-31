@@ -21,7 +21,7 @@ Not proven: many variants were tried on this data, and BTC without its 5 best tr
    the 12 before. A candle pattern is no longer required; when there is one, the message says so (`pattern` stays stored).
 3. **Zones:** still at least one of OB, BB, PoC, old high + Fibo, old low. The score, the grade and their line in the message go.
 4. **Repeats:** no second signal on a coin and side while one of this method is open.
-5. **Stop:** as today at entry. At +1.5R it moves to +0.5R (ends HÒA after fees). From +3.5R it stays 3R behind the best price of closed H1
+5. **Stop:** 3 x ATR(14) H1 from the entry (changed by the user later the same day, was: under the last 6 H1 candles). At +1.5R it moves to +0.5R (ends HÒA after fees). From +3.5R it stays 3R behind the best price of closed H1
    candles. No target, no partial exit, 10 days. The 3R price stays in `take_profits` as a reference, since `validate.py` needs one.
 6. **Wave:** the user's leg rule (`leg_depth` 0.382).
 7. Stored trades keep their stored plan.

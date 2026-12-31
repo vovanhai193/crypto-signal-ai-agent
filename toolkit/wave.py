@@ -39,7 +39,7 @@ _REACTION_BARS = 6    # the zone must have been touched by one of the last N H1 
 _VOLUME_BARS = 12
 _D1_BARS = 300        # enough for the ADX to forget where it started
 
-REPLAY_NOTE = ("Replay 15 coin 2023–2026: +0.26 ± 0.09R/lệnh, nhưng luật được chọn trên chính dữ liệu đó; mọi coin +0.15 ± 0.05R. "
+REPLAY_NOTE = ("Replay 20 coin 2022–2026: +0.29 ± 0.09R/lệnh, nhưng luật được chọn trên chính dữ liệu đó; mọi coin +0.18 ± 0.06R. "
                "Khoảng 57% lệnh thua, lãi nằm ở vài lệnh chạy xa. Chưa chứng minh có lãi (docs/research/wave-pullback.md).")
 
 
@@ -309,23 +309,21 @@ def _round(price: float) -> float:
 
 
 def wave_geometry(facts: dict | None, cfg: AppConfig, source: str) -> dict | None:
-    """Entry, stop beyond the low price reacted from (the last _REACTION_BARS H1
-    candles, not the whole pullback) and one reference target; None without a setup."""
+    """Entry, a stop `sl_atr` ATR H1 away from it and one reference target; None without a setup."""
     if not _is_setup(facts):
         return None
     p, sign = cfg.wave, 1 if facts["direction"] == "LONG" else -1
     entry = _round(facts["price"])
-    stop = _round(facts["reaction_low"] - sign * p.sl_buffer_atr * facts["atr_h1"])
+    stop = _round(entry - sign * p.sl_atr * facts["atr_h1"])
     risk = sign * (entry - stop)
-    if risk <= 0:
+    if risk <= 0 or stop <= 0:
         return None
     target = _round(entry + sign * p.tp_r * risk)
     if target <= 0:
         return None
-    sl_atr = risk / facts["atr_h1"]
     return {"direction": facts["direction"], "entry_reference": entry, "entry_source": source, "stop_loss": stop,
-            "take_profits": [target], "rr": round(abs(target - entry) / risk, 2), "sl_atr": round(sl_atr, 2),
-            "sl_in_range": p.sl_range_atr[0] <= sl_atr <= p.sl_range_atr[1], "candle_ts": facts["candle_ts"]}
+            "take_profits": [target], "rr": round(abs(target - entry) / risk, 2), "sl_atr": round(risk / facts["atr_h1"], 2),
+            "candle_ts": facts["candle_ts"]}
 
 
 def computed_setup(snapshot: dict, cfg: AppConfig) -> dict | None:
@@ -334,7 +332,7 @@ def computed_setup(snapshot: dict, cfg: AppConfig) -> dict | None:
     if not g:
         return None
     return {"direction": g["direction"], "entry": g["entry_reference"], "stop_loss": g["stop_loss"],
-            "take_profits": g["take_profits"], "candle_ts": g["candle_ts"], "sl_in_range": g["sl_in_range"],
+            "take_profits": g["take_profits"], "candle_ts": g["candle_ts"], "sl_in_range": True,
             "confidence": cfg.wave.confidence, "invalidation_level": None}
 
 
