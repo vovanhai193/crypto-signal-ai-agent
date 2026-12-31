@@ -55,6 +55,18 @@ Từng coin (lệnh, tổng R): WLD 49 +20; UNI 69 +13; ARB 63 +9; ONDO 52 +4; X
 quá ít lệnh. Nhóm thêm chỉ hoà vốn, nên một phần lãi của 20 coin đầu có thể là may khi chọn coin; lúc review live phải tính riêng hai nhóm. Vàng dùng XAU (~2 tỷ USD/ngày) thay PAXG (~50 triệu)
 vì luật dựa vào volume và lực chủ động; XAU chỉ có dữ liệu từ 12/2025.
 
+**Xếp loại 30 coin** (31/12/2026, trader yêu cầu; chốt trước để kiểm bằng lệnh live, **chưa dùng để chặn gì**). A: tính mỗi lệnh lãi tối đa 5R thì vẫn ≥ ~+0.2R/lệnh; C: R/lệnh âm; B: còn lại.
+
+| Loại | Coin | Lệnh | R/lệnh | Tổng |
+|---|---|---|---|---|
+| A | BTC ZEC LINK AVAX ETH WLD VVV STRK ENA | 472 | +0.52 | +247 |
+| B | BNB LTC UNI DOGE SOL ARB HYPE SUI NEAR ONDO PUMP XAU | 657 | +0.16 | +103 |
+| C | PENGU TAO ADA XMR JUP LIT XRP BCH 1000PEPE | 484 | −0.12 | −57 |
+
+Khoảng cách này phần lớn do xếp loại bằng chính kết quả: trộn ngẫu nhiên lệnh giữa các coin cũng ra mức chênh như vậy (p = 0.62). Xếp hạng bằng quá khứ rồi xem đoạn sau (tốt / vừa / yếu, R/lệnh):
+từ 7/2024 +0.25 / +0.07 / +0.15; từ 2025 +0.24 / +0.18 / +0.02; từ 7/2025 +0.14 / +0.15 / +0.09; từ 2026 +0.08 / +0.23 / +0.12; từ 7/2026 −0.15 / −0.17 / +0.03. Sai số mỗi số ~0.15R. Xếp theo biên độ ngày
+(ít / vừa / mạnh): +0.24 / +0.08 / +0.23, không có chiều.
+
 **Chọn SL** (20 coin, cùng điểm vào). "Quét oan" = lệnh thua mà sau khi chạm SL giá vẫn đi thuận ≥ 6 ATR từ entry:
 
 | SL | Lệnh | R/lệnh | Tổng | Sụt sâu nhất | Thua | Quét oan |
